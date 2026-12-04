@@ -234,3 +234,19 @@
   min-width: 0;
   padding: 18px 28px 32px;
 }
+
+/*
+ * A page that fits the window rather than scrolling (the schedule, marked data-fit-screen): the frame is the window's
+ * height and the page fills what is left under the top bar. Below a floor too short to work in, the page scrolls after all.
+ */
+.frame:has([data-fit-screen]) {
+  height: 100dvh;
+  min-height: 560px;
+}
+
+.frame:has([data-fit-screen]) .content {
+  display: flex;
+  min-height: 0;
+  flex-direction: column;
+  padding-bottom: 18px;
+}

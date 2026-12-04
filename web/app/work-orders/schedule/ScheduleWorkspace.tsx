@@ -107,9 +107,11 @@ export default function ScheduleWorkspace({ view, calendar, day, metroId, timezo
         {picker}
       </div>
 
-      {view === "map" ? mapView
-        : view === "dual" ? <div className={styles.dual}><div className={styles.dualCalendar}>{calendarView}</div>{mapView}</div>
-        : calendarView}
+      <div className={styles.view}>
+        {view === "map" ? mapView
+          : view === "dual" ? <div className={styles.dual}><div className={styles.dualCalendar}>{calendarView}</div>{mapView}</div>
+          : calendarView}
+      </div>
 
       {view === "map" && day !== null && day.cards.length === 0 && day.waiting.length === 0 &&
         <p className={styles.quiet} role="status">No work orders on {dayHeading(day.date)} in {day.metro.name}.</p>}

@@ -1,0 +1,95 @@
+import { test, expect, type Page } from "@playwright/test";
+import { createPrismaClient } from "../lib/portalDatabase";
+import { initialAvailability } from "../lib/technicianAvailability";
+import { DEFAULT_CLIENT_ID } from "../lib/clients";
+import { MIN_HOUR_PX } from "../lib/calendarFitCore";
+
+const prisma = createPrismaClient();
+test.afterAll(async () => { await prisma.$disconnect(); });
+
+const DATE = "2026-10-07"; // a Wednesday
+
+type Fixture = { metroId: string; cleanup: () => Promise<void> };
+
+/** A metro with three technicians on 8:00 to 17:00 shifts and one visit, so the calendar has a full day to fit. */
+async function seed(): Promise<Fixture> {
+  const metro = await prisma.metro.create({ data: { name: "Fit metro", timezone: "America/Chicago" } });
+  const dealership = await prisma.dealership.create({ data: { clientId: DEFAULT_CLIENT_ID, name: "Fit dealership" } });
+  const depot = await prisma.depot.create({ data: { metroId: metro.id, dealershipId: dealership.id, name: "Fit depot", lat: 41.25, lng: -95.93,
+    endpointPolicies: { create: { effectiveDate: new Date("1900-01-01T00:00:00Z"), departure: "DEPOT", returnTo: "HOME" } } } });
+  const technicians = await Promise.all(["Fit First Tech", "Fit Second Tech", "Fit Third Tech"].map((name, index) => prisma.technician.create({ data: {
+    clientId: DEFAULT_CLIENT_ID, name, color: ["#c2185b", "#5e35b1", "#00897b"][index] ?? "#c2185b",
+    homeLat: 41.3, homeLng: -95.95, shiftStartMin: 480, shiftEndMin: 1020, availabilityVersions: initialAvailability(480, 1020),
+    depotAssignments: { create: { depotId: depot.id, effectiveDate: new Date("1900-01-01T00:00:00Z") } } } })));
+  const first = technicians[0];
+  if (first === undefined) throw new Error("Expected the first technician");
+  const service = await prisma.serviceCatalog.create({ data: { code: "UI_FIT_SERVICE", name: "Fit softener service", estDurationMin: 45 } });
+  const customer = await prisma.customer.create({ data: { clientId: DEFAULT_CLIENT_ID, firstName: "Fit", lastName: "Customer", email: "fit@example.invalid", phone: "4025550100" } });
+  const address = await prisma.address.create({ data: { customerId: customer.id, line1: "1 Fit St", city: "Omaha", state: "NE", postalCode: "68102",
+    lat: 41.27, lng: -95.9, geocodePrecision: "ROOFTOP", pinConfirmedAt: new Date("2026-09-01T00:00:00Z") } });
+  const job = await prisma.job.create({ data: { customerId: customer.id, addressId: address.id, serviceId: service.id, durationMin: 45, status: "SCHEDULED" } });
+  const visit = await prisma.appointment.create({ data: { jobId: job.id, technicianId: first.id, serviceDate: new Date(`${DATE}T00:00:00Z`),
+    windowStart: new Date(`${DATE}T15:00:00.000Z`), windowEnd: new Date(`${DATE}T17:00:00.000Z`),
+    plannedStart: new Date(`${DATE}T15:15:00.000Z`), plannedEnd: new Date(`${DATE}T16:00:00.000Z`), sequence: 0 } });
+  return { metroId: metro.id, cleanup: async () => {
+    await prisma.appointment.delete({ where: { id: visit.id } });
+    await prisma.job.delete({ where: { id: job.id } });
+    await prisma.address.delete({ where: { id: address.id } });
+    await prisma.customer.delete({ where: { id: customer.id } });
+    await prisma.serviceCatalog.delete({ where: { id: service.id } });
+    await prisma.technician.deleteMany({ where: { id: { in: technicians.map(tech => tech.id) } } });
+    await prisma.depot.delete({ where: { id: depot.id } }); await prisma.dealership.delete({ where: { id: dealership.id } });
+    await prisma.metro.delete({ where: { id: metro.id } });
+  } };
+}
+
+/** How far the page itself can scroll, each way. */
+const pageOverflow = (page: Page) => page.evaluate(() => {
+  const root = document.scrollingElement;
+  if (root === null) throw new Error("Expected a scrolling element");
+  return { down: root.scrollHeight - window.innerHeight, across: root.scrollWidth - window.innerWidth };
+});
+
+/** How far the day grid scrolls down inside itself, and the hour height it chose. */
+const gridFit = (page: Page) => page.locator('[data-schedule-view="day"]').evaluate(grid => {
+  if (!(grid instanceof HTMLElement)) throw new Error("Expected the day grid");
+  const hourPx = Number(grid.dataset.hourPx);
+  if (!Number.isFinite(hourPx)) throw new Error("The day grid gives no hour height");
+  return { overflow: grid.scrollHeight - grid.clientHeight, hourPx };
+});
+
+const SIZES = [[1280, 720], [1366, 768], [1440, 900], [1920, 1080], [2560, 1440]] as const;
+
+test.describe("the schedule fits the window", () => {
+  let fixture: Fixture;
+  test.beforeEach(async () => { fixture = await seed(); });
+  test.afterEach(async () => { await fixture.cleanup(); });
+
+  for (const view of ["day", "map", "dual"] as const) {
+    test(`the ${view} view never scrolls the page, at any common screen size`, async ({ page }) => {
+      for (const [width, height] of SIZES) {
+        await page.setViewportSize({ width, height });
+        await page.goto(`/work-orders/schedule?metroId=${fixture.metroId}&date=${DATE}${view === "day" ? "" : `&view=${view}`}`);
+        if (view === "map") await expect(page.locator("[data-work-orders-map]")).toBeVisible();
+        else await expect(page.locator('[data-schedule-view="day"]')).toBeVisible();
+        await page.screenshot({ path: test.info().outputPath(`${view}-${width}x${height}.png`) });
+
+        expect(await pageOverflow(page), `${view} at ${width}x${height}`).toEqual({ down: 0, across: 0 });
+        const board = await page.getByRole("region", { name: "Schedule" }).boundingBox();
+        expect(board?.y !== undefined && board.y + board.height <= height).toBe(true);
+        if (view !== "map") {
+          // The whole day shows without scrolling the grid, unless the hours would be too short to read.
+          const fit = await gridFit(page);
+          if (fit.hourPx > MIN_HOUR_PX) expect(fit.overflow, `${view} grid at ${width}x${height}`).toBeLessThanOrEqual(0);
+        }
+      }
+    });
+  }
+
+  test("other pages still scroll as before", async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 400 });
+    await page.goto("/technicians");
+    const frame = await page.locator("[data-portal-frame]").boundingBox();
+    expect(frame?.height ?? 0).toBeGreaterThan(400);
+  });
+});

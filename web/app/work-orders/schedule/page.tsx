@@ -54,7 +54,7 @@ export default async function WorkOrdersSchedulePage({ searchParams: query }: {
     view === "map" || view === "dual" ? loadWorkOrdersDay(clientId, metro, date) : null,
   ]);
 
-  return <>
+  return <div className={styles.fitPage} data-fit-screen>
     {header(<SegmentedToggle label="Schedule view" selected={view}
       items={VIEWS.map(item => ({ ...item, href: scheduleHref({ metroId: metro.id, view: item.key, date }) }))} />)}
     {metros.length > 1 && <nav className={styles.metros} aria-label="Schedule metro">
@@ -64,5 +64,5 @@ export default async function WorkOrdersSchedulePage({ searchParams: query }: {
     <ScheduleWorkspace key={`${metro.id}|${view}`} view={view} day={day} metroId={metro.id} timezone={metro.timezone} date={date}
       calendar={calendar === null ? null : { ...calendar, metroId: metro.id, timezone: metro.timezone, date, placeJobId: searchParams.placeJob ?? null,
         startNew: searchParams.new === "1" }} />
-  </>;
+  </div>;
 }

@@ -3,9 +3,10 @@
 import Link from "next/link";
 import { errorMessage } from "@/lib/contracts";
 import { useRouter } from "next/navigation";
-import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent } from "react";
 import { useAbortOnUnmount } from "@/app/portal/useAbortOnUnmount";
 import { todayInTz } from "@/lib/date";
+import { DEFAULT_HOUR_PX, fittedHourPx, minCardPx } from "@/lib/calendarFitCore";
 import styles from "./calendar.module.css";
 import type { MoveCheckResult } from "@/lib/contracts";
 import { moveCheckStart, recordMoveCheck, requestMoveCheck } from "@/lib/moveCheck";
@@ -25,8 +26,6 @@ import WorkOrderPanel from "./WorkOrderPanel";
 import NewWorkOrderDrawer from "./NewWorkOrderDrawer";
 import { scheduleHref } from "./scheduleHref";
 import { STATUS_LABEL, StatusIcon } from "@/app/portal/ui";
-
-const TIMELINE_HOUR_HEIGHT_PX = 64;
 
 function localDate(dateKey: string): Date {
   const [year, month, day] = dateKey.split("-").map(Number);
@@ -152,6 +151,7 @@ function TimelineCell({
   overlay,
   drives,
   retimed,
+  hourPx,
 }: {
   day: string;
   technician: ScheduleTechnician;
@@ -170,15 +170,17 @@ function TimelineCell({
   drives?: Map<string, VisitDrive>;
   /** Visits drawn at the time the placement preview would move them to, each with its booked start. */
   retimed?: ReadonlyMap<string, string>;
+  /** The height of an hour, sized by the day grid so the whole day fits its space. */
+  hourPx: number;
 }) {
   const daily = scheduleDay(technician, day);
-  const px = (minute: number) => ((minute - timelineStart) / 60) * TIMELINE_HOUR_HEIGHT_PX;
+  const px = (minute: number) => ((minute - timelineStart) / 60) * hourPx;
   const closed = !daily.member || !daily.available;
-  const timelineHeight = ((timelineEnd - timelineStart) / 60) * TIMELINE_HOUR_HEIGHT_PX;
+  const timelineHeight = ((timelineEnd - timelineStart) / 60) * hourPx;
   const shiftStart = Math.max(daily.shiftStartMin ?? timelineStart, timelineStart);
   const shiftEnd = Math.min(daily.shiftEndMin ?? timelineStart, timelineEnd);
-  const shiftTop = ((shiftStart - timelineStart) / 60) * TIMELINE_HOUR_HEIGHT_PX;
-  const shiftHeight = Math.max(0, ((shiftEnd - shiftStart) / 60) * TIMELINE_HOUR_HEIGHT_PX);
+  const shiftTop = ((shiftStart - timelineStart) / 60) * hourPx;
+  const shiftHeight = Math.max(0, ((shiftEnd - shiftStart) / 60) * hourPx);
   const hourCount = (timelineEnd - timelineStart) / 60;
 
   return (
@@ -188,7 +190,7 @@ function TimelineCell({
       data-drop-technician={technician.id}
       data-drop-date={day}
       data-drop-start-minute={timelineStart}
-      data-drop-hour-px={TIMELINE_HOUR_HEIGHT_PX}
+      data-drop-hour-px={hourPx}
     >
       {!daily.member && <span className={styles.subtle}>Assigned to another metro</span>}
       {!closed && (
@@ -203,14 +205,14 @@ function TimelineCell({
       {Array.from({ length: hourCount + 1 }, (_, index) => (
         <span
           className={styles.hourLine}
-          style={{ top: index * TIMELINE_HOUR_HEIGHT_PX }}
+          style={{ top: index * hourPx }}
           aria-hidden="true"
           key={index}
         />
       ))}
       {absences.map((absence) => <div key={`${absence.date}-${absence.startMin}`} className={styles.absenceBand}
-        style={{ top: ((absence.startMin - timelineStart) / 60) * TIMELINE_HOUR_HEIGHT_PX,
-          height: ((absence.endMin - absence.startMin) / 60) * TIMELINE_HOUR_HEIGHT_PX }}
+        style={{ top: ((absence.startMin - timelineStart) / 60) * hourPx,
+          height: ((absence.endMin - absence.startMin) / 60) * hourPx }}
         aria-label={`Approved time off ${formatMinuteOfDay(absence.startMin)} to ${formatMinuteOfDay(absence.endMin)}`}>
         Time off {formatMinuteOfDay(absence.startMin)} to {formatMinuteOfDay(absence.endMin)}
       </div>)}
@@ -223,7 +225,7 @@ function TimelineCell({
         if (drive === undefined) {
           const visibleStart = Math.max(plannedStart, timelineStart);
           const visibleEnd = Math.min(plannedEnd, timelineEnd);
-          timelineStyle = { top: px(visibleStart) + 3, height: Math.max(40, px(visibleEnd) - px(visibleStart) - 6) };
+          timelineStyle = { top: px(visibleStart) + 3, height: Math.max(minCardPx(hourPx), px(visibleEnd) - px(visibleStart) - 6) };
         } else {
           // The block runs from the drive in (first visit of a stretch) through the visit to the end of the drive after it.
           const blockStart = Math.max(plannedStart - (drive.before?.minutes ?? 0), timelineStart);
@@ -254,7 +256,7 @@ function TimelineCell({
       {overlay?.gaps.filter(marker => marker.fits).map(marker => {
         // Only places that fit are marked; a drop anywhere else still says why it cannot go there.
         // Kept inside the cell, which clips its overflow, so a gap at the shift's start or end stays whole.
-        const top = Math.min(Math.max(((marker.minute - timelineStart) / 60) * TIMELINE_HOUR_HEIGHT_PX, 12), timelineHeight - 12);
+        const top = Math.min(Math.max(((marker.minute - timelineStart) / 60) * hourPx, 12), timelineHeight - 12);
         return (
           <button key={marker.key} type="button" data-gap-key={marker.key} data-gap-fits={marker.fits ? "true" : "false"}
             className={`${styles.gapMarker} ${marker.fits ? "" : styles.gapMarkerMuted} ${marker.best ? styles.gapMarkerBest : ""} ${marker.chosen ? styles.gapMarkerChosen : ""} ${marker.hovered ? styles.gapMarkerHover : ""}`}
@@ -274,7 +276,7 @@ function TimelineCell({
         const bands = ghost.bands;
         if (bands === null) return (
           <div className={classes} {...kinds} {...grab}
-            style={{ top: px(Math.max(ghost.startMinute, timelineStart)) + 3, height: Math.max(40, (ghost.durationMinutes / 60) * TIMELINE_HOUR_HEIGHT_PX - 6) }}>
+            style={{ top: px(Math.max(ghost.startMinute, timelineStart)) + 3, height: Math.max(minCardPx(hourPx), (ghost.durationMinutes / 60) * hourPx - 6) }}>
             {detail}{ghost.label}
           </div>
         );
@@ -408,9 +410,26 @@ function DayGrid({
 }) {
   const hours = Array.from({ length: Math.max(1, (timelineEnd - timelineStart) / 60) }, (_, index) => timelineStart + index * 60);
   const columns: CSSProperties = { gridTemplateColumns: `72px repeat(${Math.max(1, technicians.length)}, minmax(170px, 1fr))` };
+  // The hour height that fits the whole day in the space the page gives the grid, measured before paint and on resize.
+  const [hourPx, setHourPx] = useState(DEFAULT_HOUR_PX);
+  const gridRef = useRef<HTMLDivElement>(null);
+  const cornerRef = useRef<HTMLDivElement>(null);
+  const hourSpan = (timelineEnd - timelineStart) / 60;
+  useLayoutEffect(() => {
+    const grid = gridRef.current, corner = cornerRef.current;
+    if (grid === null || corner === null) return;
+    const fit = () => {
+      const fitted = fittedHourPx(grid.clientHeight - corner.offsetHeight, hourSpan);
+      if (fitted !== null) setHourPx(fitted);
+    };
+    fit();
+    const observer = new ResizeObserver(fit);
+    observer.observe(grid);
+    return () => observer.disconnect();
+  }, [hourSpan]);
   return (
-    <div className={styles.dayGrid} style={columns} aria-label="Daily technician schedule" data-schedule-view="day">
-      <div className={styles.dayCorner}>Time</div>
+    <div ref={gridRef} className={styles.dayGrid} style={columns} aria-label="Daily technician schedule" data-schedule-view="day" data-hour-px={hourPx}>
+      <div ref={cornerRef} className={styles.dayCorner}>Time</div>
       {technicians.map((technician) => {
         const status = columnStatus(technician, date);
         const entries = byCell.get(`${technician.id}:${date}`) ?? [];
@@ -439,9 +458,9 @@ function DayGrid({
           </div>
         );
       })}
-      <div className={styles.timeAxis} style={{ height: hours.length * TIMELINE_HOUR_HEIGHT_PX }} aria-hidden="true">
+      <div className={styles.timeAxis} style={{ height: hours.length * hourPx }} aria-hidden="true">
         {hours.map((hour, index) => (
-          <span className={styles.timeLabel} style={{ top: index * TIMELINE_HOUR_HEIGHT_PX + TIMELINE_HOUR_HEIGHT_PX / 2 }} key={hour}>
+          <span className={styles.timeLabel} style={{ top: index * hourPx + hourPx / 2 }} key={hour}>
             {formatMinuteOfDay(hour)}
           </span>
         ))}
@@ -462,6 +481,7 @@ function DayGrid({
           overlay={overlay(technician.id, date)}
           drives={visitDrives}
           retimed={retimed}
+          hourPx={hourPx}
         />
       ))}
     </div>
