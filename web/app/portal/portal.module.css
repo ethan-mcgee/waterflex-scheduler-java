@@ -198,63 +198,6 @@
   white-space: nowrap;
 }
 
-/* Scheduling API status chip; the reason opens on hover or focus */
-
-.connection {
-  position: relative;
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-  padding: 5px 11px;
-  border: 1px solid var(--wo-line);
-  border-radius: var(--wo-radius-pill);
-  color: var(--wo-ink-soft);
-  font-size: 13px;
-  white-space: nowrap;
-}
-
-.connectionDot {
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  background: var(--wo-quiet);
-}
-
-.connection[data-state="CONNECTED"] .connectionDot {
-  background: var(--wo-success);
-}
-
-.connection[data-state="NOT_CONNECTED"] .connectionDot {
-  background: var(--wo-danger);
-}
-
-.connection[data-state="UNREACHABLE"] .connectionDot {
-  background: var(--wo-warning);
-}
-
-.connectionDetail {
-  position: absolute;
-  top: calc(100% + 6px);
-  right: 0;
-  z-index: 30;
-  display: none;
-  width: 300px;
-  flex-direction: column;
-  gap: 4px;
-  padding: 10px 12px;
-  border-radius: 8px;
-  background: var(--wo-surface);
-  box-shadow: var(--wo-shadow-popover);
-  color: var(--wo-ink-soft);
-  white-space: normal;
-}
-
-.connection:hover .connectionDetail,
-.connection:focus-within .connectionDetail,
-.connection:focus .connectionDetail {
-  display: flex;
-}
-
 /* Section menu */
 
 .sections {

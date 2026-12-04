@@ -7,7 +7,6 @@ import { Bell, Building2, Droplets, FlaskConical, Route, Search, SlidersHorizont
 import type { LucideIcon } from "lucide-react";
 import type { ClientSummary } from "@/lib/clients";
 import { locate, sectionHome, visibleSections, type SectionKey } from "@/lib/portalSections";
-import ConnectionStatus from "./ConnectionStatus";
 import DealershipMenu from "./DealershipMenu";
 import theme from "./theme.module.css";
 import styles from "./portal.module.css";
@@ -60,7 +59,6 @@ export default function PortalShell({ clients, activeClientId, showBookingTests,
           <Search size={20} aria-hidden />
         </label>}
         <div className={styles.topActions}>
-          <ConnectionStatus activeClientId={activeClientId} />
           <DealershipMenu clients={clients} activeClientId={activeClientId} />
           <span className={styles.topIcon} role="img" aria-label="Notifications (not available yet)" title="Notifications are not available yet">
             <Bell size={20} aria-hidden />
