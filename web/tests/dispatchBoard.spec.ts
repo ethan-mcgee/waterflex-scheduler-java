@@ -315,3 +315,32 @@ test("a day with no visits still shows each working technician's home or depot, 
     await expect(page.getByRole("img", { name: "Board Second Tech's home" })).toHaveCount(0);
   } finally { await fixture.cleanup(); }
 });
+
+test("the board's map opens zoomed as the dispatcher left it after leaving the board", async ({ page }) => {
+  const fixture = await seed();
+  try {
+    const empty = "2026-10-06";
+    await page.route("http://localhost:8083/**", route => route.fulfill({ status: 404 }));
+    await page.route("**/api/dispatch/geometry?**", route => route.fulfill(json(emptyDay(fixture, empty, { departure: "HOME", returnTo: "HOME" }))));
+    await page.route(url => url.pathname === "/api/dispatch/proposals", route => route.fulfill(json({ proposals: [] })));
+    await page.goto(`/dispatch?metroId=${fixture.metroId}&date=${empty}`);
+    await expect(page.getByRole("img", { name: "Depot" })).toHaveCount(1);
+    const camera = page.locator("[data-map-zoom]");
+    const fitted = Number(await camera.getAttribute("data-map-zoom"));
+    // Scrolling the wheel over the map zooms it out; the camera is kept once the zoom settles.
+    const box = await page.locator("canvas.maplibregl-canvas").boundingBox();
+    if (box === null) throw new Error("The map canvas is not on screen");
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    await page.mouse.wheel(0, 600);
+    await expect.poll(() => page.evaluate(key => window.sessionStorage.getItem(key), `waterflex.map.camera.dispatch.${fixture.metroId}`)).not.toBeNull();
+    await expect.poll(async () => { const at = await camera.getAttribute("data-map-zoom"); await page.waitForTimeout(300); return at === await camera.getAttribute("data-map-zoom"); }).toBe(true);
+    const zoomed = await camera.getAttribute("data-map-zoom");
+    if (zoomed === null) throw new Error("The map does not say its zoom");
+    expect(Number(zoomed)).toBeLessThan(fitted);
+
+    await page.goto("/work-orders");
+    await page.goto(`/dispatch?metroId=${fixture.metroId}`);
+    await expect(page.getByRole("img", { name: "Depot" })).toHaveCount(1);
+    await expect(camera).toHaveAttribute("data-map-zoom", zoomed);
+  } finally { await fixture.cleanup(); }
+});

@@ -248,7 +248,7 @@ export default function DispatchBoard({ metroId, metroName, timezone, date, sear
             proposalId={mappedProposalId} view={shownView} focusTechnicianId={focus} changedAppointmentIds={changedStops} changedTechnicianIds={changedRoutes}
             dimmed={phase.kind === "running"} notice={phase.kind === "running" ? "Showing the current plan while the optimizer searches" : null}
             overlay={switchable ? <MapViewSwitch view={view} onChange={next => { chooseView(next); setSelected(null); }} /> : null}
-            onSelectStop={onSelectStop} onCurrentGeometry={onCurrentGeometry} onProposalGeometry={onProposalGeometry} />
+            onSelectStop={onSelectStop} onCurrentGeometry={onCurrentGeometry} onProposalGeometry={onProposalGeometry} cameraMemory="dispatch" />
         </div>
         {placement !== null && selectedAppointment !== undefined &&
           <StopDetail appointment={selectedAppointment} placement={placement} timezone={timezone} onClose={() => setSelected(null)} />}

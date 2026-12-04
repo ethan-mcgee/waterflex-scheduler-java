@@ -322,6 +322,40 @@ test.describe("the work orders section", () => {
     await expect(map.getByRole("img", { name: "Wo Second Tech's home" })).toHaveCount(1);
   });
 
+  test("the map opens zoomed as the user left it, after leaving the schedule and on another day", async ({ page }) => {
+    const depot = { lat: 41.25, lng: -95.93 }, home = { lat: 41.3, lng: -95.95 };
+    const endpoint = (technicianId: string) => ({ technicianId, departure: "DEPOT", returnTo: "HOME",
+      departureLat: depot.lat, departureLng: depot.lng, returnLat: home.lat, returnLng: home.lng });
+    await page.route("**/api/dispatch/geometry?**", route => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({
+      type: "FeatureCollection", routingIdentity: "shell-test", serviceDate: new URL(route.request().url()).searchParams.get("date"), phase: "current",
+      features: [], stops: [], endpoints: [endpoint(fixture.first), endpoint(fixture.second)], skippedTechnicianDays: [], totals: { seconds: 0, meters: 0, costCents: 0 } }) }));
+    await page.goto(`/work-orders/schedule?metroId=${fixture.metroId}&date=2026-10-08&view=map`);
+    const map = page.locator("[data-work-orders-map]");
+    await expect(map.getByRole("img", { name: "Depot" })).toHaveCount(1);
+    const camera = map.locator("[data-map-zoom]");
+    const fitted = Number(await camera.getAttribute("data-map-zoom"));
+    // Folding the routes panel resizes the map without the user moving it, so nothing is kept yet.
+    const kept = () => page.evaluate(key => window.sessionStorage.getItem(key), `waterflex.map.camera.schedule.${fixture.metroId}`);
+    await page.getByRole("button", { name: "Collapse routes" }).click();
+    await page.getByRole("button", { name: "Expand routes" }).click();
+    await expect(page.getByRole("button", { name: "Collapse routes" })).toBeVisible();
+    expect(await kept()).toBeNull();
+    await map.getByRole("button", { name: "Zoom in" }).click();
+    const zoomed = (fitted + 1).toFixed(3);
+    await expect(camera).toHaveAttribute("data-map-zoom", zoomed);
+    await expect.poll(kept).not.toBeNull();
+
+    await page.goto("/work-orders");
+    await page.goto(`/work-orders/schedule?metroId=${fixture.metroId}&date=2026-10-08&view=map`);
+    await expect(map.getByRole("img", { name: "Depot" })).toHaveCount(1);
+    await expect(camera).toHaveAttribute("data-map-zoom", zoomed);
+
+    // Another day keeps the camera too, rather than fitting the map to that day.
+    await page.goto(`/work-orders/schedule?metroId=${fixture.metroId}&date=2026-10-09&view=map`);
+    await expect(map.getByRole("img", { name: "Depot" })).toHaveCount(1);
+    await expect(camera).toHaveAttribute("data-map-zoom", zoomed);
+  });
+
   test("the dealership menu names the active client and no longer leads to a classic portal", async ({ page }) => {
     await page.goto("/work-orders/schedule");
     await page.locator("[data-dealership-menu]").click();

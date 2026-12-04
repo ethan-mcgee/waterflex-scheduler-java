@@ -8,6 +8,8 @@ import { errorMessage } from "@/lib/contracts";
 import { useMapInstance } from "@/app/dispatch/map/useMapInstance";
 import { syncRouteLayers } from "@/app/dispatch/map/routeLayers";
 import { depotMarkerElement, homeMarkerElement, stopMarkerElement } from "@/app/dispatch/map/markers";
+import { readMapCamera, writeMapCamera } from "@/app/dispatch/map/cameraMemory";
+import { mapCameraKey, storedMapCamera, type MapCamera, type MapPage } from "@/lib/mapCameraCore";
 import styles from "@/app/dispatch/dispatch.module.css";
 
 export type MapView = "current" | "proposal" | "compare";
@@ -15,6 +17,8 @@ export type MapView = "current" | "proposal" | "compare";
 export type GeometryResult = { geometry: GeometryResponse } | { error: string; status: number | null };
 
 const DEFAULT_CENTER: [number, number] = [-95.9345, 41.2565];
+/** Marks the camera moves that fit the map to a day, so they are not kept as where the user left the map. */
+const FITTED = "waterflexFitted";
 
 async function fetchGeometry(url: string, date: string, phase: "current" | "proposal", signal: AbortSignal): Promise<GeometryResult> {
   const response = await fetch(url, { cache: "no-store", signal });
@@ -46,18 +50,24 @@ type Props = {
   onSelectStop?: (appointmentId: string, plan: "current" | "proposal") => void;
   onCurrentGeometry?: (result: GeometryResult) => void;
   onProposalGeometry?: (result: GeometryResult) => void;
+  /** The page whose map remembers where the user zoomed and panned it, per metro, for this tab; omitted, nothing is kept. */
+  cameraMemory?: MapPage;
 };
 
 /** The client's routes for a metro day on the scheduler's road geometry: the current plan, an optimized one, or both. */
 export default function DispatchMap({ technicians, appointments, timezone, metroId, date, revision = 0, proposalId = null, view = "current", focusTechnicianId = null,
-  changedAppointmentIds, changedTechnicianIds, dimmed = false, notice = null, overlay, onSelectStop, onCurrentGeometry, onProposalGeometry }: Props) {
+  changedAppointmentIds, changedTechnicianIds, dimmed = false, notice = null, overlay, onSelectStop, onCurrentGeometry, onProposalGeometry, cameraMemory }: Props) {
   const element = useRef<HTMLDivElement>(null);
+  const frame = useRef<HTMLDivElement>(null);
+  const cameraKey = cameraMemory === undefined ? null : mapCameraKey(cameraMemory, metroId);
+  // The camera the user left this metro's map at opens the map there; the map is client-only, so storage is readable.
+  const [leftCamera] = useState(() => cameraKey === null ? null : readMapCamera(cameraKey));
   const center = useMemo<[number, number]>(() => {
     const points = [...technicians.map(tech => [tech.homeLng, tech.homeLat] satisfies [number, number]),
       ...appointments.flatMap(item => item.lat !== null && item.lng !== null ? [[item.lng, item.lat] satisfies [number, number]] : [])];
     return points.length ? [points.reduce((sum, point) => sum + point[0], 0) / points.length, points.reduce((sum, point) => sum + point[1], 0) / points.length] : DEFAULT_CENTER;
   }, [technicians, appointments]);
-  const { map, loaded } = useMapInstance(element, center);
+  const { map, loaded } = useMapInstance(element, center, leftCamera);
   // Each fetched plan is stored with the request it answers, so a new metro day, revision or proposal starts empty
   // without a reset inside the effect.
   const currentKey = `${metroId}|${date}|${revision}`, proposalKey = proposalId === null ? null : `${proposalId}|${date}`;
@@ -109,17 +119,39 @@ export default function DispatchMap({ technicians, appointments, timezone, metro
     .find(feature => !colorByTech.has(feature.properties.technicianId))?.properties.technicianId ?? null, [current, proposal, colorByTech]);
   const error = unknownTechnician !== null ? `Unknown route technician ${unknownTechnician}.` : fetchError;
 
-  // Fit the camera to the current plan once per metro day; later views keep where the dispatcher has panned.
+  // Keep the camera once the user moves the map themselves (a drag, the wheel, the zoom buttons). A fit to the day is
+  // marked as one and never kept; a resize fires a move that leaves the camera where it was, so a move is kept only
+  // when it changed the camera. The frame's data-map-zoom says where the camera is.
+  useEffect(() => {
+    if (map === null) return;
+    const now = (): MapCamera => { const at = map.getCenter(); return { lng: at.lng, lat: at.lat, zoom: map.getZoom() }; };
+    let from: string | null = null;
+    const started = (event: object) => { from = FITTED in event ? null : storedMapCamera(now()); };
+    const moved = () => {
+      frame.current?.setAttribute("data-map-zoom", map.getZoom().toFixed(3));
+      const camera = now(), began = from;
+      from = null;
+      if (cameraKey !== null && began !== null && storedMapCamera(camera) !== began) writeMapCamera(cameraKey, camera);
+    };
+    frame.current?.setAttribute("data-map-zoom", map.getZoom().toFixed(3));
+    map.on("movestart", started);
+    map.on("moveend", moved);
+    return () => { map.off("movestart", started); map.off("moveend", moved); };
+  }, [map, cameraKey]);
+
+  // Fit the camera to the current plan once per metro day; later views keep where the dispatcher has panned. A map the
+  // user has zoomed or panned in this metro stays where they left it, across days and returns to the page.
   const fitted = useRef<string | null>(null);
   useEffect(() => {
     if (map === null || !loaded || current === null || fitted.current === `${metroId}|${date}`) return;
     fitted.current = `${metroId}|${date}`;
+    if (cameraKey !== null && readMapCamera(cameraKey) !== null) return;
     const bounds = new maplibregl.LngLatBounds();
     current.features.forEach(feature => feature.geometry.coordinates.forEach(point => bounds.extend(point)));
     current.stops.forEach(stop => bounds.extend([stop.lng, stop.lat]));
     current.endpoints?.forEach(endpoint => { bounds.extend([endpoint.departureLng, endpoint.departureLat]); bounds.extend([endpoint.returnLng, endpoint.returnLat]); });
-    if (!bounds.isEmpty()) map.fitBounds(bounds, { padding: 56, maxZoom: 14, duration: 0 });
-  }, [map, loaded, current, metroId, date]);
+    if (!bounds.isEmpty()) map.fitBounds(bounds, { padding: 56, maxZoom: 14, duration: 0 }, { [FITTED]: true });
+  }, [map, loaded, current, metroId, date, cameraKey]);
 
   useEffect(() => {
     if (map === null || !loaded || unknownTechnician !== null) return;
@@ -170,7 +202,7 @@ export default function DispatchMap({ technicians, appointments, timezone, metro
     return () => markers.forEach(marker => marker.remove());
   }, [map, loaded, unknownTechnician, current, proposal, view, focusTechnicianId, changedAppointmentIds, changedTechnicianIds, dimmed, appointments, timezone, colorByTech, nameByTech]);
 
-  return <div className={styles.mapFrame}>
+  return <div ref={frame} className={styles.mapFrame}>
     <div ref={element} className={styles.mapCanvas} />
     {overlay}
     {notice && <div className={styles.mapNotice} role="status">{notice}</div>}
