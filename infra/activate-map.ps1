@@ -16,9 +16,17 @@ $lines = @()
 if (Test-Path $envFile) { $lines = @(Get-Content $envFile) }
 $previous = ($lines | Where-Object { $_ -match '^ACTIVE_MAP_VERSION=' } | Select-Object -First 1) -replace '^ACTIVE_MAP_VERSION=', ''
 if (-not $previous) {
-  $previous = docker compose --profile map-import run --rm --entrypoint cat map-import /maps/map-version
-  if ($LASTEXITCODE -ne 0) { throw 'Could not read the active base map version' }
-  $previous = "base Compose files (map-version $previous)"
+  # A new Docker has no base map (only prepare.sh activate writes /maps/map-version): test exits 1 for a missing file,
+  # and any other failure still stops activation.
+  docker compose --profile map-import run --rm --entrypoint test map-import -f /maps/map-version
+  if ($LASTEXITCODE -eq 1) {
+    $previous = 'none (first activation on this Docker)'
+  } else {
+    if ($LASTEXITCODE -ne 0) { throw 'Could not check for an active base map version' }
+    $previous = docker compose --profile map-import run --rm --entrypoint cat map-import /maps/map-version
+    if ($LASTEXITCODE -ne 0) { throw 'Could not read the active base map version' }
+    $previous = "base Compose files (map-version $previous)"
+  }
 }
 
 # The preview Nominatim owns the volume the active service is about to use; two PostgreSQL servers must never share it.
