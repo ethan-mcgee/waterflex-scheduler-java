@@ -3,7 +3,7 @@ import { createPrismaClient } from "../lib/portalDatabase";
 import { initialAvailability } from "../lib/technicianAvailability";
 import { DEFAULT_CLIENT_ID } from "../lib/clients";
 import { addCalendarDays, todayInTz } from "../lib/date";
-import { SCHEDULE_DAY_COOKIE } from "../lib/scheduleDayCore";
+import { SCHEDULE_DAY_COOKIE } from "../lib/scheduleMemoryCore";
 
 const prisma = createPrismaClient();
 test.afterAll(async () => { await prisma.$disconnect(); });

@@ -193,9 +193,13 @@ test.describe("the work orders section", () => {
     await expect(routes).toBeVisible();
   });
 
-  test("the schedule reopens on the day last viewed after leaving it, and a link's own day still wins", async ({ page }) => {
+  test("the schedule reopens on the view and day last viewed after leaving it, and a link's own view and day still win", async ({ page }) => {
     const sections = page.getByRole("navigation", { name: "Sections" });
-    await page.goto(`/work-orders/schedule?metroId=${fixture.metroId}&date=${DATE}&view=map`);
+    const views = page.getByRole("navigation", { name: "Schedule view" });
+    const map = page.locator("[data-work-orders-map]");
+    await page.goto(`/work-orders/schedule?metroId=${fixture.metroId}&date=${DATE}`);
+    await views.getByRole("link", { name: "Map View" }).click();
+    await expect(map).toBeVisible();
     await page.getByRole("button", { name: "Next day" }).click();
     await expect(page.getByRole("heading", { name: "Thursday, 10/08/26" })).toBeVisible();
 
@@ -204,15 +208,41 @@ test.describe("the work orders section", () => {
     await sections.getByRole("link", { name: "Work orders" }).click();
     await expect(page).toHaveURL(/\/work-orders\/schedule$/);
     await expect(page.getByRole("heading", { name: "Thursday, 10/08/26" })).toBeVisible();
+    await expect(map).toBeVisible();
+    await expect(calendar(page)).toHaveCount(0);
 
-    // A fresh load of the bare address keeps it too, in every view.
+    // A fresh load of the bare address keeps both too.
     await page.goto(`/work-orders/schedule?metroId=${fixture.metroId}`);
     await expect(page.getByRole("heading", { name: "Thursday, 10/08/26" })).toBeVisible();
-    await page.goto(`/work-orders/schedule?metroId=${fixture.metroId}&date=${DATE}`);
-    await expect(page.getByRole("heading", { name: "Wednesday, 10/07/26" })).toBeVisible();
+    await expect(map).toBeVisible();
+
+    // The Calendar toggle opens the calendar, though the map is remembered, and is remembered in its turn.
+    await views.getByRole("link", { name: "Calendar" }).click();
+    await expect(calendar(page)).toBeVisible();
+    await expect(map).toHaveCount(0);
     await page.goto("/branches");
-    await page.goto(`/work-orders/schedule?metroId=${fixture.metroId}&view=dual`);
+    await page.goto("/work-orders/schedule");
+    await expect(calendar(page)).toBeVisible();
+    await expect(map).toHaveCount(0);
+
+    // A link's own view and day win over the remembered ones.
+    await page.goto(`/work-orders/schedule?metroId=${fixture.metroId}&view=dual&date=${DATE}`);
     await expect(page.getByRole("heading", { name: "Wednesday, 10/07/26" })).toBeVisible();
+    await expect(calendar(page)).toBeVisible();
+    await expect(map).toBeVisible();
+    await page.goto("/branches");
+    await page.goto(`/work-orders/schedule?metroId=${fixture.metroId}`);
+    await expect(page.getByRole("heading", { name: "Wednesday, 10/07/26" })).toBeVisible();
+    await expect(calendar(page)).toBeVisible();
+    await expect(map).toBeVisible();
+  });
+
+  test("a link that places a job opens the calendar even when the map was the last view", async ({ page }) => {
+    await page.goto(`/work-orders/schedule?metroId=${fixture.metroId}&date=${DATE}&view=map`);
+    await expect(page.locator("[data-work-orders-map]")).toBeVisible();
+    await page.goto(`/work-orders/schedule?metroId=${fixture.metroId}&date=${DATE}&placeJob=${fixture.waitingJob}`);
+    await expect(calendar(page)).toBeVisible();
+    await expect(unassigned(page).getByRole("heading", { name: "Wo Customer, Wo repair call" })).toBeVisible();
   });
 
   test("the calendar keeps one layout on a laptop and on a wide monitor", async ({ page }) => {
