@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import type { ReactNode } from "react";
-import { Bell, Building2, Droplets, FlaskConical, Route, Search, SlidersHorizontal, UserRound, Users, Wrench } from "lucide-react";
+import { Bell, Building2, Droplets, FlaskConical, Search, SlidersHorizontal, UserRound, Users, Wrench } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import type { ClientSummary } from "@/lib/clients";
 import { locate, sectionHome, visibleSections, type SectionKey } from "@/lib/portalSections";
@@ -13,7 +13,6 @@ import styles from "./portal.module.css";
 
 const ICONS: Readonly<Record<SectionKey, LucideIcon>> = {
   "work-orders": Wrench,
-  dispatch: Route,
   technicians: Users,
   branches: Building2,
   settings: SlidersHorizontal,

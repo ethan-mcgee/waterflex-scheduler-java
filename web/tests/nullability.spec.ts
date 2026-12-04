@@ -127,7 +127,7 @@ test("dispatch retains missing-location appointments and shows malformed-history
   const appointment = await prisma.appointment.create({ data: { jobId: job.id, technicianId: tech.id, serviceDate: new Date("2026-10-05T00:00:00Z"), windowStart: start, windowEnd: end, plannedStart: start, plannedEnd: end, sequence: 0 } });
   try {
     await page.route("**/api/dispatch/**", route => route.fulfill({ status: 200, contentType: "application/json", body: "null" }));
-    await page.goto("/dispatch?date=2026-10-05");
+    await page.goto("/work-orders/optimize?date=2026-10-05");
     await expect(page.getByText("Missing Location", { exact: true })).toBeVisible();
     await expect(page.getByText("Location data missing. Routing is blocked.", { exact: true })).toBeVisible();
     await expect(page.getByRole("button", { name: "Optimize routes" })).toBeDisabled();

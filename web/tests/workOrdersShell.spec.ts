@@ -381,7 +381,7 @@ test.describe("the work orders section", () => {
 
 test("every page opens in the one portal frame, under its own section, with no classic sidebar", async ({ page }) => {
   for (const [path, section, link] of [["/", "work-orders", null], ["/work-orders/schedule", "work-orders", "Schedule"],
-    ["/work-orders/follow-up", "work-orders", "Follow-up"], ["/dispatch", "dispatch", "Optimize routes"], ["/technicians", "technicians", "Roster"],
+    ["/work-orders/follow-up", "work-orders", "Follow-up"], ["/work-orders/optimize", "work-orders", "Optimize"], ["/technicians", "technicians", "Roster"],
     ["/technicians/time-off", "technicians", "Time off"], ["/branches", "branches", "Dealerships and depots"], ["/settings/solver", "settings", "Solver settings"]] as const) {
     await page.goto(path);
     await expect(frame(page)).toHaveAttribute("data-section", section);
@@ -398,6 +398,7 @@ test("every page opens in the one portal frame, under its own section, with no c
 
 test("the pages' old addresses lead to their places in the portal, keeping the query", async ({ page }) => {
   for (const [from, to] of [["/book", /\/work-orders\/schedule\?new=1$/], ["/work-orders/new", /\/work-orders\/schedule\?new=1$/], ["/dispatch/follow-up", /\/work-orders\/follow-up$/],
+    ["/dispatch?date=2026-10-05", /\/work-orders\/optimize\?date=2026-10-05$/],
     ["/time-off?status=ready", /\/technicians\/time-off\?status=ready$/], ["/dealerships", /\/branches$/], ["/settings", /\/settings\/solver$/],
     ["/schedule?week=2026-10-07&placeJob=job-1", /\/work-orders\/schedule\?week=2026-10-07&placeJob=job-1$/]] as const) {
     await page.goto(from);

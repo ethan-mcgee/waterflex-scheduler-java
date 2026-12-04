@@ -13,6 +13,8 @@ const nextConfig = {
       { source: "/book", destination: "/work-orders/schedule?new=1", permanent: true },
       { source: "/work-orders/new", destination: "/work-orders/schedule?new=1", permanent: true },
       { source: "/dispatch/follow-up", destination: "/work-orders/follow-up", permanent: true },
+      // The Dispatch section became Optimize under work orders; its metroId and date mean the same.
+      { source: "/dispatch", destination: "/work-orders/optimize", permanent: true },
       { source: "/time-off", destination: "/technicians/time-off", permanent: true },
       { source: "/dealerships", destination: "/branches", permanent: true },
       // The classic schedule became the work orders calendar; its date, week, view, metroId and placeJob mean the same.

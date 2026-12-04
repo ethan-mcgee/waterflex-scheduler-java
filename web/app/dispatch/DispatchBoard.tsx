@@ -56,7 +56,7 @@ function anchorsShown(geometry: GeometryResponse | null): { homes: boolean; depo
 
 function DateStepper({ metroId, date }: { metroId: string; date: string }) {
   const router = useRouter();
-  const go = (next: string) => { if (next) router.push(`/dispatch?metroId=${encodeURIComponent(metroId)}&date=${next}`); };
+  const go = (next: string) => { if (next) router.push(`/work-orders/optimize?metroId=${encodeURIComponent(metroId)}&date=${next}`); };
   return <div className={styles.stepper}>
     <button type="button" aria-label="Previous day" onClick={() => go(shiftDate(date, -1))}>
       <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="m15 18-6-6 6-6" /></svg>
@@ -231,7 +231,7 @@ export default function DispatchBoard({ metroId, metroName, timezone, date, sear
   const reviewed = phase.kind === "result" && committable(phase.proposal) && phase.proposal.changes.length > 0 ? phase.proposal : null;
 
   return <div className={styles.board} data-fit-screen>
-    <PageHeader crumbs={["Dispatch", "Optimize routes"]} title="Dispatch Board" description={`${metroName} · ${longDate(date)} · ${timezone}`}
+    <PageHeader crumbs={["Work Orders", "Optimize"]} title="Optimize routes" description={`${metroName} · ${longDate(date)} · ${timezone}`}
       actions={<DateStepper metroId={metroId} date={date} />} />
     {error && <p role="alert" className={styles.banner}>{error}</p>}
     <OptimizePanel phase={phase} timezone={timezone} current={current} optimized={optimized} searchSeconds={searchSeconds} blockers={blockers} warnings={warnings}

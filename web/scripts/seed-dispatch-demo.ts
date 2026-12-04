@@ -22,7 +22,7 @@ async function main() {
 
   console.log(JSON.stringify(result, null, 2));
   console.log(`Open http://localhost:3001/schedule?week=${result.startDate} to review the schedule.`);
-  console.log(`Open http://localhost:3001/dispatch?date=${result.startDate} to run optimization manually.`);
+  console.log(`Open http://localhost:3001/work-orders/optimize?date=${result.startDate} to run optimization manually.`);
 }
 
 main()

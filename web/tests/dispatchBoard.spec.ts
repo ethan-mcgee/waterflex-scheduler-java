@@ -97,7 +97,7 @@ test("the board optimizes, compares and commits a metro day on the map", async (
   const fixture = await seed();
   try {
     const calls = await mockApis(page, fixture);
-    await page.goto(`/dispatch?metroId=${fixture.metroId}&date=${DATE}`);
+    await page.goto(`/work-orders/optimize?metroId=${fixture.metroId}&date=${DATE}`);
     await expect(page.getByRole("heading", { name: "Ready to optimize" })).toBeVisible();
     await expect(page.getByText("$1,846", { exact: true })).toBeVisible();
     await expect(page.getByText("1h 00m", { exact: true })).toBeVisible();
@@ -168,7 +168,7 @@ test("a day that changed after the proposal cannot be committed, and an unpriced
   const fixture = await seed();
   try {
     await mockApis(page, fixture, { currentCost: null, proposalGeometryStatus: 409 });
-    await page.goto(`/dispatch?metroId=${fixture.metroId}&date=${DATE}`);
+    await page.goto(`/work-orders/optimize?metroId=${fixture.metroId}&date=${DATE}`);
     const costTile = page.getByRole("group", { name: "Estimated cost" });
     await expect(costTile).toContainText("Unavailable");
     await expect(costTile).not.toContainText("$0");
@@ -201,7 +201,7 @@ test("a running optimization can be cancelled and the board returns to ready", a
       release();
       return route.fulfill(json({ outcome: "CANCELLING" }));
     });
-    await page.goto(`/dispatch?metroId=${fixture.metroId}&date=${DATE}`);
+    await page.goto(`/work-orders/optimize?metroId=${fixture.metroId}&date=${DATE}`);
     await page.getByRole("button", { name: "Optimize routes" }).click();
     await expect(page.getByRole("heading", { name: "Optimizing routes" })).toBeVisible();
     await page.getByRole("button", { name: "Cancel", exact: true }).click();
@@ -233,10 +233,11 @@ test("the board reopens on the day, the optimized plan and the map view left, un
     const leaveAndReturn = async () => {
       await sections.getByRole("link", { name: "Technicians" }).click();
       await expect(page).toHaveURL(/\/technicians$/);
-      await sections.getByRole("link", { name: "Dispatch" }).click();
-      await expect(page).toHaveURL(/\/dispatch$/);
+      await sections.getByRole("link", { name: "Work orders" }).click();
+      await page.getByRole("navigation", { name: "Pages", exact: true }).getByRole("link", { name: "Optimize", exact: true }).click();
+      await expect(page).toHaveURL(/\/work-orders\/optimize$/);
     };
-    await page.goto(`/dispatch?metroId=${fixture.metroId}&date=${DATE}`);
+    await page.goto(`/work-orders/optimize?metroId=${fixture.metroId}&date=${DATE}`);
     await page.getByRole("button", { name: "Next day" }).click();
     await expect(page.getByText(longDate("2026-10-06"))).toBeVisible();
     await leaveAndReturn();
@@ -276,7 +277,7 @@ test("the board fits the window and never scrolls the page, with and without the
     });
     for (const [width, height] of [[1280, 720], [1440, 900], [1920, 1080]] as const) {
       await page.setViewportSize({ width, height });
-      await page.goto(`/dispatch?metroId=${fixture.metroId}&date=${DATE}`);
+      await page.goto(`/work-orders/optimize?metroId=${fixture.metroId}&date=${DATE}`);
       await expect(page.locator("[data-stop-marker]")).toHaveCount(2);
       expect(await overflow(), `ready at ${width}x${height}`).toEqual({ down: 0, across: 0 });
       await page.getByRole("button", { name: "Optimize routes" }).click();
@@ -310,7 +311,7 @@ test("a day with no visits still shows each working technician's home or depot, 
     await page.route("http://localhost:8083/**", route => route.fulfill({ status: 404 }));
     await page.route("**/api/dispatch/geometry?**", route => route.fulfill(json(emptyDay(fixture, empty, second))));
     await page.route(url => url.pathname === "/api/dispatch/proposals", route => route.fulfill(json({ proposals: [] })));
-    await page.goto(`/dispatch?metroId=${fixture.metroId}&date=${empty}`);
+    await page.goto(`/work-orders/optimize?metroId=${fixture.metroId}&date=${empty}`);
     await expect(page.getByText("No visits are booked on this day.")).toBeVisible();
     await expect(page.locator("[data-stop-marker]")).toHaveCount(0);
     await expect(page.getByRole("img", { name: "Depot" })).toHaveCount(1);
@@ -335,7 +336,7 @@ test("the board's map opens zoomed as the dispatcher left it after leaving the b
     await page.route("http://localhost:8083/**", route => route.fulfill({ status: 404 }));
     await page.route("**/api/dispatch/geometry?**", route => route.fulfill(json(emptyDay(fixture, empty, { departure: "HOME", returnTo: "HOME" }))));
     await page.route(url => url.pathname === "/api/dispatch/proposals", route => route.fulfill(json({ proposals: [] })));
-    await page.goto(`/dispatch?metroId=${fixture.metroId}&date=${empty}`);
+    await page.goto(`/work-orders/optimize?metroId=${fixture.metroId}&date=${empty}`);
     await expect(page.getByRole("img", { name: "Depot" })).toHaveCount(1);
     const camera = page.locator("[data-map-zoom]");
     const fitted = Number(await camera.getAttribute("data-map-zoom"));
@@ -351,7 +352,7 @@ test("the board's map opens zoomed as the dispatcher left it after leaving the b
     expect(Number(zoomed)).toBeLessThan(fitted);
 
     await page.goto("/work-orders");
-    await page.goto(`/dispatch?metroId=${fixture.metroId}`);
+    await page.goto(`/work-orders/optimize?metroId=${fixture.metroId}`);
     await expect(page.getByRole("img", { name: "Depot" })).toHaveCount(1);
     await expect(camera).toHaveAttribute("data-map-zoom", zoomed);
   } finally { await fixture.cleanup(); }
@@ -361,7 +362,7 @@ test("the changes fold to technician avatars beside the map, and stay folded or 
   const fixture = await seed();
   try {
     await mockKeptPlan(page, fixture);
-    await page.goto(`/dispatch?metroId=${fixture.metroId}&date=${DATE}`);
+    await page.goto(`/work-orders/optimize?metroId=${fixture.metroId}&date=${DATE}`);
     await page.getByRole("button", { name: "Optimize routes" }).click();
     const panel = page.getByRole("complementary", { name: "What changes" });
     await expect(panel).toBeVisible();

@@ -585,8 +585,8 @@ function AppointmentPanel({
           </form>
         )}
         <div className={styles.panelActions}>
-          <Link className={styles.dispatchLink} href={`/dispatch?date=${appointment.date}`}>
-            View dispatch day
+          <Link className={styles.dispatchLink} href={`/work-orders/optimize?date=${appointment.date}`}>
+            Optimize this day
           </Link>
           <button className={styles.deleteButton} type="button" disabled={deleting} onClick={deleteAppointment}>
             {deleting ? "Deleting..." : "Delete appointment"}

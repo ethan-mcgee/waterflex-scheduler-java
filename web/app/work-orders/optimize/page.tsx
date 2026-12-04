@@ -11,7 +11,8 @@ import { EmptyState } from "@/app/portal/ui";
 
 export const dynamic = "force-dynamic";
 
-export default async function DispatchPage({
+/** Work orders, Optimize: the dispatch board, where a metro day's routes are optimized, reviewed and committed. */
+export default async function OptimizePage({
   searchParams: query,
 }: {
   searchParams: Promise<{ date?: string; metroId?: string }>;
@@ -25,7 +26,7 @@ export default async function DispatchPage({
   if (!metro) {
     return (
       <EmptyState icon={MapPinOff} title={searchParams.metroId ? "Selected metro is unavailable." : "No metro configured yet."}>
-        {searchParams.metroId ? "It belongs to another dealership or no longer exists." : "Add a depot under Branches to dispatch its routes."}
+        {searchParams.metroId ? "It belongs to another dealership or no longer exists." : "Add a depot under Branches to optimize its routes."}
       </EmptyState>
     );
   }
@@ -34,7 +35,7 @@ export default async function DispatchPage({
   // tomorrow, the day a dispatcher plans.
   const jar = await cookies();
   const date = searchParams.date ?? rememberedDay(jar.get(DISPATCH_DAY_COOKIE)?.value) ?? tomorrowInTz(metro.timezone);
-  if (!dateContract.safeParse(date).success) return <p role="alert">Invalid dispatch date.</p>;
+  if (!dateContract.safeParse(date).success) return <p role="alert">Invalid date.</p>;
   const dayStart = new Date(`${date}T00:00:00.000Z`);
   const dayEnd = new Date(dayStart.getTime() + 24 * 60 * 60 * 1000);
 
