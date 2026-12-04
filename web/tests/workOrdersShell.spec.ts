@@ -193,6 +193,28 @@ test.describe("the work orders section", () => {
     await expect(routes).toBeVisible();
   });
 
+  test("the schedule reopens on the day last viewed after leaving it, and a link's own day still wins", async ({ page }) => {
+    const sections = page.getByRole("navigation", { name: "Sections" });
+    await page.goto(`/work-orders/schedule?metroId=${fixture.metroId}&date=${DATE}&view=map`);
+    await page.getByRole("button", { name: "Next day" }).click();
+    await expect(page.getByRole("heading", { name: "Thursday, 10/08/26" })).toBeVisible();
+
+    await sections.getByRole("link", { name: "Technicians" }).click();
+    await expect(page).toHaveURL(/\/technicians$/);
+    await sections.getByRole("link", { name: "Work orders" }).click();
+    await expect(page).toHaveURL(/\/work-orders\/schedule$/);
+    await expect(page.getByRole("heading", { name: "Thursday, 10/08/26" })).toBeVisible();
+
+    // A fresh load of the bare address keeps it too, in every view.
+    await page.goto(`/work-orders/schedule?metroId=${fixture.metroId}`);
+    await expect(page.getByRole("heading", { name: "Thursday, 10/08/26" })).toBeVisible();
+    await page.goto(`/work-orders/schedule?metroId=${fixture.metroId}&date=${DATE}`);
+    await expect(page.getByRole("heading", { name: "Wednesday, 10/07/26" })).toBeVisible();
+    await page.goto("/branches");
+    await page.goto(`/work-orders/schedule?metroId=${fixture.metroId}&view=dual`);
+    await expect(page.getByRole("heading", { name: "Wednesday, 10/07/26" })).toBeVisible();
+  });
+
   test("the calendar keeps one layout on a laptop and on a wide monitor", async ({ page }) => {
     const box = async (locator: Locator) => {
       const found = await locator.boundingBox();

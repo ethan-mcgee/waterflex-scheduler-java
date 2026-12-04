@@ -1,9 +1,11 @@
 import Link from "next/link";
+import { cookies } from "next/headers";
 import type { ReactNode } from "react";
 import { CalendarDays, Columns2, Map as MapIcon, MapPinOff } from "lucide-react";
 import { date as dateContract } from "@/lib/contracts";
 import { activeClient } from "@/lib/activeClient";
 import { todayInTz } from "@/lib/date";
+import { rememberedDay, SCHEDULE_DAY_COOKIE } from "@/lib/scheduleDayCore";
 import { clientMetros, loadWorkOrdersDay } from "@/lib/workOrdersDay";
 import { EmptyState, PageHeader, SegmentedToggle, type ToggleItem } from "@/app/portal/ui";
 import { loadCalendar } from "./loadCalendar";
@@ -46,8 +48,11 @@ export default async function WorkOrdersSchedulePage({ searchParams: query }: {
   }
 
   const view = viewOf(searchParams.view);
-  // The calendar opens on today, the day a CSR on the phone checks first; placing on it warns that the route is out.
-  const date = validDate(searchParams.date) ? searchParams.date : validDate(searchParams.week) ? searchParams.week : todayInTz(metro.timezone);
+  // A link's own day wins; else the day last viewed this session, so leaving the schedule and coming back keeps it; else
+  // today, the day a CSR on the phone checks first. Placing on today warns that the route is out.
+  const remembered = rememberedDay((await cookies()).get(SCHEDULE_DAY_COOKIE)?.value);
+  const date = validDate(searchParams.date) ? searchParams.date : validDate(searchParams.week) ? searchParams.week
+    : remembered ?? todayInTz(metro.timezone);
 
   const [calendar, day] = await Promise.all([
     view === "map" ? null : loadCalendar(clientId, metro, date),

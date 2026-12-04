@@ -1,7 +1,8 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { ListFilter } from "lucide-react";
+import { scheduleDayCookie } from "@/lib/scheduleDayCore";
 import { cardMatches, hasFilters, NO_FILTERS, waitingMatches, type CardFilters, type WorkOrdersDay } from "@/lib/workOrdersDayCore";
 import { Chip, EmptyState, FilterBar, Panel, STATUS_LABEL, type WorkOrderStatus } from "@/app/portal/ui";
 import { SelectField, TextField } from "@/app/portal/ui/fields";
@@ -42,6 +43,8 @@ export default function ScheduleWorkspace({ view, calendar, day, metroId, timezo
   /** The day on screen. */
   date: string;
 }) {
+  // The day on screen is remembered for this session, so the schedule reopens on it after the user leaves for another page.
+  useEffect(() => { document.cookie = scheduleDayCookie(date); }, [date]);
   const [filters, setFilters] = useState<CardFilters>(NO_FILTERS);
   const [hidden, setHidden] = useState<ReadonlySet<string>>(new Set());
   const set = (change: Partial<CardFilters>) => setFilters(current => ({ ...current, ...change }));
