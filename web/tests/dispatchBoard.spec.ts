@@ -3,6 +3,7 @@ import { createPrismaClient } from "../lib/portalDatabase";
 import { initialAvailability } from "../lib/technicianAvailability";
 import { DEFAULT_CLIENT_ID } from "../lib/clients";
 import { cancelRequestBody, previewRequest } from "../lib/contracts";
+import { longDate } from "../app/dispatch/format";
 
 const prisma = createPrismaClient();
 test.afterAll(async () => { await prisma.$disconnect(); });
@@ -195,5 +196,84 @@ test("a running optimization can be cancelled and the board returns to ready", a
     await expect(page.getByText("Optimization cancelled. Nothing was changed.")).toBeVisible();
     expect(optimizeRequestId).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/);
     expect(cancelledId).toBe(optimizeRequestId);
+  } finally { await fixture.cleanup(); }
+});
+
+/** The board's mocks, with the proposal list holding the plan once one has been made, as the portal keeps it. */
+async function mockKeptPlan(page: Page, fixture: Fixture) {
+  const kept = { made: false };
+  await page.route("http://localhost:8083/**", route => route.fulfill({ status: 404 }));
+  await page.route("**/api/dispatch/geometry?**", route => route.fulfill(json(geometry(fixture, "current", 184600))));
+  await page.route(url => url.pathname === "/api/dispatch/proposals", route => {
+    if (route.request().method() !== "GET") { kept.made = true; return route.fulfill(json(proposal(fixture))); }
+    const day = new URL(route.request().url()).searchParams.get("date");
+    return route.fulfill(json({ proposals: kept.made && day === DATE ? [proposal(fixture)] : [] }));
+  });
+  await page.route("**/api/dispatch/proposals/board-proposal/geometry", route => route.fulfill(json(geometry(fixture, "proposal", 150000))));
+}
+
+test("the board reopens on the day, the optimized plan and the map view left, until the plan is discarded", async ({ page }) => {
+  const fixture = await seed();
+  try {
+    await mockKeptPlan(page, fixture);
+    const sections = page.getByRole("navigation", { name: "Sections" });
+    const leaveAndReturn = async () => {
+      await sections.getByRole("link", { name: "Technicians" }).click();
+      await expect(page).toHaveURL(/\/technicians$/);
+      await sections.getByRole("link", { name: "Dispatch" }).click();
+      await expect(page).toHaveURL(/\/dispatch$/);
+    };
+    await page.goto(`/dispatch?metroId=${fixture.metroId}&date=${DATE}`);
+    await page.getByRole("button", { name: "Next day" }).click();
+    await expect(page.getByText(longDate("2026-10-06"))).toBeVisible();
+    await leaveAndReturn();
+    await expect(page.getByText(longDate("2026-10-06"))).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Ready to optimize" })).toBeVisible();
+
+    await page.getByRole("button", { name: "Previous day" }).click();
+    await expect(page.getByText(longDate(DATE))).toBeVisible();
+    await page.getByRole("button", { name: "Optimize routes" }).click();
+    await expect(page.getByRole("heading", { name: "Optimized plan ready to review" })).toBeVisible();
+    await page.getByRole("button", { name: "Optimized", exact: true }).click();
+    await expect(page.getByRole("heading", { name: "Optimized plan", exact: true })).toBeVisible();
+
+    await leaveAndReturn();
+    await expect(page.getByText(longDate(DATE))).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Optimized plan ready to review" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Optimized", exact: true })).toHaveAttribute("aria-pressed", "true");
+    await expect(page.getByRole("heading", { name: "Optimized plan", exact: true })).toBeVisible();
+
+    // Discarded, it stays gone, though the portal still keeps it as open.
+    await page.getByRole("button", { name: "Discard" }).click();
+    await expect(page.getByRole("heading", { name: "Ready to optimize" })).toBeVisible();
+    await leaveAndReturn();
+    await expect(page.getByText(longDate(DATE))).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Ready to optimize" })).toBeVisible();
+  } finally { await fixture.cleanup(); }
+});
+
+test("the board fits the window and never scrolls the page, with and without the list of changes", async ({ page }) => {
+  const fixture = await seed();
+  try {
+    await mockApis(page, fixture);
+    const overflow = () => page.evaluate(() => {
+      const root = document.scrollingElement;
+      if (root === null) throw new Error("Expected a scrolling element");
+      return { down: root.scrollHeight - window.innerHeight, across: root.scrollWidth - window.innerWidth };
+    });
+    for (const [width, height] of [[1280, 720], [1440, 900], [1920, 1080]] as const) {
+      await page.setViewportSize({ width, height });
+      await page.goto(`/dispatch?metroId=${fixture.metroId}&date=${DATE}`);
+      await expect(page.locator("[data-stop-marker]")).toHaveCount(2);
+      expect(await overflow(), `ready at ${width}x${height}`).toEqual({ down: 0, across: 0 });
+      await page.getByRole("button", { name: "Optimize routes" }).click();
+      await expect(page.getByRole("heading", { name: "What changes" })).toBeVisible();
+      await page.screenshot({ path: test.info().outputPath(`dispatch-${width}x${height}.png`) });
+      expect(await overflow(), `with changes at ${width}x${height}`).toEqual({ down: 0, across: 0 });
+      const map = await page.locator('section[aria-labelledby="map-heading"]').boundingBox();
+      expect(map !== null && map.height >= 280).toBe(true);
+      // Where the window has room, the map and the changes both fit without the workspace scrolling either.
+      if (height >= 900) expect(await page.locator("[data-dispatch-workspace]").evaluate(element => element.scrollHeight - element.clientHeight)).toBeLessThanOrEqual(0);
+    }
   } finally { await fixture.cleanup(); }
 });

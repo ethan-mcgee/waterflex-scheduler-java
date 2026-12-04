@@ -22,7 +22,7 @@ export default function ChangesTable({ proposal, appointments, technicians, time
   const byId = new Map(appointments.map(item => [item.id, item]));
   const techById = new Map(technicians.map(item => [item.id, item]));
   const days = proposal.routes.length + proposal.skippedTechnicianDays.length;
-  return <section aria-labelledby="changes-heading" className={styles.card}>
+  return <section aria-labelledby="changes-heading" className={`${styles.card} ${styles.changesCard}`}>
     <div className={styles.cardHeader}>
       <div>
         <h2 id="changes-heading">What changes</h2>

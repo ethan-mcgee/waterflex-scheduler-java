@@ -2,12 +2,39 @@
 
 .board {
   display: flex;
+  min-height: 0;
+  flex: 1 1 auto;
   flex-direction: column;
   gap: 16px;
   font-size: 13px;
   line-height: 19px;
   color: var(--ink);
 }
+
+/*
+ * The board fits the window (it is marked data-fit-screen, as the schedule is) and never scrolls the page: the header
+ * and the optimize card keep their height, and the workspace under them takes the rest. In it the map takes most of
+ * the height and the list of changes the remainder, scrolling inside itself; on a window too short for both at a
+ * usable size, the workspace scrolls instead, never the page.
+ */
+.board > * { flex: 0 0 auto; }
+.board > .workspace {
+  display: flex;
+  min-height: 0;
+  flex: 1 1 0;
+  flex-direction: column;
+  gap: 16px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.workspace > .mapCard { flex: 2 1 0; min-height: 280px; }
+.workspace > .changesCard { flex: 1 1 0; min-height: 220px; }
+.mapCard .mapLayout { flex: 1 1 0; min-height: 0; flex-wrap: nowrap; }
+.mapCard .mapPane { height: auto; }
+.mapCard .mapFrame { min-height: 0; }
+.mapCard .stopDetail { max-height: none; }
+.changesCard .tableScroll { flex: 1 1 0; min-height: 0; overflow: auto; }
+.changesCard thead th { position: sticky; top: 0; z-index: 1; background: var(--surface); }
 
 .stack { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .inkSoft { color: var(--ink-soft); }

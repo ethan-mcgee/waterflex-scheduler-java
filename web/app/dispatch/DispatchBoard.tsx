@@ -3,7 +3,7 @@
 import { apiProposal, apiProposals, cancelOutcome, errorMessage, readResponse } from "@/lib/contracts";
 import dynamic from "next/dynamic";
 import { useRouter } from "next/navigation";
-import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import styles from "@/app/dispatch/dispatch.module.css";
 import { PageHeader } from "@/app/portal/ui";
 import type { BoardAppointment, BoardTechnician } from "@/app/dispatch/types";
@@ -18,11 +18,14 @@ import ChangesTable from "@/app/dispatch/ChangesTable";
 import StopDetail, { type StopPlacement } from "@/app/dispatch/StopDetail";
 import { longDate, shiftDate, shortDate } from "@/app/dispatch/format";
 import { changedAppointmentIds, changedRouteTechnicianIds } from "@/lib/planDiff";
+import { DISPATCH_DAY_COOKIE, DISPATCH_PLAN_COOKIE, DISPATCH_VIEW_COOKIE, forgottenCookie, planToOpen, sessionCookie, type DispatchPlanView } from "@/lib/dispatchMemoryCore";
 
 const DispatchMap = dynamic(() => import("@/app/dispatch/DispatchMap"), { ssr: false, loading: () => <div className={styles.mapLoading}>Loading map...</div> });
 
 type BoardProps = { metroId: string; metroName: string; timezone: string; date: string; searchSeconds: number | null;
-  technicians: BoardTechnician[]; appointments: BoardAppointment[] };
+  technicians: BoardTechnician[]; appointments: BoardAppointment[];
+  /** The optimized plan left on the board earlier this session, and the map view it was shown in, to open again. */
+  rememberedPlan: string | null; rememberedView: DispatchPlanView | null };
 
 const LOADING: Metric = { state: "loading" };
 const committable = (proposal: ApiProposal) => proposal.decision === "IMPROVED" && proposal.state === "OPEN";
@@ -68,9 +71,13 @@ function DateStepper({ metroId, date }: { metroId: string; date: string }) {
 }
 
 /** The map-first dispatch board: the day's routes, and optimizing them through the public scheduling API. */
-export default function DispatchBoard({ metroId, metroName, timezone, date, searchSeconds, technicians, appointments }: BoardProps) {
+export default function DispatchBoard({ metroId, metroName, timezone, date, searchSeconds, technicians, appointments, rememberedPlan, rememberedView }: BoardProps) {
   const router = useRouter();
   const [phase, setPhase] = useState<Phase>({ kind: "ready" });
+  // What to open on arrival, as the board mounted: a later refresh does not open a plan again.
+  const [arrival] = useState({ plan: rememberedPlan, view: rememberedView });
+  const phaseKind = useRef<Phase["kind"]>(phase.kind);
+  useEffect(() => { phaseKind.current = phase.kind; }, [phase.kind]);
   const [error, setError] = useState<string | null>(null);
   const [currentGeometry, setCurrentGeometry] = useState<GeometryResult | null>(null);
   const [proposalGeometry, setProposalGeometry] = useState<GeometryResult | null>(null);
@@ -91,20 +98,32 @@ export default function DispatchBoard({ metroId, metroName, timezone, date, sear
     setPhase(committable(proposal) ? { kind: "running", step: "mapping", startedAt: Date.now(), proposal } : { kind: "result", proposal });
   }, []);
 
+  // The day on screen is remembered for this session, so the board reopens on it after the dispatcher leaves.
+  useEffect(() => { document.cookie = sessionCookie(DISPATCH_DAY_COOKIE, date); }, [date]);
+
   useEffect(() => {
     const request = new AbortController();
     void fetch(`/api/dispatch/proposals?${new URLSearchParams({ metroId, date })}`, { cache: "no-store", signal: request.signal })
       .then(response => readResponse(response, apiProposals))
       .then(({ proposals }) => {
-        // An overnight improvement waits here for a dispatcher; open the newest one that can still be applied.
-        const waiting = proposals.find(item => item.overnightRunId !== null && item.state === "OPEN");
-        if (waiting === undefined || request.signal.aborted) return;
-        setPhase(current => current.kind === "ready" ? { kind: "result", proposal: waiting } : current);
-        setView("compare");
+        // The plan the dispatcher left here, in the view they left it in; else an overnight improvement waiting for a
+        // dispatcher, compared with the current plan. Nothing opens over a run the dispatcher has already started.
+        const open = planToOpen(proposals, arrival.plan);
+        if (open === null || request.signal.aborted || phaseKind.current !== "ready") return;
+        setPhase({ kind: "result", proposal: open.proposal });
+        setView(open.left ? arrival.view ?? "compare" : "compare");
       })
       .catch((cause: unknown) => { if (!request.signal.aborted) setError(errorMessage(cause)); });
     return () => request.abort();
-  }, [metroId, date]);
+  }, [metroId, date, arrival]);
+
+  // An optimized plan on the board is remembered for this session, so it opens again on return; Discard, Commit and a
+  // new run forget it.
+  const leftPlan = phase.kind === "result" && committable(phase.proposal) ? phase.proposal.proposalId : null;
+  useEffect(() => { if (leftPlan !== null) document.cookie = sessionCookie(DISPATCH_PLAN_COOKIE, leftPlan); }, [leftPlan]);
+  const forgetPlan = () => { document.cookie = forgottenCookie(DISPATCH_PLAN_COOKIE); };
+  /** Shows a plan on the map as the dispatcher chose, and remembers the choice for this session. */
+  const chooseView = (next: MapView) => { setView(next); document.cookie = sessionCookie(DISPATCH_VIEW_COOKIE, next); };
 
   const proposal = phase.kind === "result" ? phase.proposal : phase.kind === "running" ? phase.proposal : null;
   const mappedProposalId = proposal !== null && committable(proposal) ? proposal.proposalId : null;
@@ -123,6 +142,7 @@ export default function DispatchBoard({ metroId, metroName, timezone, date, sear
   async function optimize() {
     const startedAt = Date.now();
     setError(null); setCommitError(null); setProposalGeometry(null); setView("current"); setFocus(null); setSelected(null);
+    forgetPlan();
     setPhase({ kind: "running", step: "optimizing", startedAt, proposal: null });
     const requestId = crypto.randomUUID();
     setRunning(requestId); setCancelling(false);
@@ -162,6 +182,7 @@ export default function DispatchBoard({ metroId, metroName, timezone, date, sear
       const response = await fetch("/api/dispatch/proposals/commit", { method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ proposalId: proposal.proposalId }) });
       const applied = await readResponse(response, apiProposal);
+      forgetPlan();
       setPhase({ kind: "result", proposal: applied });
       setView("current"); setFocus(null); setSelected(null); setProposalGeometry(null); setCurrentGeometry(null);
       setRevision(value => value + 1);
@@ -171,6 +192,7 @@ export default function DispatchBoard({ metroId, metroName, timezone, date, sear
   }
 
   function discard() {
+    forgetPlan();
     setPhase({ kind: "ready" }); setProposalGeometry(null); setView("current"); setFocus(null); setSelected(null); setCommitError(null);
   }
 
@@ -207,14 +229,15 @@ export default function DispatchBoard({ metroId, metroName, timezone, date, sear
     : shownGeometry === null ? null
     : `${shownGeometry.stops.length} visit${shownGeometry.stops.length === 1 ? "" : "s"} on ${new Set(shownGeometry.stops.map(stop => stop.technicianId)).size} route${new Set(shownGeometry.stops.map(stop => stop.technicianId)).size === 1 ? "" : "s"}`;
 
-  return <div className={styles.board}>
+  return <div className={styles.board} data-fit-screen>
     <PageHeader crumbs={["Dispatch", "Optimize routes"]} title="Dispatch Board" description={`${metroName} · ${longDate(date)} · ${timezone}`}
       actions={<DateStepper metroId={metroId} date={date} />} />
     {error && <p role="alert" className={styles.banner}>{error}</p>}
     <OptimizePanel phase={phase} timezone={timezone} current={current} optimized={optimized} searchSeconds={searchSeconds} blockers={blockers} warnings={warnings}
       commitBlockedReason={commitBlockedReason} committing={committing} onOptimize={() => void optimize()} onDiscard={discard} onCommit={() => void commit()}
       onCancel={running === null ? null : () => void cancel()} cancelling={cancelling} />
-    <section aria-labelledby="map-heading" className={styles.card}>
+    <div className={styles.workspace} data-dispatch-workspace>
+    <section aria-labelledby="map-heading" className={`${styles.card} ${styles.mapCard}`}>
       <div className={styles.cardHeader}>
         <div className={styles.titleRow}><h2 id="map-heading">{title}</h2>{caption && <span className={styles.caption}>{caption}</span>}</div>
         <MapLegend currentRoute={shownView === "compare"} homes={legend.homes} depot={legend.depot} changed={shownView !== "current" && changedStops.size > 0} />
@@ -225,7 +248,7 @@ export default function DispatchBoard({ metroId, metroName, timezone, date, sear
           <DispatchMap technicians={technicians} appointments={appointments} timezone={timezone} metroId={metroId} date={date} revision={revision}
             proposalId={mappedProposalId} view={shownView} focusTechnicianId={focus} changedAppointmentIds={changedStops} changedTechnicianIds={changedRoutes}
             dimmed={phase.kind === "running"} notice={phase.kind === "running" ? "Showing the current plan while the optimizer searches" : null}
-            overlay={switchable ? <MapViewSwitch view={view} onChange={next => { setView(next); setSelected(null); }} /> : null}
+            overlay={switchable ? <MapViewSwitch view={view} onChange={next => { chooseView(next); setSelected(null); }} /> : null}
             onSelectStop={onSelectStop} onCurrentGeometry={onCurrentGeometry} onProposalGeometry={onProposalGeometry} />
         </div>
         {placement !== null && selectedAppointment !== undefined &&
@@ -234,7 +257,8 @@ export default function DispatchBoard({ metroId, metroName, timezone, date, sear
     </section>
     {phase.kind === "result" && committable(phase.proposal) && phase.proposal.changes.length > 0 &&
       <ChangesTable proposal={phase.proposal} appointments={appointments} technicians={technicians} timezone={timezone} focusTechnicianId={focus}
-        onFocus={technicianId => { setFocus(technicianId); if (technicianId !== null && view === "current") setView("compare"); }} />}
+        onFocus={technicianId => { setFocus(technicianId); if (technicianId !== null && view === "current") chooseView("compare"); }} />}
+    </div>
   </div>;
 }
 

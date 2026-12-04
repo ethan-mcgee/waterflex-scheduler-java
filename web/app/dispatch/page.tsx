@@ -1,4 +1,6 @@
+import { cookies } from "next/headers";
 import { date as dateContract } from "@/lib/contracts";
+import { DISPATCH_DAY_COOKIE, DISPATCH_PLAN_COOKIE, DISPATCH_VIEW_COOKIE, rememberedDay, rememberedPlan, rememberedPlanView } from "@/lib/dispatchMemoryCore";
 import { prisma } from "@/lib/prisma";
 import { activeClient } from "@/lib/activeClient";
 import { tomorrowInTz } from "@/lib/date";
@@ -28,7 +30,10 @@ export default async function DispatchPage({
     );
   }
 
-  const date = searchParams.date ?? tomorrowInTz(metro.timezone);
+  // A link's own day wins; else the day last viewed this session, so leaving the board and coming back keeps it; else
+  // tomorrow, the day a dispatcher plans.
+  const jar = await cookies();
+  const date = searchParams.date ?? rememberedDay(jar.get(DISPATCH_DAY_COOKIE)?.value) ?? tomorrowInTz(metro.timezone);
   if (!dateContract.safeParse(date).success) return <p role="alert">Invalid dispatch date.</p>;
   const dayStart = new Date(`${date}T00:00:00.000Z`);
   const dayEnd = new Date(dayStart.getTime() + 24 * 60 * 60 * 1000);
@@ -100,6 +105,8 @@ export default async function DispatchPage({
     searchSeconds={searchSeconds}
     timezone={metro.timezone}
     date={date}
+    rememberedPlan={rememberedPlan(jar.get(DISPATCH_PLAN_COOKIE)?.value)}
+    rememberedView={rememberedPlanView(jar.get(DISPATCH_VIEW_COOKIE)?.value)}
     technicians={boardTechnicians}
     appointments={boardAppointments}
   />;
