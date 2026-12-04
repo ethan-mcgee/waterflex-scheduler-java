@@ -109,7 +109,8 @@ test("the board optimizes, compares and commits a metro day on the map", async (
     await expect(markers.first()).toHaveCSS("border-top-color", "rgb(220, 38, 38)");
     await expect(page.getByRole("img", { name: "Depot" })).toHaveCount(1);
     await expect(page.getByRole("img", { name: "Board First Tech's home" })).toHaveCount(1);
-    await expect(page.getByRole("img", { name: "Board Second Tech's home" })).toHaveCount(0);
+    // The second technician has no visit but works the day, so their route's anchor shows too.
+    await expect(page.getByRole("img", { name: "Board Second Tech's home" })).toHaveCount(1);
 
     await page.getByRole("button", { name: "Optimize routes" }).click();
     await expect(page.getByRole("heading", { name: "Optimized plan ready to review" })).toBeVisible();
@@ -275,5 +276,42 @@ test("the board fits the window and never scrolls the page, with and without the
       // Where the window has room, the map and the changes both fit without the workspace scrolling either.
       if (height >= 900) expect(await page.locator("[data-dispatch-workspace]").evaluate(element => element.scrollHeight - element.clientHeight)).toBeLessThanOrEqual(0);
     }
+  } finally { await fixture.cleanup(); }
+});
+
+/** A drawn day with no visits: each working technician's start and end as their depot policy sets them, and no stops. */
+function emptyDay(fixture: Fixture, date: string, second: { departure: "HOME" | "DEPOT"; returnTo: "HOME" | "DEPOT" }) {
+  const depot = { lat: 41.25, lng: -95.93 }, firstHome = { lat: 41.3, lng: -95.95 }, secondHome = { lat: 41.2, lng: -95.95 };
+  const place = (anchor: "HOME" | "DEPOT", home: { lat: number; lng: number }) => anchor === "HOME" ? home : depot;
+  const endpoint = (technicianId: string, departure: "HOME" | "DEPOT", returnTo: "HOME" | "DEPOT", home: { lat: number; lng: number }) => ({ technicianId, departure, returnTo,
+    departureLat: place(departure, home).lat, departureLng: place(departure, home).lng, returnLat: place(returnTo, home).lat, returnLng: place(returnTo, home).lng });
+  return { type: "FeatureCollection", routingIdentity: "board-test", serviceDate: date, phase: "current", features: [], stops: [],
+    endpoints: [endpoint(fixture.first.id, "DEPOT", "HOME", firstHome), endpoint(fixture.second.id, second.departure, second.returnTo, secondHome)],
+    skippedTechnicianDays: [], totals: { seconds: 0, meters: 0, costCents: 0 } };
+}
+
+test("a day with no visits still shows each working technician's home or depot, as the depot policy sets them", async ({ page }) => {
+  const fixture = await seed();
+  try {
+    const empty = "2026-10-06";
+    let second: { departure: "HOME" | "DEPOT"; returnTo: "HOME" | "DEPOT" } = { departure: "HOME", returnTo: "HOME" };
+    await page.route("http://localhost:8083/**", route => route.fulfill({ status: 404 }));
+    await page.route("**/api/dispatch/geometry?**", route => route.fulfill(json(emptyDay(fixture, empty, second))));
+    await page.route(url => url.pathname === "/api/dispatch/proposals", route => route.fulfill(json({ proposals: [] })));
+    await page.goto(`/dispatch?metroId=${fixture.metroId}&date=${empty}`);
+    await expect(page.getByText("No visits are booked on this day.")).toBeVisible();
+    await expect(page.locator("[data-stop-marker]")).toHaveCount(0);
+    await expect(page.getByRole("img", { name: "Depot" })).toHaveCount(1);
+    await expect(page.getByRole("img", { name: "Board First Tech's home" })).toHaveCount(1);
+    await expect(page.getByRole("img", { name: "Board Second Tech's home" })).toHaveCount(1);
+    await expect(page.getByRole("list", { name: "Map legend" })).toContainText("Technician home");
+    await expect(page.getByRole("list", { name: "Map legend" })).toContainText("Depot");
+
+    // With routes that leave from and return to the depot, the second technician's home is not a route anchor.
+    second = { departure: "DEPOT", returnTo: "DEPOT" };
+    await page.reload();
+    await expect(page.getByRole("img", { name: "Depot" })).toHaveCount(1);
+    await expect(page.getByRole("img", { name: "Board First Tech's home" })).toHaveCount(1);
+    await expect(page.getByRole("img", { name: "Board Second Tech's home" })).toHaveCount(0);
   } finally { await fixture.cleanup(); }
 });

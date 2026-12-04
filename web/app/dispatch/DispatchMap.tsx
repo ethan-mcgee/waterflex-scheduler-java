@@ -148,11 +148,10 @@ export default function DispatchMap({ technicians, appointments, timezone, metro
       if (!select) marker.setPopup(new maplibregl.Popup().setText(label));
       markers.push(marker.addTo(map));
     }
-    // Route anchors follow the depot endpoint policy: a home or depot appears only when a drawn route leaves from or returns to it.
-    const routed = new Set(stops.map(stop => stop.technicianId));
+    // Route anchors follow the depot endpoint policy: every technician working the day shows where their route leaves
+    // from and returns to, their home or the depot, even on a day with no visits.
     const depots = new Set<string>(), homes = new Set<string>();
     for (const endpoint of shown?.endpoints ?? []) {
-      if (!routed.has(endpoint.technicianId)) continue;
       const name = nameByTech.get(endpoint.technicianId) ?? "Technician";
       const anchors: Array<[string, number, number]> = [[endpoint.departure, endpoint.departureLng, endpoint.departureLat], [endpoint.returnTo, endpoint.returnLng, endpoint.returnLat]];
       for (const [anchor, lng, lat] of anchors) {

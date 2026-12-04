@@ -50,8 +50,7 @@ function metricsOf(result: GeometryResult | null, knownCost?: number): PlanMetri
 /** Which anchors the shown plan's routes use, so the legend lists only what the map draws. */
 function anchorsShown(geometry: GeometryResponse | null): { homes: boolean; depot: boolean } {
   if (geometry === null) return { homes: false, depot: false };
-  const routed = new Set(geometry.stops.map(stop => stop.technicianId));
-  const anchors = (geometry.endpoints ?? []).filter(endpoint => routed.has(endpoint.technicianId)).flatMap(endpoint => [endpoint.departure, endpoint.returnTo]);
+  const anchors = (geometry.endpoints ?? []).flatMap(endpoint => [endpoint.departure, endpoint.returnTo]);
   return { homes: anchors.includes("HOME"), depot: anchors.includes("DEPOT") };
 }
 

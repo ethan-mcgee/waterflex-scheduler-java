@@ -305,6 +305,23 @@ test.describe("the work orders section", () => {
     await expect(unassigned(page).getByRole("heading", { name: "Wo Customer, Wo repair call" })).toBeVisible();
   });
 
+  test("the map shows each working technician's home or depot on a day with no work orders", async ({ page }) => {
+    const empty = "2026-10-08";
+    const depot = { lat: 41.25, lng: -95.93 }, home = { lat: 41.3, lng: -95.95 };
+    // The depot sends routes out from the depot and home at night, so both anchors show for each technician.
+    const endpoint = (technicianId: string) => ({ technicianId, departure: "DEPOT", returnTo: "HOME",
+      departureLat: depot.lat, departureLng: depot.lng, returnLat: home.lat, returnLng: home.lng });
+    await page.route("**/api/dispatch/geometry?**", route => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({
+      type: "FeatureCollection", routingIdentity: "shell-test", serviceDate: empty, phase: "current", features: [], stops: [],
+      endpoints: [endpoint(fixture.first), endpoint(fixture.second)], skippedTechnicianDays: [], totals: { seconds: 0, meters: 0, costCents: 0 } }) }));
+    await page.goto(`/work-orders/schedule?metroId=${fixture.metroId}&date=${empty}&view=map`);
+    const map = page.locator("[data-work-orders-map]");
+    await expect(map.locator("[data-stop-marker]")).toHaveCount(0);
+    await expect(map.getByRole("img", { name: "Depot" })).toHaveCount(1);
+    await expect(map.getByRole("img", { name: "Wo First Tech's home" })).toHaveCount(1);
+    await expect(map.getByRole("img", { name: "Wo Second Tech's home" })).toHaveCount(1);
+  });
+
   test("the dealership menu names the active client and no longer leads to a classic portal", async ({ page }) => {
     await page.goto("/work-orders/schedule");
     await page.locator("[data-dealership-menu]").click();
