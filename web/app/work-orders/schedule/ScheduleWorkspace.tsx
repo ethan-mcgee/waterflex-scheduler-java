@@ -88,7 +88,7 @@ export default function ScheduleWorkspace({ view, calendar, day, metroId, timezo
       actions={<button type="button" className={styles.outlinedButton} onClick={() => setFilters(NO_FILTERS)}>Clear filters</button>}>
       Try removing a filter, or check another day.
     </EmptyState>
-    : <RoutesMap day={day} technicians={mapTechnicians} cards={cards} waiting={waiting} collapsedByDefault={view === "dual"} />;
+    : <RoutesMap day={day} technicians={mapTechnicians} cards={cards} waiting={waiting} view={view === "dual" ? "dual" : "map"} />;
 
   return <>
     <FilterBar canClear={filtered} onClear={() => setFilters(NO_FILTERS)}>

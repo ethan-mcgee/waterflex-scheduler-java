@@ -155,6 +155,44 @@ test.describe("the work orders section", () => {
     await expect(page.locator("[data-unassigned-column]")).toBeVisible();
   });
 
+  test("each view's side panels stay as they were left after switching views and coming back", async ({ page }) => {
+    const views = page.getByRole("navigation", { name: "Schedule view" });
+    const routes = page.getByRole("complementary", { name: "Routes" });
+    const rail = page.getByRole("complementary", { name: "Technicians" });
+    await page.goto(`/work-orders/schedule?metroId=${fixture.metroId}&date=${DATE}`);
+    await page.getByRole("button", { name: "Collapse unassigned" }).click();
+    await expect(page.locator("[data-unassigned-column]")).toHaveCount(0);
+
+    await views.getByRole("link", { name: "Map View" }).click();
+    await expect(routes).toBeVisible();
+    await page.getByRole("button", { name: "Collapse routes" }).click();
+    await expect(rail).toBeVisible();
+
+    // Dual keeps its own defaults: both panels start folded there.
+    await views.getByRole("link", { name: "Dual View" }).click();
+    await expect(calendar(page)).toBeVisible();
+    await expect(rail).toBeVisible();
+    await expect(page.getByRole("button", { name: "Expand unassigned" })).toBeVisible();
+    await page.getByRole("button", { name: "Expand routes" }).click();
+    await expect(routes).toBeVisible();
+
+    await views.getByRole("link", { name: "Calendar" }).click();
+    await expect(calendar(page)).toBeVisible();
+    await expect(page.getByRole("button", { name: "Expand unassigned" })).toBeVisible();
+    await expect(page.locator("[data-unassigned-column]")).toHaveCount(0);
+
+    await views.getByRole("link", { name: "Map View" }).click();
+    await expect(rail).toBeVisible();
+    await expect(routes).toHaveCount(0);
+
+    await views.getByRole("link", { name: "Dual View" }).click();
+    await expect(routes).toBeVisible();
+
+    // A full reload keeps the choice too.
+    await page.reload();
+    await expect(routes).toBeVisible();
+  });
+
   test("the calendar keeps one layout on a laptop and on a wide monitor", async ({ page }) => {
     const box = async (locator: Locator) => {
       const found = await locator.boundingBox();

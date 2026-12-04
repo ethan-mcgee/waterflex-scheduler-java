@@ -1054,7 +1054,7 @@ export default function ScheduleView({
       {technicians.length > 0 && <DriveNotice drive={drive} technicians={technicians} />}
 
       <div className={styles.scheduleBody}>
-      <PlacementPanel jobs={shownJobs} waitingCount={jobs.length} startFolded={compact} services={services} placement={placement} technicians={technicians} timezone={timezone}
+      <PlacementPanel jobs={shownJobs} waitingCount={jobs.length} view={compact ? "dual" : "day"} services={services} placement={placement} technicians={technicians} timezone={timezone}
         onPlaceJob={subject => { if (subject.kind === "job") placeJob(subject); }}
         onPressJob={(job, event) => press({ kind: "job", job }, event)} clickSuppressed={clickSuppressed}
         onNewWorkOrder={() => { setSelected(null); setCreating(true); }}
