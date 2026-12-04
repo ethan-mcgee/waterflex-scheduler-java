@@ -12,7 +12,6 @@ test.afterAll(async () => { await prisma.$disconnect(); });
 const DATE = "2026-10-05"; // a Monday; America/Chicago is UTC-5, so 15:00 UTC is 10 AM
 const utc = (hour: number, minute = 0) => `${DATE}T${String(hour).padStart(2, "0")}:${String(minute).padStart(2, "0")}:00.000Z`;
 const LOCAL_START_MINUTE = 8 * 60; // the timeline starts at the 8 AM shift start
-const HOUR_PX = 64;
 
 type Fixture = { metroId: string; first: string; second: string; north: string; south: string; job: string; unlocated: string; cleanup: () => Promise<void> };
 
@@ -145,14 +144,27 @@ const cell = (page: Page, technicianId: string) => grid(page).locator(`[data-dro
 const marker = (page: Page, technicianId: string, after: string | undefined, before: string | undefined) =>
   grid(page).locator(`[data-gap-key="${technicianId}|${DATE}|${after ?? "start"}|${before ?? "end"}"]`);
 
+/** The hour height the day grid chose to fit its space. */
+async function hourPx(page: Page): Promise<number> {
+  const value = Number(await grid(page).getAttribute("data-hour-px"));
+  if (!Number.isFinite(value) || value <= 0) throw new Error("The day grid gives no hour height");
+  return value;
+}
+
+/** Moves the pressed pointer over a technician's timeline at a local minute of the day. */
+async function pointAt(page: Page, technicianId: string, localMinute: number, steps = 6) {
+  const target = await cell(page, technicianId).boundingBox();
+  if (target === null) throw new Error("The timeline is not on screen");
+  await page.mouse.move(target.x + target.width / 2, target.y + ((localMinute - LOCAL_START_MINUTE) / 60) * await hourPx(page), { steps });
+}
+
 /** A real mouse drag from a card to a technician's timeline at a local minute of the day. */
 async function dragTo(page: Page, from: ReturnType<Page["locator"]>, technicianId: string, localMinute: number) {
   const source = await from.boundingBox();
-  const target = await cell(page, technicianId).boundingBox();
-  if (source === null || target === null) throw new Error("The card or the timeline is not on screen");
+  if (source === null) throw new Error("The card is not on screen");
   await page.mouse.move(source.x + source.width / 2, source.y + source.height / 2);
   await page.mouse.down();
-  await page.mouse.move(target.x + target.width / 2, target.y + ((localMinute - LOCAL_START_MINUTE) / 60) * HOUR_PX, { steps: 12 });
+  await pointAt(page, technicianId, localMinute, 12);
   await page.mouse.up();
 }
 
@@ -449,27 +461,22 @@ test.describe("placing and moving on the schedule", () => {
   test("while dragging, the place a drop would land is drawn under the pointer, worked out without asking again", async ({ page }) => {
     const sent = await mockPlacement(page, movePreview(fixture), { status: 200, body: { saved: true, appointmentId: fixture.south, kind: "KEEPS_PROMISE", undoId: "undo-1" } });
     await page.goto(`/work-orders/schedule?metroId=${fixture.metroId}&date=${DATE}`);
-    const pointAt = async (technicianId: string, localMinute: number) => {
-      const target = await cell(page, technicianId).boundingBox();
-      if (target === null) throw new Error("The timeline is not on screen");
-      await page.mouse.move(target.x + target.width / 2, target.y + ((localMinute - LOCAL_START_MINUTE) / 60) * HOUR_PX, { steps: 6 });
-    };
     const source = await grid(page).locator(`[data-appointment-id="${fixture.south}"]`).boundingBox();
     if (source === null) throw new Error("The card is not on screen");
     await page.mouse.move(source.x + source.width / 2, source.y + source.height / 2);
     await page.mouse.down();
 
     // Inside the promised window on the second route: the nearest start, and the drive against the recommendation.
-    await pointAt(fixture.second, 13 * 60 + 5);
+    await pointAt(page, fixture.second, 13 * 60 + 5);
     const hover = cell(page, fixture.second).locator("[data-hover-ghost]");
     await expect(hover).toHaveAttribute("data-hover-ghost", "KEEPS_PROMISE");
     await expect(hover).toContainText("1:00 PM: Best, +9 min drive");
     // Later the same route only offers a start outside the window, which is said on the preview.
-    await pointAt(fixture.second, 15 * 60 + 30);
+    await pointAt(page, fixture.second, 15 * 60 + 30);
     await expect(hover).toHaveAttribute("data-hover-ghost", "CHANGES_PROMISE");
     await expect(hover).toContainText("3:30 PM: Best, +9 min drive, changes the promised window");
     // Before North on the first route nothing fits: the preview turns into the problem it would be.
-    await pointAt(fixture.first, 9 * 60);
+    await pointAt(page, fixture.first, 9 * 60);
     await expect(cell(page, fixture.first).locator("[data-hover-ghost]")).toHaveAttribute("data-hover-ghost", "CANNOT_HOLD");
     await expect(cell(page, fixture.first).locator("[data-hover-ghost]")).toContainText("No start fits here");
     await expect(hover).toHaveCount(0);
@@ -477,7 +484,7 @@ test.describe("placing and moving on the schedule", () => {
     expect(sent.previews).toHaveLength(1);
 
     // Dropping where the preview was keeps it as the chosen place.
-    await pointAt(fixture.second, 13 * 60 + 5);
+    await pointAt(page, fixture.second, 13 * 60 + 5);
     await page.mouse.up();
     await expect(grid(page).locator("[data-hover-ghost]")).toHaveCount(0);
     await expect(cell(page, fixture.second).locator('[data-placement-ghost="KEEPS_PROMISE"]')).toBeVisible();
@@ -565,6 +572,43 @@ test.describe("placing and moving on the schedule", () => {
     expect(sent.saves).toHaveLength(0);
   });
 
+  test("while dragging, the card is in hand, the other visits dim and stay put, and they move only once it is dropped", async ({ page }) => {
+    // The same timed answer: a drop at 12:00 PM pushes South from 1:15 PM to 1:30 PM.
+    const stop = (appointmentId: string, sequence: number, from: [number, number], to: [number, number]) =>
+      ({ appointmentId, sequence, plannedStart: utc(...from), plannedEnd: utc(...to) });
+    const timed = placementPreview.parse({ original: null, job: { id: fixture.job, durationMinutes: 60 }, answer: { routingIdentity: "omaha", skippedTechnicianDays: [], technicianDays: [
+      { technicianId: fixture.first, serviceDate: DATE, holdsAsGiven: true, qualified: true, asGiven: totals(60, 15000), gaps: [
+        { ...gap(fixture.north, fixture.south, 6, []), starts: [
+          { ...start(16, 30, totals(66, 15900), 16), stops: [stop(fixture.north, 0, [15, 15], [16, 0]), stop(fixture.job, 1, [16, 30], [17, 30]), stop(fixture.south, 2, [18, 15], [19, 0])] },
+          { ...start(17, 0, totals(66, 16000), 17), stops: [stop(fixture.north, 0, [15, 15], [16, 0]), stop(fixture.job, 1, [17, 0], [18, 0]), stop(fixture.south, 2, [18, 30], [19, 15])] }] }] },
+    ] } });
+    await mockPlacement(page, timed, { status: 200, body: { saved: true, appointmentId: fixture.job, kind: "NEW", undoId: "undo-1" } });
+    await page.goto(`/work-orders/schedule?metroId=${fixture.metroId}&date=${DATE}`);
+    const south = cell(page, fixture.first).locator(`[data-appointment-id="${fixture.south}"]`);
+    const hand = page.locator("[data-hand-card]");
+    await expect(south).toContainText("1:15 PM - 2:00 PM");
+    await expect(south).toHaveCSS("opacity", "1");
+
+    const source = await panel(page).locator(`[data-job-id="${fixture.job}"]`).boundingBox();
+    if (source === null) throw new Error("The waiting job is not on screen");
+    await page.mouse.move(source.x + source.width / 2, source.y + source.height / 2);
+    await page.mouse.down();
+    await pointAt(page, fixture.first, 12 * 60);
+    await expect(cell(page, fixture.first).locator("[data-hover-ghost]")).toContainText("12:00 PM");
+    await expect(hand).toBeVisible();
+    await expect(hand).toContainText("To ");
+    // The place under the pointer would push South later, but it stays where it is booked, a little faded, until the drop.
+    await expect(south).toHaveCSS("opacity", "0.6");
+    await expect(south).not.toHaveAttribute("data-retimed");
+    await expect(south).toContainText("1:15 PM - 2:00 PM");
+
+    await page.mouse.up();
+    await expect(hand).toHaveCount(0);
+    await expect(south).toHaveCSS("opacity", "1");
+    await expect(south).toHaveAttribute("data-retimed", "true");
+    await expect(south).toContainText("1:30 PM - 2:15 PM");
+  });
+
   test("a move to another arrival window is a policy violation that saves only once acknowledged", async ({ page }) => {
     const sent = await mockPlacement(page, movePreview(fixture), { status: 200, body: { saved: true, appointmentId: fixture.south, kind: "CHANGES_PROMISE", undoId: "undo-1" } });
     await page.goto(`/work-orders/schedule?metroId=${fixture.metroId}&date=${DATE}`);
@@ -635,8 +679,9 @@ test.describe("placing and moving on the schedule", () => {
     // North starts at 10:15 AM; its block starts 17 minutes earlier, at 9:58 AM, on the timeline that starts at 8 AM.
     const box = await north.boundingBox(), timeline = await cell(page, fixture.first).boundingBox();
     if (box === null || timeline === null) throw new Error("The block or the timeline is not on screen");
-    expect(Math.abs(box.y - timeline.y - (118 / 60) * HOUR_PX)).toBeLessThan(2);
-    expect(Math.abs(box.height - ((17 + 45 + 12) / 60) * HOUR_PX)).toBeLessThan(2);
+    const hour = await hourPx(page);
+    expect(Math.abs(box.y - timeline.y - (118 / 60) * hour)).toBeLessThan(2);
+    expect(Math.abs(box.height - ((17 + 45 + 12) / 60) * hour)).toBeLessThan(2);
   });
 
   test("drive times that cannot be loaded are said, and visits are drawn without them", async ({ page }) => {

@@ -445,6 +445,44 @@
   opacity: 0.45;
 }
 
+/* While a card is dragged the other visits step back a little, and the one picked up is only a trace of where it was. */
+.timelineCard {
+  transition: opacity 120ms ease;
+}
+
+.wrap[data-dragging] .timelineCard {
+  opacity: 0.6;
+}
+
+.wrap[data-dragging] .draggingCard {
+  opacity: 0.25;
+}
+
+/* The card in the user's hand: the visit at full strength, lifted off the calendar, with where a drop would land. */
+.handCard {
+  position: fixed;
+  z-index: 40;
+  display: flex;
+  flex-direction: column;
+  padding: 0.35rem 0.45rem;
+  border: 1px solid var(--brand-soft);
+  border-left: 3px solid var(--brand);
+  border-radius: 6px;
+  box-shadow: 0 10px 24px rgba(15, 23, 42, 0.24);
+  pointer-events: none;
+  transform: rotate(-1.5deg);
+}
+
+.handDetail {
+  margin: 0.35rem -0.45rem -0.35rem;
+  padding: 0.3rem 0.45rem;
+  border-radius: 0 0 5px 5px;
+  background: var(--ink);
+  color: var(--surface);
+  font-size: 0.75rem;
+  white-space: normal;
+}
+
 .dropTarget {
   box-shadow: inset 0 0 0 2px var(--brand-soft);
 }
@@ -452,18 +490,6 @@
 .dropOver {
   box-shadow: inset 0 0 0 3px var(--brand);
   background: var(--brand-highlight);
-}
-
-.dragLabel {
-  position: fixed;
-  z-index: 40;
-  pointer-events: none;
-  padding: 0.3rem 0.55rem;
-  border-radius: 6px;
-  background: var(--ink);
-  color: var(--surface);
-  font-size: 0.8rem;
-  white-space: nowrap;
 }
 
 .moveBanner {

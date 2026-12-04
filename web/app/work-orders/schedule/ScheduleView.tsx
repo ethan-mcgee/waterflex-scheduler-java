@@ -10,7 +10,7 @@ import { DEFAULT_HOUR_PX, fittedHourPx, minCardPx } from "@/lib/calendarFitCore"
 import styles from "./calendar.module.css";
 import type { MoveCheckResult } from "@/lib/contracts";
 import { moveCheckStart, recordMoveCheck, requestMoveCheck } from "@/lib/moveCheck";
-import { useAppointmentDrag, type DropCell } from "./useAppointmentDrag";
+import { useAppointmentDrag, type DropCell, type Grip } from "./useAppointmentDrag";
 import { postJson, usePlacement, type DropResolver, type PlacementSubject } from "./usePlacement";
 import { useScheduleVersion } from "./useScheduleVersion";
 import { useJobOffers, type JobOffer } from "./useJobOffers";
@@ -898,21 +898,29 @@ export default function ScheduleView({
    * at the chosen place. Worked out from the one cached answer every time, so the subject can be moved again and again
    * until Save or Cancel without asking for anything.
    */
-  const previewSpot = placement === null || placement.status !== "ready" ? null : drag !== null ? hover?.spot ?? null
+  const settledSpot = placement === null || placement.status !== "ready" ? null
     : placement.chosen !== null && placement.chosen.plannedStart !== null ? placement.chosen.spot : null;
+  const previewSpot = placement === null || placement.status !== "ready" ? null : drag !== null ? hover?.spot ?? null : settledSpot;
   const drivePreview = drive.status !== "ready" || placement === null || placement.status !== "ready" ? null
     : previewDrives(drive.visits, drive.endpoints, placement.preview.answer, placement.preview.original, previewSpot);
-  const shownDrives = drive.status !== "ready" ? undefined : drivePreview?.visits ?? drive.visits;
+  /**
+   * The other visits are drawn for the chosen place only, never for the place under the pointer: while a card is
+   * dragged they stay where they were when it was picked up, and move once it is dropped. The pointer's place still
+   * gives the dragged card's own drive and the column heads' totals.
+   */
+  const layoutDrive = drag === null || previewSpot === settledSpot ? drivePreview
+    : drive.status !== "ready" || placement === null || placement.status !== "ready" ? null
+    : previewDrives(drive.visits, drive.endpoints, placement.preview.answer, placement.preview.original, settledSpot);
+  const shownDrives = drive.status !== "ready" ? undefined : layoutDrive?.visits ?? drive.visits;
 
   /**
-   * Every visit the preview moves, at the times the scheduler gave for the subject in that place: the later visits of
-   * the day it joins start later, and the ones on the day it leaves close up. Also from the one cached answer. The
-   * subject's own card keeps its booked place (faded), since the preview block stands for where it is going.
+   * Every visit the chosen place moves, at the times the scheduler gave for the subject there: the later visits of the
+   * day it joins start later, and the ones on the day it leaves close up. Also from the one cached answer. The subject's
+   * own card keeps its booked place (faded), since the preview block stands for where it is going.
    */
-  const previewStart = placement === null || placement.status !== "ready" ? null : drag !== null ? hover?.plannedStart ?? null
-    : placement.chosen?.plannedStart ?? null;
+  const settledStart = placement === null || placement.status !== "ready" ? null : placement.chosen?.plannedStart ?? null;
   const times = placement === null || placement.status !== "ready" ? null
-    : previewTimes(placement.preview.answer, placement.preview.original, previewSpot, previewStart);
+    : previewTimes(placement.preview.answer, placement.preview.original, settledSpot, settledStart);
   const retimed = new Map<string, string>();
   const shownByCell = times === null || times.size === 0 || placement === null ? byCell : new Map([...byCell].map(([key, entries]) => [key,
     entries.map(item => {
@@ -1028,7 +1036,7 @@ export default function ScheduleView({
   };
 
   /** What the drag label says about the place under the pointer: the technician, the start and how it compares. */
-  const hoverText = hover === null ? "" : ` to ${hover.who}, ${hover.detail}`;
+  const hoverText = hover === null ? null : `To ${hover.who}, ${hover.detail}`;
 
   /** Opens another day in the same view, for a place picked on a day that is not on screen. */
   function goToDay(nextDate: string) {
@@ -1062,7 +1070,7 @@ export default function ScheduleView({
   );
 
   return (
-    <div className={styles.wrap}>
+    <div className={styles.wrap} data-dragging={drag !== null ? "true" : undefined}>
       {check !== null && <MoveCheckBanner check={check} onDismiss={() => { inFlight.current?.abort(); setCheck(null); }} />}
       {updated && <p className={styles.subtle} role="status" data-schedule-updated="true">The schedule was updated.</p>}
       {saved !== null && <div className={`${styles.moveBanner} ${styles.moveFeasible}`} role="status" data-placement-saved="true">
@@ -1157,12 +1165,36 @@ export default function ScheduleView({
           }}
         />
       )}
-      {drag !== null && (
-        <div className={styles.dragLabel} style={{ left: drag.x + 12, top: drag.y + 12 }} aria-hidden="true">
-          {drag.item.kind === "job" ? drag.item.job.customerName : drag.item.appointment.customerName}
-          {hoverText}
-        </div>
-      )}
+      {drag !== null && <HandCard item={drag.item} x={drag.x} y={drag.y} grip={drag.grip} timezone={timezone} detail={hoverText} />}
+    </div>
+  );
+}
+
+/**
+ * The card in the user's hand while it is dragged: the appointment or job at full strength under the pointer, held where
+ * it was picked up, with where a drop would land under it. It takes no pointer events, so the cell under it is found.
+ */
+function HandCard({ item, x, y, grip, timezone, detail }: {
+  item: DragItem; x: number; y: number; grip: Grip | null; timezone: string;
+  /** Where a drop here would land, or null over a place that cannot take the card. */
+  detail: string | null;
+}) {
+  const width = Math.min(Math.max(grip?.width ?? 220, 180), 300);
+  // The grip is kept across the card's width; the copy is no taller than a short visit, so it stays near the pointer.
+  const left = x - Math.min(grip?.dx ?? 12, width - 8);
+  const top = y - Math.min(grip?.dy ?? 12, 24);
+  const colors = item.kind === "appointment" ? item.appointment.serviceColor : item.job.serviceColor;
+  const style: CSSProperties = { left, top, width, borderColor: colors.border, borderLeftColor: colors.color, background: colors.tint, color: colors.text };
+  return (
+    <div className={styles.handCard} style={style} aria-hidden="true" data-hand-card>
+      <span className={styles.cardTime}>
+        {item.kind === "appointment"
+          ? `${formatTime(item.appointment.plannedStart, timezone)} - ${formatTime(item.appointment.plannedEnd, timezone)}`
+          : `${item.job.durationMin} min`}
+      </span>
+      <span className={styles.cardCustomer}>{item.kind === "appointment" ? item.appointment.customerName : item.job.customerName}</span>
+      <span className={styles.cardService}>{workOrderLabel(item.kind === "appointment" ? item.appointment.workOrder : item.job.workOrder)}</span>
+      {detail !== null && <span className={styles.handDetail}>{detail}</span>}
     </div>
   );
 }
