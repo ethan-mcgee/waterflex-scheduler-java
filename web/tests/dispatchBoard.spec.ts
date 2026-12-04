@@ -119,20 +119,32 @@ test("the board optimizes, compares and commits a metro day on the map", async (
     await expect(page.getByRole("button", { name: "Compare" })).toHaveAttribute("aria-pressed", "true");
     await expect(page.getByRole("heading", { name: "Current vs. optimized" })).toBeVisible();
     await expect(page.getByRole("img", { name: "Board Second Tech's home" })).toHaveCount(1);
-    const row = page.getByRole("row").filter({ hasText: "Board South" });
-    await expect(row).toContainText("Reassigned");
-    await expect(row).toContainText("Board Second Tech");
+    // The changes sit beside the map, by technician: the visit moves into the second route and out of the first.
+    const panel = page.getByRole("complementary", { name: "What changes" });
+    const gaining = panel.getByRole("region", { name: "Board Second Tech's changes" });
+    const losing = panel.getByRole("region", { name: "Board First Tech's changes" });
+    await expect(gaining).toContainText("1 moved in");
+    await expect(gaining.getByRole("button", { name: /Board South/ })).toContainText("Moved in");
+    await expect(gaining.getByRole("button", { name: /Board South/ })).toContainText("with Board First Tech");
+    await expect(losing.getByRole("button", { name: /Board South/ })).toContainText("Moved out");
+    await expect(losing.getByRole("button", { name: /Board South/ })).toContainText("To Board Second Tech");
     await expect(page.getByRole("button", { name: /Board South.*\(changed\)/ })).toHaveCSS("box-shadow", /rgb\(12, 89, 179\)/);
 
-    await row.getByRole("button", { name: /Board Second Tech/ }).click();
-    await expect(row.getByRole("button", { name: /Board Second Tech/ })).toHaveAttribute("aria-pressed", "true");
+    const highlight = gaining.getByRole("button", { name: "Highlight Board Second Tech's route" });
+    await highlight.click();
+    await expect(highlight).toHaveAttribute("aria-pressed", "true");
     await expect(page.getByRole("button", { name: /Board North/ })).toHaveAttribute("data-dimmed", "");
-    await row.getByRole("button", { name: /Board Second Tech/ }).click();
+    await highlight.click();
     await expect(page.getByRole("button", { name: /Board North/ })).not.toHaveAttribute("data-dimmed");
+
+    // Selecting a visit in the panel shows its place in the plan, as selecting its pin does.
+    await gaining.getByRole("button", { name: /Board South/ }).click();
+    await expect(page.getByRole("complementary", { name: "Board South" })).toContainText("Stop 1 of 1 · Board Second Tech");
+    await page.getByRole("complementary", { name: "Board South" }).getByRole("button", { name: /Close/ }).click();
 
     await page.getByRole("button", { name: "Optimized", exact: true }).click();
     await expect(page.getByRole("heading", { name: "Optimized plan", exact: true })).toBeVisible();
-    await page.getByRole("button", { name: /Board South/ }).click();
+    await page.locator("[data-stop-marker]").and(page.getByRole("button", { name: /Board South/ })).click();
     const detail = page.getByRole("complementary", { name: "Board South" });
     await expect(detail.getByRole("heading", { name: "Board South" })).toBeVisible();
     await expect(detail).toContainText("Stop 1 of 1 · Board Second Tech · Optimized plan");
@@ -342,5 +354,35 @@ test("the board's map opens zoomed as the dispatcher left it after leaving the b
     await page.goto(`/dispatch?metroId=${fixture.metroId}`);
     await expect(page.getByRole("img", { name: "Depot" })).toHaveCount(1);
     await expect(camera).toHaveAttribute("data-map-zoom", zoomed);
+  } finally { await fixture.cleanup(); }
+});
+
+test("the changes fold to technician avatars beside the map, and stay folded or open when the dispatcher comes back", async ({ page }) => {
+  const fixture = await seed();
+  try {
+    await mockKeptPlan(page, fixture);
+    await page.goto(`/dispatch?metroId=${fixture.metroId}&date=${DATE}`);
+    await page.getByRole("button", { name: "Optimize routes" }).click();
+    const panel = page.getByRole("complementary", { name: "What changes" });
+    await expect(panel).toBeVisible();
+    await panel.getByRole("button", { name: "Collapse changes" }).click();
+    const rail = page.getByRole("complementary", { name: "Technicians with changes" });
+    await expect(panel).toHaveCount(0);
+    const avatar = rail.getByRole("button", { name: "Highlight Board Second Tech's route, 1 change" });
+    await expect(avatar).toBeVisible();
+    await expect(rail.getByRole("button", { name: "Highlight Board First Tech's route, 1 change" })).toBeVisible();
+    await avatar.click();
+    await expect(avatar).toHaveAttribute("aria-pressed", "true");
+    await expect(page.getByRole("button", { name: /Board North/ })).toHaveAttribute("data-dimmed", "");
+
+    // The board reopens the plan left on it, with the changes still folded; opened again, they stay open.
+    await page.reload();
+    await expect(page.getByRole("heading", { name: "Optimized plan ready to review" })).toBeVisible();
+    await expect(rail).toBeVisible();
+    await rail.getByRole("button", { name: "Expand changes" }).click();
+    await expect(panel).toBeVisible();
+    await page.reload();
+    await expect(page.getByRole("heading", { name: "Optimized plan ready to review" })).toBeVisible();
+    await expect(panel.getByRole("region", { name: "Board Second Tech's changes" })).toBeVisible();
   } finally { await fixture.cleanup(); }
 });

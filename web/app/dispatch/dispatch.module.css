@@ -13,9 +13,9 @@
 
 /*
  * The board fits the window (it is marked data-fit-screen, as the schedule is) and never scrolls the page: the header
- * and the optimize card keep their height, and the workspace under them takes the rest. In it the map takes most of
- * the height and the list of changes the remainder, scrolling inside itself; on a window too short for both at a
- * usable size, the workspace scrolls instead, never the page.
+ * and the optimize card keep their height, and the map card under them takes the rest. An optimized plan's changes sit
+ * beside the map in a side panel that scrolls inside itself; on a window too short for the map at a usable size, the
+ * workspace scrolls instead, never the page.
  */
 .board > * { flex: 0 0 auto; }
 .board > .workspace {
@@ -27,21 +27,17 @@
   overflow-y: auto;
   overscroll-behavior: contain;
 }
-.workspace > .mapCard { flex: 2 1 0; min-height: 280px; }
-.workspace > .changesCard { flex: 1 1 0; min-height: 220px; }
+.workspace > .mapCard { flex: 1 1 0; min-height: 280px; }
 .mapCard .mapLayout { flex: 1 1 0; min-height: 0; flex-wrap: nowrap; }
 .mapCard .mapPane { height: auto; }
 .mapCard .mapFrame { min-height: 0; }
 .mapCard .stopDetail { max-height: none; }
-.changesCard .tableScroll { flex: 1 1 0; min-height: 0; overflow: auto; }
-.changesCard thead th { position: sticky; top: 0; z-index: 1; background: var(--surface); }
 
 .stack { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .inkSoft { color: var(--ink-soft); }
 .strong { font-weight: 650; }
 .nowrap { white-space: nowrap; }
 .caption { font-size: 12px; line-height: 16px; color: var(--muted); margin: 0; }
-.captionNarrow { composes: caption; max-width: 460px; }
 
 .eyebrow {
   font-size: 11px;
@@ -209,9 +205,9 @@
 .verdict .pill_warn,
 .verdict .pill_neutral { letter-spacing: 0.06em; text-transform: uppercase; }
 
-.kindReassigned { composes: pill_good; }
-.kindResequenced { composes: pill_info; }
-.kindRetimed { composes: pill_neutral; }
+.kindReassigned { composes: pill pill_good; }
+.kindResequenced { composes: pill pill_info; }
+.kindRetimed { composes: pill pill_neutral; }
 
 /* Plan tiles */
 .tiles { display: flex; flex-wrap: wrap; gap: 12px; }
@@ -520,60 +516,169 @@
 .details dt { color: var(--muted); }
 .details dd { margin: 0; }
 
-/* What changes */
-.tableScroll { overflow-x: auto; }
-.changes { width: 100%; min-width: 760px; border-collapse: collapse; font-size: 13px; line-height: 18px; }
-
-.changes th {
-  padding: 8px 10px;
-  text-align: left;
-  font-size: 11px;
-  line-height: 14px;
-  font-weight: 700;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  color: var(--muted);
+/*
+ * What changes: a side panel beside the map, as the schedule's Routes panel is. One card per technician whose route
+ * changes, its border in the technician's color; folded, it is a rail of technician avatars with their change counts.
+ */
+.changesPanel {
+  display: flex;
+  flex: 0 0 300px;
+  min-height: 0;
+  flex-direction: column;
+  gap: 10px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding-right: 4px;
 }
 
-.changes td { padding: 6px 10px; border-top: 1px solid var(--line); vertical-align: middle; }
-.changes th:first-child,
-.changes td:first-child { padding-left: 0; }
+.changesTitle { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 
-.techButton {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  min-height: 44px;
-  padding: 0 8px 0 0;
+.railButton {
+  display: grid;
+  flex: none;
+  width: 32px;
+  height: 32px;
+  place-items: center;
+  padding: 0;
   border: 0;
   border-radius: 6px;
+  background: var(--canvas);
+  color: var(--ink-soft);
+  cursor: pointer;
+}
+
+.changeRoute {
+  flex: none;
+  border: 1px solid var(--line);
+  border-left: 4px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface);
+}
+
+.changeRouteHead { display: flex; align-items: center; gap: 4px; padding-left: 10px; }
+
+.changeFocus {
+  display: grid;
+  flex: none;
+  width: 28px;
+  height: 28px;
+  place-items: center;
+  padding: 0;
+  border: 2.5px solid var(--ink);
+  border-radius: 50%;
+  background: var(--surface);
+  color: var(--ink);
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.changeFocus[aria-pressed="true"] { box-shadow: 0 0 0 2px var(--surface), 0 0 0 4px var(--brand); }
+
+.changeToggle {
+  display: flex;
+  min-width: 0;
+  flex: 1 1 auto;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px 12px 10px 6px;
+  border: 0;
   background: transparent;
   color: var(--ink);
   text-align: left;
   cursor: pointer;
 }
 
-.techButton[aria-pressed="true"] { background: var(--brand-wash); padding-left: 6px; }
+.changeToggle > span { display: flex; min-width: 0; flex-direction: column; }
+.changeToggle small { color: var(--ink-soft); font-size: 12px; }
 
-.techRing {
-  flex: none;
-  width: 26px;
-  height: 26px;
-  border-radius: 50%;
-  border: 2.5px solid var(--ink);
+.changeVisits { display: flex; flex-direction: column; gap: 2px; margin: 0; padding: 0 6px 8px; list-style: none; }
+
+.changeVisit {
   display: flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 11px;
-  font-weight: 700;
+  width: 100%;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 6px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
 }
 
-.techName {
-  font-weight: 650;
-  white-space: nowrap;
-  text-decoration: underline;
-  text-decoration-color: var(--line-strong);
-  text-underline-offset: 3px;
+.changeVisit:hover { background: var(--surface-soft); }
+.changeVisit[aria-current="true"] { background: var(--brand-wash); }
+.changeVisit[data-direction="out"] .changeBody { color: var(--ink-soft); }
+
+.changeStop,
+.changeStopOut {
+  display: grid;
+  width: 20px;
+  height: 20px;
+  flex: 0 0 auto;
+  place-items: center;
+  border-radius: 50%;
+  color: #ffffff;
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.changeStopOut { border: 1.5px dashed var(--ink-soft); color: var(--ink-soft); }
+
+.changeBody { display: flex; min-width: 0; flex: 1 1 auto; flex-direction: column; }
+.changeBody small { color: var(--ink-soft); font-size: 12px; line-height: 16px; }
+.changeBody mark { padding: 0 4px; border-radius: 3px; background: var(--brand-highlight); color: var(--ink); font-size: 12px; }
+
+.changeKind { flex: none; }
+.kindMovedOut { composes: pill pill_neutral; }
+
+.changesRail {
+  display: flex;
+  flex: 0 0 46px;
+  min-height: 0;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  overflow-y: auto;
+  padding: 8px 0;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+
+.railAvatar {
+  position: relative;
+  display: grid;
+  flex: none;
+  width: 28px;
+  height: 28px;
+  place-items: center;
+  padding: 0;
+  border: 2px solid var(--surface);
+  border-radius: 50%;
+  color: #ffffff;
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.railAvatar[aria-pressed="true"] { box-shadow: 0 0 0 2px var(--brand); }
+
+.railAvatar b {
+  position: absolute;
+  top: -6px;
+  right: -8px;
+  display: grid;
+  min-width: 16px;
+  height: 16px;
+  place-items: center;
+  border-radius: 8px;
+  background: #37474f;
+  color: #ffffff;
+  font-size: 10px;
 }
 
 /* Proposal review used by /dispatch/testing (ApiProposalReview.tsx) */
@@ -599,6 +704,9 @@
 .error { margin-top: 4px; color: var(--danger); font-size: 12px; }
 
 @media (max-width: 720px) {
+  .mapCard .mapLayout { flex-wrap: wrap; }
+  .changesPanel { flex-basis: 100%; max-height: 40dvh; }
+  .changesRail { flex-basis: 100%; flex-direction: row; justify-content: flex-start; padding: 6px 8px; }
   .mapPane { flex-basis: 100%; height: 60vh; }
   .stopDetail { flex-basis: 100%; max-height: none; }
 }

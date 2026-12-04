@@ -14,7 +14,7 @@ import OptimizePanel, { type Phase } from "@/app/dispatch/OptimizePanel";
 import type { Metric, PlanMetrics } from "@/app/dispatch/PlanTiles";
 import MapViewSwitch from "@/app/dispatch/MapViewSwitch";
 import MapLegend from "@/app/dispatch/MapLegend";
-import ChangesTable from "@/app/dispatch/ChangesTable";
+import ChangesPanel from "@/app/dispatch/ChangesPanel";
 import StopDetail, { type StopPlacement } from "@/app/dispatch/StopDetail";
 import { longDate, shiftDate, shortDate } from "@/app/dispatch/format";
 import { changedAppointmentIds, changedRouteTechnicianIds } from "@/lib/planDiff";
@@ -228,6 +228,8 @@ export default function DispatchBoard({ metroId, metroName, timezone, date, sear
     : shownGeometry === null ? null
     : `${shownGeometry.stops.length} visit${shownGeometry.stops.length === 1 ? "" : "s"} on ${new Set(shownGeometry.stops.map(stop => stop.technicianId)).size} route${new Set(shownGeometry.stops.map(stop => stop.technicianId)).size === 1 ? "" : "s"}`;
 
+  const reviewed = phase.kind === "result" && committable(phase.proposal) && phase.proposal.changes.length > 0 ? phase.proposal : null;
+
   return <div className={styles.board} data-fit-screen>
     <PageHeader crumbs={["Dispatch", "Optimize routes"]} title="Dispatch Board" description={`${metroName} · ${longDate(date)} · ${timezone}`}
       actions={<DateStepper metroId={metroId} date={date} />} />
@@ -243,6 +245,9 @@ export default function DispatchBoard({ metroId, metroName, timezone, date, sear
       </div>
       {proposalNotice && <p role="status" className={styles.bannerQuiet}>{proposalNotice}</p>}
       <div className={styles.mapLayout}>
+        {reviewed !== null && <ChangesPanel proposal={reviewed} appointments={appointments} technicians={technicians} timezone={timezone} focusTechnicianId={focus}
+          onFocus={technicianId => { setFocus(technicianId); if (technicianId !== null && view === "current") chooseView("compare"); }}
+          selectedId={selected?.id ?? null} onSelectVisit={id => setSelected({ id, plan: shownView === "current" ? "current" : "proposal" })} />}
         <div className={styles.mapPane}>
           <DispatchMap technicians={technicians} appointments={appointments} timezone={timezone} metroId={metroId} date={date} revision={revision}
             proposalId={mappedProposalId} view={shownView} focusTechnicianId={focus} changedAppointmentIds={changedStops} changedTechnicianIds={changedRoutes}
@@ -254,9 +259,6 @@ export default function DispatchBoard({ metroId, metroName, timezone, date, sear
           <StopDetail appointment={selectedAppointment} placement={placement} timezone={timezone} onClose={() => setSelected(null)} />}
       </div>
     </section>
-    {phase.kind === "result" && committable(phase.proposal) && phase.proposal.changes.length > 0 &&
-      <ChangesTable proposal={phase.proposal} appointments={appointments} technicians={technicians} timezone={timezone} focusTechnicianId={focus}
-        onFocus={technicianId => { setFocus(technicianId); if (technicianId !== null && view === "current") chooseView("compare"); }} />}
     </div>
   </div>;
 }
