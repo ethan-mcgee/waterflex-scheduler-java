@@ -308,12 +308,21 @@ export async function closedLoop(run: RouteRun, settings: MoveSettings): Promise
 
 const sleep = (ms: number) => new Promise(resolve => setTimeout(resolve, Math.max(0, ms)));
 
+/**
+ * Sleeps until Date.now() reaches `due`. Node schedules timers on the event loop's cached monotonic clock, so a timer
+ * can wake while the wall clock still reads up to a millisecond before `due`; sleeping again closes that gap, so a
+ * tick never starts early and its lag is never negative.
+ */
+export async function sleepUntil(due: number): Promise<void> {
+  while (Date.now() < due) await sleep(due - Date.now());
+}
+
 /** A dispatcher who moves every paceMs from `firstAt` on a fixed clock, with at most `maxOutstanding` moves open. */
 export async function pacedLoop(run: RouteRun, settings: MoveSettings, paceMs: number, firstAt: number, maxOutstanding: number): Promise<void> {
   const open = new Set<Promise<void>>();
   for (let tick = 0; ; tick++) {
     const due = firstAt + tick * paceMs;
-    await sleep(due - Date.now());
+    await sleepUntil(due);
     if (open.size >= maxOutstanding) {
       if (Date.now() >= run.endsAt) break;
       run.skippedTicks++;
