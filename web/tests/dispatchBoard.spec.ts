@@ -3,6 +3,7 @@ import { createPrismaClient } from "../lib/portalDatabase";
 import { initialAvailability } from "../lib/technicianAvailability";
 import { DEFAULT_CLIENT_ID } from "../lib/clients";
 import { cancelRequestBody, previewRequest } from "../lib/contracts";
+import { longDate } from "../app/dispatch/format";
 
 const prisma = createPrismaClient();
 test.afterAll(async () => { await prisma.$disconnect(); });
@@ -96,7 +97,7 @@ test("the board optimizes, compares and commits a metro day on the map", async (
   const fixture = await seed();
   try {
     const calls = await mockApis(page, fixture);
-    await page.goto(`/dispatch?metroId=${fixture.metroId}&date=${DATE}`);
+    await page.goto(`/work-orders/optimize?metroId=${fixture.metroId}&date=${DATE}`);
     await expect(page.getByRole("heading", { name: "Ready to optimize" })).toBeVisible();
     await expect(page.getByText("$1,846", { exact: true })).toBeVisible();
     await expect(page.getByText("1h 00m", { exact: true })).toBeVisible();
@@ -108,7 +109,8 @@ test("the board optimizes, compares and commits a metro day on the map", async (
     await expect(markers.first()).toHaveCSS("border-top-color", "rgb(220, 38, 38)");
     await expect(page.getByRole("img", { name: "Depot" })).toHaveCount(1);
     await expect(page.getByRole("img", { name: "Board First Tech's home" })).toHaveCount(1);
-    await expect(page.getByRole("img", { name: "Board Second Tech's home" })).toHaveCount(0);
+    // The second technician has no visit but works the day, so their route's anchor shows too.
+    await expect(page.getByRole("img", { name: "Board Second Tech's home" })).toHaveCount(1);
 
     await page.getByRole("button", { name: "Optimize routes" }).click();
     await expect(page.getByRole("heading", { name: "Optimized plan ready to review" })).toBeVisible();
@@ -117,20 +119,32 @@ test("the board optimizes, compares and commits a metro day on the map", async (
     await expect(page.getByRole("button", { name: "Compare" })).toHaveAttribute("aria-pressed", "true");
     await expect(page.getByRole("heading", { name: "Current vs. optimized" })).toBeVisible();
     await expect(page.getByRole("img", { name: "Board Second Tech's home" })).toHaveCount(1);
-    const row = page.getByRole("row").filter({ hasText: "Board South" });
-    await expect(row).toContainText("Reassigned");
-    await expect(row).toContainText("Board Second Tech");
+    // The changes sit beside the map, by technician: the visit moves into the second route and out of the first.
+    const panel = page.getByRole("complementary", { name: "What changes" });
+    const gaining = panel.getByRole("region", { name: "Board Second Tech's changes" });
+    const losing = panel.getByRole("region", { name: "Board First Tech's changes" });
+    await expect(gaining).toContainText("1 moved in");
+    await expect(gaining.getByRole("button", { name: /Board South/ })).toContainText("Moved in");
+    await expect(gaining.getByRole("button", { name: /Board South/ })).toContainText("with Board First Tech");
+    await expect(losing.getByRole("button", { name: /Board South/ })).toContainText("Moved out");
+    await expect(losing.getByRole("button", { name: /Board South/ })).toContainText("To Board Second Tech");
     await expect(page.getByRole("button", { name: /Board South.*\(changed\)/ })).toHaveCSS("box-shadow", /rgb\(12, 89, 179\)/);
 
-    await row.getByRole("button", { name: /Board Second Tech/ }).click();
-    await expect(row.getByRole("button", { name: /Board Second Tech/ })).toHaveAttribute("aria-pressed", "true");
+    const highlight = gaining.getByRole("button", { name: "Highlight Board Second Tech's route" });
+    await highlight.click();
+    await expect(highlight).toHaveAttribute("aria-pressed", "true");
     await expect(page.getByRole("button", { name: /Board North/ })).toHaveAttribute("data-dimmed", "");
-    await row.getByRole("button", { name: /Board Second Tech/ }).click();
+    await highlight.click();
     await expect(page.getByRole("button", { name: /Board North/ })).not.toHaveAttribute("data-dimmed");
+
+    // Selecting a visit in the panel shows its place in the plan, as selecting its pin does.
+    await gaining.getByRole("button", { name: /Board South/ }).click();
+    await expect(page.getByRole("complementary", { name: "Board South" })).toContainText("Stop 1 of 1 · Board Second Tech");
+    await page.getByRole("complementary", { name: "Board South" }).getByRole("button", { name: /Close/ }).click();
 
     await page.getByRole("button", { name: "Optimized", exact: true }).click();
     await expect(page.getByRole("heading", { name: "Optimized plan", exact: true })).toBeVisible();
-    await page.getByRole("button", { name: /Board South/ }).click();
+    await page.locator("[data-stop-marker]").and(page.getByRole("button", { name: /Board South/ })).click();
     const detail = page.getByRole("complementary", { name: "Board South" });
     await expect(detail.getByRole("heading", { name: "Board South" })).toBeVisible();
     await expect(detail).toContainText("Stop 1 of 1 · Board Second Tech · Optimized plan");
@@ -154,7 +168,7 @@ test("a day that changed after the proposal cannot be committed, and an unpriced
   const fixture = await seed();
   try {
     await mockApis(page, fixture, { currentCost: null, proposalGeometryStatus: 409 });
-    await page.goto(`/dispatch?metroId=${fixture.metroId}&date=${DATE}`);
+    await page.goto(`/work-orders/optimize?metroId=${fixture.metroId}&date=${DATE}`);
     const costTile = page.getByRole("group", { name: "Estimated cost" });
     await expect(costTile).toContainText("Unavailable");
     await expect(costTile).not.toContainText("$0");
@@ -187,7 +201,7 @@ test("a running optimization can be cancelled and the board returns to ready", a
       release();
       return route.fulfill(json({ outcome: "CANCELLING" }));
     });
-    await page.goto(`/dispatch?metroId=${fixture.metroId}&date=${DATE}`);
+    await page.goto(`/work-orders/optimize?metroId=${fixture.metroId}&date=${DATE}`);
     await page.getByRole("button", { name: "Optimize routes" }).click();
     await expect(page.getByRole("heading", { name: "Optimizing routes" })).toBeVisible();
     await page.getByRole("button", { name: "Cancel", exact: true }).click();
@@ -195,5 +209,181 @@ test("a running optimization can be cancelled and the board returns to ready", a
     await expect(page.getByText("Optimization cancelled. Nothing was changed.")).toBeVisible();
     expect(optimizeRequestId).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/);
     expect(cancelledId).toBe(optimizeRequestId);
+  } finally { await fixture.cleanup(); }
+});
+
+/** The board's mocks, with the proposal list holding the plan once one has been made, as the portal keeps it. */
+async function mockKeptPlan(page: Page, fixture: Fixture) {
+  const kept = { made: false };
+  await page.route("http://localhost:8083/**", route => route.fulfill({ status: 404 }));
+  await page.route("**/api/dispatch/geometry?**", route => route.fulfill(json(geometry(fixture, "current", 184600))));
+  await page.route(url => url.pathname === "/api/dispatch/proposals", route => {
+    if (route.request().method() !== "GET") { kept.made = true; return route.fulfill(json(proposal(fixture))); }
+    const day = new URL(route.request().url()).searchParams.get("date");
+    return route.fulfill(json({ proposals: kept.made && day === DATE ? [proposal(fixture)] : [] }));
+  });
+  await page.route("**/api/dispatch/proposals/board-proposal/geometry", route => route.fulfill(json(geometry(fixture, "proposal", 150000))));
+}
+
+test("the board reopens on the day, the optimized plan and the map view left, until the plan is discarded", async ({ page }) => {
+  const fixture = await seed();
+  try {
+    await mockKeptPlan(page, fixture);
+    const sections = page.getByRole("navigation", { name: "Sections" });
+    const leaveAndReturn = async () => {
+      await sections.getByRole("link", { name: "Technicians" }).click();
+      await expect(page).toHaveURL(/\/technicians$/);
+      await sections.getByRole("link", { name: "Work orders" }).click();
+      await page.getByRole("navigation", { name: "Pages", exact: true }).getByRole("link", { name: "Optimize", exact: true }).click();
+      await expect(page).toHaveURL(/\/work-orders\/optimize$/);
+    };
+    await page.goto(`/work-orders/optimize?metroId=${fixture.metroId}&date=${DATE}`);
+    await page.getByRole("button", { name: "Next day" }).click();
+    await expect(page.getByText(longDate("2026-10-06"))).toBeVisible();
+    await leaveAndReturn();
+    await expect(page.getByText(longDate("2026-10-06"))).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Ready to optimize" })).toBeVisible();
+
+    await page.getByRole("button", { name: "Previous day" }).click();
+    await expect(page.getByText(longDate(DATE))).toBeVisible();
+    await page.getByRole("button", { name: "Optimize routes" }).click();
+    await expect(page.getByRole("heading", { name: "Optimized plan ready to review" })).toBeVisible();
+    await page.getByRole("button", { name: "Optimized", exact: true }).click();
+    await expect(page.getByRole("heading", { name: "Optimized plan", exact: true })).toBeVisible();
+
+    await leaveAndReturn();
+    await expect(page.getByText(longDate(DATE))).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Optimized plan ready to review" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Optimized", exact: true })).toHaveAttribute("aria-pressed", "true");
+    await expect(page.getByRole("heading", { name: "Optimized plan", exact: true })).toBeVisible();
+
+    // Discarded, it stays gone, though the portal still keeps it as open.
+    await page.getByRole("button", { name: "Discard" }).click();
+    await expect(page.getByRole("heading", { name: "Ready to optimize" })).toBeVisible();
+    await leaveAndReturn();
+    await expect(page.getByText(longDate(DATE))).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Ready to optimize" })).toBeVisible();
+  } finally { await fixture.cleanup(); }
+});
+
+test("the board fits the window and never scrolls the page, with and without the list of changes", async ({ page }) => {
+  const fixture = await seed();
+  try {
+    await mockApis(page, fixture);
+    const overflow = () => page.evaluate(() => {
+      const root = document.scrollingElement;
+      if (root === null) throw new Error("Expected a scrolling element");
+      return { down: root.scrollHeight - window.innerHeight, across: root.scrollWidth - window.innerWidth };
+    });
+    for (const [width, height] of [[1280, 720], [1440, 900], [1920, 1080]] as const) {
+      await page.setViewportSize({ width, height });
+      await page.goto(`/work-orders/optimize?metroId=${fixture.metroId}&date=${DATE}`);
+      await expect(page.locator("[data-stop-marker]")).toHaveCount(2);
+      expect(await overflow(), `ready at ${width}x${height}`).toEqual({ down: 0, across: 0 });
+      await page.getByRole("button", { name: "Optimize routes" }).click();
+      await expect(page.getByRole("heading", { name: "What changes" })).toBeVisible();
+      await page.screenshot({ path: test.info().outputPath(`dispatch-${width}x${height}.png`) });
+      expect(await overflow(), `with changes at ${width}x${height}`).toEqual({ down: 0, across: 0 });
+      const map = await page.locator('section[aria-labelledby="map-heading"]').boundingBox();
+      expect(map !== null && map.height >= 280).toBe(true);
+      // Where the window has room, the map and the changes both fit without the workspace scrolling either.
+      if (height >= 900) expect(await page.locator("[data-dispatch-workspace]").evaluate(element => element.scrollHeight - element.clientHeight)).toBeLessThanOrEqual(0);
+    }
+  } finally { await fixture.cleanup(); }
+});
+
+/** A drawn day with no visits: each working technician's start and end as their depot policy sets them, and no stops. */
+function emptyDay(fixture: Fixture, date: string, second: { departure: "HOME" | "DEPOT"; returnTo: "HOME" | "DEPOT" }) {
+  const depot = { lat: 41.25, lng: -95.93 }, firstHome = { lat: 41.3, lng: -95.95 }, secondHome = { lat: 41.2, lng: -95.95 };
+  const place = (anchor: "HOME" | "DEPOT", home: { lat: number; lng: number }) => anchor === "HOME" ? home : depot;
+  const endpoint = (technicianId: string, departure: "HOME" | "DEPOT", returnTo: "HOME" | "DEPOT", home: { lat: number; lng: number }) => ({ technicianId, departure, returnTo,
+    departureLat: place(departure, home).lat, departureLng: place(departure, home).lng, returnLat: place(returnTo, home).lat, returnLng: place(returnTo, home).lng });
+  return { type: "FeatureCollection", routingIdentity: "board-test", serviceDate: date, phase: "current", features: [], stops: [],
+    endpoints: [endpoint(fixture.first.id, "DEPOT", "HOME", firstHome), endpoint(fixture.second.id, second.departure, second.returnTo, secondHome)],
+    skippedTechnicianDays: [], totals: { seconds: 0, meters: 0, costCents: 0 } };
+}
+
+test("a day with no visits still shows each working technician's home or depot, as the depot policy sets them", async ({ page }) => {
+  const fixture = await seed();
+  try {
+    const empty = "2026-10-06";
+    let second: { departure: "HOME" | "DEPOT"; returnTo: "HOME" | "DEPOT" } = { departure: "HOME", returnTo: "HOME" };
+    await page.route("http://localhost:8083/**", route => route.fulfill({ status: 404 }));
+    await page.route("**/api/dispatch/geometry?**", route => route.fulfill(json(emptyDay(fixture, empty, second))));
+    await page.route(url => url.pathname === "/api/dispatch/proposals", route => route.fulfill(json({ proposals: [] })));
+    await page.goto(`/work-orders/optimize?metroId=${fixture.metroId}&date=${empty}`);
+    await expect(page.getByText("No visits are booked on this day.")).toBeVisible();
+    await expect(page.locator("[data-stop-marker]")).toHaveCount(0);
+    await expect(page.getByRole("img", { name: "Depot" })).toHaveCount(1);
+    await expect(page.getByRole("img", { name: "Board First Tech's home" })).toHaveCount(1);
+    await expect(page.getByRole("img", { name: "Board Second Tech's home" })).toHaveCount(1);
+    await expect(page.getByRole("list", { name: "Map legend" })).toContainText("Technician home");
+    await expect(page.getByRole("list", { name: "Map legend" })).toContainText("Depot");
+
+    // With routes that leave from and return to the depot, the second technician's home is not a route anchor.
+    second = { departure: "DEPOT", returnTo: "DEPOT" };
+    await page.reload();
+    await expect(page.getByRole("img", { name: "Depot" })).toHaveCount(1);
+    await expect(page.getByRole("img", { name: "Board First Tech's home" })).toHaveCount(1);
+    await expect(page.getByRole("img", { name: "Board Second Tech's home" })).toHaveCount(0);
+  } finally { await fixture.cleanup(); }
+});
+
+test("the board's map opens zoomed as the dispatcher left it after leaving the board", async ({ page }) => {
+  const fixture = await seed();
+  try {
+    const empty = "2026-10-06";
+    await page.route("http://localhost:8083/**", route => route.fulfill({ status: 404 }));
+    await page.route("**/api/dispatch/geometry?**", route => route.fulfill(json(emptyDay(fixture, empty, { departure: "HOME", returnTo: "HOME" }))));
+    await page.route(url => url.pathname === "/api/dispatch/proposals", route => route.fulfill(json({ proposals: [] })));
+    await page.goto(`/work-orders/optimize?metroId=${fixture.metroId}&date=${empty}`);
+    await expect(page.getByRole("img", { name: "Depot" })).toHaveCount(1);
+    const camera = page.locator("[data-map-zoom]");
+    const fitted = Number(await camera.getAttribute("data-map-zoom"));
+    // Scrolling the wheel over the map zooms it out; the camera is kept once the zoom settles.
+    const box = await page.locator("canvas.maplibregl-canvas").boundingBox();
+    if (box === null) throw new Error("The map canvas is not on screen");
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    await page.mouse.wheel(0, 600);
+    await expect.poll(() => page.evaluate(key => window.sessionStorage.getItem(key), `waterflex.map.camera.dispatch.${fixture.metroId}`)).not.toBeNull();
+    await expect.poll(async () => { const at = await camera.getAttribute("data-map-zoom"); await page.waitForTimeout(300); return at === await camera.getAttribute("data-map-zoom"); }).toBe(true);
+    const zoomed = await camera.getAttribute("data-map-zoom");
+    if (zoomed === null) throw new Error("The map does not say its zoom");
+    expect(Number(zoomed)).toBeLessThan(fitted);
+
+    await page.goto("/work-orders");
+    await page.goto(`/work-orders/optimize?metroId=${fixture.metroId}`);
+    await expect(page.getByRole("img", { name: "Depot" })).toHaveCount(1);
+    await expect(camera).toHaveAttribute("data-map-zoom", zoomed);
+  } finally { await fixture.cleanup(); }
+});
+
+test("the changes fold to technician avatars beside the map, and stay folded or open when the dispatcher comes back", async ({ page }) => {
+  const fixture = await seed();
+  try {
+    await mockKeptPlan(page, fixture);
+    await page.goto(`/work-orders/optimize?metroId=${fixture.metroId}&date=${DATE}`);
+    await page.getByRole("button", { name: "Optimize routes" }).click();
+    const panel = page.getByRole("complementary", { name: "What changes" });
+    await expect(panel).toBeVisible();
+    await panel.getByRole("button", { name: "Collapse changes" }).click();
+    const rail = page.getByRole("complementary", { name: "Technicians with changes" });
+    await expect(panel).toHaveCount(0);
+    const avatar = rail.getByRole("button", { name: "Highlight Board Second Tech's route, 1 change" });
+    await expect(avatar).toBeVisible();
+    await expect(rail.getByRole("button", { name: "Highlight Board First Tech's route, 1 change" })).toBeVisible();
+    await avatar.click();
+    await expect(avatar).toHaveAttribute("aria-pressed", "true");
+    await expect(page.getByRole("button", { name: /Board North/ })).toHaveAttribute("data-dimmed", "");
+
+    // The board reopens the plan left on it, with the changes still folded; opened again, they stay open.
+    await page.reload();
+    await expect(page.getByRole("heading", { name: "Optimized plan ready to review" })).toBeVisible();
+    await expect(rail).toBeVisible();
+    await rail.getByRole("button", { name: "Expand changes" }).click();
+    await expect(panel).toBeVisible();
+    await page.reload();
+    await expect(page.getByRole("heading", { name: "Optimized plan ready to review" })).toBeVisible();
+    await expect(panel.getByRole("region", { name: "Board Second Tech's changes" })).toBeVisible();
   } finally { await fixture.cleanup(); }
 });

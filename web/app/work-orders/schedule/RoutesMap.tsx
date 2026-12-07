@@ -11,6 +11,7 @@ import {
 } from "@/lib/workOrdersDayCore";
 import { StatusIcon } from "@/app/portal/ui";
 import styles from "./schedule.module.css";
+import { usePanelFold } from "./usePanelFold";
 
 // The dispatch board's map, reused as it is: it fetches the day's road routes and draws every technician's route.
 const DispatchMap = dynamic(() => import("@/app/dispatch/DispatchMap"), { ssr: false,
@@ -88,11 +89,12 @@ function UnassignedList({ waiting, metroId, date }: { waiting: readonly WaitingW
  * The design's map view: a routes panel that folds to technician avatars, beside the day's road routes. Every route is
  * drawn; choosing an avatar brings one technician forward and fades the others.
  */
-export default function RoutesMap({ day, technicians, cards, waiting, collapsedByDefault }: {
+export default function RoutesMap({ day, technicians, cards, waiting, view }: {
   day: WorkOrdersDay; technicians: readonly WorkOrderTechnician[]; cards: readonly WorkOrderCard[]; waiting: readonly WaitingWorkOrder[];
-  collapsedByDefault: boolean;
+  /** The view the map is in: the panel opens on Map and folds beside the calendar in Dual, until the user picks otherwise. */
+  view: "map" | "dual";
 }) {
-  const [expanded, setExpanded] = useState(!collapsedByDefault);
+  const [expanded, setExpanded] = usePanelFold("routes", view, view === "map");
   const [focus, setFocus] = useState<string | null>(null);
   const [openRoutes, setOpenRoutes] = useState<ReadonlySet<string>>(() => new Set(technicians.slice(0, 1).map(tech => tech.id)));
   // The map is given every technician and visit of the day, so each drawn route has its technician; filters shape the panel.
@@ -126,7 +128,7 @@ export default function RoutesMap({ day, technicians, cards, waiting, collapsedB
       </aside>}
       <div className={styles.mapArea}>
         <DispatchMap technicians={mapTechnicians} appointments={mapAppointments} timezone={day.metro.timezone} metroId={day.metro.id} date={day.date}
-          focusTechnicianId={focus} overlay={<Legend />} />
+          focusTechnicianId={focus} overlay={<Legend />} cameraMemory="schedule" />
       </div>
     </div>
   );
