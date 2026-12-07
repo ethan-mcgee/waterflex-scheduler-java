@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { changedAppointmentIds, changedRouteTechnicianIds, changeKind, formatDelta, formatDollars, formatDuration, formatMiles, totalsDelta,
+import { changedAppointmentIds, changedRouteTechnicianIds, changesByTechnician, changeKind, formatDelta, formatDollars, formatDuration, formatMiles, totalsDelta,
   touchedTechnicianIds, type PlanChange } from "./planDiff";
 
 const change = (appointmentId: string, from: string, to: string, fromSequence: number, toSequence: number): PlanChange =>
@@ -40,4 +40,20 @@ test("tiles format drive time, miles and dollars, with signed deltas", () => {
   assert.equal(formatDelta("meters", 10), "No change");
   assert.throws(() => formatDuration(-1));
   assert.throws(() => formatMiles(Number.NaN));
+});
+
+test("each technician's route lists the visits it now has by new stop, then the visits it gives away", () => {
+  const changes = [change("x", "a", "b", 2, 1), change("y", "b", "b", 3, 0), change("z", "a", "a", 0, 0), change("w", "c", "a", 1, 2)];
+  const grouped = changesByTechnician(changes, ["a", "b", "c"]);
+  assert.deepEqual(grouped.map(route => [route.technicianId, route.entries.map(entry => `${entry.change.appointmentId}:${entry.direction}`)]), [
+    ["a", ["z:in", "w:in", "x:out"]],
+    ["b", ["y:in", "x:in"]],
+    ["c", ["w:out"]],
+  ]);
+});
+
+test("a technician the order does not name still gets their changes, after the named ones", () => {
+  const grouped = changesByTechnician([change("x", "q", "p", 0, 0), change("y", "a", "a", 1, 0)], ["a"]);
+  assert.deepEqual(grouped.map(route => route.technicianId), ["a", "p", "q"]);
+  assert.deepEqual(changesByTechnician([], ["a"]), []);
 });

@@ -1,7 +1,8 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { ListFilter } from "lucide-react";
+import { scheduleDayCookie, scheduleViewCookie } from "@/lib/scheduleMemoryCore";
 import { cardMatches, hasFilters, NO_FILTERS, waitingMatches, type CardFilters, type WorkOrdersDay } from "@/lib/workOrdersDayCore";
 import { Chip, EmptyState, FilterBar, Panel, STATUS_LABEL, type WorkOrderStatus } from "@/app/portal/ui";
 import { SelectField, TextField } from "@/app/portal/ui/fields";
@@ -42,6 +43,9 @@ export default function ScheduleWorkspace({ view, calendar, day, metroId, timezo
   /** The day on screen. */
   date: string;
 }) {
+  // The view and day on screen are remembered for this session, so the schedule reopens on them after the user leaves.
+  useEffect(() => { document.cookie = scheduleViewCookie(view); }, [view]);
+  useEffect(() => { document.cookie = scheduleDayCookie(date); }, [date]);
   const [filters, setFilters] = useState<CardFilters>(NO_FILTERS);
   const [hidden, setHidden] = useState<ReadonlySet<string>>(new Set());
   const set = (change: Partial<CardFilters>) => setFilters(current => ({ ...current, ...change }));
@@ -88,7 +92,7 @@ export default function ScheduleWorkspace({ view, calendar, day, metroId, timezo
       actions={<button type="button" className={styles.outlinedButton} onClick={() => setFilters(NO_FILTERS)}>Clear filters</button>}>
       Try removing a filter, or check another day.
     </EmptyState>
-    : <RoutesMap day={day} technicians={mapTechnicians} cards={cards} waiting={waiting} collapsedByDefault={view === "dual"} />;
+    : <RoutesMap day={day} technicians={mapTechnicians} cards={cards} waiting={waiting} view={view === "dual" ? "dual" : "map"} />;
 
   return <>
     <FilterBar canClear={filtered} onClear={() => setFilters(NO_FILTERS)}>
@@ -107,9 +111,11 @@ export default function ScheduleWorkspace({ view, calendar, day, metroId, timezo
         {picker}
       </div>
 
-      {view === "map" ? mapView
-        : view === "dual" ? <div className={styles.dual}><div className={styles.dualCalendar}>{calendarView}</div>{mapView}</div>
-        : calendarView}
+      <div className={styles.view}>
+        {view === "map" ? mapView
+          : view === "dual" ? <div className={styles.dual}><div className={styles.dualCalendar}>{calendarView}</div>{mapView}</div>
+          : calendarView}
+      </div>
 
       {view === "map" && day !== null && day.cards.length === 0 && day.waiting.length === 0 &&
         <p className={styles.quiet} role="status">No work orders on {dayHeading(day.date)} in {day.metro.name}.</p>}

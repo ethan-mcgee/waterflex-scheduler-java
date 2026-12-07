@@ -3,13 +3,14 @@
 import Link from "next/link";
 import { errorMessage } from "@/lib/contracts";
 import { useRouter } from "next/navigation";
-import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent } from "react";
 import { useAbortOnUnmount } from "@/app/portal/useAbortOnUnmount";
 import { todayInTz } from "@/lib/date";
+import { DEFAULT_HOUR_PX, fittedHourPx, minCardPx } from "@/lib/calendarFitCore";
 import styles from "./calendar.module.css";
 import type { MoveCheckResult } from "@/lib/contracts";
 import { moveCheckStart, recordMoveCheck, requestMoveCheck } from "@/lib/moveCheck";
-import { useAppointmentDrag, type DropCell } from "./useAppointmentDrag";
+import { useAppointmentDrag, type DropCell, type Grip } from "./useAppointmentDrag";
 import { postJson, usePlacement, type DropResolver, type PlacementSubject } from "./usePlacement";
 import { useScheduleVersion } from "./useScheduleVersion";
 import { useJobOffers, type JobOffer } from "./useJobOffers";
@@ -25,8 +26,6 @@ import WorkOrderPanel from "./WorkOrderPanel";
 import NewWorkOrderDrawer from "./NewWorkOrderDrawer";
 import { scheduleHref } from "./scheduleHref";
 import { STATUS_LABEL, StatusIcon } from "@/app/portal/ui";
-
-const TIMELINE_HOUR_HEIGHT_PX = 64;
 
 function localDate(dateKey: string): Date {
   const [year, month, day] = dateKey.split("-").map(Number);
@@ -152,6 +151,7 @@ function TimelineCell({
   overlay,
   drives,
   retimed,
+  hourPx,
 }: {
   day: string;
   technician: ScheduleTechnician;
@@ -170,15 +170,17 @@ function TimelineCell({
   drives?: Map<string, VisitDrive>;
   /** Visits drawn at the time the placement preview would move them to, each with its booked start. */
   retimed?: ReadonlyMap<string, string>;
+  /** The height of an hour, sized by the day grid so the whole day fits its space. */
+  hourPx: number;
 }) {
   const daily = scheduleDay(technician, day);
-  const px = (minute: number) => ((minute - timelineStart) / 60) * TIMELINE_HOUR_HEIGHT_PX;
+  const px = (minute: number) => ((minute - timelineStart) / 60) * hourPx;
   const closed = !daily.member || !daily.available;
-  const timelineHeight = ((timelineEnd - timelineStart) / 60) * TIMELINE_HOUR_HEIGHT_PX;
+  const timelineHeight = ((timelineEnd - timelineStart) / 60) * hourPx;
   const shiftStart = Math.max(daily.shiftStartMin ?? timelineStart, timelineStart);
   const shiftEnd = Math.min(daily.shiftEndMin ?? timelineStart, timelineEnd);
-  const shiftTop = ((shiftStart - timelineStart) / 60) * TIMELINE_HOUR_HEIGHT_PX;
-  const shiftHeight = Math.max(0, ((shiftEnd - shiftStart) / 60) * TIMELINE_HOUR_HEIGHT_PX);
+  const shiftTop = ((shiftStart - timelineStart) / 60) * hourPx;
+  const shiftHeight = Math.max(0, ((shiftEnd - shiftStart) / 60) * hourPx);
   const hourCount = (timelineEnd - timelineStart) / 60;
 
   return (
@@ -188,7 +190,7 @@ function TimelineCell({
       data-drop-technician={technician.id}
       data-drop-date={day}
       data-drop-start-minute={timelineStart}
-      data-drop-hour-px={TIMELINE_HOUR_HEIGHT_PX}
+      data-drop-hour-px={hourPx}
     >
       {!daily.member && <span className={styles.subtle}>Assigned to another metro</span>}
       {!closed && (
@@ -203,14 +205,14 @@ function TimelineCell({
       {Array.from({ length: hourCount + 1 }, (_, index) => (
         <span
           className={styles.hourLine}
-          style={{ top: index * TIMELINE_HOUR_HEIGHT_PX }}
+          style={{ top: index * hourPx }}
           aria-hidden="true"
           key={index}
         />
       ))}
       {absences.map((absence) => <div key={`${absence.date}-${absence.startMin}`} className={styles.absenceBand}
-        style={{ top: ((absence.startMin - timelineStart) / 60) * TIMELINE_HOUR_HEIGHT_PX,
-          height: ((absence.endMin - absence.startMin) / 60) * TIMELINE_HOUR_HEIGHT_PX }}
+        style={{ top: ((absence.startMin - timelineStart) / 60) * hourPx,
+          height: ((absence.endMin - absence.startMin) / 60) * hourPx }}
         aria-label={`Approved time off ${formatMinuteOfDay(absence.startMin)} to ${formatMinuteOfDay(absence.endMin)}`}>
         Time off {formatMinuteOfDay(absence.startMin)} to {formatMinuteOfDay(absence.endMin)}
       </div>)}
@@ -223,7 +225,7 @@ function TimelineCell({
         if (drive === undefined) {
           const visibleStart = Math.max(plannedStart, timelineStart);
           const visibleEnd = Math.min(plannedEnd, timelineEnd);
-          timelineStyle = { top: px(visibleStart) + 3, height: Math.max(40, px(visibleEnd) - px(visibleStart) - 6) };
+          timelineStyle = { top: px(visibleStart) + 3, height: Math.max(minCardPx(hourPx), px(visibleEnd) - px(visibleStart) - 6) };
         } else {
           // The block runs from the drive in (first visit of a stretch) through the visit to the end of the drive after it.
           const blockStart = Math.max(plannedStart - (drive.before?.minutes ?? 0), timelineStart);
@@ -254,7 +256,7 @@ function TimelineCell({
       {overlay?.gaps.filter(marker => marker.fits).map(marker => {
         // Only places that fit are marked; a drop anywhere else still says why it cannot go there.
         // Kept inside the cell, which clips its overflow, so a gap at the shift's start or end stays whole.
-        const top = Math.min(Math.max(((marker.minute - timelineStart) / 60) * TIMELINE_HOUR_HEIGHT_PX, 12), timelineHeight - 12);
+        const top = Math.min(Math.max(((marker.minute - timelineStart) / 60) * hourPx, 12), timelineHeight - 12);
         return (
           <button key={marker.key} type="button" data-gap-key={marker.key} data-gap-fits={marker.fits ? "true" : "false"}
             className={`${styles.gapMarker} ${marker.fits ? "" : styles.gapMarkerMuted} ${marker.best ? styles.gapMarkerBest : ""} ${marker.chosen ? styles.gapMarkerChosen : ""} ${marker.hovered ? styles.gapMarkerHover : ""}`}
@@ -274,7 +276,7 @@ function TimelineCell({
         const bands = ghost.bands;
         if (bands === null) return (
           <div className={classes} {...kinds} {...grab}
-            style={{ top: px(Math.max(ghost.startMinute, timelineStart)) + 3, height: Math.max(40, (ghost.durationMinutes / 60) * TIMELINE_HOUR_HEIGHT_PX - 6) }}>
+            style={{ top: px(Math.max(ghost.startMinute, timelineStart)) + 3, height: Math.max(minCardPx(hourPx), (ghost.durationMinutes / 60) * hourPx - 6) }}>
             {detail}{ghost.label}
           </div>
         );
@@ -408,9 +410,30 @@ function DayGrid({
 }) {
   const hours = Array.from({ length: Math.max(1, (timelineEnd - timelineStart) / 60) }, (_, index) => timelineStart + index * 60);
   const columns: CSSProperties = { gridTemplateColumns: `72px repeat(${Math.max(1, technicians.length)}, minmax(170px, 1fr))` };
+  // The hour height that fits the whole day in the space the page gives the grid, measured before paint and on resize.
+  const [hourPx, setHourPx] = useState(DEFAULT_HOUR_PX);
+  // False until the grid has measured itself, which happens only in the browser once hydrated: until then the server's
+  // layout at the default hour shows, its visits are not yet where they will settle, and pressing them does nothing.
+  const [fitted, setFitted] = useState(false);
+  const gridRef = useRef<HTMLDivElement>(null);
+  const cornerRef = useRef<HTMLDivElement>(null);
+  const hourSpan = (timelineEnd - timelineStart) / 60;
+  useLayoutEffect(() => {
+    const grid = gridRef.current, corner = cornerRef.current;
+    if (grid === null || corner === null) return;
+    const fit = () => {
+      const fitted = fittedHourPx(grid.clientHeight - corner.offsetHeight, hourSpan);
+      if (fitted !== null) { setHourPx(fitted); setFitted(true); }
+    };
+    fit();
+    const observer = new ResizeObserver(fit);
+    observer.observe(grid);
+    return () => observer.disconnect();
+  }, [hourSpan]);
   return (
-    <div className={styles.dayGrid} style={columns} aria-label="Daily technician schedule" data-schedule-view="day">
-      <div className={styles.dayCorner}>Time</div>
+    <div ref={gridRef} className={styles.dayGrid} style={columns} aria-label="Daily technician schedule" data-schedule-view="day" data-hour-px={hourPx}
+      data-hour-fitted={fitted}>
+      <div ref={cornerRef} className={styles.dayCorner}>Time</div>
       {technicians.map((technician) => {
         const status = columnStatus(technician, date);
         const entries = byCell.get(`${technician.id}:${date}`) ?? [];
@@ -439,9 +462,9 @@ function DayGrid({
           </div>
         );
       })}
-      <div className={styles.timeAxis} style={{ height: hours.length * TIMELINE_HOUR_HEIGHT_PX }} aria-hidden="true">
+      <div className={styles.timeAxis} style={{ height: hours.length * hourPx }} aria-hidden="true">
         {hours.map((hour, index) => (
-          <span className={styles.timeLabel} style={{ top: index * TIMELINE_HOUR_HEIGHT_PX + TIMELINE_HOUR_HEIGHT_PX / 2 }} key={hour}>
+          <span className={styles.timeLabel} style={{ top: index * hourPx + hourPx / 2 }} key={hour}>
             {formatMinuteOfDay(hour)}
           </span>
         ))}
@@ -462,6 +485,7 @@ function DayGrid({
           overlay={overlay(technician.id, date)}
           drives={visitDrives}
           retimed={retimed}
+          hourPx={hourPx}
         />
       ))}
     </div>
@@ -565,8 +589,8 @@ function AppointmentPanel({
           </form>
         )}
         <div className={styles.panelActions}>
-          <Link className={styles.dispatchLink} href={`/dispatch?date=${appointment.date}`}>
-            View dispatch day
+          <Link className={styles.dispatchLink} href={`/work-orders/optimize?date=${appointment.date}`}>
+            Optimize this day
           </Link>
           <button className={styles.deleteButton} type="button" disabled={deleting} onClick={deleteAppointment}>
             {deleting ? "Deleting..." : "Delete appointment"}
@@ -878,21 +902,29 @@ export default function ScheduleView({
    * at the chosen place. Worked out from the one cached answer every time, so the subject can be moved again and again
    * until Save or Cancel without asking for anything.
    */
-  const previewSpot = placement === null || placement.status !== "ready" ? null : drag !== null ? hover?.spot ?? null
+  const settledSpot = placement === null || placement.status !== "ready" ? null
     : placement.chosen !== null && placement.chosen.plannedStart !== null ? placement.chosen.spot : null;
+  const previewSpot = placement === null || placement.status !== "ready" ? null : drag !== null ? hover?.spot ?? null : settledSpot;
   const drivePreview = drive.status !== "ready" || placement === null || placement.status !== "ready" ? null
     : previewDrives(drive.visits, drive.endpoints, placement.preview.answer, placement.preview.original, previewSpot);
-  const shownDrives = drive.status !== "ready" ? undefined : drivePreview?.visits ?? drive.visits;
+  /**
+   * The other visits are drawn for the chosen place only, never for the place under the pointer: while a card is
+   * dragged they stay where they were when it was picked up, and move once it is dropped. The pointer's place still
+   * gives the dragged card's own drive and the column heads' totals.
+   */
+  const layoutDrive = drag === null || previewSpot === settledSpot ? drivePreview
+    : drive.status !== "ready" || placement === null || placement.status !== "ready" ? null
+    : previewDrives(drive.visits, drive.endpoints, placement.preview.answer, placement.preview.original, settledSpot);
+  const shownDrives = drive.status !== "ready" ? undefined : layoutDrive?.visits ?? drive.visits;
 
   /**
-   * Every visit the preview moves, at the times the scheduler gave for the subject in that place: the later visits of
-   * the day it joins start later, and the ones on the day it leaves close up. Also from the one cached answer. The
-   * subject's own card keeps its booked place (faded), since the preview block stands for where it is going.
+   * Every visit the chosen place moves, at the times the scheduler gave for the subject there: the later visits of the
+   * day it joins start later, and the ones on the day it leaves close up. Also from the one cached answer. The subject's
+   * own card keeps its booked place (faded), since the preview block stands for where it is going.
    */
-  const previewStart = placement === null || placement.status !== "ready" ? null : drag !== null ? hover?.plannedStart ?? null
-    : placement.chosen?.plannedStart ?? null;
+  const settledStart = placement === null || placement.status !== "ready" ? null : placement.chosen?.plannedStart ?? null;
   const times = placement === null || placement.status !== "ready" ? null
-    : previewTimes(placement.preview.answer, placement.preview.original, previewSpot, previewStart);
+    : previewTimes(placement.preview.answer, placement.preview.original, settledSpot, settledStart);
   const retimed = new Map<string, string>();
   const shownByCell = times === null || times.size === 0 || placement === null ? byCell : new Map([...byCell].map(([key, entries]) => [key,
     entries.map(item => {
@@ -1008,7 +1040,7 @@ export default function ScheduleView({
   };
 
   /** What the drag label says about the place under the pointer: the technician, the start and how it compares. */
-  const hoverText = hover === null ? "" : ` to ${hover.who}, ${hover.detail}`;
+  const hoverText = hover === null ? null : `To ${hover.who}, ${hover.detail}`;
 
   /** Opens another day in the same view, for a place picked on a day that is not on screen. */
   function goToDay(nextDate: string) {
@@ -1042,7 +1074,7 @@ export default function ScheduleView({
   );
 
   return (
-    <div className={styles.wrap}>
+    <div className={styles.wrap} data-dragging={drag !== null ? "true" : undefined}>
       {check !== null && <MoveCheckBanner check={check} onDismiss={() => { inFlight.current?.abort(); setCheck(null); }} />}
       {updated && <p className={styles.subtle} role="status" data-schedule-updated="true">The schedule was updated.</p>}
       {saved !== null && <div className={`${styles.moveBanner} ${styles.moveFeasible}`} role="status" data-placement-saved="true">
@@ -1054,7 +1086,7 @@ export default function ScheduleView({
       {technicians.length > 0 && <DriveNotice drive={drive} technicians={technicians} />}
 
       <div className={styles.scheduleBody}>
-      <PlacementPanel jobs={shownJobs} waitingCount={jobs.length} startFolded={compact} services={services} placement={placement} technicians={technicians} timezone={timezone}
+      <PlacementPanel jobs={shownJobs} waitingCount={jobs.length} view={compact ? "dual" : "day"} services={services} placement={placement} technicians={technicians} timezone={timezone}
         onPlaceJob={subject => { if (subject.kind === "job") placeJob(subject); }}
         onPressJob={(job, event) => press({ kind: "job", job }, event)} clickSuppressed={clickSuppressed}
         onNewWorkOrder={() => { setSelected(null); setCreating(true); }}
@@ -1137,12 +1169,36 @@ export default function ScheduleView({
           }}
         />
       )}
-      {drag !== null && (
-        <div className={styles.dragLabel} style={{ left: drag.x + 12, top: drag.y + 12 }} aria-hidden="true">
-          {drag.item.kind === "job" ? drag.item.job.customerName : drag.item.appointment.customerName}
-          {hoverText}
-        </div>
-      )}
+      {drag !== null && <HandCard item={drag.item} x={drag.x} y={drag.y} grip={drag.grip} timezone={timezone} detail={hoverText} />}
+    </div>
+  );
+}
+
+/**
+ * The card in the user's hand while it is dragged: the appointment or job at full strength under the pointer, held where
+ * it was picked up, with where a drop would land under it. It takes no pointer events, so the cell under it is found.
+ */
+function HandCard({ item, x, y, grip, timezone, detail }: {
+  item: DragItem; x: number; y: number; grip: Grip | null; timezone: string;
+  /** Where a drop here would land, or null over a place that cannot take the card. */
+  detail: string | null;
+}) {
+  const width = Math.min(Math.max(grip?.width ?? 220, 180), 300);
+  // The grip is kept across the card's width; the copy is no taller than a short visit, so it stays near the pointer.
+  const left = x - Math.min(grip?.dx ?? 12, width - 8);
+  const top = y - Math.min(grip?.dy ?? 12, 24);
+  const colors = item.kind === "appointment" ? item.appointment.serviceColor : item.job.serviceColor;
+  const style: CSSProperties = { left, top, width, borderColor: colors.border, borderLeftColor: colors.color, background: colors.tint, color: colors.text };
+  return (
+    <div className={styles.handCard} style={style} aria-hidden="true" data-hand-card>
+      <span className={styles.cardTime}>
+        {item.kind === "appointment"
+          ? `${formatTime(item.appointment.plannedStart, timezone)} - ${formatTime(item.appointment.plannedEnd, timezone)}`
+          : `${item.job.durationMin} min`}
+      </span>
+      <span className={styles.cardCustomer}>{item.kind === "appointment" ? item.appointment.customerName : item.job.customerName}</span>
+      <span className={styles.cardService}>{workOrderLabel(item.kind === "appointment" ? item.appointment.workOrder : item.job.workOrder)}</span>
+      {detail !== null && <span className={styles.handDetail}>{detail}</span>}
     </div>
   );
 }

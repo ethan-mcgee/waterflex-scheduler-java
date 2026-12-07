@@ -27,13 +27,13 @@ test("dispatch and the day calendar use the depot metro effective on each date",
     // The board has no technician list: a metro day with the technician assigned has no visits to optimize, and one without has no technicians.
     const noVisits = page.getByText("No visits are booked on this day.", { exact: true });
     const noTechnicians = page.getByText("No technicians are assigned to this metro on this day.", { exact: true });
-    await page.goto(`/dispatch?metroId=${firstMetro.id}&date=2026-10-07`);
+    await page.goto(`/work-orders/optimize?metroId=${firstMetro.id}&date=2026-10-07`);
     await expect(noVisits).toBeVisible();
     await expect(noTechnicians).toHaveCount(0);
-    await page.goto(`/dispatch?metroId=${firstMetro.id}&date=2026-10-08`);
+    await page.goto(`/work-orders/optimize?metroId=${firstMetro.id}&date=2026-10-08`);
     await expect(noTechnicians).toBeVisible();
     await expect(noVisits).toHaveCount(0);
-    await page.goto(`/dispatch?metroId=${secondMetro.id}&date=2026-10-08`);
+    await page.goto(`/work-orders/optimize?metroId=${secondMetro.id}&date=2026-10-08`);
     await expect(noVisits).toBeVisible();
     await expect(noTechnicians).toHaveCount(0);
     await page.goto(`/work-orders/schedule?metroId=${firstMetro.id}&date=2026-10-08`);
