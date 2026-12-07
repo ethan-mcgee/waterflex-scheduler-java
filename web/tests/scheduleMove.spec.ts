@@ -3,6 +3,7 @@ import { createPrismaClient } from "../lib/portalDatabase";
 import { initialAvailability } from "../lib/technicianAvailability";
 import { DEFAULT_CLIENT_ID } from "../lib/clients";
 import { moveCheckRequest, type MoveCheckResult } from "../lib/contracts";
+import { settledBox } from "./scheduleGrid";
 
 const prisma = createPrismaClient();
 test.afterAll(async () => { await prisma.$disconnect(); });
@@ -79,9 +80,8 @@ async function checkFromDetails(page: Page, appointmentId: string, technicianNam
 
 /** A real mouse drag: press on the card, move in steps, release over the cell. */
 async function dragTo(page: Page, appointmentId: string, technicianId: string, date = DATE) {
-  const from = await card(page, appointmentId).boundingBox();
-  const to = await cell(page, technicianId, date).boundingBox();
-  if (from === null || to === null) throw new Error("The card or the cell is not on screen");
+  const from = await settledBox(page, card(page, appointmentId));
+  const to = await settledBox(page, cell(page, technicianId, date));
   await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2);
   await page.mouse.down();
   await page.mouse.move(to.x + to.width / 2, to.y + 60, { steps: 12 });

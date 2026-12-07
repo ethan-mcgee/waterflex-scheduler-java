@@ -13,6 +13,37 @@ export function changeKind(change: PlanChange): ChangeKind {
   return "Retimed";
 }
 
+/** A change as one technician's route sees it: a visit now on the route ("in"), or one reassigned away from it ("out"). */
+export type RouteChange<C extends PlanChange> = { change: C; direction: "in" | "out" };
+
+/**
+ * The changes grouped by the technician whose route they touch, in `technicianOrder` (a technician not in it follows, in
+ * the order first met, never dropped). Each route lists the visits it now has, by their new stop, then the visits it
+ * gives away, by their old stop; a reassigned visit appears under both technicians.
+ */
+export function changesByTechnician<C extends PlanChange>(changes: readonly C[], technicianOrder: readonly string[]): Array<{ technicianId: string; entries: Array<RouteChange<C>> }> {
+  const routes = new Map<string, { into: C[]; away: C[] }>();
+  const route = (technicianId: string) => {
+    let found = routes.get(technicianId);
+    if (found === undefined) { found = { into: [], away: [] }; routes.set(technicianId, found); }
+    return found;
+  };
+  for (const change of changes) {
+    route(change.toTechnicianId).into.push(change);
+    if (change.fromTechnicianId !== change.toTechnicianId) route(change.fromTechnicianId).away.push(change);
+  }
+  const rank = new Map(technicianOrder.map((id, index) => [id, index]));
+  const met = [...routes.keys()];
+  const order = (id: string) => rank.get(id) ?? technicianOrder.length + met.indexOf(id);
+  return met.sort((a, b) => order(a) - order(b)).map(technicianId => {
+    const { into, away } = routes.get(technicianId) ?? { into: [], away: [] };
+    return { technicianId, entries: [
+      ...[...into].sort((a, b) => a.toSequence - b.toSequence).map(change => ({ change, direction: "in" as const })),
+      ...[...away].sort((a, b) => a.fromSequence - b.fromSequence).map(change => ({ change, direction: "out" as const })),
+    ] };
+  });
+}
+
 export function changedAppointmentIds(changes: readonly PlanChange[]): Set<string> {
   return new Set(changes.map(change => change.appointmentId));
 }

@@ -1,4 +1,4 @@
-FROM eclipse-temurin:25-jdk@sha256:b8705e936964c228dfce359e63dbf08f6c69cb380ed1d576b1f6b1064f15567d AS build
+FROM eclipse-temurin:25-jdk@sha256:eb239215d8ac266fa3bee3a79b24274dcfb53ce7e762d24d2147685435b1aaec AS build
 WORKDIR /src
 COPY .mvn .mvn
 COPY mvnw pom.xml ./
@@ -6,7 +6,7 @@ COPY scheduler-service scheduler-service
 COPY calculation-engine calculation-engine
 COPY routing-service/pom.xml routing-service/pom.xml
 RUN chmod +x mvnw && ./mvnw -q -pl scheduler-service -am -DskipTests package
-FROM eclipse-temurin:25-jre@sha256:a640968ae55027b322cedd5f8228b01a84baff0b9e9360e47601c6a111ba1699
+FROM eclipse-temurin:25-jre@sha256:9d77fb5aea608a432ba5d27f56955e785b8f7f2f646672f702d1c662d4de556c
 # Runs as a fixed unprivileged user, uid and gid 10001, the same in both service images.
 # It writes nothing in the image; a study's flight recordings go to a mounted folder (SCHEDULER_STUDY_PROFILES).
 RUN groupadd --system --gid 10001 waterflex \

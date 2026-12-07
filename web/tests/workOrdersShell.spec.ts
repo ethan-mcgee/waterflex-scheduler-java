@@ -155,6 +155,96 @@ test.describe("the work orders section", () => {
     await expect(page.locator("[data-unassigned-column]")).toBeVisible();
   });
 
+  test("each view's side panels stay as they were left after switching views and coming back", async ({ page }) => {
+    const views = page.getByRole("navigation", { name: "Schedule view" });
+    const routes = page.getByRole("complementary", { name: "Routes" });
+    const rail = page.getByRole("complementary", { name: "Technicians" });
+    await page.goto(`/work-orders/schedule?metroId=${fixture.metroId}&date=${DATE}`);
+    await page.getByRole("button", { name: "Collapse unassigned" }).click();
+    await expect(page.locator("[data-unassigned-column]")).toHaveCount(0);
+
+    await views.getByRole("link", { name: "Map View" }).click();
+    await expect(routes).toBeVisible();
+    await page.getByRole("button", { name: "Collapse routes" }).click();
+    await expect(rail).toBeVisible();
+
+    // Dual keeps its own defaults: both panels start folded there.
+    await views.getByRole("link", { name: "Dual View" }).click();
+    await expect(calendar(page)).toBeVisible();
+    await expect(rail).toBeVisible();
+    await expect(page.getByRole("button", { name: "Expand unassigned" })).toBeVisible();
+    await page.getByRole("button", { name: "Expand routes" }).click();
+    await expect(routes).toBeVisible();
+
+    await views.getByRole("link", { name: "Calendar" }).click();
+    await expect(calendar(page)).toBeVisible();
+    await expect(page.getByRole("button", { name: "Expand unassigned" })).toBeVisible();
+    await expect(page.locator("[data-unassigned-column]")).toHaveCount(0);
+
+    await views.getByRole("link", { name: "Map View" }).click();
+    await expect(rail).toBeVisible();
+    await expect(routes).toHaveCount(0);
+
+    await views.getByRole("link", { name: "Dual View" }).click();
+    await expect(routes).toBeVisible();
+
+    // A full reload keeps the choice too.
+    await page.reload();
+    await expect(routes).toBeVisible();
+  });
+
+  test("the schedule reopens on the view and day last viewed after leaving it, and a link's own view and day still win", async ({ page }) => {
+    const sections = page.getByRole("navigation", { name: "Sections" });
+    const views = page.getByRole("navigation", { name: "Schedule view" });
+    const map = page.locator("[data-work-orders-map]");
+    await page.goto(`/work-orders/schedule?metroId=${fixture.metroId}&date=${DATE}`);
+    await views.getByRole("link", { name: "Map View" }).click();
+    await expect(map).toBeVisible();
+    await page.getByRole("button", { name: "Next day" }).click();
+    await expect(page.getByRole("heading", { name: "Thursday, 10/08/26" })).toBeVisible();
+
+    await sections.getByRole("link", { name: "Technicians" }).click();
+    await expect(page).toHaveURL(/\/technicians$/);
+    await sections.getByRole("link", { name: "Work orders" }).click();
+    await expect(page).toHaveURL(/\/work-orders\/schedule$/);
+    await expect(page.getByRole("heading", { name: "Thursday, 10/08/26" })).toBeVisible();
+    await expect(map).toBeVisible();
+    await expect(calendar(page)).toHaveCount(0);
+
+    // A fresh load of the bare address keeps both too.
+    await page.goto(`/work-orders/schedule?metroId=${fixture.metroId}`);
+    await expect(page.getByRole("heading", { name: "Thursday, 10/08/26" })).toBeVisible();
+    await expect(map).toBeVisible();
+
+    // The Calendar toggle opens the calendar, though the map is remembered, and is remembered in its turn.
+    await views.getByRole("link", { name: "Calendar" }).click();
+    await expect(calendar(page)).toBeVisible();
+    await expect(map).toHaveCount(0);
+    await page.goto("/branches");
+    await page.goto("/work-orders/schedule");
+    await expect(calendar(page)).toBeVisible();
+    await expect(map).toHaveCount(0);
+
+    // A link's own view and day win over the remembered ones.
+    await page.goto(`/work-orders/schedule?metroId=${fixture.metroId}&view=dual&date=${DATE}`);
+    await expect(page.getByRole("heading", { name: "Wednesday, 10/07/26" })).toBeVisible();
+    await expect(calendar(page)).toBeVisible();
+    await expect(map).toBeVisible();
+    await page.goto("/branches");
+    await page.goto(`/work-orders/schedule?metroId=${fixture.metroId}`);
+    await expect(page.getByRole("heading", { name: "Wednesday, 10/07/26" })).toBeVisible();
+    await expect(calendar(page)).toBeVisible();
+    await expect(map).toBeVisible();
+  });
+
+  test("a link that places a job opens the calendar even when the map was the last view", async ({ page }) => {
+    await page.goto(`/work-orders/schedule?metroId=${fixture.metroId}&date=${DATE}&view=map`);
+    await expect(page.locator("[data-work-orders-map]")).toBeVisible();
+    await page.goto(`/work-orders/schedule?metroId=${fixture.metroId}&date=${DATE}&placeJob=${fixture.waitingJob}`);
+    await expect(calendar(page)).toBeVisible();
+    await expect(unassigned(page).getByRole("heading", { name: "Wo Customer, Wo repair call" })).toBeVisible();
+  });
+
   test("the calendar keeps one layout on a laptop and on a wide monitor", async ({ page }) => {
     const box = async (locator: Locator) => {
       const found = await locator.boundingBox();
@@ -215,6 +305,57 @@ test.describe("the work orders section", () => {
     await expect(unassigned(page).getByRole("heading", { name: "Wo Customer, Wo repair call" })).toBeVisible();
   });
 
+  test("the map shows each working technician's home or depot on a day with no work orders", async ({ page }) => {
+    const empty = "2026-10-08";
+    const depot = { lat: 41.25, lng: -95.93 }, home = { lat: 41.3, lng: -95.95 };
+    // The depot sends routes out from the depot and home at night, so both anchors show for each technician.
+    const endpoint = (technicianId: string) => ({ technicianId, departure: "DEPOT", returnTo: "HOME",
+      departureLat: depot.lat, departureLng: depot.lng, returnLat: home.lat, returnLng: home.lng });
+    await page.route("**/api/dispatch/geometry?**", route => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({
+      type: "FeatureCollection", routingIdentity: "shell-test", serviceDate: empty, phase: "current", features: [], stops: [],
+      endpoints: [endpoint(fixture.first), endpoint(fixture.second)], skippedTechnicianDays: [], totals: { seconds: 0, meters: 0, costCents: 0 } }) }));
+    await page.goto(`/work-orders/schedule?metroId=${fixture.metroId}&date=${empty}&view=map`);
+    const map = page.locator("[data-work-orders-map]");
+    await expect(map.locator("[data-stop-marker]")).toHaveCount(0);
+    await expect(map.getByRole("img", { name: "Depot" })).toHaveCount(1);
+    await expect(map.getByRole("img", { name: "Wo First Tech's home" })).toHaveCount(1);
+    await expect(map.getByRole("img", { name: "Wo Second Tech's home" })).toHaveCount(1);
+  });
+
+  test("the map opens zoomed as the user left it, after leaving the schedule and on another day", async ({ page }) => {
+    const depot = { lat: 41.25, lng: -95.93 }, home = { lat: 41.3, lng: -95.95 };
+    const endpoint = (technicianId: string) => ({ technicianId, departure: "DEPOT", returnTo: "HOME",
+      departureLat: depot.lat, departureLng: depot.lng, returnLat: home.lat, returnLng: home.lng });
+    await page.route("**/api/dispatch/geometry?**", route => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({
+      type: "FeatureCollection", routingIdentity: "shell-test", serviceDate: new URL(route.request().url()).searchParams.get("date"), phase: "current",
+      features: [], stops: [], endpoints: [endpoint(fixture.first), endpoint(fixture.second)], skippedTechnicianDays: [], totals: { seconds: 0, meters: 0, costCents: 0 } }) }));
+    await page.goto(`/work-orders/schedule?metroId=${fixture.metroId}&date=2026-10-08&view=map`);
+    const map = page.locator("[data-work-orders-map]");
+    await expect(map.getByRole("img", { name: "Depot" })).toHaveCount(1);
+    const camera = map.locator("[data-map-zoom]");
+    const fitted = Number(await camera.getAttribute("data-map-zoom"));
+    // Folding the routes panel resizes the map without the user moving it, so nothing is kept yet.
+    const kept = () => page.evaluate(key => window.sessionStorage.getItem(key), `waterflex.map.camera.schedule.${fixture.metroId}`);
+    await page.getByRole("button", { name: "Collapse routes" }).click();
+    await page.getByRole("button", { name: "Expand routes" }).click();
+    await expect(page.getByRole("button", { name: "Collapse routes" })).toBeVisible();
+    expect(await kept()).toBeNull();
+    await map.getByRole("button", { name: "Zoom in" }).click();
+    const zoomed = (fitted + 1).toFixed(3);
+    await expect(camera).toHaveAttribute("data-map-zoom", zoomed);
+    await expect.poll(kept).not.toBeNull();
+
+    await page.goto("/work-orders");
+    await page.goto(`/work-orders/schedule?metroId=${fixture.metroId}&date=2026-10-08&view=map`);
+    await expect(map.getByRole("img", { name: "Depot" })).toHaveCount(1);
+    await expect(camera).toHaveAttribute("data-map-zoom", zoomed);
+
+    // Another day keeps the camera too, rather than fitting the map to that day.
+    await page.goto(`/work-orders/schedule?metroId=${fixture.metroId}&date=2026-10-09&view=map`);
+    await expect(map.getByRole("img", { name: "Depot" })).toHaveCount(1);
+    await expect(camera).toHaveAttribute("data-map-zoom", zoomed);
+  });
+
   test("the dealership menu names the active client and no longer leads to a classic portal", async ({ page }) => {
     await page.goto("/work-orders/schedule");
     await page.locator("[data-dealership-menu]").click();
@@ -240,7 +381,7 @@ test.describe("the work orders section", () => {
 
 test("every page opens in the one portal frame, under its own section, with no classic sidebar", async ({ page }) => {
   for (const [path, section, link] of [["/", "work-orders", null], ["/work-orders/schedule", "work-orders", "Schedule"],
-    ["/work-orders/follow-up", "work-orders", "Follow-up"], ["/dispatch", "dispatch", "Optimize routes"], ["/technicians", "technicians", "Roster"],
+    ["/work-orders/follow-up", "work-orders", "Follow-up"], ["/work-orders/optimize", "work-orders", "Optimize"], ["/technicians", "technicians", "Roster"],
     ["/technicians/time-off", "technicians", "Time off"], ["/branches", "branches", "Dealerships and depots"], ["/settings/solver", "settings", "Solver settings"]] as const) {
     await page.goto(path);
     await expect(frame(page)).toHaveAttribute("data-section", section);
@@ -257,6 +398,7 @@ test("every page opens in the one portal frame, under its own section, with no c
 
 test("the pages' old addresses lead to their places in the portal, keeping the query", async ({ page }) => {
   for (const [from, to] of [["/book", /\/work-orders\/schedule\?new=1$/], ["/work-orders/new", /\/work-orders\/schedule\?new=1$/], ["/dispatch/follow-up", /\/work-orders\/follow-up$/],
+    ["/dispatch?date=2026-10-05", /\/work-orders\/optimize\?date=2026-10-05$/],
     ["/time-off?status=ready", /\/technicians\/time-off\?status=ready$/], ["/dealerships", /\/branches$/], ["/settings", /\/settings\/solver$/],
     ["/schedule?week=2026-10-07&placeJob=job-1", /\/work-orders\/schedule\?week=2026-10-07&placeJob=job-1$/]] as const) {
     await page.goto(from);
