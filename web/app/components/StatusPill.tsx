@@ -7,6 +7,7 @@ const VARIANTS: Record<string, { className: string; label: string }> = {
   READY: { className: styles.pillBrand ?? "", label: "Ready for review" },
   APPROVED: { className: styles.pillSuccess ?? "", label: "Approved" },
   DENIED: { className: styles.pillNeutral ?? "", label: "Denied" },
+  REMOVED: { className: styles.pillNeutral ?? "", label: "Removed" },
 };
 
 export default function StatusPill({ status }: { status: string }) {

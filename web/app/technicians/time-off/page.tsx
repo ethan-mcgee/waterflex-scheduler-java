@@ -1,6 +1,9 @@
 import { prisma } from "@/lib/prisma";
 import { activeClient } from "@/lib/activeClient";
 import { parseTimeOffReport, timeOffIntervalView } from "@/lib/timeOffView";
+import { removalProblem } from "@/lib/apiTimeOffCore";
+import { STORED_MINUTES_TIME_ZONE } from "@/lib/clientSnapshot";
+import { todayInTz } from "@/lib/date";
 import TimeOffDemo from "./TimeOffDemo";
 
 export const dynamic = "force-dynamic";
@@ -10,6 +13,7 @@ const FILTERS = {
   ready: ["READY"],
   approved: ["APPROVED"],
   denied: ["DENIED"],
+  removed: ["REMOVED"],
 } as const;
 type FilterKey = keyof typeof FILTERS;
 function isFilterKey(value: string | undefined): value is FilterKey { return value != null && Object.hasOwn(FILTERS, value); }
@@ -28,14 +32,18 @@ export default async function TimeOffPage({ searchParams: query }: { searchParam
     }),
   ]);
   const truncated = loadedRequests.length > 100;
+  const today = todayInTz(STORED_MINUTES_TIME_ZONE);
   const requests = loadedRequests.slice(0, 100).map(request => {
     const rawIntervals = request.intervals.map(interval => ({ date: interval.serviceDate.toISOString().slice(0, 10), startMin: interval.startMin, endMin: interval.endMin }));
     const parsedIntervals = timeOffIntervalView.array().nonempty().safeParse(rawIntervals);
     const intervalsValid = parsedIntervals.success;
+    // Removal needs the request's last day; with unreadable intervals the button stays hidden rather than guessing one.
+    const lastDate = parsedIntervals.success ? parsedIntervals.data.at(-1)?.date : undefined;
+    const removable = lastDate !== undefined && removalProblem(request.status, lastDate, today) === null;
     return {
       id: request.id, technicianId: request.technicianId, technicianName: request.technician.name,
       category: request.category, reason: request.reason, status: request.status, createdAt: request.createdAt.toISOString(),
-      intervals: parsedIntervals.success ? parsedIntervals.data : [], intervalsValid,
+      intervals: parsedIntervals.success ? parsedIntervals.data : [], intervalsValid, removable,
       reportStatus: request.report?.status ?? null, reportProgress: request.report?.progress ?? null,
       report: parseTimeOffReport(request.report?.data),
     };

@@ -12,8 +12,9 @@ import { issueToken } from "./smokeTokens";
 import { storeSolverSettings } from "../lib/clientSettingsStore";
 import { addCalendarDays, todayInTz } from "../lib/date";
 import { localMinute } from "../lib/zonedTime";
-import { analyzeApiTimeOff, approveApiTimeOff, deleteApiAvailability, denyApiTimeOff, setApiAvailability, setApiQualification, submitApiTimeOff,
-  TimeOffRefused } from "../lib/apiTimeOff";
+import { analyzeApiTimeOff, approveApiTimeOff, deleteApiAvailability, denyApiTimeOff, removeApiTimeOff, setApiAvailability, setApiQualification,
+  submitApiTimeOff, TimeOffRefused } from "../lib/apiTimeOff";
+import { currentLastModified } from "../lib/apiReceipt";
 import { apiTimeOffReport } from "../lib/apiTimeOffCore";
 import { tokenVariable } from "../lib/schedulerApi";
 
@@ -146,6 +147,27 @@ async function main() {
     const repair = (await report(request.requestId)).report.days[0]?.proposal_id;
     assert.ok((await prisma.portalApiDailyProposal.findUniqueOrThrow({ where: { id: repair } })).receiptId, "The repair's receipt is recorded");
     assert.deepEqual(await approveApiTimeOff(clientId, request.requestId), { requestId: request.requestId, status: "APPROVED" }, "Approving again changes nothing");
+
+    // Removing approved time off makes the technician available again and keeps the request and its receipts.
+    const days = [{ technicianId: id("a"), serviceDate: DATE }, { technicianId: id("a"), serviceDate: NEXT }];
+    const stampsBefore = await currentLastModified(prisma, days);
+    await assert.rejects(removeApiTimeOff(otherClientId, request.requestId), refusedWith(404), "Another client cannot remove it");
+    assert.deepEqual(await removeApiTimeOff(clientId, request.requestId), { requestId: request.requestId, status: "REMOVED" });
+    assert.equal((await prisma.timeOffRequest.findUniqueOrThrow({ where: { id: request.requestId } })).status, "REMOVED");
+    assert.equal(await prisma.timeOffInterval.count({ where: { request: { technicianId: id("a"), status: "APPROVED" } } }), 0, "No absence is left for the snapshot");
+    const stampsAfter = await currentLastModified(prisma, days);
+    for (const day of days) {
+      const key = `${day.technicianId}|${day.serviceDate}`;
+      assert.ok(stampsBefore.get(key) !== undefined && stampsAfter.get(key) !== undefined, `${key} has a lastModified`);
+      assert.notEqual(stampsAfter.get(key), stampsBefore.get(key), `Removing the absence moves ${key}, so a plan made with it is stale`);
+    }
+    assert.equal((await prisma.appointment.findUniqueOrThrow({ where: { id: id("visit") } })).technicianId, id("b"), "The moved visit stays moved");
+    assert.ok((await prisma.portalApiDailyProposal.findUniqueOrThrow({ where: { id: repair } })).receiptId, "The repair's receipt is kept");
+    assert.deepEqual(await removeApiTimeOff(clientId, request.requestId), { requestId: request.requestId, status: "REMOVED" }, "Removing again changes nothing");
+    await assert.rejects(denyApiTimeOff(clientId, request.requestId), refusedWith(409), "A removed request cannot be denied");
+    await assert.rejects(approveApiTimeOff(clientId, request.requestId), refusedWith(409), "A removed request cannot be approved again");
+    const again = await submitApiTimeOff(clientId, { technicianId: id("a"), firstDate: NEXT, lastDate: NEXT, startMin: 600, endMin: 700, category: "Other", reason: "After removal" });
+    await assert.rejects(removeApiTimeOff(clientId, again.requestId), refusedWith(409), "Only approved time off can be removed");
     console.log("API repair smoke passed");
   } finally {
     await removeMetro();
