@@ -11,7 +11,13 @@ const DRAG_THRESHOLD_PX = 5;
  */
 export interface DropCell { technicianId: string; date: string; minute: number | null }
 
-export interface DragState<T> { item: T; x: number; y: number; over: DropCell | null }
+/**
+ * Where the card was held: the pointer's offset into it and its width, so the copy in the user's hand keeps the same
+ * grip and size. Null when the pressed element could not be measured.
+ */
+export interface Grip { dx: number; dy: number; width: number }
+
+export interface DragState<T> { item: T; x: number; y: number; over: DropCell | null; grip: Grip | null }
 
 function cellAt(x: number, y: number): DropCell | null {
   const element = document.elementFromPoint(x, y)?.closest<HTMLElement>("[data-drop-technician]");
@@ -40,7 +46,7 @@ export function useAppointmentDrag<T>({ canDrop, onDrop, onStart, onPress, onSet
   onSettle?: () => void;
 }) {
   const [drag, setDrag] = useState<DragState<T> | null>(null);
-  const pressed = useRef<{ item: T; x: number; y: number; dragging: boolean } | null>(null);
+  const pressed = useRef<{ item: T; x: number; y: number; dragging: boolean; grip: Grip | null } | null>(null);
   /** Set after a drag ends, so the click the browser may fire on release does not also open the card. */
   const suppressClick = useRef(false);
   const handlers = useRef({ canDrop, onDrop, onStart, onPress, onSettle });
@@ -61,7 +67,7 @@ export function useAppointmentDrag<T>({ canDrop, onDrop, onStart, onPress, onSet
       if (!press.dragging && Math.hypot(event.clientX - press.x, event.clientY - press.y) < DRAG_THRESHOLD_PX) return;
       if (!press.dragging) { press.dragging = true; handlers.current.onStart?.(press.item); }
       const cell = cellAt(event.clientX, event.clientY);
-      setDrag({ item: press.item, x: event.clientX, y: event.clientY,
+      setDrag({ item: press.item, x: event.clientX, y: event.clientY, grip: press.grip,
         over: cell !== null && handlers.current.canDrop(press.item, cell) ? cell : null });
     }
     function up(event: PointerEvent) {
@@ -92,7 +98,10 @@ export function useAppointmentDrag<T>({ canDrop, onDrop, onStart, onPress, onSet
   /** Starts watching a press on a card; only the primary button of a mouse starts a drag. */
   const press = useCallback((item: T, event: ReactPointerEvent) => {
     if (event.pointerType === "mouse" && event.button !== 0) return;
-    pressed.current = { item, x: event.clientX, y: event.clientY, dragging: false };
+    const target = event.currentTarget;
+    const rect = target instanceof Element ? target.getBoundingClientRect() : null;
+    const grip = rect === null || rect.width <= 0 ? null : { dx: event.clientX - rect.left, dy: event.clientY - rect.top, width: rect.width };
+    pressed.current = { item, x: event.clientX, y: event.clientY, dragging: false, grip };
     if (event.pointerType !== "touch") handlers.current.onPress?.(item);
   }, []);
 

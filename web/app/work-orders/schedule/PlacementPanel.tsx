@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
+import { type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 import { ChevronsLeft, ChevronsRight } from "lucide-react";
 import { todayInTz } from "@/lib/date";
 import { bestOptions, findGap, findStart, spotKey, verdict, type PlaceOption, type Spot, type Verdict } from "@/lib/placementRules";
@@ -10,6 +10,7 @@ import styles from "./calendar.module.css";
 import WorkOrderPanel from "./WorkOrderPanel";
 import type { PlacementState, PlacementSubject } from "./usePlacement";
 import type { JobOffers } from "./useJobOffers";
+import { usePanelFold } from "./usePanelFold";
 import type { ScheduleJob, ScheduleService, ScheduleTechnician } from "./types";
 
 const METERS_PER_MILE = 1609.344;
@@ -286,13 +287,13 @@ function RecommendedTimes({ offers, now, timezone, onBook, onSearch }: {
  * The calendar's Unassigned column: the place being chosen, the New work order button, and the jobs waiting for the calendar, each
  * of which can be dragged onto a route. It folds to a narrow strip while nothing is being placed.
  */
-export default function PlacementPanel({ jobs, waitingCount, startFolded, services, placement, technicians, timezone, onPlaceJob, onPressJob,
+export default function PlacementPanel({ jobs, waitingCount, view, services, placement, technicians, timezone, onPlaceJob, onPressJob,
   clickSuppressed, onNewWorkOrder, onChoose, onAcknowledge, onAcknowledgeSameDay, onSave, onCancel, onDetails, placingJob, onWorkOrderSaved,
   offers, offersNow, onBookOffer, onSearchOffers }: {
   /** The waiting jobs the filters show, and how many are waiting in all. */
   jobs: ScheduleJob[]; waitingCount: number;
-  /** Folded when the page opens, where the calendar has little room (beside the map). */
-  startFolded: boolean;
+  /** The view the calendar is in: the column opens on the calendar and folds in Dual, where it has little room, until the user picks otherwise. */
+  view: "day" | "dual";
   services: ScheduleService[]; placement: PlacementState | null; technicians: ScheduleTechnician[]; timezone: string;
   onPlaceJob: (subject: PlacementSubject) => void; onPressJob: (job: ScheduleJob, event: ReactPointerEvent) => void; clickSuppressed: () => boolean;
   /** Opens the new work order form. */
@@ -307,16 +308,16 @@ export default function PlacementPanel({ jobs, waitingCount, startFolded, servic
   /** The booking service's recommended times for the job being placed, the clock their holds count down on, and its actions. */
   offers: JobOffers | null; offersNow: number; onBookOffer: (offerId: string) => void; onSearchOffers: (jobId: string) => void;
 }) {
-  const [folded, setFolded] = useState(startFolded);
+  const [unfolded, setUnfolded] = usePanelFold("unassigned", view, view === "day");
   // Something being placed always keeps the column open, so its places and Save stay in reach.
-  const open = !folded || placement !== null;
+  const open = unfolded || placement !== null;
   return (
     <aside className={`${styles.placementPanel} ${open ? "" : styles.placementFolded}`} aria-label="Place a job">
       <div className={styles.unassignedHead} data-unassigned-head>
         <h2><span className={styles.unassignedLabel} data-unassigned-label>Unassigned</span> <span className={styles.unassignedCount} data-unassigned-count>{waitingCount}</span></h2>
         {placement === null && <button type="button" className={styles.foldButton} aria-expanded={open}
           aria-label={open ? "Collapse unassigned" : "Expand unassigned"} title={open ? "Collapse unassigned" : "Expand unassigned"}
-          onClick={() => setFolded(!folded)}>
+          onClick={() => setUnfolded(!unfolded)}>
           {open ? <ChevronsLeft size={18} aria-hidden /> : <ChevronsRight size={18} aria-hidden />}
         </button>}
       </div>
