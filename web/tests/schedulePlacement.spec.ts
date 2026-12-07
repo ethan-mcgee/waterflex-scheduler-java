@@ -5,6 +5,7 @@ import { DEFAULT_CLIENT_ID } from "../lib/clients";
 import { placementPreview, placementPreviewRequest, placementSaveRequest, selectRequest, type PlacementPreview } from "../lib/contracts";
 import { addCalendarDays, todayInTz } from "../lib/date";
 import { mockBookingLocation } from "./bookingLocationFixture";
+import { settledBox } from "./scheduleGrid";
 
 const prisma = createPrismaClient();
 test.afterAll(async () => { await prisma.$disconnect(); });
@@ -153,15 +154,13 @@ async function hourPx(page: Page): Promise<number> {
 
 /** Moves the pressed pointer over a technician's timeline at a local minute of the day. */
 async function pointAt(page: Page, technicianId: string, localMinute: number, steps = 6) {
-  const target = await cell(page, technicianId).boundingBox();
-  if (target === null) throw new Error("The timeline is not on screen");
+  const target = await settledBox(page, cell(page, technicianId));
   await page.mouse.move(target.x + target.width / 2, target.y + ((localMinute - LOCAL_START_MINUTE) / 60) * await hourPx(page), { steps });
 }
 
 /** A real mouse drag from a card to a technician's timeline at a local minute of the day. */
 async function dragTo(page: Page, from: ReturnType<Page["locator"]>, technicianId: string, localMinute: number) {
-  const source = await from.boundingBox();
-  if (source === null) throw new Error("The card is not on screen");
+  const source = await settledBox(page, from);
   await page.mouse.move(source.x + source.width / 2, source.y + source.height / 2);
   await page.mouse.down();
   await pointAt(page, technicianId, localMinute, 12);
@@ -396,8 +395,7 @@ test.describe("placing and moving on the schedule", () => {
       await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(movePreview(fixture)) });
     });
     await page.goto(`/work-orders/schedule?metroId=${fixture.metroId}&date=${DATE}`);
-    const box = await grid(page).locator(`[data-appointment-id="${fixture.south}"]`).boundingBox();
-    if (box === null) throw new Error("The visit is not on screen");
+    const box = await settledBox(page, grid(page).locator(`[data-appointment-id="${fixture.south}"]`));
     await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
     await page.mouse.down();
     // Asked before the button comes up, and nothing is shown for a press alone.
@@ -461,8 +459,7 @@ test.describe("placing and moving on the schedule", () => {
   test("while dragging, the place a drop would land is drawn under the pointer, worked out without asking again", async ({ page }) => {
     const sent = await mockPlacement(page, movePreview(fixture), { status: 200, body: { saved: true, appointmentId: fixture.south, kind: "KEEPS_PROMISE", undoId: "undo-1" } });
     await page.goto(`/work-orders/schedule?metroId=${fixture.metroId}&date=${DATE}`);
-    const source = await grid(page).locator(`[data-appointment-id="${fixture.south}"]`).boundingBox();
-    if (source === null) throw new Error("The card is not on screen");
+    const source = await settledBox(page, grid(page).locator(`[data-appointment-id="${fixture.south}"]`));
     await page.mouse.move(source.x + source.width / 2, source.y + source.height / 2);
     await page.mouse.down();
 
@@ -589,8 +586,7 @@ test.describe("placing and moving on the schedule", () => {
     await expect(south).toContainText("1:15 PM - 2:00 PM");
     await expect(south).toHaveCSS("opacity", "1");
 
-    const source = await panel(page).locator(`[data-job-id="${fixture.job}"]`).boundingBox();
-    if (source === null) throw new Error("The waiting job is not on screen");
+    const source = await settledBox(page, panel(page).locator(`[data-job-id="${fixture.job}"]`));
     await page.mouse.move(source.x + source.width / 2, source.y + source.height / 2);
     await page.mouse.down();
     await pointAt(page, fixture.first, 12 * 60);
@@ -677,8 +673,7 @@ test.describe("placing and moving on the schedule", () => {
     expect(new URL(asked[0] ?? "http://invalid").searchParams.get("date")).toBe(DATE);
 
     // North starts at 10:15 AM; its block starts 17 minutes earlier, at 9:58 AM, on the timeline that starts at 8 AM.
-    const box = await north.boundingBox(), timeline = await cell(page, fixture.first).boundingBox();
-    if (box === null || timeline === null) throw new Error("The block or the timeline is not on screen");
+    const box = await settledBox(page, north), timeline = await settledBox(page, cell(page, fixture.first));
     const hour = await hourPx(page);
     expect(Math.abs(box.y - timeline.y - (118 / 60) * hour)).toBeLessThan(2);
     expect(Math.abs(box.height - ((17 + 45 + 12) / 60) * hour)).toBeLessThan(2);

@@ -412,6 +412,9 @@ function DayGrid({
   const columns: CSSProperties = { gridTemplateColumns: `72px repeat(${Math.max(1, technicians.length)}, minmax(170px, 1fr))` };
   // The hour height that fits the whole day in the space the page gives the grid, measured before paint and on resize.
   const [hourPx, setHourPx] = useState(DEFAULT_HOUR_PX);
+  // False until the grid has measured itself, which happens only in the browser once hydrated: until then the server's
+  // layout at the default hour shows, its visits are not yet where they will settle, and pressing them does nothing.
+  const [fitted, setFitted] = useState(false);
   const gridRef = useRef<HTMLDivElement>(null);
   const cornerRef = useRef<HTMLDivElement>(null);
   const hourSpan = (timelineEnd - timelineStart) / 60;
@@ -420,7 +423,7 @@ function DayGrid({
     if (grid === null || corner === null) return;
     const fit = () => {
       const fitted = fittedHourPx(grid.clientHeight - corner.offsetHeight, hourSpan);
-      if (fitted !== null) setHourPx(fitted);
+      if (fitted !== null) { setHourPx(fitted); setFitted(true); }
     };
     fit();
     const observer = new ResizeObserver(fit);
@@ -428,7 +431,8 @@ function DayGrid({
     return () => observer.disconnect();
   }, [hourSpan]);
   return (
-    <div ref={gridRef} className={styles.dayGrid} style={columns} aria-label="Daily technician schedule" data-schedule-view="day" data-hour-px={hourPx}>
+    <div ref={gridRef} className={styles.dayGrid} style={columns} aria-label="Daily technician schedule" data-schedule-view="day" data-hour-px={hourPx}
+      data-hour-fitted={fitted}>
       <div ref={cornerRef} className={styles.dayCorner}>Time</div>
       {technicians.map((technician) => {
         const status = columnStatus(technician, date);
