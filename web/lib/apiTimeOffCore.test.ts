@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { absenceWindow, analysisProgress, apiTimeOffReport, automaticallyApproved, feasible, frozen, initialApiReport, nextPendingDay,
-  reportMatches, requestDates, submissionProblem } from "./apiTimeOffCore";
+  removalProblem, reportMatches, requestDates, submissionProblem } from "./apiTimeOffCore";
 import { parseTimeOffReport, repairOvertimeMinutes } from "./timeOffView";
 
 const ZONE = "America/Chicago";
@@ -71,4 +71,12 @@ test("submission follows the scheduler's own checks", () => {
   assert.deepEqual(requestDates("2026-10-30", "2026-11-02"), ["2026-10-30", "2026-10-31", "2026-11-01", "2026-11-02"]);
   assert.equal(automaticallyApproved("2026-10-22", "2026-10-08"), true);
   assert.equal(automaticallyApproved("2026-10-21", "2026-10-08"), false);
+});
+
+test("only approved time off that has not ended can be removed", () => {
+  assert.equal(removalProblem("APPROVED", "2026-10-12", "2026-10-08"), null);
+  assert.equal(removalProblem("APPROVED", "2026-10-08", "2026-10-08"), null, "Time off ending today can still be removed");
+  assert.equal(removalProblem("APPROVED", "2026-10-07", "2026-10-08"), "Time off that has already ended cannot be removed");
+  for (const status of ["PENDING", "READY", "DENIED", "REMOVED"])
+    assert.equal(removalProblem(status, "2026-10-12", "2026-10-08"), "Only approved time off can be removed", status);
 });

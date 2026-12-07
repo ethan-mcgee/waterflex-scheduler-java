@@ -5,7 +5,7 @@ import { buildClientSnapshot, SnapshotError, STORED_MINUTES_TIME_ZONE } from "./
 import { commitAtScheduler, DispatchRefused, markRefused, proposeApiRepair, recordReceipt, view } from "./apiDispatch";
 import { currentLastModified, StaleReceipt, writeReceipts, type ReceiptWrite } from "./apiReceipt";
 import { absenceWindow, analysisProgress, apiTimeOffReport, automaticallyApproved, AWAITING_ANALYSIS, feasible, frozen, initialApiReport,
-  nextPendingDay, reportMatches, requestDates, submissionProblem, unchangedDay, type ApiTimeOffDay, type ApiTimeOffReport, type Interval } from "./apiTimeOffCore";
+  nextPendingDay, removalProblem, reportMatches, requestDates, submissionProblem, unchangedDay, type ApiTimeOffDay, type ApiTimeOffReport, type Interval } from "./apiTimeOffCore";
 import { todayInTz } from "./date";
 import type { CommitReceipt, TechnicianDayVersion } from "./schedulerApi";
 
@@ -262,10 +262,33 @@ export async function denyApiTimeOff(clientId: string, id: string): Promise<{ re
     const current = rows[0];
     if (current === undefined) throw new TimeOffRefused(404, "Time-off request not found");
     if (current.status === "DENIED") return { requestId: id, status: "DENIED" as const };
-    if (current.status !== "PENDING" && current.status !== "READY") throw new TimeOffRefused(409, "Approved requests cannot be denied");
+    if (current.status !== "PENDING" && current.status !== "READY")
+      throw new TimeOffRefused(409, current.status === "APPROVED" ? "Approved requests cannot be denied" : "Only pending or ready requests can be denied");
     await tx.timeOffRequest.update({ where: { id }, data: { status: "DENIED", decidedAt: new Date() } });
     await tx.timeOffReport.updateMany({ where: { requestId: id }, data: { status: "DENIED" } });
     return { requestId: id, status: "DENIED" as const };
+  });
+}
+
+/**
+ * Removes approved time off that has not ended: the technician is available again on its days. The request is kept,
+ * as REMOVED, with its report and the receipts of the repair its approval applied; visits that repair moved to other
+ * technicians stay where they are. The status change moves every one of its technician-days' lastModified (the
+ * time_off_request_changed trigger), so a plan made while the absence stood is refused as stale.
+ */
+export async function removeApiTimeOff(clientId: string, id: string): Promise<{ requestId: string; status: "REMOVED" }> {
+  return prisma.$transaction(async tx => {
+    const rows = await tx.$queryRaw<Array<{ status: string }>>`SELECT r.status FROM time_off_request r JOIN technician t ON t.id = r."technicianId"
+      WHERE r.id = ${id} AND t."clientId" = ${clientId} FOR UPDATE OF r`;
+    const current = rows[0];
+    if (current === undefined) throw new TimeOffRefused(404, "Time-off request not found");
+    if (current.status === "REMOVED") return { requestId: id, status: "REMOVED" as const };
+    const last = await tx.timeOffInterval.findFirst({ where: { requestId: id }, orderBy: { serviceDate: "desc" }, select: { serviceDate: true } });
+    if (last === null) throw new TimeOffRefused(409, "This request has no requested days");
+    const problem = removalProblem(current.status, isoDate(last.serviceDate), todayInTz(STORED_MINUTES_TIME_ZONE));
+    if (problem !== null) throw new TimeOffRefused(409, problem);
+    await tx.timeOffRequest.update({ where: { id }, data: { status: "REMOVED" } });
+    return { requestId: id, status: "REMOVED" as const };
   });
 }
 

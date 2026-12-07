@@ -87,6 +87,16 @@ export function submissionProblem(input: { firstDate: string; lastDate: string; 
   return null;
 }
 
+/**
+ * Why a request's approved time off cannot be removed, or null when it can: only an approved request whose last day
+ * is today or later. Time off that has already ended stays as the record of the absence.
+ */
+export function removalProblem(status: string, lastDate: string, today: string): string | null {
+  if (status !== "APPROVED") return "Only approved time off can be removed";
+  if (lastDate < today) return "Time off that has already ended cannot be removed";
+  return null;
+}
+
 /** The days of a request, first through last. */
 export function requestDates(firstDate: string, lastDate: string): string[] {
   const dates: string[] = [];

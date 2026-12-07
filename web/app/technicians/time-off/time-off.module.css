@@ -144,6 +144,12 @@
   gap: 6px;
 }
 
+/* Scoped under .actions so it outranks ui.module.css's .button whatever order the two sheets load in. */
+.actions .deleteBtn {
+  color: var(--danger);
+  border-color: var(--danger);
+}
+
 .detailRow td {
   padding: 0 !important;
 }

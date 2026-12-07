@@ -13,11 +13,12 @@ import styles from "./time-off.module.css";
 
 type Request = {
   id: string; technicianId: string; technicianName: string; category: string; reason: string; status: string; createdAt: string;
-  intervals: TimeOffIntervalView[]; intervalsValid: boolean; reportStatus: string | null; reportProgress: number | null; report: ParsedTimeOffReport;
+  intervals: TimeOffIntervalView[]; intervalsValid: boolean; removable: boolean; reportStatus: string | null; reportProgress: number | null; report: ParsedTimeOffReport;
 };
-type FilterKey = "all" | "pending" | "ready" | "approved" | "denied";
+type FilterKey = "all" | "pending" | "ready" | "approved" | "denied" | "removed";
 const FILTERS: Array<{ key: FilterKey; label: string }> = [
   { key: "all", label: "Active requests" }, { key: "pending", label: "Pending" }, { key: "ready", label: "Ready for review" }, { key: "approved", label: "Approved" }, { key: "denied", label: "Denied history" },
+  { key: "removed", label: "Removed history" },
 ];
 function minutes(value: string): number | null {
   if (!/^\d{2}:\d{2}$/.test(value)) return null;
@@ -28,6 +29,7 @@ function time(value: number) { return `${String(Math.floor(value / 60)).padStart
 function analysisLabel(request: Request): string {
   if (request.status === "DENIED") return "Denied";
   if (request.status === "APPROVED") return "Approved";
+  if (request.status === "REMOVED") return "Removed after approval";
   if (request.reportStatus === "QUEUED") return "Queued for analysis";
   if (request.reportStatus === "AWAITING_ANALYSIS") return "Waiting for analysis";
   if (request.reportStatus === "ANALYZING") return request.reportProgress == null ? "Analyzing, progress unknown" : `Analyzing, ${request.reportProgress}%`;
@@ -122,12 +124,17 @@ export default function TimeOffDemo({ technicians, requests, selectedFilter, tru
     } catch (error) { setMessage(errorMessage(error)); }
     finally { setBusy(false); router.refresh(); }
   }
-  async function act(id: string, action: "retry" | "deny") {
+  async function remove(request: Request) {
+    const dates = request.intervals.length > 1 ? `${request.intervals[0]?.date} to ${request.intervals.at(-1)?.date}` : request.intervals[0]?.date;
+    if (!window.confirm(`Delete ${request.technicianName}'s approved time off for ${dates}? They become available for scheduling again on those days. Visits already moved to other technicians stay where they are.`)) return;
+    await act(request.id, "remove");
+  }
+  async function act(id: string, action: "retry" | "deny" | "remove") {
     setBusy(true); setMessage("");
     try {
       const response = await fetch(`/api/time-off/${action}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id }) });
       await readResponse(response, timeOffResult);
-      setMessage(action === "retry" ? `Request ${id} queued for another analysis.` : `Request ${id} denied.`);
+      setMessage(action === "retry" ? `Request ${id} queued for another analysis.` : action === "remove" ? `Request ${id} removed; the technician is available again.` : `Request ${id} denied.`);
       router.refresh();
       if (action === "retry") void analyze(id);
     } catch (error) { setMessage(errorMessage(error)); } finally { setBusy(false); }
@@ -145,8 +152,8 @@ export default function TimeOffDemo({ technicians, requests, selectedFilter, tru
         && additional === 0, progress = request.reportProgress;
       return <Fragment key={request.id}><tr><td className={styles.who}><Avatar name={request.technicianName} /><span><button type="button" className={styles.nameLink} aria-expanded={isOpen} aria-controls={`request-${request.id}`} onClick={() => setExpanded(isOpen ? null : request.id)}>{request.technicianName}</button><br /><span className={styles.sub}>Technician</span></span></td>
         <td>{request.intervalsValid ? <><div className={styles.mainDate}>{request.intervals[0]?.date}{request.intervals.length > 1 ? ` to ${request.intervals.at(-1)?.date}` : ""}</div><div className={styles.times}>{request.intervals.length === 1 && request.intervals[0] ? `${time(request.intervals[0].startMin)} to ${time(request.intervals[0].endMin)}` : `${request.intervals.length} days`}</div></> : <span className={styles.invalid}>Invalid interval data</span>}</td>
-        <td>{request.category}</td><td><StatusPill status={request.status} /></td><td><div className={styles.analysisLbl}>{analysisLabel(request)}</div>{request.report.kind === "failure" && <div className={styles.analysisLbl}>{request.report.reason}</div>}{request.status !== "DENIED" && (progress == null ? <div className={styles.progressUnknown}>Progress unknown</div> : <div className={styles.analysisBar} aria-label={`Analysis ${progress}% complete`}><span style={{ width: `${Math.max(0, Math.min(100, progress))}%` }} /></div>)}{request.report.kind === "api" && request.report.summary.failure && <div className={styles.analysisLbl}>{request.report.summary.failure}</div>}{request.status === "PENDING" && (request.reportStatus === "AWAITING_ANALYSIS" || request.reportStatus === "ANALYZING") && <button className={styles.refreshBtn} type="button" disabled={busy} onClick={() => void analyze(request.id)}>{request.reportStatus === "ANALYZING" ? "Continue analysis" : "Analyze"}</button>}</td>
-        <td><div className={styles.actions}>{request.status === "READY" && additional !== null && additional > 0 && <span>This repair requires overtime and needs manual resolution.</span>}{request.status === "READY" && <button className={styles.approveBtn} disabled={busy || !canApprove} title={!canApprove ? "A valid matching report is required" : undefined} onClick={() => approve(request)}>Approve</button>}{request.status === "PENDING" && (request.reportStatus === "ANALYSIS_FAILURE" || request.reportStatus === "ROUTING_FAILURE" || request.reportStatus === "NEEDS_COORDINATION") && <button className={ui.button} type="button" disabled={busy} onClick={() => act(request.id, "retry")}>Retry analysis</button>}{(request.status === "PENDING" || request.status === "READY") && <button className={ui.button} type="button" disabled={busy} onClick={() => act(request.id, "deny")}>Deny</button>}</div></td></tr>
+        <td>{request.category}</td><td><StatusPill status={request.status} /></td><td><div className={styles.analysisLbl}>{analysisLabel(request)}</div>{request.report.kind === "failure" && <div className={styles.analysisLbl}>{request.report.reason}</div>}{request.status !== "DENIED" && request.status !== "REMOVED" && (progress == null ? <div className={styles.progressUnknown}>Progress unknown</div> : <div className={styles.analysisBar} aria-label={`Analysis ${progress}% complete`}><span style={{ width: `${Math.max(0, Math.min(100, progress))}%` }} /></div>)}{request.report.kind === "api" && request.report.summary.failure && <div className={styles.analysisLbl}>{request.report.summary.failure}</div>}{request.status === "PENDING" && (request.reportStatus === "AWAITING_ANALYSIS" || request.reportStatus === "ANALYZING") && <button className={styles.refreshBtn} type="button" disabled={busy} onClick={() => void analyze(request.id)}>{request.reportStatus === "ANALYZING" ? "Continue analysis" : "Analyze"}</button>}</td>
+        <td><div className={styles.actions}>{request.status === "READY" && additional !== null && additional > 0 && <span>This repair requires overtime and needs manual resolution.</span>}{request.status === "READY" && <button className={styles.approveBtn} disabled={busy || !canApprove} title={!canApprove ? "A valid matching report is required" : undefined} onClick={() => approve(request)}>Approve</button>}{request.status === "PENDING" && (request.reportStatus === "ANALYSIS_FAILURE" || request.reportStatus === "ROUTING_FAILURE" || request.reportStatus === "NEEDS_COORDINATION") && <button className={ui.button} type="button" disabled={busy} onClick={() => act(request.id, "retry")}>Retry analysis</button>}{(request.status === "PENDING" || request.status === "READY") && <button className={ui.button} type="button" disabled={busy} onClick={() => act(request.id, "deny")}>Deny</button>}{request.removable && <button className={`${ui.button} ${styles.deleteBtn}`} type="button" disabled={busy} aria-label={`Delete ${request.technicianName}'s approved time off`} onClick={() => void remove(request)}>Delete</button>}</div></td></tr>
         {isOpen && <tr className={styles.detailRow}><td colSpan={6}><div className={styles.detailBody} id={`request-${request.id}`}><div><p className={ui.sectionLabel}>Request</p><div className={styles.kvRow}><span className={styles.key}>Status</span><span>{request.status}</span></div><div className={styles.kvRow}><span className={styles.key}>Category</span><span>{request.category}</span></div><div className={styles.kvRow}><span className={styles.key}>Submitted</span><span>{new Date(request.createdAt).toLocaleDateString()}</span></div><p className={ui.sectionLabel}>Explanation</p><p className={styles.explanation}>{request.reason}</p></div>
           <div><p className={ui.sectionLabel}>Requested intervals</p>{request.intervalsValid ? request.intervals.map(interval => <div key={interval.date} className={styles.intervalRow}><span>{interval.date}</span><span>{time(interval.startMin)} to {time(interval.endMin)}</span></div>) : <p className={styles.invalid}>Missing or invalid requested intervals. Approval is unavailable.</p>}</div>
           <div><p className={ui.sectionLabel}>Conflict analysis</p><p className={styles.analysisLbl}>{analysisLabel(request)}</p><ReportDetails report={request.report} /><button className={ui.button} type="button" onClick={() => setExpanded(null)}>Collapse</button></div></div></td></tr>}
