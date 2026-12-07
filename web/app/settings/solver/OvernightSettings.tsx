@@ -96,7 +96,7 @@ export default function OvernightSettings({ initialTimes }: { initialTimes: stri
             {" | "}{STATUS_LABEL[run.status]}{" | "}{summary(run)}
           </summary>
           <ul>{run.days.map(day => <li key={`${day.metroId}|${day.serviceDate}`}>
-            <Link href={`/dispatch?metroId=${encodeURIComponent(day.metroId)}&date=${day.serviceDate}`}>{day.metroId} {day.serviceDate}</Link>: {dayText(day)}
+            <Link href={`/work-orders/optimize?metroId=${encodeURIComponent(day.metroId)}&date=${day.serviceDate}`}>{day.metroId} {day.serviceDate}</Link>: {dayText(day)}
           </li>)}</ul>
         </details>)}
       </div>

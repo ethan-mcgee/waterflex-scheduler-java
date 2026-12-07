@@ -3,7 +3,7 @@
  * whose menu link matches its path most closely, so /technicians/time-off is the Time off page, not the Roster.
  */
 
-export type SectionKey = "work-orders" | "dispatch" | "technicians" | "branches" | "settings" | "testing";
+export type SectionKey = "work-orders" | "technicians" | "branches" | "settings" | "testing";
 
 export interface PortalLink { href: string; label: string }
 
@@ -18,13 +18,13 @@ export interface PortalSection {
 export const PORTAL_SECTIONS: readonly PortalSection[] = [
   { key: "work-orders", label: "Work orders", links: [
     { href: "/work-orders/schedule", label: "Schedule" },
+    { href: "/work-orders/optimize", label: "Optimize" },
     { href: "/work-orders/recurring", label: "Recurring" },
     { href: "/work-orders/outstanding", label: "Outstanding" },
     { href: "/work-orders/statistics", label: "Statistics" },
     { href: "/work-orders/archive", label: "Archive" },
     { href: "/work-orders/follow-up", label: "Follow-up" },
   ] },
-  { key: "dispatch", label: "Dispatch", links: [{ href: "/dispatch", label: "Optimize routes" }] },
   { key: "technicians", label: "Technicians", links: [{ href: "/technicians", label: "Roster" }, { href: "/technicians/time-off", label: "Time off" }] },
   { key: "branches", label: "Branches", links: [{ href: "/branches", label: "Dealerships and depots" }] },
   { key: "settings", label: "Settings", links: [{ href: "/settings/solver", label: "Solver settings" },

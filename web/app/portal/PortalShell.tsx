@@ -3,18 +3,16 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import type { ReactNode } from "react";
-import { Bell, Building2, Droplets, FlaskConical, Route, Search, SlidersHorizontal, UserRound, Users, Wrench } from "lucide-react";
+import { Bell, Building2, Droplets, FlaskConical, Search, SlidersHorizontal, UserRound, Users, Wrench } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import type { ClientSummary } from "@/lib/clients";
 import { locate, sectionHome, visibleSections, type SectionKey } from "@/lib/portalSections";
-import ConnectionStatus from "./ConnectionStatus";
 import DealershipMenu from "./DealershipMenu";
 import theme from "./theme.module.css";
 import styles from "./portal.module.css";
 
 const ICONS: Readonly<Record<SectionKey, LucideIcon>> = {
   "work-orders": Wrench,
-  dispatch: Route,
   technicians: Users,
   branches: Building2,
   settings: SlidersHorizontal,
@@ -60,7 +58,6 @@ export default function PortalShell({ clients, activeClientId, showBookingTests,
           <Search size={20} aria-hidden />
         </label>}
         <div className={styles.topActions}>
-          <ConnectionStatus activeClientId={activeClientId} />
           <DealershipMenu clients={clients} activeClientId={activeClientId} />
           <span className={styles.topIcon} role="img" aria-label="Notifications (not available yet)" title="Notifications are not available yet">
             <Bell size={20} aria-hidden />

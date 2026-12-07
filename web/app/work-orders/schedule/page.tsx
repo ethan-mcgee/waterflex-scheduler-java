@@ -1,9 +1,11 @@
 import Link from "next/link";
+import { cookies } from "next/headers";
 import type { ReactNode } from "react";
 import { CalendarDays, Columns2, Map as MapIcon, MapPinOff } from "lucide-react";
 import { date as dateContract } from "@/lib/contracts";
 import { activeClient } from "@/lib/activeClient";
 import { todayInTz } from "@/lib/date";
+import { openingView, rememberedDay, rememberedView, SCHEDULE_DAY_COOKIE, SCHEDULE_VIEW_COOKIE } from "@/lib/scheduleMemoryCore";
 import { clientMetros, loadWorkOrdersDay } from "@/lib/workOrdersDay";
 import { EmptyState, PageHeader, SegmentedToggle, type ToggleItem } from "@/app/portal/ui";
 import { loadCalendar } from "./loadCalendar";
@@ -23,11 +25,6 @@ function validDate(value: string | undefined): value is string {
   return value !== undefined && dateContract.safeParse(value).success;
 }
 
-/** The view a link asks for. The weekly grid is gone: a `view=week` or `week` link, kept from older links, opens the day. */
-function viewOf(view: string | undefined): ScheduleViewName {
-  return view === "map" || view === "dual" ? view : "day";
-}
-
 export default async function WorkOrdersSchedulePage({ searchParams: query }: {
   searchParams: Promise<{ view?: string; date?: string; week?: string; metroId?: string; placeJob?: string; new?: string }>;
 }) {
@@ -45,16 +42,21 @@ export default async function WorkOrdersSchedulePage({ searchParams: query }: {
     </>;
   }
 
-  const view = viewOf(searchParams.view);
-  // The calendar opens on today, the day a CSR on the phone checks first; placing on it warns that the route is out.
-  const date = validDate(searchParams.date) ? searchParams.date : validDate(searchParams.week) ? searchParams.week : todayInTz(metro.timezone);
+  // A link's own view and day win; else the ones last viewed this session, so leaving the schedule and coming back keeps
+  // them; else the calendar on today, the day a CSR on the phone checks first. Placing on today warns that the route is out.
+  const jar = await cookies();
+  const view = openingView({ asked: searchParams.view, legacyWeek: searchParams.week !== undefined,
+    needsCalendar: searchParams.placeJob !== undefined || searchParams.new === "1",
+    remembered: rememberedView(jar.get(SCHEDULE_VIEW_COOKIE)?.value) });
+  const date = validDate(searchParams.date) ? searchParams.date : validDate(searchParams.week) ? searchParams.week
+    : rememberedDay(jar.get(SCHEDULE_DAY_COOKIE)?.value) ?? todayInTz(metro.timezone);
 
   const [calendar, day] = await Promise.all([
     view === "map" ? null : loadCalendar(clientId, metro, date),
     view === "map" || view === "dual" ? loadWorkOrdersDay(clientId, metro, date) : null,
   ]);
 
-  return <>
+  return <div className={styles.fitPage} data-fit-screen>
     {header(<SegmentedToggle label="Schedule view" selected={view}
       items={VIEWS.map(item => ({ ...item, href: scheduleHref({ metroId: metro.id, view: item.key, date }) }))} />)}
     {metros.length > 1 && <nav className={styles.metros} aria-label="Schedule metro">
@@ -64,5 +66,5 @@ export default async function WorkOrdersSchedulePage({ searchParams: query }: {
     <ScheduleWorkspace key={`${metro.id}|${view}`} view={view} day={day} metroId={metro.id} timezone={metro.timezone} date={date}
       calendar={calendar === null ? null : { ...calendar, metroId: metro.id, timezone: metro.timezone, date, placeJobId: searchParams.placeJob ?? null,
         startNew: searchParams.new === "1" }} />
-  </>;
+  </div>;
 }

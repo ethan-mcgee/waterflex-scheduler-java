@@ -3,6 +3,7 @@ import { createPrismaClient } from "../lib/portalDatabase";
 import { initialAvailability } from "../lib/technicianAvailability";
 import { DEFAULT_CLIENT_ID } from "../lib/clients";
 import { addCalendarDays, todayInTz } from "../lib/date";
+import { SCHEDULE_DAY_COOKIE } from "../lib/scheduleMemoryCore";
 
 const prisma = createPrismaClient();
 test.afterAll(async () => { await prisma.$disconnect(); });
@@ -83,7 +84,8 @@ test.describe("the daily schedule", () => {
     expect(west.x).toBeGreaterThan(east.x + east.width - 1);
     await expect(card(page, fixture.later)).toHaveCount(0);
 
-    // With no date at all, the page opens on today, the day a CSR on the phone checks first.
+    // With no date and no day remembered from this session, the page opens on today, the day a CSR on the phone checks first.
+    await page.context().clearCookies({ name: SCHEDULE_DAY_COOKIE });
     await page.goto(`/work-orders/schedule?metroId=${fixture.metroId}`);
     await expect(dayGrid(page)).toBeVisible();
     await expect(page.locator(`[data-schedule-date="${todayInTz("America/Chicago")}"]`)).toBeVisible();
