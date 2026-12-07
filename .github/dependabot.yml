@@ -50,6 +50,12 @@ updates:
     groups:
       compose-images:
         patterns: ['*']
+    ignore:
+      # Postgres cannot open a data directory written by an older major version, so a major bump would leave the VM's
+      # scheduler-db unable to start on its existing volume. A major upgrade moves by hand, with pg_upgrade or a dump and
+      # restore and the backup the release takes; digest and minor updates within the major still come weekly.
+      - dependency-name: postgres
+        update-types: ['version-update:semver-major']
   - package-ecosystem: github-actions
     directory: /
     schedule:
