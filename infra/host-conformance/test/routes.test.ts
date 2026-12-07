@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { Reply, SchedulerApi } from "../src/client.ts";
-import { bounds, closedLoop, DaySource, droppedDay, move, newRouteRun, pacedLoop, parseRouteDay, type RouteDay, type RouteRecord } from "../src/load/routes.ts";
+import { bounds, closedLoop, DaySource, droppedDay, move, newRouteRun, pacedLoop, parseRouteDay, sleepUntil, type RouteDay, type RouteRecord } from "../src/load/routes.ts";
 import { routeMarkdown, routeOperations, spread } from "../src/load/routesreport.ts";
 import { AreaPoints, parseArea, parsePointPool, PointPool } from "../src/points.ts";
 import { KIT_POLICY, KIT_RATES } from "../src/snapshot.ts";
@@ -143,6 +143,17 @@ test("a paced dispatcher keeps its clock: a slow server leaves ticks skipped and
   assert.ok(run.skippedTicks >= 3, `skipped ${run.skippedTicks}`);
   assert.equal(run.moves, run.records.length);
   assert.ok(run.records.every(record => record.lagMs !== null && record.lagMs >= 0));
+});
+
+test("a paced tick never starts before it is due, though Node's timers can wake a millisecond early by the wall clock", async () => {
+  // About 1 in 60 plain setTimeout wake-ups land while Date.now() is still before due, so 300 of them all but surely
+  // include one; that made the lag check above fail now and then in CI.
+  for (let i = 0; i < 300; i++) {
+    const due = Date.now() + 1 + (i % 5);
+    await sleepUntil(due);
+    const lag = Date.now() - due;
+    assert.ok(lag >= 0, `woke ${-lag} ms early`);
+  }
 });
 
 test("operation summaries count only 200s per second and keep missing figures absent", () => {
