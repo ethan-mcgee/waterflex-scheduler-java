@@ -357,7 +357,11 @@ test.describe("placing and moving on the schedule", () => {
   test("clicking a visit asks once for every place it could go and lists the best ones, moving nothing until one is picked", async ({ page }) => {
     const sent = await mockPlacement(page, movePreview(fixture), { status: 200, body: { saved: true, appointmentId: fixture.south, kind: "KEEPS_PROMISE", undoId: "undo-1" } });
     await page.goto(`/work-orders/schedule?metroId=${fixture.metroId}&date=${DATE}`);
-    await grid(page).locator(`[data-appointment-id="${fixture.south}"]`).click();
+    // A click straight after the page loads can land while the grid is still hydrating, and the visit it opens is lost;
+    // the grid fits its hours only once hydrated, so waiting for it to settle means its handlers are attached.
+    const south = grid(page).locator(`[data-appointment-id="${fixture.south}"]`);
+    await settledBox(page, south);
+    await south.click();
     await expect(page.getByRole("dialog")).toHaveCount(0);
     await expect(panel(page)).toContainText("Promised Mon, Oct 5, 1:00 PM to 3:00 PM");
     // Places that keep the promised window, one start each: the second route first, then where it is now.
