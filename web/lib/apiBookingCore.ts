@@ -1,6 +1,6 @@
 import type { z } from "zod";
 import { addCalendarDays } from "./date";
-import { date as dateContract, type appointmentSearch, type offer } from "./contracts";
+import { date as dateContract, type appointmentSearch, type offer, type searchStages } from "./contracts";
 import type { CommitReceipt, OfferSet } from "./schedulerApi";
 import { dayOfWeek } from "./technicianAvailability";
 
@@ -96,6 +96,19 @@ export function offersView(jobId: string, set: OfferSet, elapsedMs: number): { j
   return { jobId, offers, search: set.searchComplete
     ? { outcome: "NO_CANDIDATE_FOUND", prescribedSearchCompleted: true, elapsedMs, retryable: false }
     : { outcome: "SEARCH_INCOMPLETE", prescribedSearchCompleted: false, elapsedMs, retryable: true } };
+}
+
+type SearchStages = z.infer<typeof searchStages>;
+
+/** The stages of a search that ran: the dates it covered and, when the scheduler reported them, its stage timings. */
+export function stagesOf(dates: readonly string[], set: OfferSet | null): SearchStages {
+  const stages: SearchStages = { searchedDates: [...dates] };
+  if (set?.refinement !== undefined) stages.refinement = set.refinement;
+  if (set?.stageTimings !== undefined) {
+    stages.insertionMs = set.stageTimings.insertionMs;
+    if (set.stageTimings.refinementMs !== undefined) stages.refinementMs = set.stageTimings.refinementMs;
+  }
+  return stages;
 }
 
 /** A search that could not run: busy and routing outages are retryable and say nothing about capacity. */

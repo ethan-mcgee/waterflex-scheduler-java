@@ -1,13 +1,17 @@
 import { z } from "zod";
 import { randomBytes } from "node:crypto";
-import { testInput, testConfig, offer, testAttempt, errorMessage, optimization, date, appointmentSearch, offersResponse, apiProposal } from "./contracts";
+import { testInput, testConfig, offer, testAttempt, errorMessage, optimization, date, appointmentSearch, offersResponse, apiProposal, searchStages,
+  type testHorizon } from "./contracts";
 import { appointmentSearchMessage } from "./appointmentSearch";
 import { Prisma, type BookingTestGeneration } from "@prisma/client";
 import { prisma } from "./prisma";
 import { bookingHorizon, chooseTestOffer, generateTestInputPlans, validateTestConfig, validateTestConfigInput, type TestConfig, type TestConfigInput } from "./bookingTestCore";
 import { OMAHA_METRO_ID, OMAHA_TIMEZONE } from "./fakeDataCore";
 import { metroClientId } from "./metroClient";
-import { bookApiOffer, BookingRefused, searchApiOffers } from "./apiBooking";
+import { bookApiOffer, BookingRefused, searchApiOffersMeasured } from "./apiBooking";
+import { clientHorizon } from "./bookingHorizon";
+import { loadSolverSettings } from "./clientSettingsStore";
+import { todayInTz } from "./date";
 import { view } from "./apiDispatch";
 import { purgeApiJobs } from "./apiPurge";
 import { ChangeRefused } from "./apiMasterDataCore";
@@ -25,15 +29,18 @@ const include = { requests: { orderBy: { ordinal: "asc" as const } }, previews: 
 export class TestRunError extends Error {
   constructor(message: string, public status = 409) { super(message); }
 }
-/** How a run books; tests replace single steps to inject failures. */
+/**
+ * How a run books; tests replace single steps to inject failures. `stages` is what the search covered and how long its
+ * stages took; an engine that does not measure leaves it out and the attempt records none.
+ */
 export interface TestEngine {
-  offers: (jobId: string) => Promise<z.infer<typeof offersResponse>>;
+  offers: (jobId: string) => Promise<z.infer<typeof offersResponse> & { stages?: z.infer<typeof searchStages> }>;
   select: (jobId: string, offerId: string) => Promise<unknown>;
 }
 /** Booking as a customer does through the public API. Each booking routes its day; a run never optimizes. */
 export function apiTestEngine(clientId: string): TestEngine {
   return {
-    offers: jobId => searchApiOffers(clientId, jobId),
+    offers: async jobId => { const { view, stages } = await searchApiOffersMeasured(clientId, jobId); return { ...view, stages }; },
     select: (jobId, offerId) => bookApiOffer(clientId, jobId, offerId),
   };
 }
@@ -91,7 +98,24 @@ export async function readTestRun(id: string) {
     .map(row => [row.id, view(row, null)]));
   const previews = run.previews.map(preview => ({ ...preview, result: (preview.optimizationId === null ? undefined : proposals.get(preview.optimizationId)) ?? preview.result }));
   const { generation, ...visible } = run;
-  return { ...visible, previews, config: validateTestConfig(run.config), generation: publicGeneration(generation, run.config), currentHorizon: bookingHorizon() };
+  return { ...visible, previews, config: validateTestConfig(run.config), generation: publicGeneration(generation, run.config),
+    currentHorizon: await testClientHorizon(await runClient(prisma, run)) };
+}
+
+/**
+ * The dates a booking search for `clientId` in Omaha would cover today: the client's own horizon, fixed or dynamic.
+ * Null when it cannot be worked out (no solver settings, or the schedule refused), which the page shows as unavailable.
+ */
+export async function testClientHorizon(clientId: string): Promise<z.infer<typeof testHorizon>> {
+  try {
+    const settings = await loadSolverSettings(clientId);
+    if (settings === null) return null;
+    const horizon = await clientHorizon(clientId, OMAHA_METRO_ID, todayInTz(OMAHA_TIMEZONE), settings);
+    return { mode: horizon.mode, dates: horizon.dates };
+  } catch (error) {
+    console.error("Booking test horizon unavailable", clientId, error instanceof Error ? error.message : error);
+    return null;
+  }
 }
 export async function listTestRuns() {
   const runs = await prisma.bookingTestRun.findMany({ orderBy: { createdAt: "desc" }, select: { id: true, status: true, config: true, createdAt: true,
@@ -310,6 +334,7 @@ export async function advanceTestRun(id: string, revision: number, dependencies?
       let selected = offer.nullable().parse(request.selected);
       let errorMessage: string | null = null;
       let search: z.infer<typeof appointmentSearch> | null = null;
+      let stages: z.infer<typeof searchStages> | null = null;
       let outcome = "ERROR";
       try {
         await prisma.bookingTestRequest.update({ where: { id: request.id }, data: { status: "PROCESSING", startedAt: request.startedAt ?? new Date(), error: null } });
@@ -318,7 +343,10 @@ export async function advanceTestRun(id: string, revision: number, dependencies?
         if (appointment?.cancelledAt) throw new Error("The test appointment was cancelled. Review the schedule before continuing.");
         if (!appointment) {
           if (!selected) {
-            const result = offersResponse.parse(await engine.offers(request.id));
+            const raw = await engine.offers(request.id);
+            // Parsing the response drops `stages`, so it is read and checked first.
+            stages = raw.stages === undefined ? null : searchStages.parse(raw.stages);
+            const result = offersResponse.parse(raw);
             search = result.search;
             offers = result.offers;
             if (search.outcome !== "AVAILABLE" && search.outcome !== "NO_CANDIDATE_FOUND") {
@@ -347,7 +375,8 @@ export async function advanceTestRun(id: string, revision: number, dependencies?
       } finally {
         const elapsedMs = Date.now() - started;
         await prisma.bookingTestRequest.update({ where: { id: request.id }, data: { elapsedMs: { increment: elapsedMs },
-          attempts: json([...z.array(testAttempt).parse(request.attempts), { at: new Date(started).toISOString(), horizon: bookingHorizon(new Date(started)), elapsedMs, offers, selected, outcome, error: errorMessage, search }]) } });
+          attempts: json([...z.array(testAttempt).parse(request.attempts), { at: new Date(started).toISOString(),
+            horizon: stages?.searchedDates ?? [], elapsedMs, offers, selected, outcome, error: errorMessage, search, stages }]) } });
       }
     } else {
       // Booking already routed every day; a run ends with its last booking and never asks for an optimization.

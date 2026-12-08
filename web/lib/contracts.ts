@@ -327,20 +327,35 @@ export const bookingResponse = z.object({ jobId: text, offers: z.array(offer).op
   pinRequired: z.boolean().optional(), candidates: z.array(point.extend({ precision: z.enum(["ROOFTOP", "APPROXIMATE"]) })).optional()
 }).refine(v => v.pinRequired ? !!v.candidates?.length : v.pendingReference !== undefined || offersResponse.safeParse(v).success, "Incomplete booking response");
 export const bookingFailure = z.object({ error: text.optional(), pendingReference: text.optional(), offers: z.array(offer).optional(), search: appointmentSearch.optional() });
+/**
+ * What one booking search covered and how long its stages took, for the booking test; never sent to customers.
+ * `refinement`, `insertionMs` and `refinementMs` are absent when the scheduler did not report them (a search that could
+ * not run, or an offer set from before spec 1.14.0), and `refinementMs` when no refinement started. Never 0 in their place.
+ */
+export const searchStages = z.object({ searchedDates: z.array(date).min(1),
+  refinement: z.enum(["COMPLETE", "SHORTENED", "SKIPPED", "UNAVAILABLE", "SHED"]).optional(),
+  insertionMs: z.int().nonnegative().optional(), refinementMs: z.int().nonnegative().optional() }).strict();
+/**
+ * One try at a booking-test request. `horizon` is the dates its search covered, empty when the attempt did not search
+ * (it retried a chosen offer, or failed first); attempts saved before searched dates were recorded hold the next ten
+ * weekdays instead. `stages` is absent on those older attempts.
+ */
 export const testAttempt = z.object({ at: instant, horizon: z.array(date), elapsedMs: finite.nonnegative(), offers: z.array(offer),
-  selected: offer.nullable(), outcome: text, error: z.string().nullable(), search: appointmentSearch.nullish() });
+  selected: offer.nullable(), outcome: text, error: z.string().nullable(), search: appointmentSearch.nullish(), stages: searchStages.nullish() });
+/** The client's booking horizon today, or null when it could not be worked out (settings missing or the schedule refused). */
+export const testHorizon = z.object({ mode: z.enum(["FIXED", "DYNAMIC"]), dates: z.array(date) }).nullable();
 export const testGeneration = z.object({ acceptedCount: z.int().nonnegative(), targetCount: z.int().positive(), candidatesTried: z.int().nonnegative(),
   batches: z.int().nonnegative(), elapsedMs: z.int().nonnegative(), completedAt: instant.nullable(), consecutiveNoProgressBatches: z.int().nonnegative() });
 export const runSummary = z.object({ id: text, status: text, createdAt: instant, config: testConfig,
   purgedAt: instant.nullable(), purgedCount: z.int().nonnegative().nullable(), generation: testGeneration.nullable() });
-export const testRun = runSummary.extend({ revision: z.int().nonnegative(), error: z.string().nullable(), horizon: z.array(date), currentHorizon: z.array(date),
+export const testRun = runSummary.extend({ revision: z.int().nonnegative(), error: z.string().nullable(), horizon: z.array(date), currentHorizon: testHorizon,
   requests: z.array(z.object({ id: text, ordinal: z.int().nonnegative(), input: testInput, status: text, offers: z.array(offer),
     selected: offer.nullable(), elapsedMs: finite.nonnegative(), serviceDate: date.nullable(), startedAt: instant.nullable(),
     error: z.string().nullable(), attempts: z.array(testAttempt) })),
   // Only older runs saved previews: the client's daily proposal for the day, or before the public API an engine optimization run.
   previews: z.array(z.object({ id: text, serviceDate: date, optimizationId: text.nullable(), result: z.union([optimization, apiProposal]).nullable(), error: z.string().nullable() })),
 });
-export const testHistory = z.object({ runs: z.array(runSummary), horizon: z.array(date) });
+export const testHistory = z.object({ runs: z.array(runSummary), horizon: testHorizon });
 export async function readResponse<T>(response: Response, schema: z.ZodType<T>): Promise<T> {
   let raw: unknown;
   try {
