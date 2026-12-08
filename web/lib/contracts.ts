@@ -144,12 +144,16 @@ export const optimization = z.object({
   || (value.fleet_cost_before_cents != null && value.fleet_cost_after_cents != null), "Current cost model requires recorded fleet costs")
   .refine(value => value.score_model_version !== "bendable-decimal-repair-v2" || value.calculation_outcome != null,
     "Current score model requires calculation coverage and validation");
+// A planned route's lunch (spec 1.13.0), present only when its technician-day carried one; the same rule as the scheduler
+// client's plannedLunch, which is server-only.
+const proposalLunch = z.object({ start: instant, end: instant }).strict()
+  .refine(lunch => Date.parse(lunch.start) < Date.parse(lunch.end), "A lunch ends after it starts");
 // A daily proposal from the public scheduling API, as the portal keeps it (lib/apiDispatch.ts).
 export const apiProposal = z.object({ proposalId: text, serviceDate: date, createdAt: instant,
   decision: z.enum(["IMPROVED", "NO_IMPROVEMENT", "REJECTED_BY_POLICY"]), reason: text, costCents: z.int().nonnegative(),
   state: z.enum(["OPEN", "COMMITTED", "REFUSED", "NOT_COMMITTABLE"]), committedAt: instant.nullable(), refusal: text.nullable(),
   routes: z.array(z.object({ technicianId: text, serviceDate: date, stops: z.array(z.object({ appointmentId: text, sequence: z.int().nonnegative(),
-    plannedStart: instant, plannedEnd: instant, arrivalBufferStart: instant.optional() }).strict()) }).strict()),
+    plannedStart: instant, plannedEnd: instant, arrivalBufferStart: instant.optional() }).strict()), lunch: proposalLunch.optional() }).strict()),
   unresolvedAppointmentIds: z.array(text),
   skippedTechnicianDays: z.array(z.object({ technicianId: text, serviceDate: date, reason: z.literal("LOCATION_UNRESOLVED"), message: text }).strict()),
   changes: z.array(z.object({ appointmentId: text, fromTechnicianId: text, toTechnicianId: text, fromSequence: z.int().nonnegative(),
