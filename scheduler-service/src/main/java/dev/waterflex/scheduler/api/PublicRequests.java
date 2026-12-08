@@ -42,14 +42,21 @@ public final class PublicRequests {
     }
 
     /** The snapshot holds the absence's date only, as a daily request does, and includes the absent technician-day. */
-    /** POST /api/v1/routes/evaluate: one metro day's routes, timed in their current order. Nothing is stored. */
-    public record RouteEvaluationRequest(LocalDate serviceDate, Snapshot snapshot) {
+    /**
+     * POST /api/v1/routes/evaluate: one metro day's routes, timed in their current order. Nothing is stored.
+     * {@code keepPlannedStarts} (spec 1.13.0) true keeps every appointment at its plannedStart and places only the
+     * lunch around them; absent or null times the order again, as before 1.13.0.
+     */
+    public record RouteEvaluationRequest(LocalDate serviceDate, Snapshot snapshot,
+                                         @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL) @org.jspecify.annotations.Nullable Boolean keepPlannedStarts) {
         public RouteEvaluationRequest {
             Input.present(serviceDate, "serviceDate");
             Input.present(snapshot, "snapshot");
             for (TechnicianDay day : snapshot.technicianDays())
                 if (!day.serviceDate().equals(serviceDate)) throw new IllegalArgumentException("Technician-day " + day.key() + " is outside serviceDate");
         }
+        /** Whether the appointments stay at their planned starts; only an explicit true keeps them. */
+        public boolean keepsPlannedStarts() { return Boolean.TRUE.equals(keepPlannedStarts); }
     }
 
     /**

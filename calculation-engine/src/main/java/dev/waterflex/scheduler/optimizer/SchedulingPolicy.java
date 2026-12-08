@@ -78,7 +78,10 @@ public final class SchedulingPolicy {
         return new Fairness(Required.value(variance.divide(BigDecimal.valueOf(capacity), DECIMAL)), Required.value(maximum), Required.value(List.copyOf(normalized)));
     }
 
-    /** Union absences, clip to the regular shift, then cap by the paid daily limit. */
+    /**
+     * Union absences, clip to the regular shift, take away the unpaid lunch (which lies inside the shift and clear of
+     * every absence), then cap by the paid daily limit.
+     */
     public static long regularCapacity(TechRoute route) {
         if (!route.getShiftStart().isBefore(route.getShiftEnd()) || route.getMaxDailyMinutes() <= 0 || route.getMaxOvertimeMinutes() < 0)
             throw new IllegalArgumentException("Invalid technician capacity");
@@ -94,6 +97,11 @@ public final class SchedulingPolicy {
             if (!cursor.isBefore(route.getShiftEnd())) break;
         }
         if (cursor.isBefore(route.getShiftEnd())) available += Duration.between(cursor, route.getShiftEnd()).toMinutes();
+        TechRoute.Lunch lunch = route.getLunch();
+        if (lunch != null) {
+            if (available < lunch.durationMinutes()) throw new IllegalArgumentException("Lunch exceeds the working shift");
+            available -= lunch.durationMinutes();
+        }
         return Math.min(available, route.getMaxDailyMinutes());
     }
 

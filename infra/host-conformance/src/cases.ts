@@ -6,8 +6,8 @@ import type { z } from "zod";
 import * as Api from "./api.ts";
 import type { Reply, SchedulerApi } from "./client.ts";
 import type { Point } from "./points.ts";
-import { KIT_POLICY, SnapshotBuilder, UNLOCATABLE, versions, type Snapshot } from "./snapshot.ts";
-import { addDays, wallClock } from "./time.ts";
+import { KIT_POLICY, LUNCH_ORDERS, SnapshotBuilder, UNLOCATABLE, versions, type Snapshot } from "./snapshot.ts";
+import { addDays, localInstant, wallClock } from "./time.ts";
 
 export interface Context {
   readonly api: SchedulerApi;
@@ -292,6 +292,7 @@ export const CASES: readonly Case[] = [
       check(evaluation.overtimeMinutes === 0, `Route evaluation: ${evaluation.overtimeMinutes} overtime minutes on a short day`);
       check(evaluation.stopsInsideBuffer === undefined && evaluation.routes.every(route => route.stops.every(stop => stop.arrivalBufferStart === undefined)),
         "Route evaluation: buffer fields without Rates.arrivalBuffer");
+      check(evaluation.routes.every(route => route.lunch === undefined), "Route evaluation: a lunch on a day that carries none");
     },
   },
   {
@@ -381,6 +382,43 @@ export const CASES: readonly Case[] = [
         if (Date.parse(stop.plannedStart) >= expected) inside++;
       }
       check(evaluation.stopsInsideBuffer === inside, `Route evaluation with a buffer: stopsInsideBuffer is ${String(evaluation.stopsInsideBuffer)}, expected ${inside}`);
+    },
+  },
+  {
+    group: "Routes", name: "unpaid lunch", proves:
+      "With TechnicianDay.lunch the timed route names its lunch: the whole duration inside the window, clear of every stop, with a drive on the side its order names; a lunch over an absence is a 400 (spec 1.13.0).",
+    run: async context => {
+      const date = addDays(context.today, 2);
+      const id = ids(context, "lunch");
+      // Visits at 09:00 and 11:00 local, 45 minutes each; an hour's lunch between 10:30 and 13:30 fits after the second.
+      const snapshot = builder(context).day(id("tech"), date, home(context))
+        .visit(id("first"), id("tech"), date, visitPoint(context), 0, 540).visit(id("second"), id("tech"), date, jobPoint(context, 0), 1, 660).build();
+      const day = snapshot.technicianDays[0] ?? fail("The lunch day was not built");
+      const window = { earliestStart: localInstant(date, 630, context.timeZone), latestEnd: localInstant(date, 810, context.timeZone), durationMinutes: 60 };
+      for (const order of LUNCH_ORDERS) {
+        const lunch = { ...window, order };
+        day.lunch = lunch;
+        const label = `Route evaluation with a lunch, ${order}`;
+        const evaluation = expectBody(await context.api.call("POST", "/api/v1/routes/evaluate", { serviceDate: date, snapshot }, { timeoutMs: 30_000 }),
+          200, Api.RouteEvaluation, label);
+        check(evaluation.feasible, `${label}: a day with room for it does not hold`);
+        const route = evaluation.routes.find(item => item.technicianId === id("tech")) ?? fail(`${label}: the day was not timed`);
+        const planned = route.lunch ?? fail(`${label}: the route names no lunch`);
+        const start = Date.parse(planned.start), end = Date.parse(planned.end);
+        check(minutes(planned.start, planned.end) === lunch.durationMinutes, `${label}: it lasts ${minutes(planned.start, planned.end)} minutes`);
+        check(start >= Date.parse(lunch.earliestStart) && end <= Date.parse(lunch.latestEnd), `${label}: ${planned.start} to ${planned.end} is outside its window`);
+        for (const stop of route.stops) {
+          check(Date.parse(stop.plannedEnd) <= start || Date.parse(stop.plannedStart) >= end, `${label}: stop ${stop.appointmentId} overlaps the lunch`);
+          // Every stop is a drive away from the last, so the drive beside the lunch leaves a gap on its side.
+          if (order === "LUNCH_THEN_DRIVE" && Date.parse(stop.plannedStart) >= end)
+            check(Date.parse(stop.plannedStart) > end, `${label}: stop ${stop.appointmentId} starts as the lunch ends, with no drive after it`);
+          if (order === "DRIVE_THEN_LUNCH" && Date.parse(stop.plannedEnd) <= start)
+            check(Date.parse(stop.plannedEnd) < start, `${label}: the lunch starts as stop ${stop.appointmentId} ends, with no drive before it`);
+        }
+      }
+      day.absences = [{ start: localInstant(date, 720, context.timeZone), end: localInstant(date, 780, context.timeZone) }];
+      expectProblem(await context.api.call("POST", "/api/v1/routes/evaluate", { serviceDate: date, snapshot }, { timeoutMs: 30_000 }),
+        400, "INVALID_REQUEST", "A lunch over an absence");
     },
   },
   {

@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { z } from "zod";
 import type { PublicSnapshot } from "./publicApi";
+import { UNHELD_REASONS } from "./lunchBreak";
 import { TENANT_ID_PATTERN, TENANT_TOKEN_PATTERN } from "./tenantTokens";
 import { routeInsertions, type RouteInsertionRequest, type RouteInsertions } from "./insertionContract";
 
@@ -52,19 +53,35 @@ export const commitReceipt = z.object({ receiptId: id,
   assignments: z.array(z.object({ appointmentId: id, technicianId: id, serviceDate, sequence: z.int().min(0), plannedStart: instant, plannedEnd: instant }).strict()),
   technicianDays: z.array(technicianDayVersion),
 }).strict();
-// arrivalBufferStart and stopsInsideBuffer (spec 1.9.0) come only when the snapshot carried a late-arrival buffer.
+// arrivalBufferStart and stopsInsideBuffer (spec 1.9.0) come only when the snapshot carried a late-arrival buffer, and
+// lunch (spec 1.13.0) only when the technician-day carried one.
+export const plannedLunch = z.object({ start: instant, end: instant }).strict()
+  .refine(lunch => Date.parse(lunch.start) < Date.parse(lunch.end), "lunch.start must be before lunch.end");
 const plannedRoute = z.object({ technicianId: id, serviceDate, stops: z.array(z.object({ appointmentId: id, sequence: z.int().min(0),
-  plannedStart: instant, plannedEnd: instant, arrivalBufferStart: instant.optional() }).strict()) }).strict();
+  plannedStart: instant, plannedEnd: instant, arrivalBufferStart: instant.optional() }).strict()), lunch: plannedLunch.optional() }).strict();
 export const dailyProposal = z.object({ proposalId: id, inputRevision: z.string().regex(/^[0-9a-f]{64}$/),
   decision: z.enum(["IMPROVED", "NO_IMPROVEMENT", "REJECTED_BY_POLICY"]), reason: z.string().min(1),
   routes: z.array(plannedRoute),
   unresolvedAppointmentIds: z.array(id), skippedTechnicianDays: z.array(skippedTechnicianDay),
   costCents: z.int().min(0), overtimeMinutes: z.literal(0), stopsInsideBuffer: z.int().min(0).optional(),
 }).strict();
-/** A day's routes timed in their given order; a day that does not hold has no routes. */
+const unheldTechnicianDay = z.object({ technicianId: id, serviceDate, reason: z.enum(UNHELD_REASONS) }).strict();
+/**
+ * A day's routes timed in their given order. Timed again, a day that does not hold has no routes. Kept at its planned
+ * starts (spec 1.13.0), `unheldTechnicianDays` is present: every technician-day that holds is routed and the rest are
+ * listed, so a day that does not hold can still carry routes, and is not feasible exactly when the list is not empty
+ * (or, with no routes and no list entries, when its appointments are repeated or unassigned).
+ */
 export const routeEvaluation = z.object({ feasible: z.boolean(), routes: z.array(plannedRoute), skippedTechnicianDays: z.array(skippedTechnicianDay),
+  unheldTechnicianDays: z.array(unheldTechnicianDay).optional(),
   costCents: z.int().min(0), overtimeMinutes: z.int().min(0).max(1440), stopsInsideBuffer: z.int().min(0).optional(),
-}).strict().refine(value => value.feasible || value.routes.length === 0, "A day that does not hold has no timed routes");
+}).strict()
+  .refine(value => value.feasible || value.routes.length === 0 || value.unheldTechnicianDays !== undefined, "A day that does not hold has no timed routes")
+  .refine(value => !value.feasible || (value.unheldTechnicianDays ?? []).length === 0, "A day with unheld technician-days does not hold")
+  .refine(value => {
+    const named = [...value.routes, ...value.skippedTechnicianDays, ...(value.unheldTechnicianDays ?? [])].map(day => day.technicianId);
+    return new Set(named).size === named.length;
+  }, "Each technician-day is routed, skipped or unheld once");
 const position = z.tuple([z.number().min(-180).max(180), z.number().min(-90).max(90)]);
 const geometryRoute = z.object({ technicianId: id, serviceDate,
   stops: z.array(z.object({ appointmentId: id, sequence: z.int().min(0), lat: z.number().min(-90).max(90), lng: z.number().min(-180).max(180),
@@ -341,8 +358,12 @@ export function commitDailyProposal(clientId: string, proposalId: string, reques
   return tenantCall(clientId, `/api/v1/daily/proposals/${encodeURIComponent(proposalId)}/commit`, request, commitReceipt, 10000);
 }
 
-/** Times one metro day's routes in their given order, from the snapshot's start and end points. Nothing is stored. */
-export function evaluateRoutes(clientId: string, request: { serviceDate: string; snapshot: PublicSnapshot }): Promise<RouteEvaluation> {
+/**
+ * Times one metro day's routes in their given order, from the snapshot's start and end points. Nothing is stored. With
+ * `keepPlannedStarts` (spec 1.13.0) every appointment stays at its planned start and only the lunch is placed; a day
+ * whose starts cannot be kept, or that leaves its lunch no place, comes back not feasible.
+ */
+export function evaluateRoutes(clientId: string, request: { serviceDate: string; snapshot: PublicSnapshot; keepPlannedStarts?: true }): Promise<RouteEvaluation> {
   // Routing only, inside the scheduler's 20-second deadline; the rest covers the upload and the network.
   return tenantCall(clientId, "/api/v1/routes/evaluate", request, routeEvaluation, 25000);
 }

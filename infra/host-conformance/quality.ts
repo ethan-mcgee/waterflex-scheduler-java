@@ -164,7 +164,7 @@ async function main(): Promise<number> {
   // One metro, optimized first as the overnight run leaves a schedule, so a booking is priced against a day that has no
   // slack of its own to give up; without this the refinement is credited with savings the overnight run would make.
   const shape: MetroShape = { metroId: o.metroId, timeZone: o.timeZone, serviceId, prefix, technicians: o.technicians,
-    appointmentsPerDay: o.appointments, bookedDates: booked, bookedAppointments: o.bookedAppointments, dates: records, rates: KIT_RATES, policy: basePolicy };
+    appointmentsPerDay: o.appointments, bookedDates: booked, bookedAppointments: o.bookedAppointments, dates: records, rates: KIT_RATES, policy: basePolicy, lunch: null };
   const store = new HostStore(shape, point, point);
   // The horizon is read from the booked-out schedule as the host built it, before the optimization below: an optimized
   // day's route span no longer reaches the full mark, so read afterwards every profile collapsed to the two lead dates

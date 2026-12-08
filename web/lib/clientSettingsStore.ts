@@ -1,5 +1,6 @@
 import { Prisma } from "@prisma/client";
 import { prisma } from "./prisma";
+import { FIRST_LUNCH_RULE_DATE, INITIAL_LUNCH_RULE, lunchRuleValues } from "./lunchBreak";
 import { toStored, type SolverSettingsInput, type StoredSolverSettings } from "./clientSettings";
 
 const columns = {
@@ -26,7 +27,9 @@ export async function storeSolverSettings(clientId: string, expectedVersion: num
   const values = toStored(input);
   if (expectedVersion === null) {
     try {
-      return { saved: await prisma.clientSolverSettings.create({ data: { clientId, ...values }, select: columns }) };
+      // A new client starts with lunch off, as the first version of its dated lunch rule, so every date has one.
+      return { saved: await prisma.clientSolverSettings.create({ data: { clientId, ...values,
+        lunchRules: { create: { effectiveDate: FIRST_LUNCH_RULE_DATE, ...lunchRuleValues(INITIAL_LUNCH_RULE) } } }, select: columns }) };
     } catch (error) {
       if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") return { stale: true };
       throw error;

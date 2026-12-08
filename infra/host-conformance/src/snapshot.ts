@@ -8,9 +8,15 @@ export interface Address { line1: string; city: string; state: string; postalCod
 export type Location = Point | { address: Address };
 export interface Window { start: string; end: string }
 
+/** Which comes first when the lunch is taken at a customer: eat after the job, then drive on, or drive there and eat before it. */
+export type LunchOrder = "LUNCH_THEN_DRIVE" | "DRIVE_THEN_LUNCH";
+export const LUNCH_ORDERS: readonly LunchOrder[] = ["LUNCH_THEN_DRIVE", "DRIVE_THEN_LUNCH"];
+/** TechnicianDay.lunch (1.13.0): an unpaid lunch taken at a stop inside the window, on the side of a drive `order` names. Absent means none. */
+export interface Lunch { earliestStart: string; latestEnd: string; durationMinutes: number; order: LunchOrder }
+
 export interface TechnicianDay {
   technicianId: string; serviceDate: string; lastModified: string; shift: Window; absences: Window[];
-  start: Location; end: Location; maxPaidMinutes: number;
+  start: Location; end: Location; maxPaidMinutes: number; lunch?: Lunch;
 }
 
 export interface Appointment {

@@ -89,7 +89,8 @@ public record RouteScoringFacts(PlanFacts facts, @Nullable Target target) {
         var independent = RouteEvaluator.evaluate(reference);
         var scored = DayScoreCalculator.evaluate(reference);
         PlanFacts.check(independent.feasible() && scored.hardPenalty() == 0 && independent.costCents() == scored.costCents()
-                && independent.arrivals().equals(scored.arrivals()) && independent.bufferSeconds() == scored.bufferSeconds(),
+                && independent.arrivals().equals(scored.arrivals()) && independent.bufferSeconds() == scored.bufferSeconds()
+                && independent.lunches().equals(scored.lunches()),
                 "fairness reference must be complete and independently valid");
         PlanFacts.check(ceiling >= independent.costCents() && ceiling <= Monetary.MAX_CENTS, "invalid fairness ceiling");
         return new RouteScoringFacts(facts, new Target(facts, independent.overtimeMinutes(), independent.bufferSeconds(), ceiling));

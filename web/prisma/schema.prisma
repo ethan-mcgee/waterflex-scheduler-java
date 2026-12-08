@@ -93,15 +93,15 @@ model Client {
 
 // A client's own booking and routing settings. No row means the client has not configured them yet.
 model ClientSolverSettings {
-  clientId                String   @id
-  client                  Client   @relation(fields: [clientId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  clientId                String            @id
+  client                  Client            @relation(fields: [clientId], references: [id], onDelete: Restrict, onUpdate: Restrict)
   // The scheduler's cost rate contract: at most 500 an hour and 25 a mile (CHECK constraints, spec 1.7.0).
-  regularHourly           Decimal  @db.Decimal(14, 4)
-  overtimeHourly          Decimal  @db.Decimal(14, 4)
-  mileagePerMile          Decimal  @db.Decimal(14, 4)
-  travelBufferPct         Decimal  @db.Decimal(6, 4)
+  regularHourly           Decimal           @db.Decimal(14, 4)
+  overtimeHourly          Decimal           @db.Decimal(14, 4)
+  mileagePerMile          Decimal           @db.Decimal(14, 4)
+  travelBufferPct         Decimal           @db.Decimal(6, 4)
   travelBufferMinutes     Int
-  fairnessBudget          Decimal  @db.Decimal(6, 4)
+  fairnessBudget          Decimal           @db.Decimal(6, 4)
   offerLimit              Int
   windowHours             Int
   // The fixed horizon's length, or the dynamic horizon's cap: 1 to 15 weekdays (CHECK constraint).
@@ -125,13 +125,36 @@ model ClientSolverSettings {
   regularWindowThreshold  Int
   // The late-arrival buffer (spec 1.9.0): percent of each window, 0 to 50, held between the two minute bounds, 0 to 240
   // with min <= max (CHECK constraints). A max of 0 is no buffer. Every client starts at 25 percent, 15 to 60 minutes.
-  arrivalBufferPercent    Int      @default(25)
-  arrivalBufferMinMinutes Int      @default(15)
-  arrivalBufferMaxMinutes Int      @default(60)
-  version                 Int      @default(0)
-  updatedAt               DateTime @default(now()) @db.Timestamptz(6)
+  arrivalBufferPercent    Int               @default(25)
+  arrivalBufferMinMinutes Int               @default(15)
+  arrivalBufferMaxMinutes Int               @default(60)
+  // The unpaid lunch break (spec 1.13.0) is dated: see ClientLunchRule.
+  lunchRules              ClientLunchRule[]
+  version                 Int               @default(0)
+  updatedAt               DateTime          @default(now()) @db.Timestamptz(6)
 
   @@map("client_solver_settings")
+}
+
+// One dated version of a client's unpaid lunch break rule (spec 1.13.0). A version applies from effectiveDate (midnight
+// UTC of the date, as TechnicianAvailabilityVersion stores it) until the next; every client has a 1900-01-01 version, so
+// every date has one rule. 15 to 180 minutes within a window of America/Chicago minutes, 0 to 1440, with start +
+// duration <= end; order is LUNCH_THEN_DRIVE or DRIVE_THEN_LUNCH (CHECK constraints). Any change moves every client
+// technician's facts.
+model ClientLunchRule {
+  id                  String               @id @default(cuid())
+  clientId            String
+  settings            ClientSolverSettings @relation(fields: [clientId], references: [clientId], onDelete: Cascade)
+  effectiveDate       DateTime
+  enabled             Boolean
+  durationMinutes     Int
+  earliestStartMinute Int
+  latestEndMinute     Int
+  // Stored as text under a CHECK constraint; validated with lunchOrder before use.
+  order               String
+
+  @@unique([clientId, effectiveDate])
+  @@map("client_lunch_rule")
 }
 
 model Dealership {

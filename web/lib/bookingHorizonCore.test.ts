@@ -102,3 +102,24 @@ test("the last booked date is the latest appointment's, or null for none", () =>
   assert.equal(lastBookedDate(snapshot([{ date: "2026-10-12", visits: 1 }, { date: "2026-10-20", visits: 2 }, { date: "2026-10-21", visits: 0 }])), "2026-10-20");
   assert.equal(lastBookedDate(snapshot([{ date: "2026-10-12", visits: 0 }])), null);
 });
+
+test("an unpaid lunch is open time nobody can book, and a span counts only the lunch it must hold", () => {
+  // An hour between 10:30 and 13:30: open time is 540 - 60; the lunch may start as late as 12:30.
+  const withLunch = (days: Day[]) => {
+    const built = snapshot(days);
+    return { ...built, technicianDays: built.technicianDays.map(day => ({ ...day,
+      lunch: { earliestStart: at(day.serviceDate, 10, 30), latestEnd: at(day.serviceDate, 13, 30), durationMinutes: 60, order: "LUNCH_THEN_DRIVE" as const } })) };
+  };
+  const fill = (visits: number) => dayFullness(withLunch([{ date: "2026-10-12", visits }]), "2026-10-12");
+  // One visit ends 09:45 and two end 11:45: the lunch can still come after either span, so neither holds any of it.
+  assert.deepEqual(fill(1), { state: "MEASURED", busyMinutes: 105, availableMinutes: 480 });
+  assert.deepEqual(fill(2), { state: "MEASURED", busyMinutes: 225, availableMinutes: 480 });
+  // Three end 13:45 and four 15:45, past the window: the whole lunch is inside each span.
+  assert.deepEqual(fill(3), { state: "MEASURED", busyMinutes: 345 - 60, availableMinutes: 480 });
+  assert.deepEqual(fill(4), { state: "MEASURED", busyMinutes: 465 - 60, availableMinutes: 480 });
+  // A span ending at 13:00 must hold the half hour of lunch after 12:30.
+  const partial = withLunch([{ date: "2026-10-12", visits: 0 }]);
+  partial.appointments.push({ id: "late", technicianId: "tech-a", serviceDate: "2026-10-12", serviceId: "svc", durationMinutes: 60,
+    window: { start: at("2026-10-12", 8), end: at("2026-10-12", 17) }, location: point, sequence: 0, plannedStart: at("2026-10-12", 12) });
+  assert.deepEqual(dayFullness(partial, "2026-10-12"), { state: "MEASURED", busyMinutes: 300 - 30, availableMinutes: 480 });
+});

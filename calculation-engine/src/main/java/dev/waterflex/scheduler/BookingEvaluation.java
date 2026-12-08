@@ -108,8 +108,10 @@ final class BookingEvaluation {
         int infeasible = baseline.infeasibleRoutes();
         Map<String, Instant> arrivals = timeline ? new HashMap<>(total.arrivals()) : new HashMap<>();
         Map<String, List<RouteEvaluator.WorkingSegment>> segments = timeline ? new TreeMap<>(total.segments()) : new TreeMap<>();
+        // Lunches, like arrivals and segments, are read only with the timeline.
+        Map<String, Instant> lunches = timeline ? new HashMap<>(total.lunches()) : new HashMap<>();
         if (timeline && parent != null && parent != day.baseline()) {
-            baseline.parts().values().forEach(part -> { arrivals.putAll(part.arrivals()); segments.putAll(part.segments()); });
+            baseline.parts().values().forEach(part -> { arrivals.putAll(part.arrivals()); segments.putAll(part.segments()); lunches.putAll(part.lunches()); });
         }
         List<RouteEvaluator.Result> changed = new ArrayList<>();
         String insertion = insertionTechnician(arrangement, facts);
@@ -131,12 +133,13 @@ final class BookingEvaluation {
             if (timeline) {
                 before.arrivals().keySet().forEach(arrivals::remove);
                 segments.putAll(after.segments());
+                lunches.remove(technician); lunches.putAll(after.lunches());
             }
         }
         // Add arrivals after every changed route's old visits have been removed; reassignment may
         // move a visit from a route that sorts later to one that sorts earlier.
         if (timeline) changed.forEach(route -> arrivals.putAll(route.arrivals()));
-        return result(infeasible == 0, paid, overtime, driving, waiting, meters, buffer, arrivals, segments);
+        return result(infeasible == 0, paid, overtime, driving, waiting, meters, buffer, arrivals, segments, lunches);
     }
 
     private Baseline baseline(boolean confirmedOnly) {
@@ -146,15 +149,16 @@ final class BookingEvaluation {
         long paid = 0, overtime = 0, driving = 0, waiting = 0, meters = 0, buffer = 0; int infeasible = 0;
         Map<String, Instant> arrivals = new HashMap<>();
         Map<String, List<RouteEvaluator.WorkingSegment>> segments = new TreeMap<>();
+        Map<String, Instant> lunches = new HashMap<>();
         for (var entry : day.baseline().routes().entrySet()) {
             var measured = route(Required.value(entry.getKey()), Required.value(entry.getValue()), day.visits(), confirmedOnly);
             parts.put(entry.getKey(), measured);
             if (!measured.feasible()) infeasible++;
             paid = Math.addExact(paid, measured.paidMinutes()); overtime = Math.addExact(overtime, measured.overtimeMinutes()); driving += measured.driveMinutes();
             waiting += measured.waitingMinutes(); meters = Math.addExact(meters, measured.meters()); buffer = Math.addExact(buffer, measured.bufferSeconds());
-            arrivals.putAll(measured.arrivals()); segments.putAll(measured.segments());
+            arrivals.putAll(measured.arrivals()); segments.putAll(measured.segments()); lunches.putAll(measured.lunches());
         }
-        var baseline = new Baseline(result(infeasible == 0, paid, overtime, driving, waiting, meters, buffer, arrivals, segments), Required.value(Map.copyOf(parts)), infeasible);
+        var baseline = new Baseline(result(infeasible == 0, paid, overtime, driving, waiting, meters, buffer, arrivals, segments, lunches), Required.value(Map.copyOf(parts)), infeasible);
         baselines.put(confirmedOnly, baseline); return baseline;
     }
 
@@ -198,7 +202,8 @@ final class BookingEvaluation {
             waiting += measured.waitingMinutes(); meters = Math.addExact(meters, measured.meters()); buffer = Math.addExact(buffer, measured.bufferSeconds());
             if (!measured.feasible()) infeasible++;
         }
-        var cached = new Baseline(result(infeasible == 0, paid, overtime, driving, waiting, meters, buffer, Required.value(Map.of()), Required.value(Map.of())),
+        // A neighborhood parent's own timeline is read from its parts when asked (aggregate), so its total carries none.
+        var cached = new Baseline(result(infeasible == 0, paid, overtime, driving, waiting, meters, buffer, Required.value(Map.of()), Required.value(Map.of()), Required.value(Map.of())),
                 Required.value(Map.copyOf(parts)), infeasible);
         known.put(confirmedOnly, cached);
         if (!reservations) known.put(!confirmedOnly, cached);
@@ -206,10 +211,10 @@ final class BookingEvaluation {
     }
 
     private RouteEvaluator.Result result(boolean feasible, long paid, long overtime, long driving, long waiting, long meters, long buffer,
-            Map<String, Instant> arrivals, Map<String, List<RouteEvaluator.WorkingSegment>> segments) {
+            Map<String, Instant> arrivals, Map<String, List<RouteEvaluator.WorkingSegment>> segments, Map<String, Instant> lunches) {
         long cents = Monetary.cents(paid, overtime, meters, rates.regularHourly(), rates.overtimeHourly(), rates.mileagePerMile());
         return new RouteEvaluator.Result(feasible, cents, Required.value(Map.copyOf(arrivals)), paid, overtime, driving, waiting, meters, buffer,
-                Required.value(Map.copyOf(segments)));
+                Required.value(Map.copyOf(segments)), lunches);
     }
 
     BigDecimal fairness(Arrangement arrangement, Map<String, Visit> facts) {

@@ -3,7 +3,7 @@
 // written day gets a new lastModified. JavaScript runs one callback at a time, so each method is atomic.
 import type { CommitReceipt } from "../api.ts";
 import type { Point } from "../points.ts";
-import type { Appointment, Location, Snapshot, TechnicianDay, Window } from "../snapshot.ts";
+import type { Appointment, Location, LunchOrder, Snapshot, TechnicianDay, Window } from "../snapshot.ts";
 import { localInstant } from "../time.ts";
 
 export interface MetroShape {
@@ -24,7 +24,12 @@ export interface MetroShape {
   readonly dates: readonly string[];
   readonly rates: Snapshot["rates"];
   readonly policy: Snapshot["policy"];
+  /** Every technician-day's unpaid lunch, in local minutes, as a client's lunch rule gives it; null for none. */
+  readonly lunch: LunchRule | null;
 }
+
+/** A client's lunch rule: `durationMinutes` between local minutes `startMinute` and `endMinute`, in `order` beside a drive. */
+export interface LunchRule { readonly durationMinutes: number; readonly startMinute: number; readonly endMinute: number; readonly order: LunchOrder }
 
 export interface Job { readonly id: string; readonly serviceId: string; readonly durationMinutes: number; readonly location: Point }
 
@@ -56,7 +61,9 @@ export class HostStore {
       const start: Location = home();
       for (const date of shape.dates) {
         this.#days.set(key(technicianId, date), { technicianId, serviceDate: date, lastModified: this.#stamp(),
-          shift: { start: at(date, SHIFT_START), end: at(date, SHIFT_END) }, absences: [], start, end: start, maxPaidMinutes: 540 });
+          shift: { start: at(date, SHIFT_START), end: at(date, SHIFT_END) }, absences: [], start, end: start, maxPaidMinutes: 540,
+          ...(shape.lunch === null ? {} : { lunch: { earliestStart: at(date, shape.lunch.startMinute), latestEnd: at(date, shape.lunch.endMinute),
+            durationMinutes: shape.lunch.durationMinutes, order: shape.lunch.order } }) });
         const booked = shape.bookedDates?.has(date) === true;
         const visits = booked ? required(shape.bookedAppointments, "bookedAppointments with bookedDates") : shape.appointmentsPerDay;
         for (let sequence = 0; sequence < visits; sequence++) {

@@ -123,7 +123,7 @@ async function main(): Promise<number> {
     const next = () => pool?.next() ?? (area ?? (() => { throw new Error("No --area or --points-file for a generated day"); })()).next();
     const date = workDate(options.timeZone);
     source = DaySource.generated({ metroId: options.metroId, timeZone: options.timeZone, serviceId: "drive-time-service", prefix: "dt",
-      technicians: options.technicians, appointmentsPerDay: options.appointments, dates: [date], rates: KIT_RATES, policy: KIT_POLICY }, next);
+      technicians: options.technicians, appointmentsPerDay: options.appointments, dates: [date], rates: KIT_RATES, policy: KIT_POLICY, lunch: null }, next);
     described = options.area === null ? `generated on ${date}${poolText}` : `generated in ${options.area.south},${options.area.west},${options.area.north},${options.area.east} on ${date}`;
   }
   const sample = source.day(options.placement === "fresh-day" ? "fresh-job" : options.placement);

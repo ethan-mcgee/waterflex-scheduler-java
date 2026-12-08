@@ -9,7 +9,7 @@ import { KIT_POLICY, KIT_RATES } from "../src/snapshot.ts";
 import type { Reply } from "../src/client.ts";
 
 const SHAPE: MetroShape = { metroId: "metro-omaha", timeZone: "America/Chicago", serviceId: "svc", prefix: "t", technicians: 2,
-  appointmentsPerDay: 2, dates: ["2026-10-15", "2026-10-16"], rates: KIT_RATES, policy: KIT_POLICY };
+  appointmentsPerDay: 2, dates: ["2026-10-15", "2026-10-16"], rates: KIT_RATES, policy: KIT_POLICY, lunch: null };
 
 function store() {
   const points = new AreaPoints(parseArea("41.22,-96.05,41.28,-95.95"));

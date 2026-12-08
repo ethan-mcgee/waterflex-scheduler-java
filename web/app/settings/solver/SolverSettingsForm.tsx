@@ -14,7 +14,8 @@ const savedView = z.object({ version: z.int().nonnegative(), updatedAt: z.iso.da
 
 type Draft = {
   regularHourly: string; overtimeHourly: string; mileagePerMile: string; travelBufferPercent: string;
-  travelBufferMinutes: string; arrivalBufferPercent: string; arrivalBufferMinMinutes: string; arrivalBufferMaxMinutes: string; fairnessBudgetPercent: string; offerLimit: string; windowHours: string; bookingHorizonWeekdays: string;
+  travelBufferMinutes: string; arrivalBufferPercent: string; arrivalBufferMinMinutes: string; arrivalBufferMaxMinutes: string;
+  fairnessBudgetPercent: string; offerLimit: string; windowHours: string; bookingHorizonWeekdays: string;
   horizonMode: string; horizonLeadWeekdays: string; horizonFullPercent: string;
   dailySearch: string; costSearchSeconds: string; fairnessSearchSeconds: string; unimprovedSearchSeconds: string; bookingDeadlineMs: string; regularWindowThreshold: string;
 };
@@ -25,7 +26,8 @@ const HORIZON_LABELS: Record<HorizonMode, string> = { FIXED: "Fixed number of we
 
 const EMPTY: Draft = { regularHourly: "", overtimeHourly: "", mileagePerMile: "", travelBufferPercent: "",
   // A client without settings starts from the owner's buffer default, the same one existing clients were given.
-  travelBufferMinutes: "", arrivalBufferPercent: "25", arrivalBufferMinMinutes: "15", arrivalBufferMaxMinutes: "60", fairnessBudgetPercent: "", offerLimit: "", windowHours: "", bookingHorizonWeekdays: "",
+  travelBufferMinutes: "", arrivalBufferPercent: "25", arrivalBufferMinMinutes: "15", arrivalBufferMaxMinutes: "60",
+  fairnessBudgetPercent: "", offerLimit: "", windowHours: "", bookingHorizonWeekdays: "",
   horizonMode: "", horizonLeadWeekdays: "", horizonFullPercent: "",
   dailySearch: "", costSearchSeconds: "", fairnessSearchSeconds: "", unimprovedSearchSeconds: "", bookingDeadlineMs: "", regularWindowThreshold: "" };
 
@@ -48,7 +50,8 @@ function whole(value: string): number | string {
   return /^[0-9]+$/.test(value.trim()) ? Number(value.trim()) : value;
 }
 
-export default function SolverSettingsForm({ clientName, initial, overnight }: { clientName: string; initial: SolverSettingsView | null; overnight: ReactNode }) {
+export default function SolverSettingsForm({ clientName, initial, lunch, overnight }: { clientName: string; initial: SolverSettingsView | null; lunch: ReactNode;
+  overnight: ReactNode }) {
   const router = useRouter();
   const [draft, setDraft] = useState<Draft>(() => draftOf(initial));
   const [version, setVersion] = useState<number | null>(initial?.version ?? null);
@@ -192,6 +195,7 @@ export default function SolverSettingsForm({ clientName, initial, overnight }: {
           {status && <p role={status.kind === "error" ? "alert" : "status"} className={status.kind === "error" ? styles.error : styles.saved}>{status.text}</p>}
         </div>
       </form>
+      {lunch}
       {overnight}
     </div>
   );

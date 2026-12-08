@@ -92,7 +92,7 @@ public final class RequestBooking {
             for (PublicTypes.Window absence : day.absences()) absences.add(new TechRoute.Unavailable(absence.start(), absence.end()));
             Required.value(dayTechnicians.get(day.serviceDate()), "horizon date").put(day.technicianId(), new BookingSnapshot.Technician(day.technicianId(),
                     day.shift().start(), day.shift().end(), day.maxPaidMinutes(), 0, Required.value(Set.copyOf(technician.qualifications())),
-                    absences, departure, returnTo, version(day.lastModified())));
+                    absences, departure, returnTo, version(day.lastModified()), day.engineLunch()));
             List<String> route = new ArrayList<>();
             for (Appointment appointment : onDay) {
                 Required.value(dayVisits.get(day.serviceDate()), "horizon date").put(appointment.id(), new BookingSnapshot.Visit(appointment.id(),

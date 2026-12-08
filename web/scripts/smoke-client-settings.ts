@@ -65,10 +65,23 @@ async function main() {
       "A dynamic horizon saves its cap, lead and full share");
     await assert.rejects(prisma.$executeRaw`UPDATE client_solver_settings SET "regularWindowThreshold" = NULL WHERE "clientId" = ${clientId}`,
       "The database rejects a missing window threshold");
+    // A new client starts with lunch off as its first dated version, so every date has a rule; the database rejects a
+    // version outside the rule's bounds, a second version on one date, or one not at midnight.
+    const versions = await prisma.clientLunchRule.findMany({ where: { clientId } });
+    assert.deepEqual(versions.map(version => [version.effectiveDate.toISOString(), version.enabled, version.order]),
+      [["1900-01-01T00:00:00.000Z", false, "LUNCH_THEN_DRIVE"]]);
+    const version = { clientId, effectiveDate: new Date("2027-01-04T00:00:00Z"), enabled: true, durationMinutes: 60, earliestStartMinute: 630,
+      latestEndMinute: 810, order: "LUNCH_THEN_DRIVE" };
+    for (const change of [{ durationMinutes: 14 }, { durationMinutes: 181 }, { earliestStartMinute: -1 }, { latestEndMinute: 1441 },
+      { earliestStartMinute: 760 }, { order: "EITHER" }, { order: "lunch_then_drive" }, { effectiveDate: new Date("2027-01-04T06:00:00Z") }])
+      await assert.rejects(prisma.clientLunchRule.create({ data: { ...version, ...change } }), `The database rejects ${JSON.stringify(change)}`);
+    await assert.rejects(prisma.clientLunchRule.create({ data: { ...version, effectiveDate: new Date("1900-01-01T00:00:00Z") } }),
+      "The database rejects two versions on one date");
     const omahaSetting = await prisma.$queryRaw<Array<{ present: boolean }>>`SELECT to_regclass('public.omaha_setting') IS NOT NULL AS present`;
     assert.deepEqual(omahaSetting, [{ present: false }], "The shared policy table is gone; every rule is the client's own");
     console.log("Client solver settings smoke passed");
   } finally {
+    // Versions belong to the settings row and go with it.
     await prisma.clientSolverSettings.deleteMany({ where: { clientId } });
     await prisma.client.delete({ where: { id: clientId } });
   }

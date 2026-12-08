@@ -40,7 +40,7 @@ test("a receipt applied to a copy places the job and moves the visits it lists, 
 
 test("touching a technician-day stamps it newer without changing it", () => {
   const shape: MetroShape = { metroId: "metro", timeZone: "America/Chicago", serviceId: "svc", prefix: "t", technicians: 1, appointmentsPerDay: 2,
-    dates: [DATE], rates: KIT_RATES, policy: KIT_POLICY };
+    dates: [DATE], rates: KIT_RATES, policy: KIT_POLICY, lunch: null };
   const host = new HostStore(shape, () => point, () => point, Date.parse("2026-10-09T12:00:00Z"));
   const before = host.snapshot([DATE]);
   const technicianDay = before.technicianDays[0];

@@ -466,12 +466,22 @@ public class DailyProposals {
             if (route.latenessSeconds() > 0) broken.add("arrives " + minutes(route.latenessSeconds()) + " past the end of its arrival windows");
             if (route.outsideHoursSeconds() > 0) broken.add("works " + minutes(route.outsideHoursSeconds()) + " outside its shift or during an absence");
             if (route.capacityMinutes() > 0) broken.add("is " + route.capacityMinutes() + " min over its paid or overtime limit");
+            if (route.lunchSeconds() > 0) {
+                TechRoute.Lunch lunch = Required.value(lunchOf(plan, route.technicianId()), "lunch for " + route.technicianId());
+                broken.add("has no room for its " + lunch.durationMinutes() + " min lunch between " + lunch.earliestStart() + " and " + lunch.latestEnd()
+                        + " (it would end " + minutes(route.lunchSeconds()) + " late)");
+            }
             days.add(route.technicianId() + " on " + serviceDate + " " + String.join(", ", broken));
         }
         // The evaluator refused the day, so the score must find a route that breaks a rule; otherwise they disagree.
         if (days.isEmpty()) throw new IllegalStateException("The current routes do not hold, but no route breaks a rule");
         return "The current routes do not hold, so nothing was proposed (minutes are as timed in the given order): " + String.join("; ", days)
                 + ". Send routes that hold, or a repair proposal for the technician-day";
+    }
+
+    private static TechRoute.@Nullable Lunch lunchOf(DayPlan plan, String technicianId) {
+        for (TechRoute route : plan.getRoutes()) if (route.getId().equals(technicianId)) return route.getLunch();
+        return null;
     }
 
     private static String count(long value, String one, String many) { return value + " " + (value == 1 ? one : many); }
@@ -491,7 +501,7 @@ public class DailyProposals {
                 Instant start = Required.value(evaluation.arrivals().get(visit.getId()), "arrival for " + visit.getId());
                 stops.add(PublicResponses.stop(plan, visit, index, start));
             }
-            routes.add(new PlannedRoute(route.getId(), request.serviceDate(), Required.value(List.copyOf(stops))));
+            routes.add(new PlannedRoute(route.getId(), request.serviceDate(), Required.value(List.copyOf(stops)), PublicResponses.lunch(route, evaluation)));
         }
         return new DailyProposal(proposalId, revision, outcome.decision(), outcome.reason(), Required.value(List.copyOf(routes)),
                 plan.getUnassignedVisitIds(), outcome.prepared().skipped(), evaluation.costCents(), 0, PublicResponses.stopsInsideBuffer(plan, routes));

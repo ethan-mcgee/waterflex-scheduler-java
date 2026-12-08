@@ -1,5 +1,7 @@
 package dev.waterflex.scheduler.api;
 
+import dev.waterflex.scheduler.optimizer.TechRoute;
+
 import dev.waterflex.scheduler.Monetary;
 import dev.waterflex.scheduler.optimizer.DailyCalculation;
 import dev.waterflex.scheduler.optimizer.DailySearch;
@@ -152,8 +154,13 @@ public final class PublicTypes {
         }
     }
 
+    /**
+     * {@code lunch} is optional (spec 1.13.0): the day's unpaid lunch break. Null or absent means the day has none, as
+     * before 1.13.0. The host decides which days have one; a lunch outside the shift or over an absence is refused.
+     */
     public record TechnicianDay(String technicianId, LocalDate serviceDate, Instant lastModified, Window shift,
-                                List<Window> absences, Location start, Location end, Integer maxPaidMinutes) {
+                                List<Window> absences, Location start, Location end, Integer maxPaidMinutes,
+                                @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL) @Nullable LunchBreak lunch) {
         public TechnicianDay {
             Input.id(technicianId, "technicianDay.technicianId");
             Input.present(serviceDate, "technicianDay.serviceDate");
@@ -163,9 +170,55 @@ public final class PublicTypes {
             Input.present(start, "technicianDay.start");
             Input.present(end, "technicianDay.end");
             Input.integer(maxPaidMinutes, "technicianDay.maxPaidMinutes", 1, 1440);
+            if (lunch != null) {
+                if (lunch.earliestStart().isBefore(shift.start()) || lunch.latestEnd().isAfter(shift.end()))
+                    throw new IllegalArgumentException("technicianDay.lunch must lie inside technicianDay.shift");
+                for (Window absence : absences)
+                    if (absence.start().isBefore(lunch.latestEnd()) && lunch.earliestStart().isBefore(absence.end()))
+                        throw new IllegalArgumentException("technicianDay.lunch must not overlap technicianDay.absences");
+            }
         }
 
         public Key key() { return new Key(technicianId, serviceDate); }
+        /** The engine's lunch for this day, or null when the day has none. */
+        public TechRoute.@Nullable Lunch engineLunch() {
+            LunchBreak known = lunch;
+            return known == null ? null : known.engine();
+        }
+    }
+
+    /**
+     * Which comes first when the lunch is taken at a customer. LUNCH_THEN_DRIVE: the technician finishes the job, eats
+     * there, then drives on. DRIVE_THEN_LUNCH: the technician drives to the customer and eats before its job. Either
+     * order may also take the lunch off the clock, at the start point before leaving or the end point after returning.
+     */
+    public enum LunchOrder {
+        LUNCH_THEN_DRIVE, DRIVE_THEN_LUNCH;
+        TechRoute.LunchOrder engine() {
+            return switch (this) {
+                case LUNCH_THEN_DRIVE -> TechRoute.LunchOrder.LUNCH_THEN_DRIVE;
+                case DRIVE_THEN_LUNCH -> TechRoute.LunchOrder.DRIVE_THEN_LUNCH;
+            };
+        }
+    }
+
+    /**
+     * An unpaid lunch break of {@code durationMinutes}, taken at a stop on the side of the drive {@code order} names (never
+     * during a drive, never a drive back to the start point), starting no earlier than {@code earliestStart} and ending
+     * no later than {@code latestEnd}. The scheduler chooses when.
+     */
+    public record LunchBreak(Instant earliestStart, Instant latestEnd, Integer durationMinutes, LunchOrder order) {
+        public LunchBreak {
+            Input.present(earliestStart, "technicianDay.lunch.earliestStart");
+            Input.present(latestEnd, "technicianDay.lunch.latestEnd");
+            Input.present(order, "technicianDay.lunch.order");
+            int minutes = Input.integer(durationMinutes, "technicianDay.lunch.durationMinutes", 1, TechRoute.Lunch.MAX_MINUTES);
+            if (!earliestStart.isBefore(latestEnd))
+                throw new IllegalArgumentException("technicianDay.lunch.earliestStart must be before technicianDay.lunch.latestEnd");
+            if (earliestStart.plusSeconds(minutes * 60L).isAfter(latestEnd))
+                throw new IllegalArgumentException("technicianDay.lunch.durationMinutes must fit between earliestStart and latestEnd");
+        }
+        TechRoute.Lunch engine() { return new TechRoute.Lunch(earliestStart, latestEnd, durationMinutes, order.engine()); }
     }
 
     public record Appointment(String id, String technicianId, LocalDate serviceDate, String serviceId,

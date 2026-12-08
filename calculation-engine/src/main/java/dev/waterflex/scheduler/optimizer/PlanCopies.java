@@ -16,6 +16,7 @@ public final class PlanCopies {
             TechRoute clone = new TechRoute(route.getId(), route.getShiftStart(), route.getShiftEnd(), route.getMaxDailyMinutes(),
                     route.getMaxOvertimeMinutes(), Required.value(Set.copyOf(route.getQualifiedServiceIds())));
             clone.setUnavailable(new ArrayList<>(route.getUnavailable()));
+            clone.setLunch(route.getLunch());
             for (PlanVisit visit : route.getVisits()) {
                 PlanVisit cloned = Required.value(visits.get(visit.getId()), "copied visit");
                 cloned.setTechnician(clone);
@@ -26,14 +27,22 @@ public final class PlanCopies {
         DayPlan copy = new DayPlan(routes, new ArrayList<>(visits.values()), source.getScoringFacts());
         copy.setMode(source.getMode()); return copy;
     }
-    /** Fact changes create a new revision before solving or applying. */
+    /**
+     * Fact changes create a new revision before solving or applying. A new absence that overlaps the technician's lunch
+     * window cancels that day's lunch: the host's own rule (a day with time off over the lunch window has no lunch),
+     * applied here because the absence arrives after the host built the day.
+     */
     public static DayPlan withAbsence(DayPlan source, String technician, TechRoute.Unavailable absence) {
         DayPlan isolated = copy(source); boolean found = false; List<TechRoute> routes = new ArrayList<>();
         for (TechRoute route : isolated.getRoutes()) {
             TechRoute replacement = new TechRoute(route.getId(), route.getShiftStart(), route.getShiftEnd(), route.getMaxDailyMinutes(), route.getMaxOvertimeMinutes(), route.getQualifiedServiceIds());
             List<TechRoute.Unavailable> absences = new ArrayList<>(route.getUnavailable());
-            if (route.getId().equals(technician)) { absences.add(absence); found = true; }
-            replacement.setUnavailable(absences); replacement.setVisits(new ArrayList<>(route.getVisits()));
+            TechRoute.Lunch lunch = route.getLunch();
+            if (route.getId().equals(technician)) {
+                absences.add(absence); found = true;
+                if (lunch != null && lunch.overlaps(absence)) lunch = null;
+            }
+            replacement.setUnavailable(absences); replacement.setLunch(lunch); replacement.setVisits(new ArrayList<>(route.getVisits()));
             replacement.setPinnedPrefix(route.getPinnedPrefix());
             replacement.getVisits().forEach(visit -> visit.setTechnician(replacement)); routes.add(replacement);
         }
