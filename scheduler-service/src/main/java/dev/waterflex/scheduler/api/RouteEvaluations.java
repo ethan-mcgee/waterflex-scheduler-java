@@ -26,6 +26,8 @@ import org.springframework.stereotype.Service;
  * POST /api/v1/routes/evaluate. Times one metro day's routes exactly in the order the snapshot gives them, with the
  * snapshot's start and end points, and reports whether the day holds. Nothing is optimized, stored or claimed, so a
  * host can check a change to its own facts (a depot's location or endpoints, a technician's depot) before making it.
+ * With {@code keepPlannedStarts} every appointment stays at its planned start and only the lunch is placed
+ * ({@link RouteEvaluator#evaluateAtPlannedStarts}), so a host can draw a changed lunch rule without moving an arrival.
  */
 @Service
 public class RouteEvaluations {
@@ -70,17 +72,28 @@ public class RouteEvaluations {
         var plan = prepared.plan();
         long started = System.nanoTime();
         RouteEvaluator.Result result;
-        try { result = RouteEvaluator.evaluate(plan); }
+        try { result = request.keepsPlannedStarts() ? RouteEvaluator.evaluateAtPlannedStarts(plan) : RouteEvaluator.evaluate(plan); }
         finally {
             // The timing itself is the call's calculation time; routing was measured while the day was prepared.
             SearchDeadline deadline = SearchDeadline.current();
             if (deadline != null) deadline.telemetry().calculation(System.nanoTime() - started);
         }
-        // A day that does not hold cannot be timed as given: the evaluation stops at the first stop it cannot reach.
-        // Untimed stops cannot be counted, so a day that does not hold reports no buffer count.
-        if (!result.feasible()) return new RouteEvaluation(false, Required.value(List.of()), prepared.skipped(), result.costCents(), Math.toIntExact(result.overtimeMinutes()), null);
+        boolean kept = request.keepsPlannedStarts();
+        // Timed again, a day that does not hold cannot be timed as given: the evaluation stops at the first stop it cannot
+        // reach. Kept at its planned starts, each technician-day holds or not on its own, so the ones that hold are routed
+        // and the rest listed; only repeated or unassigned appointments leave the whole day without routes. Untimed stops
+        // cannot be counted, so a day that does not hold reports no buffer count.
+        if (!result.feasible() && (!kept || !result.coverageHolds()))
+            return new RouteEvaluation(false, Required.value(List.of()), prepared.skipped(), result.costCents(), Math.toIntExact(result.overtimeMinutes()), null,
+                    kept ? Required.value(List.<UnheldTechnicianDay>of()) : null);
         List<PlannedRoute> routes = new ArrayList<>();
+        List<UnheldTechnicianDay> unheld = new ArrayList<>();
         for (TechRoute route : plan.getRoutes()) {
+            RouteEvaluator.UnheldReason reason = result.unheld().get(route.getId());
+            if (reason != null) {
+                unheld.add(new UnheldTechnicianDay(route.getId(), request.serviceDate(), UnheldReason.valueOf(reason.name())));
+                continue;
+            }
             List<PlannedStop> stops = new ArrayList<>();
             for (int index = 0; index < route.getVisits().size(); index++) {
                 PlanVisit visit = Required.value(route.getVisits().get(index));
@@ -89,7 +102,7 @@ public class RouteEvaluations {
             }
             routes.add(new PlannedRoute(route.getId(), request.serviceDate(), Required.value(List.copyOf(stops)), PublicResponses.lunch(route, result)));
         }
-        return new RouteEvaluation(true, Required.value(List.copyOf(routes)), prepared.skipped(), result.costCents(), Math.toIntExact(result.overtimeMinutes()),
-                PublicResponses.stopsInsideBuffer(plan, routes));
+        return new RouteEvaluation(result.feasible(), Required.value(List.copyOf(routes)), prepared.skipped(), result.costCents(), Math.toIntExact(result.overtimeMinutes()),
+                result.feasible() ? PublicResponses.stopsInsideBuffer(plan, routes) : null, kept ? Required.value(List.copyOf(unheld)) : null);
     }
 }

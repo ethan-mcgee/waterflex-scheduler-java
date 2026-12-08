@@ -94,7 +94,8 @@ class LunchBreakApiTest {
                 .replace("\"durationMinutes\":60", "\"durationMinutes\":60,\"paid\":false")));
         assertEquals(400, unknown.status(), unknown.json());
         // An order outside the two is refused, never read as the nearest one.
-        for (String order : List.of("EITHER", "lunch_then_drive", "")) {
+        for (String name : List.of("EITHER", "lunch_then_drive", "")) {
+            String order = Required.value(name);
             var refused = evaluations().evaluate("acme", request(lunch("2026-10-12T16:00:00Z", "2026-10-12T18:30:00Z", 60, order), none()));
             assertEquals(400, refused.status(), order + ": " + refused.json());
         }
@@ -106,7 +107,8 @@ class LunchBreakApiTest {
      * lunch starts at least one drive after the job before it ends.
      */
     @Test void theLunchOrderPutsTheDriveOnItsSide() {
-        for (String order : List.of("LUNCH_THEN_DRIVE", "DRIVE_THEN_LUNCH")) {
+        for (String name : List.of("LUNCH_THEN_DRIVE", "DRIVE_THEN_LUNCH")) {
+            String order = Required.value(name);
             var reply = evaluations().evaluate("acme", request(lunch("2026-10-12T16:00:00Z", "2026-10-12T18:30:00Z", 60, order),
                     lunch("2026-10-12T18:00:00Z", "2026-10-12T20:00:00Z", 60, order)));
             assertEquals(200, reply.status(), order + ": " + reply.json());
@@ -146,6 +148,89 @@ class LunchBreakApiTest {
         var without = evaluations().evaluate("acme", request(none(), day -> day.putNull("lunch")));
         assertEquals(200, without.status(), without.json());
         assertFalse(without.json().contains("\"lunch\""), "a day without a lunch reports none: " + without.json());
+    }
+
+    /**
+     * keepPlannedStarts (spec 1.13.0) keeps every appointment where the snapshot plans it and places only the lunch: the
+     * day is timed once, its starts written back as a host stores them, and then evaluated under either order. The stops
+     * come back exactly as planned and each lunch sits in its window with the drive on its order's side.
+     */
+    @Test void keptPlannedStartsMoveOnlyTheLunch() throws Exception {
+        String timedJson = request(lunch("2026-10-12T16:00:00Z", "2026-10-12T18:30:00Z", 60), lunch("2026-10-12T18:00:00Z", "2026-10-12T20:00:00Z", 60));
+        var timed = evaluations().evaluate("acme", timedJson);
+        assertEquals(200, timed.status(), timed.json());
+        Map<String, Instant> planned = new HashMap<>();
+        for (PublicResponses.PlannedRoute route : PublicRequests.read(timed.json(), PublicResponses.RouteEvaluation.class).routes())
+            for (PublicResponses.PlannedStop stop : route.stops()) planned.put(stop.appointmentId(), stop.plannedStart());
+        assertFalse(planned.isEmpty());
+        for (String name : List.of("LUNCH_THEN_DRIVE", "DRIVE_THEN_LUNCH")) {
+            String order = Required.value(name);
+            ObjectNode root = (ObjectNode) Required.value(CalculationJson.tree(request(lunch("2026-10-12T16:00:00Z", "2026-10-12T18:30:00Z", 60, order),
+                    lunch("2026-10-12T18:00:00Z", "2026-10-12T20:00:00Z", 60, order))));
+            for (var appointment : root.path("snapshot").path("appointments"))
+                ((ObjectNode) appointment).put("plannedStart", Required.value(planned.get(appointment.path("id").asText()), "timed start").toString());
+            root.put("keepPlannedStarts", true);
+            var reply = evaluations().evaluate("acme", Required.value(root.toString()));
+            assertEquals(200, reply.status(), order + ": " + reply.json());
+            var evaluation = PublicRequests.read(reply.json(), PublicResponses.RouteEvaluation.class);
+            assertTrue(evaluation.feasible(), order);
+            // Kept at planned starts, the list is present even when every technician-day holds: empty.
+            assertEquals(List.of(), evaluation.unheldTechnicianDays(), order);
+            for (PublicResponses.PlannedRoute route : evaluation.routes()) {
+                var lunch = Required.value(route.lunch(), order + " lunch for " + route.technicianId());
+                for (PublicResponses.PlannedStop stop : route.stops()) {
+                    assertEquals(planned.get(stop.appointmentId()), stop.plannedStart(), order + ": " + stop);
+                    assertTrue(!stop.plannedEnd().isAfter(lunch.start()) || !stop.plannedStart().isBefore(lunch.end()), stop + " overlaps " + lunch);
+                }
+            }
+        }
+    }
+
+    /**
+     * Kept at its planned starts, one technician-day without room for its lunch does not hide the others: tech-1's lunch
+     * window leaves no place beside its one job, so tech-1 is listed with NO_ROOM_FOR_LUNCH and tech-2 is still routed
+     * at its planned start. Timed again, the same snapshot answers as before 1.13.0, with no routes and no list.
+     */
+    @Test void keptStartsAnswerEachTechnicianDayOnItsOwn() throws Exception {
+        var timed = PublicRequests.read(evaluations().evaluate("acme", request(none(), none())).json(), PublicResponses.RouteEvaluation.class);
+        Map<String, Instant> planned = new HashMap<>();
+        for (PublicResponses.PlannedRoute route : timed.routes()) for (PublicResponses.PlannedStop stop : route.stops()) planned.put(stop.appointmentId(), stop.plannedStart());
+        ObjectNode root = (ObjectNode) Required.value(CalculationJson.tree(request(none(), none())));
+        for (var appointment : root.path("snapshot").path("appointments"))
+            ((ObjectNode) appointment).put("plannedStart", Required.value(planned.get(appointment.path("id").asText()), "timed start").toString());
+        // tech-1's only job: a 60-minute lunch that must start within five minutes of the job's start fits nowhere.
+        Instant job = Required.value(planned.get("appt-7"), "appt-7 start");
+        ((ObjectNode) root.path("snapshot").path("technicianDays").get(0)).putObject("lunch").put("earliestStart", job.minusSeconds(300).toString())
+                .put("latestEnd", job.plusSeconds(3900).toString()).put("durationMinutes", 60).put("order", "LUNCH_THEN_DRIVE");
+        String retimedJson = Required.value(root.toString());
+        root.put("keepPlannedStarts", true);
+        var reply = evaluations().evaluate("acme", Required.value(root.toString()));
+        assertEquals(200, reply.status(), reply.json());
+        var kept = PublicRequests.read(reply.json(), PublicResponses.RouteEvaluation.class);
+        assertFalse(kept.feasible());
+        assertEquals(List.of(new PublicResponses.UnheldTechnicianDay("tech-1", Required.value(java.time.LocalDate.parse("2026-10-12")),
+                PublicResponses.UnheldReason.NO_ROOM_FOR_LUNCH)), kept.unheldTechnicianDays());
+        assertEquals(1, kept.routes().size(), reply.json());
+        PublicResponses.PlannedRoute other = Required.value(kept.routes().getFirst());
+        assertEquals("tech-2", other.technicianId());
+        for (PublicResponses.PlannedStop stop : other.stops()) assertEquals(planned.get(stop.appointmentId()), stop.plannedStart());
+        assertNull(kept.stopsInsideBuffer());
+
+        var again = evaluations().evaluate("acme", retimedJson);
+        assertEquals(200, again.status(), again.json());
+        assertFalse(again.json().contains("unheldTechnicianDays"), "timed again, no list: " + again.json());
+    }
+
+    @Test void keepPlannedStartsIsABooleanOrAbsent() {
+        String body = request(none(), none());
+        for (String value : List.of("\"yes\"", "1", "{}")) {
+            var refused = evaluations().evaluate("acme", Required.value(body.substring(0, body.length() - 1) + ",\"keepPlannedStarts\":" + value + "}"));
+            assertEquals(400, refused.status(), value + ": " + refused.json());
+        }
+        for (String value : List.of("false", "null")) {
+            var accepted = evaluations().evaluate("acme", Required.value(body.substring(0, body.length() - 1) + ",\"keepPlannedStarts\":" + value + "}"));
+            assertEquals(200, accepted.status(), value + ": " + accepted.json());
+        }
     }
 
     @Test void aDayWithoutLunchKeepsItsJsonAsBefore() {

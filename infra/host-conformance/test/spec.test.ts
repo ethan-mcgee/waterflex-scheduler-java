@@ -57,6 +57,15 @@ test("the arrival buffer's fields are optional, and present ones are checked", (
   assert.equal(SPEC_SCHEMAS.RouteEvaluation.safeParse({ ...evaluation, stopsInsideBuffer: -1 }).success, false);
 });
 
+test("unheld technician-days come with kept planned starts, each with a reason the spec names", () => {
+  const evaluation = { feasible: false, routes: [], skippedTechnicianDays: [], costCents: 0, overtimeMinutes: 0 };
+  const unheld = { technicianId: "tech-1", serviceDate: "2026-10-12", reason: "NO_ROOM_FOR_LUNCH" };
+  assert.equal(SPEC_SCHEMAS.RouteEvaluation.safeParse({ ...evaluation, unheldTechnicianDays: [unheld] }).success, true);
+  assert.equal(SPEC_SCHEMAS.RouteEvaluation.safeParse({ ...evaluation, unheldTechnicianDays: [{ ...unheld, reason: "LATE" }] }).success, false);
+  assert.deepEqual([...SPEC_SCHEMAS.UnheldTechnicianDay.shape.reason.options].sort(),
+    [...(specSchema("UnheldTechnicianDay").properties?.reason?.enum ?? [])].sort());
+});
+
 test("instants must carry an offset", () => {
   assert.equal(SPEC_SCHEMAS.Hold.safeParse({ holdId: "h", offerId: "o", expiresAt: "2026-10-12T15:10:00" }).success, false);
   assert.equal(SPEC_SCHEMAS.Hold.safeParse({ holdId: "h", offerId: "o", expiresAt: "2026-10-12T15:10:00-05:00" }).success, true);

@@ -19,10 +19,24 @@ public final class RouteEvaluator {
      * {@code lunches} holds each feasible route's lunch start by technician, for the routes whose day has a lunch; a
      * route whose lunch interval has no working segment takes it at the earliest start, wherever the technician is.
      */
+    /**
+     * {@code unheld} names, by technician, each route that does not hold on its own, with the reason; it is filled only
+     * when the routes were kept at their planned starts, and is otherwise empty. {@code coverageHolds} is false when a
+     * visit is repeated or, where coverage is required, left off every route: a failure of the day, not of one route.
+     */
     public record Result(boolean feasible, long costCents, Map<String, Instant> arrivals,
                          long paidMinutes, long overtimeMinutes, long driveMinutes, long waitingMinutes, long meters, long bufferSeconds,
-                         Map<String, List<WorkingSegment>> segments, Map<String, Instant> lunches) {
+                         Map<String, List<WorkingSegment>> segments, Map<String, Instant> lunches, Map<String, UnheldReason> unheld, boolean coverageHolds) {
+        /** A result that names no unheld route, for evaluations that time the routes again. */
+        public Result(boolean feasible, long costCents, Map<String, Instant> arrivals,
+                      long paidMinutes, long overtimeMinutes, long driveMinutes, long waitingMinutes, long meters, long bufferSeconds,
+                      Map<String, List<WorkingSegment>> segments, Map<String, Instant> lunches) {
+            this(feasible, costCents, arrivals, paidMinutes, overtimeMinutes, driveMinutes, waitingMinutes, meters, bufferSeconds, segments, lunches,
+                    Required.value(Map.of()), true);
+        }
         public Result {
+            unheld=Required.value(Map.copyOf(unheld));
+            if (feasible && (!unheld.isEmpty() || !coverageHolds)) throw new IllegalArgumentException("A feasible result has every route and visit holding");
             arrivals=Required.value(Map.copyOf(arrivals)); lunches=Required.value(Map.copyOf(lunches)); Map<String,List<WorkingSegment>> copy=new TreeMap<>();
             segments.forEach((id,values) -> copy.put(Required.value(id),Required.value(List.copyOf(values)))); segments=Required.value(Map.copyOf(copy));
             if (costCents < 0 || paidMinutes < 0 || overtimeMinutes < 0 || driveMinutes < 0 || waitingMinutes < 0 || meters < 0 || bufferSeconds < 0) throw new IllegalArgumentException("Invalid route resource metrics");
@@ -47,8 +61,23 @@ public final class RouteEvaluator {
     }
     private record Segment(String previous, Instant departure, Instant done) { }
     private record Timing(PlanVisit visit, Instant arrival, long waitingBefore) { }
-    private record Work(Instant start, Instant end) { }
-    private record RouteResult(boolean feasible, long paid, long overtime, long drive, long waiting, long meters, long buffer) { }
+    /** A working interval: the shift to the overtime limit, absences removed. */
+    record Work(Instant start, Instant end) { }
+    /** Why a route kept at its planned starts does not hold on its own. */
+    public enum UnheldReason {
+        /** The planned starts hold without the lunch, but no place the lunch order allows holds it. */
+        NO_ROOM_FOR_LUNCH,
+        /** A planned start cannot be kept: outside its window, unreachable in sequence, or outside the working intervals or limits. */
+        PLANNED_STARTS_NOT_KEPT,
+        /** The technician is not qualified for one of the route's visits. */
+        NOT_QUALIFIED
+    }
+    /** {@code reason} is why the route does not hold, for a route kept at its planned starts; null otherwise. */
+    private record RouteResult(boolean feasible, long paid, long overtime, long drive, long waiting, long meters, long buffer, @Nullable UnheldReason reason) {
+        RouteResult(boolean feasible, long paid, long overtime, long drive, long waiting, long meters, long buffer) {
+            this(feasible, paid, overtime, drive, waiting, meters, buffer, null);
+        }
+    }
     private RouteEvaluator() { }
 
     public static Result evaluate(DayPlan plan) {
@@ -58,7 +87,18 @@ public final class RouteEvaluator {
     public static Result evaluateAssigned(DayPlan plan) {
         return evaluate(plan, false);
     }
+    /**
+     * Validates every route at its visits' planned starts instead of timing it again ({@link PlannedStartTiming}): no
+     * arrival moves, and the lunch goes in the best place the planned starts leave for it. A route whose planned starts
+     * cannot be kept, or that leaves the lunch no place, is not feasible.
+     */
+    public static Result evaluateAtPlannedStarts(DayPlan plan) {
+        return evaluate(plan, true, true);
+    }
     private static Result evaluate(DayPlan plan, boolean requireCoverage) {
+        return evaluate(plan, requireCoverage, false);
+    }
+    private static Result evaluate(DayPlan plan, boolean requireCoverage, boolean atPlannedStarts) {
         plan.getFacts().validateEntities(plan, false);
         Set<String> expected = new HashSet<>();
         boolean feasible = true;
@@ -68,19 +108,26 @@ public final class RouteEvaluator {
         long paid = 0, overtime = 0, drive = 0, waiting = 0, meters = 0, buffer = 0;
         Map<String, List<WorkingSegment>> segments = new LinkedHashMap<>();
         Map<String, Instant> lunches = new HashMap<>();
+        Map<String, UnheldReason> unheld = new HashMap<>();
+        boolean coverage = feasible;
         for (TechRoute route : plan.getRoutes()) {
             for (PlanVisit visit : route.getVisits())
-                if (!seen.add(visit.getId()) || !expected.contains(visit.getId())) feasible = false;
+                if (!seen.add(visit.getId()) || !expected.contains(visit.getId())) coverage = false;
             List<WorkingSegment> routeSegments = new ArrayList<>();
-            RouteResult result = validateRoute(plan, route, arrivals, routeSegments, lunches);
+            RouteResult result = atPlannedStarts ? validateAtPlannedStarts(plan, route, arrivals, routeSegments, lunches)
+                    : validateRoute(plan, route, arrivals, routeSegments, lunches);
             segments.put(route.getId(), Required.value(List.copyOf(routeSegments)));
             feasible &= result.feasible();
+            UnheldReason reason = result.reason();
+            if (reason != null) unheld.put(route.getId(), reason);
             paid = Math.addExact(paid, result.paid()); overtime = Math.addExact(overtime, result.overtime()); drive += result.drive();
             waiting += result.waiting(); meters = Math.addExact(meters, result.meters()); buffer = Math.addExact(buffer, result.buffer());
         }
-        feasible &= arrivals.keySet().equals(seen) && (!requireCoverage || seen.equals(expected));
+        coverage &= !requireCoverage || seen.equals(expected);
+        feasible &= coverage && arrivals.keySet().equals(seen);
         long cents = Monetary.cents(paid, overtime, meters, plan.getRegularHourly(), plan.getOvertimeHourly(), plan.getMileagePerMile());
-        return new Result(feasible, cents, Required.value(Map.copyOf(arrivals)), paid, overtime, drive, waiting, meters, buffer, Required.value(Map.copyOf(segments)), lunches);
+        return new Result(feasible, cents, Required.value(Map.copyOf(arrivals)), paid, overtime, drive, waiting, meters, buffer, Required.value(Map.copyOf(segments)), lunches,
+                unheld, coverage);
     }
 
     private static RouteResult validateRoute(DayPlan plan, TechRoute route, Map<String, Instant> arrivals, List<WorkingSegment> segments,
@@ -96,6 +143,28 @@ public final class RouteEvaluator {
         if (lunch != null) lunches.put(route.getId(), lunch);
         boolean qualified = route.getVisits().stream().allMatch(visit -> route.getQualifiedServiceIds().contains(visit.getServiceId()));
         return new RouteResult(qualified, timing.paid(), timing.overtime(), timing.drive(), timing.waiting(), timing.meters(), timing.buffer());
+    }
+
+    /**
+     * The route at its planned starts, with the reason it does not hold when it does not. One whose starts cannot be
+     * kept reads the same diagnostic resources as an infeasible route timed again, so an infeasible evaluation reports
+     * the same cost either way. A route that holds without its lunch but not with it has no room for the lunch.
+     */
+    private static RouteResult validateAtPlannedStarts(DayPlan plan, TechRoute route, Map<String, Instant> arrivals, List<WorkingSegment> segments,
+            Map<String, Instant> lunches) {
+        PlannedStartTiming.Timed timing = PlannedStartTiming.time(plan, route);
+        if (timing == null) {
+            UnheldReason reason = route.getLunch() != null && PlannedStartTiming.time(plan, route, null) != null
+                    ? UnheldReason.NO_ROOM_FOR_LUNCH : UnheldReason.PLANNED_STARTS_NOT_KEPT;
+            RouteResult incomplete = infeasibleRoute(plan, route, arrivals, segments);
+            return new RouteResult(false, incomplete.paid(), incomplete.overtime(), incomplete.drive(), incomplete.waiting(), incomplete.meters(), incomplete.buffer(), reason);
+        }
+        arrivals.putAll(timing.arrivals()); segments.addAll(timing.segments());
+        Instant lunch = timing.lunch();
+        if (lunch != null) lunches.put(route.getId(), lunch);
+        boolean qualified = route.getVisits().stream().allMatch(visit -> route.getQualifiedServiceIds().contains(visit.getServiceId()));
+        return new RouteResult(qualified, timing.paid(), timing.overtime(), timing.drive(), timing.waiting(), timing.meters(), timing.buffer(),
+                qualified ? null : UnheldReason.NOT_QUALIFIED);
     }
 
     /** {@code lunch} is the lunch start this placement's segments took, or null where none of them holds the lunch. */
@@ -433,7 +502,7 @@ public final class RouteEvaluator {
         return delay;
     }
 
-    private static List<Work> workingIntervals(TechRoute route) {
+    static List<Work> workingIntervals(TechRoute route) {
         List<Work> work = new ArrayList<>();
         Instant end = route.getShiftEnd().plus(Duration.ofMinutes(route.getMaxOvertimeMinutes()));
         Instant cursor = route.getShiftStart();
@@ -449,7 +518,7 @@ public final class RouteEvaluator {
         return work;
     }
 
-    private static long travel(DayPlan plan, DayPlan.RoadLeg road) {
+    static long travel(DayPlan plan, DayPlan.RoadLeg road) {
         return dev.waterflex.scheduler.Monetary.bufferedMinutes(road.seconds(), plan.getTravelBufferPct(), plan.getTravelBufferMinutes());
     }
     private static Instant latest(Instant a, Instant b) { return a.isAfter(b) ? a : b; }

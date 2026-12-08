@@ -71,6 +71,7 @@ class PublicApiContractTest {
         types.put("PlannedLunch", PublicResponses.PlannedLunch.class);
         types.put("DailyProposal", PublicResponses.DailyProposal.class);
         types.put("SkippedTechnicianDay", PublicResponses.SkippedTechnicianDay.class);
+        types.put("UnheldTechnicianDay", PublicResponses.UnheldTechnicianDay.class);
         types.put("Offer", PublicResponses.Offer.class);
         types.put("OfferSet", PublicResponses.OfferSet.class);
         types.put("Hold", PublicResponses.Hold.class);

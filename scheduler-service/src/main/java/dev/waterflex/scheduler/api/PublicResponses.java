@@ -130,21 +130,50 @@ public final class PublicResponses {
     }
 
     /**
-     * The snapshot's routes timed in their current order: every appointment's planned start and end, and whether the
-     * day holds every window, shift and paid limit. A day that does not hold has no routes, since it cannot be timed as
-     * given. Technician-days that could not be located are skipped, not timed.
+     * Why a technician-day kept at its planned starts does not hold (spec 1.13.0): no place the lunch order allows holds
+     * the lunch, a planned start cannot be kept, or the technician is not qualified for one of its appointments.
+     */
+    public enum UnheldReason { NO_ROOM_FOR_LUNCH, PLANNED_STARTS_NOT_KEPT, NOT_QUALIFIED }
+
+    /** A technician-day that does not hold at its planned starts (spec 1.13.0); it does not appear in the routes. */
+    public record UnheldTechnicianDay(String technicianId, LocalDate serviceDate, UnheldReason reason) {
+        public UnheldTechnicianDay {
+            Input.id(technicianId, "technicianId");
+            Input.present(serviceDate, "serviceDate");
+            Input.present(reason, "reason");
+        }
+    }
+
+    /**
+     * POST /api/v1/routes/evaluate: the snapshot's routes timed exactly in their given order, and whether the metro
+     * day holds every window, shift and paid limit. Timed again, a day that does not hold has no routes, since it cannot
+     * be timed as given. Kept at its planned starts, {@code unheldTechnicianDays} is present (spec 1.13.0): every
+     * technician-day that holds is routed and each that does not is listed there with its reason, so feasible is false
+     * exactly when the list is not empty, or when the day's appointments are repeated or unassigned (then no routes and
+     * no list entries). Technician-days that could not be located are skipped, not timed.
      */
     public record RouteEvaluation(Boolean feasible, List<PlannedRoute> routes, List<SkippedTechnicianDay> skippedTechnicianDays,
-                                  Long costCents, Integer overtimeMinutes, @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL) @Nullable Integer stopsInsideBuffer) {
+                                  Long costCents, Integer overtimeMinutes, @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL) @Nullable Integer stopsInsideBuffer,
+                                  @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL) @Nullable List<UnheldTechnicianDay> unheldTechnicianDays) {
+        /** An evaluation timed again, which lists no unheld technician-days. */
+        public RouteEvaluation(Boolean feasible, List<PlannedRoute> routes, List<SkippedTechnicianDay> skippedTechnicianDays, Long costCents,
+                               Integer overtimeMinutes, @Nullable Integer stopsInsideBuffer) {
+            this(feasible, routes, skippedTechnicianDays, costCents, overtimeMinutes, stopsInsideBuffer, null);
+        }
         public RouteEvaluation {
             Input.present(feasible, "feasible");
             routes = Input.list(routes, "routes");
-            if (!feasible && !routes.isEmpty()) throw new IllegalArgumentException("A day that does not hold has no timed routes");
+            List<UnheldTechnicianDay> unheld = unheldTechnicianDays == null ? null : Input.list(unheldTechnicianDays, "unheldTechnicianDays");
+            unheldTechnicianDays = unheld;
+            if (unheld == null && !feasible && !routes.isEmpty()) throw new IllegalArgumentException("A day that does not hold has no timed routes");
+            if (unheld != null && feasible && !unheld.isEmpty()) throw new IllegalArgumentException("A day with unheld technician-days does not hold");
             skippedTechnicianDays = Input.list(skippedTechnicianDays, "skippedTechnicianDays");
             Set<String> routed = new HashSet<>();
             for (PlannedRoute route : routes) if (!routed.add(route.technicianId())) throw new IllegalArgumentException("Duplicate route for " + route.technicianId());
             for (SkippedTechnicianDay skipped : skippedTechnicianDays)
                 if (!routed.add(skipped.technicianId())) throw new IllegalArgumentException("Technician " + skipped.technicianId() + " is both routed and skipped");
+            if (unheld != null) for (UnheldTechnicianDay day : unheld)
+                if (!routed.add(day.technicianId())) throw new IllegalArgumentException("Technician " + day.technicianId() + " is listed as unheld and also routed or skipped");
             if (Input.present(costCents, "costCents") < 0) throw new IllegalArgumentException("costCents must not be negative");
             Input.integer(overtimeMinutes, "overtimeMinutes", 0, 1440);
             if (stopsInsideBuffer != null) Input.integer(stopsInsideBuffer, "stopsInsideBuffer", 0, Integer.MAX_VALUE);
