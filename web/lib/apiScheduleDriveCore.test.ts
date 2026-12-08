@@ -80,7 +80,7 @@ test("a drive band names where it goes", () => {
 
 test("the page refuses a stretch whose legs do not match its stops", () => {
   const broken: ScheduleDrive = { serviceDate: DATE, lunchOrder: ORDER, skipped: [], technicians: [{ technicianId: "a", departure: "DEPOT", returnTo: "HOME",
-    segments: [{ appointmentIds: ["x"], legs: [{ seconds: 600, meters: 3000, minutes: 10 }] }], lunch: null }] };
+    segments: [{ appointmentIds: ["x"], legs: [{ seconds: 600, meters: 3000, minutes: 10 }] }], lunch: null, unheld: null }] };
   assert.equal(scheduleDrive.safeParse(broken).success, false);
 });
 
@@ -90,8 +90,8 @@ test("each technician's lunch is the scheduler's timing of the current order, an
   const lunchDays: PublicSnapshot = { ...snapshot, technicianDays: [{ ...technicianDay("a"), lunch: { ...window, order: "LUNCH_THEN_DRIVE" } },
     technicianDay("b"), { ...technicianDay("c"), lunch: { ...window, order: "LUNCH_THEN_DRIVE" } }] };
   const route = (technicianId: string, lunch?: { start: string; end: string }) => ({ technicianId, serviceDate: DATE, stops: [], ...(lunch ? { lunch } : {}) });
-  const evaluated = (routes: RouteEvaluation["routes"], feasible = true): RouteEvaluation =>
-    ({ feasible, routes: feasible ? routes : [], skippedTechnicianDays: [], costCents: 0, overtimeMinutes: 0 });
+  const evaluated = (routes: RouteEvaluation["routes"], unheld: NonNullable<RouteEvaluation["unheldTechnicianDays"]> = []): RouteEvaluation =>
+    ({ feasible: unheld.length === 0, routes, skippedTechnicianDays: [], unheldTechnicianDays: unheld, costCents: 0, overtimeMinutes: 0 });
   const early = { start: `${DATE}T15:30:00.000Z`, end: `${DATE}T16:30:00.000Z` }, late = { start: `${DATE}T17:00:00.000Z`, end: `${DATE}T18:00:00.000Z` };
 
   const drive = scheduleDriveOf(DATE, lunchDays, drawn(), anchors, evaluated([route("a", early), route("b"), route("c", late)]), ORDER);
@@ -107,8 +107,13 @@ test("each technician's lunch is the scheduler's timing of the current order, an
   // An answer without the client's order is refused: the page never guesses which visit a drive is drawn with.
   const { lunchOrder: _missing, ...unorderedDay } = drive;
   assert.equal(scheduleDrive.safeParse(unorderedDay).success, false);
-  // A day that does not hold has no timings: no lunch is shown rather than one being guessed.
-  assert.deepEqual(scheduleDriveOf(DATE, lunchDays, drawn(), anchors, evaluated([], false), ORDER).technicians.map(item => item.lunch), [null, null, null]);
+  // A day whose appointments are repeated or unassigned is not timed at all: no lunch is shown rather than one guessed.
+  const untimed: RouteEvaluation = { ...evaluated([]), feasible: false };
+  assert.deepEqual(scheduleDriveOf(DATE, lunchDays, drawn(), anchors, untimed, ORDER).technicians.map(item => [item.lunch, item.unheld]),
+    [[null, null], [null, null], [null, null]]);
+  // An answer timed again instead of at the planned starts is a fault: its lunches would sit around moved visits.
+  const { unheldTechnicianDays: _list, ...retimed } = evaluated([route("a", early), route("b"), route("c", late)]);
+  assert.throws(() => scheduleDriveOf(DATE, lunchDays, drawn(), anchors, retimed, ORDER), /timed again instead of at its planned starts/);
   assert.deepEqual(scheduleDriveOf(DATE, snapshot, drawn(), anchors, null, ORDER).technicians.map(item => item.lunch), [null, null, null]);
   // Answers that do not match the snapshot are faults.
   assert.throws(() => scheduleDriveOf(DATE, lunchDays, drawn(), anchors, null, ORDER), /has lunches but was not timed/);
@@ -122,4 +127,38 @@ test("each technician's lunch is the scheduler's timing of the current order, an
   // A lunch without its order is refused too: the page never guesses which side of it the drive is.
   const { order: _order, ...unordered } = { ...early, order: "LUNCH_THEN_DRIVE" };
   assert.equal(scheduleDrive.safeParse({ ...drive, technicians: [{ ...first, lunch: unordered }] }).success, false);
+});
+
+test("a technician-day without room for its lunch is named with its window, and the others keep their lunches", () => {
+  const window = { earliestStart: `${DATE}T15:30:00.000Z`, latestEnd: `${DATE}T18:30:00.000Z`, durationMinutes: 60, order: "LUNCH_THEN_DRIVE" as const };
+  const lunchDays: PublicSnapshot = { ...snapshot, technicianDays: [{ ...technicianDay("a"), lunch: window }, technicianDay("b"),
+    { ...technicianDay("c"), lunch: window }] };
+  const timedLunch = { start: `${DATE}T16:00:00.000Z`, end: `${DATE}T17:00:00.000Z` };
+  const answer = (unheld: NonNullable<RouteEvaluation["unheldTechnicianDays"]>, routes: RouteEvaluation["routes"]): RouteEvaluation =>
+    ({ feasible: unheld.length === 0, routes, skippedTechnicianDays: [], unheldTechnicianDays: unheld, costCents: 0, overtimeMinutes: 0 });
+  const drive = scheduleDriveOf(DATE, lunchDays, drawn(), anchors, answer([{ technicianId: "a", serviceDate: DATE, reason: "NO_ROOM_FOR_LUNCH" }],
+    [{ technicianId: "b", serviceDate: DATE, stops: [] }, { technicianId: "c", serviceDate: DATE, stops: [], lunch: timedLunch }]), ORDER);
+  assert.deepEqual(scheduleDrive.parse(drive), drive, "The page accepts what the server sends");
+  assert.deepEqual(drive.technicians.map(item => [item.technicianId, item.lunch, item.unheld]), [
+    ["a", null, { reason: "NO_ROOM_FOR_LUNCH", window: { start: window.earliestStart, end: window.latestEnd } }],
+    ["b", null, null],
+    ["c", { ...timedLunch, order: "LUNCH_THEN_DRIVE" }, null],
+  ], "One day without room does not hide the others' lunches");
+  // A day whose starts cannot be kept is named too; without a lunch it has no window to mark.
+  const notKept = scheduleDriveOf(DATE, lunchDays, drawn(), anchors, answer([{ technicianId: "b", serviceDate: DATE, reason: "PLANNED_STARTS_NOT_KEPT" }],
+    [{ technicianId: "a", serviceDate: DATE, stops: [], lunch: timedLunch }, { technicianId: "c", serviceDate: DATE, stops: [], lunch: timedLunch }]), ORDER);
+  assert.deepEqual(notKept.technicians.find(item => item.technicianId === "b")?.unheld, { reason: "PLANNED_STARTS_NOT_KEPT", window: null });
+  // Answers that do not match the snapshot are faults, never guessed around.
+  assert.throws(() => scheduleDriveOf(DATE, lunchDays, drawn(), anchors, answer([{ technicianId: "b", serviceDate: DATE, reason: "NO_ROOM_FOR_LUNCH" }], []), ORDER),
+    /no room for b's lunch, but the day carries none/);
+  assert.throws(() => scheduleDriveOf(DATE, lunchDays, drawn(), anchors, answer([{ technicianId: "z", serviceDate: DATE, reason: "NOT_QUALIFIED" }], []), ORDER),
+    /listed z, who does not work/);
+  // The page refuses a day both timed and unheld, a missing unheld key, and a lunch problem without its window.
+  const [first] = drive.technicians;
+  assert.ok(first !== undefined);
+  assert.equal(scheduleDrive.safeParse({ ...drive, technicians: [{ ...first, lunch: { ...timedLunch, order: ORDER } }] }).success, false);
+  const { unheld: _dropped, ...withoutKey } = first;
+  assert.equal(scheduleDrive.safeParse({ ...drive, technicians: [withoutKey] }).success, false);
+  assert.equal(scheduleDrive.safeParse({ ...drive, technicians: [{ ...first, unheld: { reason: "NO_ROOM_FOR_LUNCH", window: null } }] }).success, false);
+  assert.equal(scheduleDrive.safeParse({ ...drive, technicians: [{ ...first, unheld: { reason: "LATE", window: null } }] }).success, false);
 });

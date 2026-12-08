@@ -495,8 +495,8 @@ test.describe("placing and moving on the schedule", () => {
     // Drive, then lunch: each visit is drawn with the drive out of it.
     await page.route(url => url.pathname === "/api/schedule/drive", route => route.fulfill({ status: 200, contentType: "application/json",
       body: JSON.stringify({ serviceDate: DATE, lunchOrder: "DRIVE_THEN_LUNCH", skipped: [], technicians: [
-        { technicianId: fixture.first, departure: "DEPOT", returnTo: "HOME", segments: [{ appointmentIds: [fixture.north, fixture.south], legs: [leg(17), leg(12), leg(15)] }], lunch: null },
-        { technicianId: fixture.second, departure: "DEPOT", returnTo: "DEPOT", segments: [], lunch: null }] }) }));
+        { technicianId: fixture.first, departure: "DEPOT", returnTo: "HOME", segments: [{ appointmentIds: [fixture.north, fixture.south], legs: [leg(17), leg(12), leg(15)] }], lunch: null, unheld: null },
+        { technicianId: fixture.second, departure: "DEPOT", returnTo: "DEPOT", segments: [], lunch: null, unheld: null }] }) }));
     await page.goto(`/work-orders/schedule?metroId=${fixture.metroId}&date=${DATE}`);
     const northAfter = cell(page, fixture.first).locator(`[data-appointment-id="${fixture.north}"] [data-drive="after"]`);
     await expect(northAfter).toHaveAttribute("title", "12 min to next stop");
@@ -663,7 +663,7 @@ test.describe("placing and moving on the schedule", () => {
       await page.route(url => url.pathname === "/api/schedule/drive", async route => {
         asked.push(route.request().url());
         await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ serviceDate: DATE, lunchOrder, skipped: [], technicians: [
-          { technicianId: fixture.first, departure: "DEPOT", returnTo: "HOME", segments: [{ appointmentIds: [fixture.north, fixture.south], legs: [leg(17), leg(12), leg(15)] }], lunch: null }] }) });
+          { technicianId: fixture.first, departure: "DEPOT", returnTo: "HOME", segments: [{ appointmentIds: [fixture.north, fixture.south], legs: [leg(17), leg(12), leg(15)] }], lunch: null, unheld: null }] }) });
       });
       await page.goto(`/work-orders/schedule?metroId=${fixture.metroId}&date=${DATE}`);
     };
@@ -706,8 +706,8 @@ test.describe("placing and moving on the schedule", () => {
     await page.route(url => url.pathname === "/api/schedule/drive", route => route.fulfill({ status: 200, contentType: "application/json",
       body: JSON.stringify({ serviceDate: DATE, lunchOrder: "DRIVE_THEN_LUNCH", skipped: [], technicians: [
         { technicianId: fixture.first, departure: "DEPOT", returnTo: "HOME", segments: [{ appointmentIds: [fixture.north, fixture.south], legs: [leg(17), leg(12), leg(15)] }],
-          lunch: { start: `${DATE}T16:40:00.000Z`, end: `${DATE}T17:40:00.000Z`, order: "DRIVE_THEN_LUNCH" } },
-        { technicianId: fixture.second, departure: "DEPOT", returnTo: "DEPOT", segments: [], lunch: null }] }) }));
+          lunch: { start: `${DATE}T16:40:00.000Z`, end: `${DATE}T17:40:00.000Z`, order: "DRIVE_THEN_LUNCH" }, unheld: null },
+        { technicianId: fixture.second, departure: "DEPOT", returnTo: "DEPOT", segments: [], lunch: null, unheld: null }] }) }));
     await page.goto(`/work-orders/schedule?metroId=${fixture.metroId}&date=${DATE}`);
     const band = cell(page, fixture.first).locator(`[data-lunch-technician="${fixture.first}"]`);
     await expect(band.locator("[data-lunch-time]")).toHaveText("11:40 AM - 12:40 PM");
@@ -723,12 +723,44 @@ test.describe("placing and moving on the schedule", () => {
     expect(Math.abs(box.height - hour)).toBeLessThan(2);
   });
 
+  test("a technician whose lunch has no room is marked across the lunch window, and the others keep their lunch", async ({ page }) => {
+    const leg = (minutes: number) => ({ seconds: minutes * 50, meters: minutes * 900, minutes });
+    // The first technician's 10:30 AM to 1:30 PM Chicago window has no room under the rule; the second still has lunch.
+    await page.route(url => url.pathname === "/api/schedule/drive", route => route.fulfill({ status: 200, contentType: "application/json",
+      body: JSON.stringify({ serviceDate: DATE, lunchOrder: "LUNCH_THEN_DRIVE", skipped: [], technicians: [
+        { technicianId: fixture.first, departure: "DEPOT", returnTo: "HOME", segments: [{ appointmentIds: [fixture.north, fixture.south], legs: [leg(17), leg(12), leg(15)] }],
+          lunch: null, unheld: { reason: "NO_ROOM_FOR_LUNCH", window: { start: `${DATE}T15:30:00.000Z`, end: `${DATE}T18:30:00.000Z` } } },
+        { technicianId: fixture.second, departure: "DEPOT", returnTo: "DEPOT", segments: [],
+          lunch: { start: `${DATE}T17:00:00.000Z`, end: `${DATE}T18:00:00.000Z`, order: "LUNCH_THEN_DRIVE" }, unheld: null }] }) }));
+    await page.goto(`/work-orders/schedule?metroId=${fixture.metroId}&date=${DATE}`);
+    const warning = cell(page, fixture.first).locator(`[data-unheld-technician="${fixture.first}"]`);
+    await expect(warning).toBeVisible();
+    await expect(warning).toHaveAttribute("data-unheld-reason", "NO_ROOM_FOR_LUNCH");
+    await expect(warning).toContainText("No room for lunch");
+    await expect(warning).toHaveAttribute("aria-label", /No room for lunch between 10:30 AM and 1:30 PM/);
+    // The band spans the whole window, three hours from 10:30 AM on the timeline that starts at 8 AM.
+    const box = await settledBox(page, warning), timeline = await settledBox(page, cell(page, fixture.first));
+    const hour = await hourPx(page);
+    expect(Math.abs(box.y - timeline.y - 2.5 * hour)).toBeLessThan(2);
+    expect(Math.abs(box.height - 3 * hour)).toBeLessThan(2);
+    await expect(cell(page, fixture.first).locator("[data-lunch-technician]")).toHaveCount(0);
+    // The header names it too, where no visit can cover it; the other technician's header does not.
+    await expect(page.locator(`[data-technician-column="${fixture.first}"] [data-technician-unheld="NO_ROOM_FOR_LUNCH"]`)).toHaveAccessibleName("No room for lunch");
+    await expect(page.locator(`[data-technician-column="${fixture.second}"] [data-technician-unheld]`)).toHaveCount(0);
+    // One day without room does not hide another technician's lunch.
+    await expect(cell(page, fixture.second).locator(`[data-lunch-technician="${fixture.second}"]`)).toBeVisible();
+    await expect(cell(page, fixture.second).locator("[data-unheld-technician]")).toHaveCount(0);
+    // The visits stay above the band and can still be opened.
+    await expect(cell(page, fixture.first).locator(`[data-appointment-id="${fixture.north}"]`)).toBeVisible();
+    await expect(page.locator("[data-schedule-legend]").getByText("No room for lunch")).toBeVisible();
+  });
+
   test("the drive beside a lunch is drawn on the side the client's lunch order puts it", async ({ page }) => {
     const leg = (minutes: number) => ({ seconds: minutes * 50, meters: minutes * 900, minutes });
     // North is 10:15 to 11:00 AM and South 1:15 to 2:00 PM, on the timeline that starts at 8 AM.
     const answer = (lunch: { start: string; end: string; order: string }) => ({ serviceDate: DATE, lunchOrder: lunch.order, skipped: [], technicians: [
       { technicianId: fixture.first, departure: "DEPOT", returnTo: "HOME", segments: [{ appointmentIds: [fixture.north, fixture.south],
-        legs: [leg(17), leg(12), leg(15)] }], lunch }] });
+        legs: [leg(17), leg(12), leg(15)] }], lunch, unheld: null }] });
     const midday = { start: `${DATE}T16:40:00.000Z`, end: `${DATE}T17:40:00.000Z` }, early = { start: `${DATE}T14:00:00.000Z`, end: `${DATE}T15:00:00.000Z` };
     const late = { start: `${DATE}T19:00:00.000Z`, end: `${DATE}T20:00:00.000Z` };
     const show = async (lunch: { start: string; end: string; order: string }) => {
@@ -791,7 +823,7 @@ test.describe("placing and moving on the schedule", () => {
   test("a drive answer without the lunch key is refused, never read as no lunch", async ({ page }) => {
     await page.route(url => url.pathname === "/api/schedule/drive", route => route.fulfill({ status: 200, contentType: "application/json",
       body: JSON.stringify({ serviceDate: DATE, lunchOrder: "LUNCH_THEN_DRIVE", skipped: [], technicians: [
-        { technicianId: fixture.first, departure: "DEPOT", returnTo: "HOME", segments: [] }] }) }));
+        { technicianId: fixture.first, departure: "DEPOT", returnTo: "HOME", segments: [], unheld: null }] }) }));
     await page.goto(`/work-orders/schedule?metroId=${fixture.metroId}&date=${DATE}`);
     await expect(page.locator("[data-drive-unavailable]")).toBeVisible();
     await expect(page.locator("[data-lunch-technician]")).toHaveCount(0);

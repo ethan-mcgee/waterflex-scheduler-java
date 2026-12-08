@@ -1,0 +1,211 @@
+"use client";
+
+import { useState, type ChangeEvent, type ReactNode } from "react";
+import { useRouter } from "next/navigation";
+import type { z } from "zod";
+import { errorMessage, readResponse } from "@/lib/contracts";
+import { INITIAL_LUNCH_RULE, LUNCH_ORDERS, lunchRuleCheckResponse, lunchRuleRefusal, lunchRuleStateResponse, MAX_LUNCH_MINUTES, MIN_LUNCH_MINUTES,
+  UNHELD_REASON_TEXT, type AffectedLunchDay, type LunchOrder, type LunchRule, type LunchRuleCheckResponse, type LunchRuleStateResponse } from "@/lib/lunchBreak";
+import ui from "@/app/components/ui.module.css";
+import styles from "./settings.module.css";
+
+const ORDER_LABELS: Record<LunchOrder, string> = { LUNCH_THEN_DRIVE: "Lunch, then drive", DRIVE_THEN_LUNCH: "Drive, then lunch" };
+
+type Draft = { enabled: "on" | "off"; durationMinutes: string; earliestStart: string; latestEnd: string; order: string };
+
+/** Wall-clock minutes after midnight as the time box shows them; 1440, the end of the day, is 24:00. */
+function clock(minute: number): string {
+  return `${String(Math.floor(minute / 60)).padStart(2, "0")}:${String(minute % 60).padStart(2, "0")}`;
+}
+
+/** A time of day as minutes after midnight; anything else is sent as typed so the server rejects it. */
+function minuteOf(value: string): number | string {
+  if (value.trim() === "24:00") return 1440;
+  const match = /^([01][0-9]|2[0-3]):([0-5][0-9])$/.exec(value.trim());
+  return match === null ? value : Number(match[1]) * 60 + Number(match[2]);
+}
+
+/** Whole numbers only; anything else is sent as typed so the server rejects it instead of the form guessing. */
+function whole(value: string): number | string {
+  return /^[0-9]+$/.test(value.trim()) ? Number(value.trim()) : value;
+}
+
+function draftOf(rule: LunchRule): Draft {
+  return { enabled: rule.enabled ? "on" : "off", durationMinutes: String(rule.durationMinutes), earliestStart: clock(rule.earliestStartMinute),
+    latestEnd: clock(rule.latestEndMinute), order: rule.order };
+}
+
+/** A calendar date as the page shows it, read as the date itself rather than a moment in some time zone. */
+function day(date: string): string {
+  return new Date(`${date}T12:00:00Z`).toLocaleDateString("en-US", { timeZone: "UTC", weekday: "short", month: "short", day: "numeric" });
+}
+
+function describe(rule: LunchRule): string {
+  if (!rule.enabled) return "Off";
+  return `${rule.durationMinutes} minutes between ${clock(rule.earliestStartMinute)} and ${clock(rule.latestEndMinute)}, ${ORDER_LABELS[rule.order].toLowerCase()}`;
+}
+
+type Status = { kind: "saved" | "error"; text: string; affected?: AffectedLunchDay[] };
+
+/**
+ * The client's dated lunch rule. A change is checked first against every booked day: it can always start the day after
+ * the booking horizon, where nothing a customer could book moves, unless a day already booked out there would break;
+ * it can start now only when no booked day that holds today would stop holding under it.
+ */
+export default function LunchRuleSettings({ initial }: { initial: LunchRuleStateResponse | null }) {
+  const router = useRouter();
+  const [state, setState] = useState<LunchRuleStateResponse | null>(initial);
+  // The editor opens on the latest rule, the one a new change would follow.
+  const [draft, setDraft] = useState<Draft>(() => draftOf(initial?.upcoming.at(-1)?.rule ?? initial?.current.rule ?? INITIAL_LUNCH_RULE));
+  const [check, setCheck] = useState<{ rule: unknown; result: LunchRuleCheckResponse } | null>(null);
+  const [status, setStatus] = useState<Status | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  if (state === null) return (
+    <section className={ui.card} aria-label="Lunch break">
+      <h2>Lunch break</h2>
+      <p className={styles.notice} role="status">Save the solver settings first. The lunch rule starts from them.</p>
+    </section>
+  );
+
+  const field = (key: keyof Draft) => ({
+    value: draft[key],
+    onChange: (event: ChangeEvent<HTMLInputElement | HTMLSelectElement>) => {
+      const value = event.target.value;
+      setDraft(current => ({ ...current, [key]: value }));
+      // A check answers for the rule it was run on; any edit needs a new one.
+      setCheck(null);
+      setStatus(null);
+    },
+  });
+  const rule = () => ({ enabled: draft.enabled === "on", order: draft.order, durationMinutes: whole(draft.durationMinutes),
+    earliestStartMinute: minuteOf(draft.earliestStart), latestEndMinute: minuteOf(draft.latestEnd) });
+
+  async function run(step: () => Promise<void>) {
+    setBusy(true); setStatus(null);
+    try { await step(); }
+    catch (error) { setStatus({ kind: "error", text: errorMessage(error) }); }
+    finally { setBusy(false); }
+  }
+
+  const checkChange = () => run(async () => {
+    const sent = rule();
+    const response = await fetch("/api/clients/lunch-rule/check", { method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ rule: sent }) });
+    const result = await readResponse(response, lunchRuleCheckResponse);
+    setCheck({ rule: sent, result });
+    if (result.unchanged) setStatus({ kind: "saved", text: "This is already the rule, with nothing to change." });
+  });
+
+  /** Saves or cancels; a refusal that names booked days shows them, and the check is run again on the next try. */
+  async function send(method: "PUT" | "DELETE", body: unknown, done: string) {
+    const response = await fetch("/api/clients/lunch-rule", { method, headers: { "Content-Type": "application/json" },
+      ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
+    if (response.status === 409) {
+      const raw: unknown = await response.json().catch(() => undefined);
+      const refused = lunchRuleRefusal.safeParse(raw);
+      setCheck(null);
+      setStatus(refused.success ? { kind: "error", text: refused.data.error, affected: refused.data.affected }
+        : { kind: "error", text: errorMessage(raw, "This change was refused. Check it again.") });
+      return;
+    }
+    const saved = await readResponse(response, lunchRuleStateResponse);
+    setState(saved);
+    setCheck(null);
+    setStatus({ kind: "saved", text: done });
+    router.refresh();
+  }
+
+  const schedule = (when: "SCHEDULED" | "NOW", date: string) =>
+    run(() => send("PUT", { rule: check?.rule, when }, `Lunch rule saved. It applies from ${day(date)}.`));
+  const cancel = (date: string) => run(() => send("DELETE", undefined, `The change from ${day(date)} is cancelled.`));
+
+  const result = check?.result ?? null;
+  return (
+    <section className={ui.card} aria-label="Lunch break">
+      <h2>Lunch break</h2>
+      <p className={ui.sectionLabel}>
+        Every technician gets an unpaid lunch inside this window, at a customer or at their start or end point, never on the
+        road. The scheduler picks a time for each technician, so lunches differ by route. It is not paid and does not count
+        toward overtime or the daily limit. A day gets no lunch when the shift does not cover the whole window or time off
+        overlaps it.
+      </p>
+      <dl className={styles.ruleSummary}>
+        <div><dt>In effect</dt><dd>{describe(state.current.rule)}</dd></div>
+        {state.upcoming.map((version, index) => <div key={version.effectiveDate}>
+          <dt>From {day(version.effectiveDate)}</dt>
+          <dd>{describe(version.rule)}{" "}
+            {/* Changes are cancelled from the latest back, so each one cancelled restores the rule before it. */}
+            {index === state.upcoming.length - 1 &&
+              <button type="button" className={ui.button} onClick={() => void cancel(version.effectiveDate)} disabled={busy}>Cancel change</button>}</dd>
+        </div>)}
+      </dl>
+      <Row label="Lunch" hint="On gives every technician a lunch on every day that fits the window.">
+        <select aria-label="Lunch break" {...field("enabled")} required>
+          <option value="off">Off</option>
+          <option value="on">On</option>
+        </select>
+      </Row>
+      <Row label="Lunch length" hint={`How long each lunch is, ${MIN_LUNCH_MINUTES} to ${MAX_LUNCH_MINUTES} minutes.`}>
+        <input inputMode="numeric" aria-label="Lunch length" {...field("durationMinutes")} required /> <span>minutes</span>
+      </Row>
+      <Row label="Lunch window" hint="The earliest a lunch may start and the latest it may end, in the metro's local time. The window must hold the whole lunch.">
+        <input type="time" aria-label="Lunch earliest start" {...field("earliestStart")} required /> <span>to</span>{" "}
+        <input type="time" aria-label="Lunch latest end" {...field("latestEnd")} required />
+      </Row>
+      <Row label="Lunch order" hint="When lunch falls between two jobs: eat at the customer just finished and then drive on, or drive to the next customer and eat before starting. Before the first drive out or after the last drive home, lunch is taken at the start or end point instead.">
+        <select aria-label="Lunch order" {...field("order")} required>
+          {LUNCH_ORDERS.map(order => <option key={order} value={order}>{ORDER_LABELS[order]}</option>)}
+        </select>
+      </Row>
+      <p className={`${ui.sectionLabel} ${styles.ruleNote}`}>
+        A change starts after the booking horizon, on {day(state.scheduledDate)}, so no day a customer can already book moves
+        under a rule it was not planned with. It can apply from {day(state.immediateDate)} instead when no booked day would
+        stop holding under it.
+      </p>
+      <div className={styles.actions}>
+        {result === null || result.unchanged
+          ? <button type="button" className={`${ui.button} ${ui.buttonBrand}`} onClick={() => void checkChange()} disabled={busy}>
+            {busy ? "Checking" : "Check change"}</button>
+          : <>
+            {result.scheduled.affected.length === 0 &&
+              <button type="button" className={`${ui.button} ${ui.buttonBrand}`} onClick={() => void schedule("SCHEDULED", result.scheduled.date)} disabled={busy}>
+                Schedule for {day(result.scheduled.date)}</button>}
+            <button type="button" className={ui.button} onClick={() => void schedule("NOW", result.now.date)}
+              disabled={busy || result.now.affected.length > 0}>Apply from {day(result.now.date)}</button>
+          </>}
+        {status && <p role={status.kind === "error" ? "alert" : "status"} className={status.kind === "error" ? styles.error : styles.saved}>{status.text}</p>}
+      </div>
+      {result !== null && !result.unchanged && <Affected heading={`Booked days this change would break from ${day(result.now.date)}`}
+        days={result.now.affected} none="No booked day would break, so it can apply now." />}
+      {result !== null && !result.unchanged && result.scheduled.affected.length > 0 &&
+        <Affected heading={`Booked days it would break from ${day(result.scheduled.date)}`} days={result.scheduled.affected}
+          none="" />}
+      {status?.affected !== undefined && <Affected heading="Booked days this change would break" days={status.affected} none="" />}
+    </section>
+  );
+}
+
+/** The booked technician-days a change would break, so the admin can repair them or keep the change for later. */
+function Affected({ heading, days, none }: { heading: string; days: z.infer<typeof lunchRuleCheckResponse>["now"]["affected"]; none: string }) {
+  if (days.length === 0) return none === "" ? null : <p className={styles.saved} role="status">{none}</p>;
+  return (
+    <div className={styles.affected} role="group" aria-label={heading}>
+      <h3>{heading}</h3>
+      <ul>
+        {days.map(item => <li key={`${item.technicianId}|${item.serviceDate}`}>
+          <span>{day(item.serviceDate)}</span><span>{item.technicianName}</span><span>{UNHELD_REASON_TEXT[item.reason]}</span>
+        </li>)}
+      </ul>
+    </div>
+  );
+}
+
+function Row({ label, hint, children }: { label: string; hint: string; children: ReactNode }) {
+  return (
+    <label className={styles.row}>
+      <span className={styles.label}>{label}<small>{hint}</small></span>
+      <span className={styles.control}>{children}</span>
+    </label>
+  );
+}

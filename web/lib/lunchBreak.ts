@@ -14,6 +14,13 @@ import { localMinute } from "./zonedTime";
  * clock, at the start point before the first drive out or at the end point after the last drive back.
  */
 export const LUNCH_ORDERS = ["LUNCH_THEN_DRIVE", "DRIVE_THEN_LUNCH"] as const;
+
+/**
+ * Why a technician-day kept at its planned starts does not hold (spec 1.13.0 `UnheldTechnicianDay.reason`): no place its
+ * lunch order allows holds the lunch, a planned start cannot be kept, or the technician lacks a qualification.
+ */
+export const UNHELD_REASONS = ["NO_ROOM_FOR_LUNCH", "PLANNED_STARTS_NOT_KEPT", "NOT_QUALIFIED"] as const;
+export type UnheldReason = typeof UNHELD_REASONS[number];
 export const lunchOrder = z.enum(LUNCH_ORDERS);
 export type LunchOrder = z.infer<typeof lunchOrder>;
 
@@ -77,3 +84,114 @@ export function lunchNeed(rule: LunchRule, shift: { startMin: number; endMin: nu
   if (absences.some(absence => absence.startMin < end && start < absence.endMin)) return null;
   return { window: { start, end }, duration: rule.durationMinutes };
 }
+
+/** A new client's first rule: lunch off, with the owner's example of one hour between 10:30 and 13:30 ready to turn on. */
+export const INITIAL_LUNCH_RULE: LunchRule = { enabled: false, order: "LUNCH_THEN_DRIVE", durationMinutes: 60, earliestStartMinute: 630,
+  latestEndMinute: 810 };
+
+/** The date every client's first lunch rule version applies from, so every date has one rule. */
+export const FIRST_LUNCH_RULE_DATE = new Date("1900-01-01T00:00:00Z");
+
+/**
+ * One dated version of a client's lunch rule: it applies from `effectiveDate` (midnight UTC of the date, as weekly
+ * availability versions are stored) until the next version.
+ */
+export interface LunchRuleVersion { effectiveDate: Date; rule: LunchRule }
+
+/** A version as stored, with its order as text under a CHECK constraint. */
+export interface StoredLunchRuleVersion {
+  effectiveDate: Date; enabled: boolean; durationMinutes: number; earliestStartMinute: number; latestEndMinute: number; order: string;
+}
+
+/** The columns a stored version is read from. */
+export const lunchRuleColumns = { effectiveDate: true, enabled: true, durationMinutes: true, earliestStartMinute: true,
+  latestEndMinute: true, order: true } as const;
+
+/** A stored version, checked: an order or bound outside the rule fails instead of being sent or skipped. */
+export function storedLunchVersion(stored: StoredLunchRuleVersion): LunchRuleVersion {
+  const rule = { enabled: stored.enabled, order: lunchOrder.parse(stored.order), durationMinutes: stored.durationMinutes,
+    earliestStartMinute: stored.earliestStartMinute, latestEndMinute: stored.latestEndMinute };
+  checkLunchRule(rule);
+  return { effectiveDate: stored.effectiveDate, rule };
+}
+
+/** The stored columns for `rule`. */
+export function lunchRuleValues(rule: LunchRule) {
+  checkLunchRule(rule);
+  return { enabled: rule.enabled, durationMinutes: rule.durationMinutes, earliestStartMinute: rule.earliestStartMinute,
+    latestEndMinute: rule.latestEndMinute, order: rule.order };
+}
+
+/**
+ * The versions checked and sorted by date. A client without versions, two on one date, a date that is not a midnight,
+ * or a rule outside the bounds is an error, never a day without lunch.
+ */
+export function validateLunchVersions(versions: readonly LunchRuleVersion[]): LunchRuleVersion[] {
+  if (versions.length === 0) throw new Error("The client's lunch rule is missing");
+  const sorted = [...versions].sort((a, b) => a.effectiveDate.getTime() - b.effectiveDate.getTime());
+  sorted.forEach((version, index) => {
+    if (Number.isNaN(version.effectiveDate.getTime()) || version.effectiveDate.getTime() % 86_400_000 !== 0)
+      throw new Error(`Invalid lunch rule date ${String(version.effectiveDate)}`);
+    if (index > 0 && sorted[index - 1]?.effectiveDate.getTime() === version.effectiveDate.getTime())
+      throw new Error(`Two lunch rules start on ${version.effectiveDate.toISOString().slice(0, 10)}`);
+    checkLunchRule(version.rule);
+  });
+  return sorted;
+}
+
+/** The version in effect on `date` (YYYY-MM-DD): the latest one starting on or before it. */
+export function lunchVersionOn(versions: readonly LunchRuleVersion[], date: string): LunchRuleVersion {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) throw new Error(`Invalid date ${date}`);
+  const version = validateLunchVersions(versions).filter(each => each.effectiveDate.toISOString().slice(0, 10) <= date).at(-1);
+  if (version === undefined) throw new Error(`The client's lunch rule is missing for ${date}`);
+  return version;
+}
+
+/** The rule in effect on `date` (YYYY-MM-DD). */
+export function lunchRuleOn(versions: readonly LunchRuleVersion[], date: string): LunchRule {
+  return lunchVersionOn(versions, date).rule;
+}
+
+/** Two rules are the same when every field is. */
+export function sameLunchRule(a: LunchRule, b: LunchRule): boolean {
+  return a.enabled === b.enabled && a.order === b.order && a.durationMinutes === b.durationMinutes
+    && a.earliestStartMinute === b.earliestStartMinute && a.latestEndMinute === b.latestEndMinute;
+}
+
+/** A lunch rule as the settings page sends it: every field required, the window at least as long as the lunch. */
+export const lunchRuleInput = z.object({
+  enabled: z.boolean(),
+  order: lunchOrder,
+  durationMinutes: z.int().min(MIN_LUNCH_MINUTES).max(MAX_LUNCH_MINUTES),
+  earliestStartMinute: z.int().min(0).max(1440),
+  latestEndMinute: z.int().min(0).max(1440),
+}).strict().refine(rule => rule.earliestStartMinute + rule.durationMinutes <= rule.latestEndMinute,
+  { message: "The lunch window must be at least as long as the lunch", path: ["latestEndMinute"] });
+
+const ruleView = z.object({ effectiveDate: z.iso.date(), rule: lunchRuleInput }).strict();
+/** GET /api/clients/lunch-rule: the rule in effect today, the changes still to come, and where a change would start. */
+export const lunchRuleStateResponse = z.object({ today: z.iso.date(), current: ruleView, upcoming: z.array(ruleView),
+  scheduledDate: z.iso.date(), immediateDate: z.iso.date() }).strict()
+  .refine(state => state.current.effectiveDate <= state.today
+    && state.upcoming.every((version, index) => version.effectiveDate > (state.upcoming[index - 1]?.effectiveDate ?? state.today)),
+    "The current rule has started, and the changes to come have not, in date order");
+export type LunchRuleStateResponse = z.infer<typeof lunchRuleStateResponse>;
+const affectedDay = z.object({ technicianId: z.string().min(1), technicianName: z.string(), serviceDate: z.iso.date(),
+  reason: z.enum(UNHELD_REASONS) }).strict();
+export type AffectedLunchDay = z.infer<typeof affectedDay>;
+/** POST /api/clients/lunch-rule/check: the booked technician-days a change would break, scheduled and applied now. */
+export const lunchRuleCheckResponse = z.object({
+  scheduled: z.object({ date: z.iso.date(), affected: z.array(affectedDay) }).strict(),
+  now: z.object({ date: z.iso.date(), affected: z.array(affectedDay) }).strict(),
+  unchanged: z.boolean(),
+}).strict();
+export type LunchRuleCheckResponse = z.infer<typeof lunchRuleCheckResponse>;
+/** A refused save: the booked technician-days the change would break. */
+export const lunchRuleRefusal = z.object({ error: z.string().min(1), affected: z.array(affectedDay) }).strict();
+
+/** What an unheld reason means, in the page's words. */
+export const UNHELD_REASON_TEXT: Record<UnheldReason, string> = {
+  NO_ROOM_FOR_LUNCH: "No room for lunch",
+  PLANNED_STARTS_NOT_KEPT: "Appointments no longer fit as planned",
+  NOT_QUALIFIED: "Not qualified for an appointment",
+};

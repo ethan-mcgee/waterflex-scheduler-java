@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { checkLunchRule, lunchFor, type LunchRule } from "./lunchBreak";
+import { checkLunchRule, INITIAL_LUNCH_RULE, lunchFor, lunchRuleOn, lunchRuleValues, lunchVersionOn, sameLunchRule, storedLunchVersion,
+  validateLunchVersions, type LunchRule } from "./lunchBreak";
 
 const ZONE = "America/Chicago";
 // One hour between 10:30 and 13:30, the owner's example; Chicago is UTC-5 in October.
@@ -49,4 +50,42 @@ test("a rule that cannot be sent is an error, never a day without lunch", () => 
   assert.throws(() => checkLunchRule(unknownOrder));
   assert.throws(() => lunchFor({ ...RULE, enabled: false, durationMinutes: 0 }, "2026-10-12", SHIFT, [], ZONE), /Invalid lunch duration/,
     "Even a rule that is off is checked");
+});
+
+const stamp = (date: string) => new Date(`${date}T00:00:00Z`);
+
+test("a date takes the latest version starting on or before it, so a change applies from its own date on", () => {
+  const later = { ...INITIAL_LUNCH_RULE, enabled: true, order: "DRIVE_THEN_LUNCH" as const };
+  const versions = [{ effectiveDate: stamp("2026-12-22"), rule: later }, { effectiveDate: stamp("1900-01-01"), rule: INITIAL_LUNCH_RULE }];
+  assert.deepEqual(lunchRuleOn(versions, "2026-12-21"), INITIAL_LUNCH_RULE, "The day before keeps the rule it was booked with");
+  assert.deepEqual(lunchRuleOn(versions, "2026-12-22"), later);
+  assert.deepEqual(lunchRuleOn(versions, "2027-03-01"), later);
+  assert.equal(lunchVersionOn(versions, "2026-12-22").effectiveDate.toISOString(), "2026-12-22T00:00:00.000Z");
+  assert.deepEqual(validateLunchVersions(versions).map(version => version.effectiveDate.toISOString().slice(0, 10)), ["1900-01-01", "2026-12-22"]);
+});
+
+test("a missing, doubled, off-midnight or broken version is an error, never a day without lunch", () => {
+  assert.throws(() => lunchRuleOn([], "2026-12-22"), /missing/);
+  assert.throws(() => lunchRuleOn([{ effectiveDate: stamp("2026-12-23"), rule: INITIAL_LUNCH_RULE }], "2026-12-22"), /missing for 2026-12-22/);
+  assert.throws(() => validateLunchVersions([{ effectiveDate: stamp("2026-12-22"), rule: INITIAL_LUNCH_RULE },
+    { effectiveDate: stamp("2026-12-22"), rule: INITIAL_LUNCH_RULE }]), /Two lunch rules start on 2026-12-22/);
+  assert.throws(() => validateLunchVersions([{ effectiveDate: new Date("2026-12-22T06:00:00Z"), rule: INITIAL_LUNCH_RULE }]), /Invalid lunch rule date/);
+  assert.throws(() => validateLunchVersions([{ effectiveDate: new Date(Number.NaN), rule: INITIAL_LUNCH_RULE }]), /Invalid lunch rule date/);
+  assert.throws(() => validateLunchVersions([{ effectiveDate: stamp("1900-01-01"), rule: { ...INITIAL_LUNCH_RULE, durationMinutes: 0 } }]),
+    /Invalid lunch duration/);
+  assert.throws(() => lunchRuleOn([{ effectiveDate: stamp("1900-01-01"), rule: INITIAL_LUNCH_RULE }], "12/22/2026"), /Invalid date/);
+});
+
+test("a stored version is read with its order checked, and a rule is stored as its columns", () => {
+  const row = { effectiveDate: stamp("2026-12-22"), enabled: true, durationMinutes: 45, earliestStartMinute: 660, latestEndMinute: 705, order: "DRIVE_THEN_LUNCH" };
+  assert.deepEqual(storedLunchVersion(row), { effectiveDate: row.effectiveDate,
+    rule: { enabled: true, order: "DRIVE_THEN_LUNCH", durationMinutes: 45, earliestStartMinute: 660, latestEndMinute: 705 } }, "A window exactly the lunch");
+  // A stored row outside the bounds (written around the CHECK constraints) fails instead of being sent or skipped.
+  assert.throws(() => storedLunchVersion({ ...row, order: "EITHER" }));
+  assert.throws(() => storedLunchVersion({ ...row, latestEndMinute: 700 }), /Invalid lunch window/);
+  assert.deepEqual(lunchRuleValues(INITIAL_LUNCH_RULE), { enabled: false, durationMinutes: 60, earliestStartMinute: 630, latestEndMinute: 810,
+    order: "LUNCH_THEN_DRIVE" }, "A new client starts with lunch off and the example window kept for turning it on");
+  assert.throws(() => lunchRuleValues({ ...INITIAL_LUNCH_RULE, earliestStartMinute: 800 }), /Invalid lunch window/);
+  assert.equal(sameLunchRule(INITIAL_LUNCH_RULE, { ...INITIAL_LUNCH_RULE }), true);
+  assert.equal(sameLunchRule(INITIAL_LUNCH_RULE, { ...INITIAL_LUNCH_RULE, order: "DRIVE_THEN_LUNCH" }), false);
 });

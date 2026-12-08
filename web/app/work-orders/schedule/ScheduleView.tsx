@@ -4,7 +4,7 @@ import Link from "next/link";
 import { errorMessage } from "@/lib/contracts";
 import { useRouter } from "next/navigation";
 import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent } from "react";
-import { Utensils } from "lucide-react";
+import { TriangleAlert, Utensils } from "lucide-react";
 import { useAbortOnUnmount } from "@/app/portal/useAbortOnUnmount";
 import { todayInTz } from "@/lib/date";
 import { DEFAULT_HOUR_PX, fittedHourPx, minCardPx } from "@/lib/calendarFitCore";
@@ -19,7 +19,7 @@ import PlacementPanel, { addedDriveText, currentVerdict } from "./PlacementPanel
 import { findGap, gapSpot, previewTimes, recommendation, relativeToBest, spotAt, spotKey, verdict, type Fit, type Spot } from "@/lib/placementRules";
 import type { InsertionGap } from "@/lib/insertionContract";
 import { attachedDrive, driveLabel, lunchSplit, ownDriveMinutes, previewDrives, type LunchSplit, type VisitDrive } from "@/lib/scheduleDrive";
-import type { LunchOrder } from "@/lib/lunchBreak";
+import { UNHELD_REASON_TEXT, type LunchOrder, type UnheldReason } from "@/lib/lunchBreak";
 import { useScheduleDrive, type DriveState } from "./useScheduleDrive";
 import { placementUndone, type PlacementPreview, type PlacementSaved } from "@/lib/contracts";
 import type { ScheduleAbsence, ScheduleAppointment, ScheduleJob, ScheduleService, ScheduleServiceLegend, ScheduleTechnician } from "./types";
@@ -157,6 +157,7 @@ function TimelineCell({
   drives,
   retimed,
   lunch,
+  unheld,
   hourPx,
 }: {
   day: string;
@@ -180,15 +181,23 @@ function TimelineCell({
   /** Visits drawn at the time the placement preview would move them to, each with its booked start. */
   retimed?: ReadonlyMap<string, string>;
   /**
-   * The technician's unpaid lunch as the scheduler times the current order, on the day view once the drive is in. The
-   * drive beside it is drawn on the side the lunch order in `drives` puts it.
+   * The technician's unpaid lunch as the scheduler places it around the planned starts, on the day view once the drive
+   * is in. The drive beside it is drawn on the side the lunch order in `drives` puts it.
    */
   lunch?: { start: string; end: string } | null;
+  /**
+   * The day does not hold at its planned starts (spec 1.13.0), with the reason and the lunch window it carries: marked
+   * across that window in place of a lunch, so a day without room for lunch is named rather than drawn without one.
+   */
+  unheld?: { reason: UnheldReason; window: { start: string; end: string } | null } | null;
   /** The height of an hour, sized by the day grid so the whole day fits its space. */
   hourPx: number;
 }) {
   const daily = scheduleDay(technician, day);
   const lunchStart = lunch ? minuteOfDay(lunch.start, timezone) : null, lunchEnd = lunch ? minuteOfDay(lunch.end, timezone) : null;
+  const unheldWindow = unheld?.window ?? null;
+  const unheldStart = unheldWindow ? Math.max(minuteOfDay(unheldWindow.start, timezone), timelineStart) : null;
+  const unheldEnd = unheldWindow ? Math.min(minuteOfDay(unheldWindow.end, timezone), timelineEnd) : null;
   const px = (minute: number) => ((minute - timelineStart) / 60) * hourPx;
   const closed = !daily.member || !daily.available;
   const timelineHeight = ((timelineEnd - timelineStart) / 60) * hourPx;
@@ -249,6 +258,15 @@ function TimelineCell({
           <span data-lunch-time>{formatMinuteOfDay(lunchStart)} - {formatMinuteOfDay(lunchEnd)}</span>
         </span>
         <span className={styles.cardCustomer}>Lunch</span>
+      </div>}
+      {unheld && unheldStart !== null && unheldEnd !== null && unheldEnd > unheldStart && <div className={styles.unheldBand}
+        data-unheld-technician={technician.id} data-unheld-reason={unheld.reason} role="note"
+        style={{ top: px(unheldStart), height: ((unheldEnd - unheldStart) / 60) * hourPx }}
+        aria-label={`${technician.name}: ${UNHELD_REASON_TEXT[unheld.reason]} between ${formatMinuteOfDay(unheldStart)} and ${formatMinuteOfDay(unheldEnd)}`}>
+        <span className={styles.unheldLabel}>
+          <TriangleAlert size={14} strokeWidth={2.25} aria-hidden="true" />
+          {UNHELD_REASON_TEXT[unheld.reason]}
+        </span>
       </div>}
       {closed && entries.length === 0 && <span className={styles.closedLabel}>No service</span>}
       {entries.map((appointment) => {
@@ -493,6 +511,8 @@ function DayGrid({
         const status = columnStatus(technician, date);
         const entries = byCell.get(`${technician.id}:${date}`) ?? [];
         const minutes = drive.status === "ready" ? drive.minutes.get(technician.id) : undefined;
+        // A day that does not hold at its planned starts is named in the header too, which visits never cover.
+        const unheld = drive.status === "ready" ? drive.drive.technicians.find(item => item.technicianId === technician.id)?.unheld ?? null : null;
         const previewed = previewMinutes?.get(technician.id);
         const change = minutes === undefined || previewed === undefined ? 0 : previewed - minutes;
         const daily = scheduleDay(technician, date);
@@ -504,6 +524,10 @@ function DayGrid({
             <span className={styles.techWho}>
               <span className={styles.techAvatar} aria-hidden="true">{initials(technician.name)}</span>
               <span className={styles.techName}>{technician.name}</span>
+              {/* Beside the name, which keeps every head the same height; the band in the column marks where. */}
+              {unheld !== null && <span className={styles.techUnheld} data-technician-unheld={unheld.reason} role="img"
+                aria-label={UNHELD_REASON_TEXT[unheld.reason]} title={UNHELD_REASON_TEXT[unheld.reason]}>
+                <TriangleAlert size={14} strokeWidth={2.5} aria-hidden="true" /></span>}
             </span>
             <span className={styles.techShift}>{status.label}{status.working ? `, ${entries.length} ${entries.length === 1 ? "visit" : "visits"}` : ""}</span>
             <span className={styles.techLine}>
@@ -541,6 +565,7 @@ function DayGrid({
           {...(drive.status === "ready" && visitDrives !== undefined ? { drives: { visits: visitDrives, order: drive.drive.lunchOrder } } : {})}
           retimed={retimed}
           lunch={drive.status === "ready" ? drive.drive.technicians.find(item => item.technicianId === technician.id)?.lunch : undefined}
+          unheld={drive.status === "ready" ? drive.drive.technicians.find(item => item.technicianId === technician.id)?.unheld : undefined}
           hourPx={hourPx}
         />
       ))}
@@ -1124,6 +1149,7 @@ export default function ScheduleView({
         <span><i className={styles.openSwatch} />Open shift time</span>
         <span><i className={styles.driveSwatch} />Drive</span>
         <span><i className={styles.lunchSwatch} />Lunch</span>
+        <span><i className={styles.unheldSwatch} />No room for lunch</span>
         <span><i className={styles.absenceSwatch} />Time off</span>
         <span><i className={styles.closedSwatch} />Off shift</span>
       </span>

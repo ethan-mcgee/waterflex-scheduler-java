@@ -50,7 +50,7 @@ async function setUp() {
       plannedEnd: new Date(`${DATE}T15:30:00Z`), sequence: 0 } });
   }
   const saved = await storeSolverSettings(clients.a, null, { regularHourly: "30", overtimeHourly: "45", mileagePerMile: "0.67",
-    travelBufferPercent: "20", travelBufferMinutes: 5, arrivalBufferPercent: 25, arrivalBufferMinMinutes: 15, arrivalBufferMaxMinutes: 60, lunchEnabled: false, lunchDurationMinutes: 60, lunchEarliestStartMinute: 630, lunchLatestEndMinute: 810, lunchOrder: "LUNCH_THEN_DRIVE", fairnessBudgetPercent: "2", offerLimit: 4, windowHours: 4, bookingHorizonWeekdays: 10, horizonMode: "FIXED", horizonLeadWeekdays: 2, horizonFullPercent: 85, dailySearch: "TABU_KOPT", costSearchSeconds: 10, fairnessSearchSeconds: 5, unimprovedSearchSeconds: null, bookingDeadlineMs: 5000, regularWindowThreshold: 2 });
+    travelBufferPercent: "20", travelBufferMinutes: 5, arrivalBufferPercent: 25, arrivalBufferMinMinutes: 15, arrivalBufferMaxMinutes: 60, fairnessBudgetPercent: "2", offerLimit: 4, windowHours: 4, bookingHorizonWeekdays: 10, horizonMode: "FIXED", horizonLeadWeekdays: 2, horizonFullPercent: 85, dailySearch: "TABU_KOPT", costSearchSeconds: 10, fairnessSearchSeconds: 5, unimprovedSearchSeconds: null, bookingDeadlineMs: 5000, regularWindowThreshold: 2 });
   assert.ok("saved" in saved);
 }
 
@@ -126,6 +126,16 @@ async function main() {
       "Moving the customer's pin changes the appointment's day");
     assert.deepEqual(await changedDays(() => prisma.technicianShiftOverride.create({ data: { technicianId: id("tech-a"), serviceDate: stamp(NEXT), available: true, shiftStartMin: 540, shiftEndMin: 900 } })), [NEXT],
       "A date exception changes only its day");
+    // The lunch rule is dated: a version from NEXT on gives lunch on NEXT only, and moves every day of the client's
+    // technicians, as a rule change always did; removing it moves them again and the lunch goes with it.
+    const lunchOn = { clientId: clients.a, effectiveDate: stamp(NEXT), enabled: true, durationMinutes: 60, earliestStartMinute: 630,
+      latestEndMinute: 810, order: "DRIVE_THEN_LUNCH" };
+    assert.deepEqual(await changedDays(() => prisma.clientLunchRule.create({ data: lunchOn })), [DATE, NEXT], "A lunch rule version moves every day");
+    assert.deepEqual((await snapshot()).technicianDays.map(day => [day.serviceDate, day.lunch?.order ?? null]), [[DATE, null], [NEXT, "DRIVE_THEN_LUNCH"]],
+      "Each date takes the rule in effect on it");
+    assert.deepEqual(await changedDays(() => prisma.clientLunchRule.delete({ where: { clientId_effectiveDate: { clientId: clients.a, effectiveDate: stamp(NEXT) } } })),
+      [DATE, NEXT], "Removing a version moves every day too");
+    assert.equal((await snapshot()).technicianDays.some(day => day.lunch !== undefined), false);
     assert.deepEqual(await changedDays(async () => {
       await prisma.timeOffRequest.create({ data: { id: id("timeoff"), technicianId: id("tech-a"), category: "Other", reason: "Snapshot", status: "PENDING" } });
       await prisma.timeOffInterval.create({ data: { requestId: id("timeoff"), serviceDate: stamp(NEXT), startMin: 600, endMin: 660 } });

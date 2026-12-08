@@ -4,7 +4,6 @@ import { useState, type ChangeEvent, type FormEvent, type ReactNode } from "reac
 import { useRouter } from "next/navigation";
 import { z } from "zod";
 import { readResponse, errorMessage } from "@/lib/contracts";
-import { LUNCH_ORDERS, MAX_LUNCH_MINUTES, MIN_LUNCH_MINUTES, type LunchOrder } from "@/lib/lunchBreak";
 import { DAILY_SEARCHES, MAX_BOOKING_DEADLINE_MS, MAX_SEARCH_SECONDS, MIN_BOOKING_DEADLINE_MS, type DailySearch, type SolverSettingsView } from "@/lib/clientSettings";
 import { HORIZON_MODES, MAX_FULL_PERCENT, MAX_LEAD_WEEKDAYS, MIN_FULL_PERCENT, MIN_LEAD_WEEKDAYS, type HorizonMode } from "@/lib/bookingHorizonCore";
 import ui from "@/app/components/ui.module.css";
@@ -16,7 +15,6 @@ const savedView = z.object({ version: z.int().nonnegative(), updatedAt: z.iso.da
 type Draft = {
   regularHourly: string; overtimeHourly: string; mileagePerMile: string; travelBufferPercent: string;
   travelBufferMinutes: string; arrivalBufferPercent: string; arrivalBufferMinMinutes: string; arrivalBufferMaxMinutes: string;
-  lunchEnabled: "on" | "off"; lunchDurationMinutes: string; lunchEarliestStart: string; lunchLatestEnd: string; lunchOrder: string;
   fairnessBudgetPercent: string; offerLimit: string; windowHours: string; bookingHorizonWeekdays: string;
   horizonMode: string; horizonLeadWeekdays: string; horizonFullPercent: string;
   dailySearch: string; costSearchSeconds: string; fairnessSearchSeconds: string; unimprovedSearchSeconds: string; bookingDeadlineMs: string; regularWindowThreshold: string;
@@ -25,13 +23,10 @@ type Draft = {
 const SEARCH_LABELS: Record<DailySearch, string> = { TABU_KOPT: "Tabu + K opt (recommended)", TABU: "Tabu (previous default)",
   TABU_KOPT_SIZE_3: "Tabu + K opt, short tabu" };
 const HORIZON_LABELS: Record<HorizonMode, string> = { FIXED: "Fixed number of weekdays", DYNAMIC: "Follows the schedule" };
-const LUNCH_ORDER_LABELS: Record<LunchOrder, string> = { LUNCH_THEN_DRIVE: "Lunch, then drive", DRIVE_THEN_LUNCH: "Drive, then lunch" };
 
 const EMPTY: Draft = { regularHourly: "", overtimeHourly: "", mileagePerMile: "", travelBufferPercent: "",
   // A client without settings starts from the owner's buffer default, the same one existing clients were given.
   travelBufferMinutes: "", arrivalBufferPercent: "25", arrivalBufferMinMinutes: "15", arrivalBufferMaxMinutes: "60",
-  // Lunch starts off, with the owner's example rule ready to turn on: one hour between 10:30 and 13:30, eaten after a job.
-  lunchEnabled: "off", lunchDurationMinutes: "60", lunchEarliestStart: "10:30", lunchLatestEnd: "13:30", lunchOrder: "LUNCH_THEN_DRIVE",
   fairnessBudgetPercent: "", offerLimit: "", windowHours: "", bookingHorizonWeekdays: "",
   horizonMode: "", horizonLeadWeekdays: "", horizonFullPercent: "",
   dailySearch: "", costSearchSeconds: "", fairnessSearchSeconds: "", unimprovedSearchSeconds: "", bookingDeadlineMs: "", regularWindowThreshold: "" };
@@ -42,8 +37,6 @@ function draftOf(view: SolverSettingsView | null): Draft {
     travelBufferPercent: view.travelBufferPercent, travelBufferMinutes: String(view.travelBufferMinutes),
     arrivalBufferPercent: String(view.arrivalBufferPercent), arrivalBufferMinMinutes: String(view.arrivalBufferMinMinutes),
     arrivalBufferMaxMinutes: String(view.arrivalBufferMaxMinutes),
-    lunchEnabled: view.lunchEnabled ? "on" : "off", lunchDurationMinutes: String(view.lunchDurationMinutes),
-    lunchEarliestStart: clock(view.lunchEarliestStartMinute), lunchLatestEnd: clock(view.lunchLatestEndMinute), lunchOrder: view.lunchOrder,
     fairnessBudgetPercent: view.fairnessBudgetPercent, offerLimit: String(view.offerLimit), windowHours: String(view.windowHours),
     bookingHorizonWeekdays: String(view.bookingHorizonWeekdays), horizonMode: view.horizonMode,
     horizonLeadWeekdays: String(view.horizonLeadWeekdays), horizonFullPercent: String(view.horizonFullPercent), dailySearch: view.dailySearch,
@@ -52,24 +45,13 @@ function draftOf(view: SolverSettingsView | null): Draft {
     bookingDeadlineMs: String(view.bookingDeadlineMs), regularWindowThreshold: String(view.regularWindowThreshold) };
 }
 
-/** Wall-clock minutes after midnight as the time box shows them; 1440, the end of the day, is 24:00. */
-function clock(minute: number): string {
-  return `${String(Math.floor(minute / 60)).padStart(2, "0")}:${String(minute % 60).padStart(2, "0")}`;
-}
-
-/** A time of day as minutes after midnight; anything else is sent as typed so the server rejects it. */
-function minuteOf(value: string): number | string {
-  const match = /^([01][0-9]|2[0-3]):([0-5][0-9])$/.exec(value.trim());
-  if (value.trim() === "24:00") return 1440;
-  return match === null ? value : Number(match[1]) * 60 + Number(match[2]);
-}
-
 /** Whole numbers only; anything else is sent as typed so the server rejects it instead of the form guessing. */
 function whole(value: string): number | string {
   return /^[0-9]+$/.test(value.trim()) ? Number(value.trim()) : value;
 }
 
-export default function SolverSettingsForm({ clientName, initial, overnight }: { clientName: string; initial: SolverSettingsView | null; overnight: ReactNode }) {
+export default function SolverSettingsForm({ clientName, initial, lunch, overnight }: { clientName: string; initial: SolverSettingsView | null; lunch: ReactNode;
+  overnight: ReactNode }) {
   const router = useRouter();
   const [draft, setDraft] = useState<Draft>(() => draftOf(initial));
   const [version, setVersion] = useState<number | null>(initial?.version ?? null);
@@ -96,9 +78,6 @@ export default function SolverSettingsForm({ clientName, initial, overnight }: {
           travelBufferPercent: draft.travelBufferPercent, travelBufferMinutes: whole(draft.travelBufferMinutes),
           arrivalBufferPercent: whole(draft.arrivalBufferPercent), arrivalBufferMinMinutes: whole(draft.arrivalBufferMinMinutes),
           arrivalBufferMaxMinutes: whole(draft.arrivalBufferMaxMinutes),
-          lunchEnabled: draft.lunchEnabled === "on", lunchDurationMinutes: whole(draft.lunchDurationMinutes),
-          lunchEarliestStartMinute: minuteOf(draft.lunchEarliestStart), lunchLatestEndMinute: minuteOf(draft.lunchLatestEnd),
-          lunchOrder: draft.lunchOrder,
           fairnessBudgetPercent: draft.fairnessBudgetPercent, offerLimit: whole(draft.offerLimit), windowHours: whole(draft.windowHours),
           bookingHorizonWeekdays: whole(draft.bookingHorizonWeekdays), horizonMode: draft.horizonMode,
           horizonLeadWeekdays: whole(draft.horizonLeadWeekdays), horizonFullPercent: whole(draft.horizonFullPercent), dailySearch: draft.dailySearch,
@@ -189,37 +168,6 @@ export default function SolverSettingsForm({ clientName, initial, overnight }: {
           </Row>
         </section>
         <section className={ui.card}>
-          <h2>Lunch break</h2>
-          <p className={ui.sectionLabel}>
-            Every technician gets an unpaid lunch inside this window, at a customer or at their start or end point, never
-            on the road. The scheduler picks a time for each technician, so lunches differ by route. It is not paid and does not count toward overtime or the
-            daily limit. A day gets no lunch when the shift does not cover the whole window or time off overlaps it.
-          </p>
-          <Row label="Lunch" hint="On gives every technician a lunch on every day that fits the window.">
-            <select aria-label="Lunch break" {...field("lunchEnabled")} required>
-              <option value="off">Off</option>
-              <option value="on">On</option>
-            </select>
-          </Row>
-          <Row label="Lunch length" hint={`How long each lunch is, ${MIN_LUNCH_MINUTES} to ${MAX_LUNCH_MINUTES} minutes.`}>
-            <input inputMode="numeric" {...field("lunchDurationMinutes")} required /> <span>minutes</span>
-          </Row>
-          <Row label="Lunch window" hint="The earliest a lunch may start and the latest it may end, in the metro's local time. The window must hold the whole lunch.">
-            <input type="time" aria-label="Lunch earliest start" {...field("lunchEarliestStart")} required /> <span>to</span>{" "}
-            <input type="time" aria-label="Lunch latest end" {...field("lunchLatestEnd")} required />
-          </Row>
-          <Row label="Lunch order" hint="When lunch falls between two jobs: eat at the customer just finished and then drive on, or drive to the next customer and eat before starting. Before the first drive out or after the last drive home, lunch is taken at the start or end point instead.">
-            <select aria-label="Lunch order" {...field("lunchOrder")} required>
-              {LUNCH_ORDERS.map(order => <option key={order} value={order}>{LUNCH_ORDER_LABELS[order]}</option>)}
-            </select>
-          </Row>
-          {draft.lunchEnabled === "on" && initial?.lunchEnabled !== true &&
-            <p className={styles.notice} role="status">
-              Days that are already booked without room for lunch will show as not holding and get no new offers until they
-              are repaired. Check upcoming days after saving.
-            </p>}
-        </section>
-        <section className={ui.card}>
           <h2>Daily search</h2>
           <p className={ui.sectionLabel}>
             Used for dispatch proposals, overnight runs and time-off repairs. A proposal waits for the whole search time,
@@ -247,6 +195,7 @@ export default function SolverSettingsForm({ clientName, initial, overnight }: {
           {status && <p role={status.kind === "error" ? "alert" : "status"} className={status.kind === "error" ? styles.error : styles.saved}>{status.text}</p>}
         </div>
       </form>
+      {lunch}
       {overnight}
     </div>
   );

@@ -203,6 +203,44 @@
   border-left: 3px solid #64748b !important;
 }
 
+/*
+ * A technician-day that does not hold at its planned starts, most often a lunch rule that leaves its lunch no room:
+ * the lunch window, tinted and fully outlined in the warning colour, under the visits so they stay readable.
+ */
+.unheldBand {
+  position: absolute;
+  right: 0.35rem;
+  left: 0.35rem;
+  z-index: 2;
+  display: flex;
+  align-items: flex-start;
+  padding: 0.2rem 0.45rem;
+  border: 1px dashed var(--warning);
+  border-radius: 7px;
+  background: color-mix(in srgb, var(--warning-wash) 85%, transparent);
+  color: var(--ink);
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.unheldLabel {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+  font-size: 0.75rem;
+  font-weight: 600;
+}
+
+.unheldBand svg {
+  flex: 0 0 auto;
+  color: var(--warning);
+}
+
+.unheldSwatch {
+  background: var(--warning-wash);
+  border: 1px dashed var(--warning) !important;
+}
+
 /* The drive taken after (or before) a lunch, drawn at its own time apart from the visit it belongs to. */
 .detachedDrive {
   position: absolute;
@@ -869,6 +907,16 @@
   color: var(--ink);
   font-size: 0.65rem;
   font-weight: 700;
+}
+
+.techUnheld {
+  display: inline-flex;
+  flex: 0 0 auto;
+  color: var(--warning);
+}
+
+.techUnheld svg {
+  flex: 0 0 auto;
 }
 
 .legend i.serviceSwatch {

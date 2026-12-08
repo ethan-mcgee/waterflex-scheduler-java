@@ -67,7 +67,7 @@ async function seed(runDir: string, firstDate: string, coldDays: number) {
     if (!hadSettings) {
       const { storeSolverSettings } = await import("../lib/clientSettingsStore");
       const saved = await storeSolverSettings(TIMING_CLIENT_ID, null, { regularHourly: "30", overtimeHourly: "45", mileagePerMile: "0.67",
-        travelBufferPercent: "20", travelBufferMinutes: 5, arrivalBufferPercent: 25, arrivalBufferMinMinutes: 15, arrivalBufferMaxMinutes: 60, lunchEnabled: false, lunchDurationMinutes: 60, lunchEarliestStartMinute: 630, lunchLatestEndMinute: 810, lunchOrder: "LUNCH_THEN_DRIVE",
+        travelBufferPercent: "20", travelBufferMinutes: 5, arrivalBufferPercent: 25, arrivalBufferMinMinutes: 15, arrivalBufferMaxMinutes: 60,
         fairnessBudgetPercent: "2", offerLimit: 4, windowHours: 2, bookingHorizonWeekdays: 3, horizonMode: "FIXED", horizonLeadWeekdays: 2,
         horizonFullPercent: 85, dailySearch: "TABU_KOPT", costSearchSeconds: 10, fairnessSearchSeconds: 5, unimprovedSearchSeconds: null,
         bookingDeadlineMs: 5000, regularWindowThreshold: 2 });

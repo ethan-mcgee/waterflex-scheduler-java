@@ -8,7 +8,7 @@ import { minuteOfDay, placeLine, type ReasonCodeRef } from "./workOrdersDayCore"
 import {
   bookableMinutes, demandWeeks, freeIntervals, nearestDepot, nextDue, totalMinutes, weekOfDue, type Interval, type RecurrenceUnit,
 } from "./recurringDemandCore";
-import { lunchNeed, lunchOrder, type LunchNeed, type LunchRule } from "./lunchBreak";
+import { lunchNeed, lunchRuleColumns, lunchRuleOn, storedLunchVersion, validateLunchVersions, type LunchNeed, type LunchRuleVersion } from "./lunchBreak";
 
 type Db = Prisma.TransactionClient | typeof prisma;
 const day = (value: Date) => value.toISOString().slice(0, 10);
@@ -84,12 +84,12 @@ export async function technicianDays(db: Db, clientId: string, branches: readonl
       shiftOverrides: { where: { serviceDate: { gte: start, lt: end } } } },
   });
   const ids = technicians.map(technician => technician.id);
-  // A client without saved settings has no lunch rule: nothing is booked or routed for it until it does.
-  const settings = await db.clientSolverSettings.findUnique({ where: { clientId },
-    select: { lunchEnabled: true, lunchDurationMinutes: true, lunchEarliestStartMinute: true, lunchLatestEndMinute: true, lunchOrder: true } });
-  // The order does not change how much room a day keeps for lunch, but a stored value outside the two still fails here.
-  const lunchRule: LunchRule | null = settings === null ? null : { enabled: settings.lunchEnabled, order: lunchOrder.parse(settings.lunchOrder),
-    durationMinutes: settings.lunchDurationMinutes, earliestStartMinute: settings.lunchEarliestStartMinute, latestEndMinute: settings.lunchLatestEndMinute };
+  // A client without saved settings has no lunch rule: nothing is booked or routed for it until it does. One with
+  // settings has a dated rule, and each date takes the version in effect on it; a missing version is an error. The order
+  // does not change how much room a day keeps for lunch, but a stored value outside the two still fails here.
+  const settings = await db.clientSolverSettings.findUnique({ where: { clientId }, select: { clientId: true,
+    lunchRules: { select: lunchRuleColumns } } });
+  const lunchVersions: LunchRuleVersion[] | null = settings === null ? null : validateLunchVersions(settings.lunchRules.map(storedLunchVersion));
   const [appointments, absences, reservations] = await Promise.all([
     db.appointment.findMany({ where: { technicianId: { in: ids }, serviceDate: { gte: start, lt: end }, cancelledAt: null },
       include: { job: { select: { customer: { select: { firstName: true, lastName: true } }, address: { select: { lat: true, lng: true } } } } } }),
@@ -128,7 +128,7 @@ export async function technicianDays(db: Db, clientId: string, branches: readonl
       const held: DemandReservation[] = reservations.filter(item => item.technicianId === technician.id && day(item.serviceDate) === date)
         .map(item => reservationView(item)).sort((a, b) => a.startMin - b.startMin);
       const away = absences.filter(item => item.request.technicianId === technician.id && day(item.serviceDate) === date);
-      const lunch = lunchRule === null ? null : lunchNeed(lunchRule, hours, away);
+      const lunch = lunchVersions === null ? null : lunchNeed(lunchRuleOn(lunchVersions, date), hours, away);
       const busy = [
         ...visits.map(visit => ({ start: visit.startMin, end: visit.endMin })),
         ...away.map(item => ({ start: item.startMin, end: item.endMin })),

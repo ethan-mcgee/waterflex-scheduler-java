@@ -1,6 +1,5 @@
 import { Prisma } from "@prisma/client";
 import { z } from "zod";
-import { checkLunchRule, lunchOrder, MAX_LUNCH_MINUTES, MIN_LUNCH_MINUTES, type LunchRule } from "./lunchBreak";
 import { HORIZON_MODES, MAX_FULL_PERCENT, MAX_LEAD_WEEKDAYS, MIN_FULL_PERCENT, MIN_LEAD_WEEKDAYS, type HorizonMode, type HorizonRule } from "./bookingHorizonCore";
 
 /**
@@ -48,12 +47,6 @@ export const solverSettingsInput = z.object({
   arrivalBufferPercent: z.int().min(0).max(MAX_ARRIVAL_BUFFER_PERCENT),
   arrivalBufferMinMinutes: z.int().min(0).max(MAX_ARRIVAL_BUFFER_MINUTES),
   arrivalBufferMaxMinutes: z.int().min(0).max(MAX_ARRIVAL_BUFFER_MINUTES),
-  // The unpaid lunch break (spec 1.13.0). The window is kept even while lunch is off, so turning it on again restores it.
-  lunchEnabled: z.boolean(),
-  lunchDurationMinutes: z.int().min(MIN_LUNCH_MINUTES).max(MAX_LUNCH_MINUTES),
-  lunchEarliestStartMinute: z.int().min(0).max(1440),
-  lunchLatestEndMinute: z.int().min(0).max(1440),
-  lunchOrder,
   fairnessBudgetPercent: percent,
   offerLimit: z.int().min(1).max(4),
   windowHours: z.int().min(1).max(8),
@@ -73,9 +66,7 @@ export const solverSettingsInput = z.object({
   .refine(settings => settings.unimprovedSearchSeconds === null || settings.unimprovedSearchSeconds <= settings.costSearchSeconds,
     { message: "Stop when unimproved must be at most the cost search time", path: ["unimprovedSearchSeconds"] })
   .refine(settings => settings.arrivalBufferMinMinutes <= settings.arrivalBufferMaxMinutes,
-    { message: "The buffer's minimum must be at most its maximum", path: ["arrivalBufferMinMinutes"] })
-  .refine(settings => settings.lunchEarliestStartMinute + settings.lunchDurationMinutes <= settings.lunchLatestEndMinute,
-    { message: "The lunch window must be at least as long as the lunch", path: ["lunchLatestEndMinute"] });
+    { message: "The buffer's minimum must be at most its maximum", path: ["arrivalBufferMinMinutes"] });
 export type SolverSettingsInput = z.infer<typeof solverSettingsInput>;
 
 /** A save carries the version it was edited from; null means the client has no settings yet. */
@@ -87,10 +78,6 @@ export interface StoredSolverSettings {
   travelBufferPct: Prisma.Decimal; travelBufferMinutes: number; fairnessBudget: Prisma.Decimal;
   /** The late-arrival buffer; a maximum of 0 is no buffer. */
   arrivalBufferPercent: number; arrivalBufferMinMinutes: number; arrivalBufferMaxMinutes: number;
-  /** The unpaid lunch break rule; the window minutes are America/Chicago wall-clock minutes, as shifts are stored. */
-  lunchEnabled: boolean; lunchDurationMinutes: number; lunchEarliestStartMinute: number; lunchLatestEndMinute: number;
-  /** Stored as text under a CHECK constraint; validated with `lunchOrder` before use. */
-  lunchOrder: string;
   offerLimit: number; windowHours: number; bookingHorizonWeekdays: number;
   /** Stored as text under a CHECK constraint; validated with `horizonMode` before use. */
   horizonMode: string; horizonLeadWeekdays: number; horizonFullPercent: number;
@@ -120,11 +107,6 @@ export function toStored(input: SolverSettingsInput) {
     arrivalBufferPercent: input.arrivalBufferPercent,
     arrivalBufferMinMinutes: input.arrivalBufferMinMinutes,
     arrivalBufferMaxMinutes: input.arrivalBufferMaxMinutes,
-    lunchEnabled: input.lunchEnabled,
-    lunchDurationMinutes: input.lunchDurationMinutes,
-    lunchEarliestStartMinute: input.lunchEarliestStartMinute,
-    lunchLatestEndMinute: input.lunchLatestEndMinute,
-    lunchOrder: input.lunchOrder,
     fairnessBudget: new Prisma.Decimal(input.fairnessBudgetPercent).div(100),
     offerLimit: input.offerLimit,
     windowHours: input.windowHours,
@@ -162,11 +144,6 @@ export function toView(stored: StoredSolverSettings): SolverSettingsView {
     arrivalBufferPercent: stored.arrivalBufferPercent,
     arrivalBufferMinMinutes: stored.arrivalBufferMinMinutes,
     arrivalBufferMaxMinutes: stored.arrivalBufferMaxMinutes,
-    lunchEnabled: stored.lunchEnabled,
-    lunchDurationMinutes: stored.lunchDurationMinutes,
-    lunchEarliestStartMinute: stored.lunchEarliestStartMinute,
-    lunchLatestEndMinute: stored.lunchLatestEndMinute,
-    lunchOrder: lunchOrder.parse(stored.lunchOrder),
     fairnessBudgetPercent: canonicalDecimal(stored.fairnessBudget.mul(100)),
     offerLimit: stored.offerLimit,
     windowHours: stored.windowHours,
@@ -183,14 +160,6 @@ export function toView(stored: StoredSolverSettings): SolverSettingsView {
     version: stored.version,
     updatedAt: stored.updatedAt.toISOString(),
   };
-}
-
-/** The client's lunch rule, checked: a stored rule outside the bounds fails instead of being sent or skipped. */
-export function storedLunchRule(stored: StoredSolverSettings): LunchRule {
-  const rule = { enabled: stored.lunchEnabled, order: lunchOrder.parse(stored.lunchOrder), durationMinutes: stored.lunchDurationMinutes,
-    earliestStartMinute: stored.lunchEarliestStartMinute, latestEndMinute: stored.lunchLatestEndMinute };
-  checkLunchRule(rule);
-  return rule;
 }
 
 /** The public API's `Snapshot.rates` for this client. */

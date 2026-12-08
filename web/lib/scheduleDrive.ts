@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { lunchOrder, type LunchOrder } from "./lunchBreak";
+import { lunchOrder, UNHELD_REASONS, type LunchOrder } from "./lunchBreak";
 import type { RouteInsertions } from "./insertionContract";
 import { findGap, type Original, type Spot } from "./placementRules";
 
@@ -15,20 +15,30 @@ const leg = z.object({ seconds: z.int().min(0), meters: z.int().min(0), minutes:
 // A working stretch (a day, or the part of it between approved absences): the start point, its stops, the end point.
 const segment = z.object({ appointmentIds: z.array(id).min(1), legs: z.array(leg) }).strict()
   .refine(value => value.legs.length === value.appointmentIds.length + 1, "A working stretch has one leg more than it has stops");
-// The technician's unpaid lunch as the scheduler times the current order (spec 1.13.0), with the client's lunch order
-// it was timed under, which says on which side of the lunch the drive beside it is drawn.
+// The technician's unpaid lunch as the scheduler places it around the planned starts (spec 1.13.0), with the client's
+// lunch order it was placed under, which says on which side of the lunch the drive beside it is drawn.
 const lunch = z.object({ start: z.iso.datetime(), end: z.iso.datetime(), order: lunchOrder }).strict()
   .refine(value => Date.parse(value.start) < Date.parse(value.end), "A lunch ends after it starts");
+// A technician-day that does not hold at its planned starts (spec 1.13.0): no place its lunch order allows holds the
+// lunch, a planned start cannot be kept, or the technician lacks a qualification. `window` is the lunch window the day
+// carries, where the page marks the problem, or null when it carries none.
+const unheld = z.object({ reason: z.enum(UNHELD_REASONS),
+  window: z.object({ start: z.iso.datetime(), end: z.iso.datetime() }).strict()
+    .refine(value => Date.parse(value.start) < Date.parse(value.end), "A lunch window ends after it starts").nullable() }).strict()
+  .refine(value => value.reason !== "NO_ROOM_FOR_LUNCH" || value.window !== null, "A day without room for its lunch carries a lunch window");
 // Every technician working the day, with the start and end points a placed visit would drive from and to; a day with no
-// visits, or one the scheduler could not draw, has no stretches. Lunch is required and null when the day has none, or
-// when the current order does not hold so it has no timings.
-const technicianDrive = z.object({ technicianId: id, departure: anchor, returnTo: anchor, segments: z.array(segment), lunch: lunch.nullable() }).strict();
+// visits, or one the scheduler could not draw, has no stretches. Lunch is required and null when the day has none or
+// does not hold at its planned starts; `unheld` is required and null unless the day does not hold, and never both.
+const technicianDrive = z.object({ technicianId: id, departure: anchor, returnTo: anchor, segments: z.array(segment), lunch: lunch.nullable(),
+  unheld: unheld.nullable() }).strict()
+  .refine(value => value.lunch === null || value.unheld === null, "A day that does not hold has no timed lunch");
 
 export const scheduleDrive = z.object({
   serviceDate: z.iso.date(),
   /**
-   * The client's lunch order, which says which visit each drive between two visits is drawn with on every day, with or
-   * without a lunch: the visit it leads to under lunch then drive, the visit it leaves under drive then lunch.
+   * The order of the client's lunch rule in effect on this date (the rule is dated), which says which visit each drive
+   * between two visits is drawn with, with or without a lunch: the visit it leads to under lunch then drive, the visit
+   * it leaves under drive then lunch.
    */
   lunchOrder,
   technicians: z.array(technicianDrive),
