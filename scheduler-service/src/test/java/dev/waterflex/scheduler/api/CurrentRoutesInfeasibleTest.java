@@ -82,7 +82,7 @@ class CurrentRoutesInfeasibleTest {
             ((ObjectNode) Required.value(appointments.get(0).get("window"))).put("end", "2026-10-12T08:30:00-05:00");
             ArrayNode days = (ArrayNode) Required.value(request.path("snapshot").get("technicianDays"));
             ((ObjectNode) Required.value(days.get(0))).putObject("lunch")
-                    .put("earliestStart", "2026-10-12T08:00:00-05:00").put("latestEnd", "2026-10-12T10:00:00-05:00").put("durationMinutes", 60);
+                    .put("earliestStart", "2026-10-12T08:00:00-05:00").put("latestEnd", "2026-10-12T10:00:00-05:00").put("durationMinutes", 60).put("order", "LUNCH_THEN_DRIVE");
         });
         assertFalse(RouteEvaluator.evaluate(plan).feasible());
         var broken = Required.value(DayScoreCalculator.violations(plan).getFirst());

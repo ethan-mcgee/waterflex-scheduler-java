@@ -32,9 +32,10 @@ class BookingRouteBoundsTest {
             var rates = new Rates(30, 45, .67, sample % 2 == 0 ? .2 : 0, sample % 3);
             List<TechRoute.Unavailable> absences = sample % 2 == 0
                     ? Required.value(List.<TechRoute.Unavailable>of(new TechRoute.Unavailable(Required.value(start.plusSeconds(90 * 60)), Required.value(start.plusSeconds(120 * 60))))) : Required.value(List.of());
-            // A 30-minute lunch between 2.5 and 3.75 hours into the shift, clear of the absence.
+            // A 30-minute lunch between 2.5 and 3.75 hours into the shift, clear of the absence, in each order in turn.
+            TechRoute.LunchOrder lunchOrder = sample % 4 < 2 ? TechRoute.LunchOrder.LUNCH_THEN_DRIVE : TechRoute.LunchOrder.DRIVE_THEN_LUNCH;
             TechRoute.@org.jspecify.annotations.Nullable Lunch lunch = withLunch
-                    ? new TechRoute.Lunch(Required.value(start.plusSeconds(150 * 60)), Required.value(start.plusSeconds(225 * 60)), 30) : null;
+                    ? new TechRoute.Lunch(Required.value(start.plusSeconds(150 * 60)), Required.value(start.plusSeconds(225 * 60)), 30, lunchOrder) : null;
             var technician = new Technician("tech", start, Required.value(start.plusSeconds(240 * 60)), 240, 30,
                     Required.value(Set.of("service")), absences, point, point, 0, lunch);
             Map<String, Visit> facts = new HashMap<>();

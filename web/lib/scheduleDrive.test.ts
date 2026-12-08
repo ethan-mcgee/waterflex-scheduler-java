@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import type { InsertionGap, InsertionTechnicianDay, RouteInsertions } from "./insertionContract";
 import type { Original } from "./placementRules";
-import { previewDrives, type Endpoints, type VisitDrive } from "./scheduleDrive";
+import { lunchSplit, previewDrives, type Endpoints, type TimedVisit, type VisitDrive } from "./scheduleDrive";
 
 const DATE = "2026-11-18";
 const leg = (bufferedMinutes: number) => ({ seconds: bufferedMinutes * 50, meters: bufferedMinutes * 900, bufferedMinutes });
@@ -69,4 +69,27 @@ test("a leg the answer cannot give is not drawn: the neighbor goes without drive
   assert.deepEqual(placing.visits.get("y"), visits.get("y"));
   assert.deepEqual(placing.visits.get("x")?.after, { minutes: 5, to: "NEXT" });
   assert.deepEqual(placing.placed, { before: null, after: { minutes: 7, to: "NEXT" } });
+});
+
+test("the lunch order says which drive leg is drawn against the lunch, and only one that would otherwise read wrong moves", () => {
+  // One stretch from the depot: a 10:15 to 11:00, b 13:15 to 14:00, then home.
+  const a: TimedVisit = { id: "a", start: 615, end: 660, drive: { before: { minutes: 17, from: "DEPOT" }, after: { minutes: 12, to: "NEXT" } } };
+  const b: TimedVisit = { id: "b", start: 795, end: 840, drive: { before: null, after: { minutes: 15, to: "HOME" } } };
+  const midday = { start: 700, end: 760 }, early = { start: 540, end: 600 }, late = { start: 860, end: 920 };
+  // Lunch, then drive: the visit before the lunch drives on after it; a lunch before any visit is at the start point.
+  assert.deepEqual(lunchSplit([a, b], { ...midday, order: "LUNCH_THEN_DRIVE" }), { appointmentId: "a", edge: "after" });
+  assert.deepEqual(lunchSplit([a, b], { ...late, order: "LUNCH_THEN_DRIVE" }), { appointmentId: "b", edge: "after" }, "Eat at the last stop, then drive home");
+  assert.equal(lunchSplit([a, b], { ...early, order: "LUNCH_THEN_DRIVE" }), null);
+  // Drive, then lunch: only a drive in from the start point moves; a drive between visits already ends before the lunch.
+  assert.deepEqual(lunchSplit([a, b], { ...early, order: "DRIVE_THEN_LUNCH" }), { appointmentId: "a", edge: "before" });
+  assert.equal(lunchSplit([a, b], { ...midday, order: "DRIVE_THEN_LUNCH" }), null);
+  assert.equal(lunchSplit([a, b], { ...late, order: "DRIVE_THEN_LUNCH" }), null, "After the drive home, at the end point");
+  // A second stretch starts from the start point again, so its drive in moves too; and a day with no visits has nothing to move.
+  const c: TimedVisit = { ...b, id: "c", drive: { before: { minutes: 9, from: "HOME" }, after: { minutes: 15, to: "HOME" } } };
+  const homeFromA: TimedVisit = { ...a, drive: { ...a.drive, after: { minutes: 12, to: "HOME" } } };
+  assert.deepEqual(lunchSplit([homeFromA, c], { ...midday, order: "DRIVE_THEN_LUNCH" }), { appointmentId: "c", edge: "before" });
+  assert.equal(lunchSplit([], { ...midday, order: "LUNCH_THEN_DRIVE" }), null);
+  // A lunch ending exactly as a visit starts, or starting exactly as one ends, is beside that visit.
+  assert.deepEqual(lunchSplit([a, b], { start: 660, end: 720, order: "LUNCH_THEN_DRIVE" }), { appointmentId: "a", edge: "after" });
+  assert.deepEqual(lunchSplit([a, b], { start: 555, end: 615, order: "DRIVE_THEN_LUNCH" }), { appointmentId: "a", edge: "before" });
 });

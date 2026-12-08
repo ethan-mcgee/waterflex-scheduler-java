@@ -1,6 +1,6 @@
 import { Prisma } from "@prisma/client";
 import { z } from "zod";
-import { checkLunchRule, MAX_LUNCH_MINUTES, MIN_LUNCH_MINUTES, type LunchRule } from "./lunchBreak";
+import { checkLunchRule, lunchOrder, MAX_LUNCH_MINUTES, MIN_LUNCH_MINUTES, type LunchRule } from "./lunchBreak";
 import { HORIZON_MODES, MAX_FULL_PERCENT, MAX_LEAD_WEEKDAYS, MIN_FULL_PERCENT, MIN_LEAD_WEEKDAYS, type HorizonMode, type HorizonRule } from "./bookingHorizonCore";
 
 /**
@@ -53,6 +53,7 @@ export const solverSettingsInput = z.object({
   lunchDurationMinutes: z.int().min(MIN_LUNCH_MINUTES).max(MAX_LUNCH_MINUTES),
   lunchEarliestStartMinute: z.int().min(0).max(1440),
   lunchLatestEndMinute: z.int().min(0).max(1440),
+  lunchOrder,
   fairnessBudgetPercent: percent,
   offerLimit: z.int().min(1).max(4),
   windowHours: z.int().min(1).max(8),
@@ -88,6 +89,8 @@ export interface StoredSolverSettings {
   arrivalBufferPercent: number; arrivalBufferMinMinutes: number; arrivalBufferMaxMinutes: number;
   /** The unpaid lunch break rule; the window minutes are America/Chicago wall-clock minutes, as shifts are stored. */
   lunchEnabled: boolean; lunchDurationMinutes: number; lunchEarliestStartMinute: number; lunchLatestEndMinute: number;
+  /** Stored as text under a CHECK constraint; validated with `lunchOrder` before use. */
+  lunchOrder: string;
   offerLimit: number; windowHours: number; bookingHorizonWeekdays: number;
   /** Stored as text under a CHECK constraint; validated with `horizonMode` before use. */
   horizonMode: string; horizonLeadWeekdays: number; horizonFullPercent: number;
@@ -121,6 +124,7 @@ export function toStored(input: SolverSettingsInput) {
     lunchDurationMinutes: input.lunchDurationMinutes,
     lunchEarliestStartMinute: input.lunchEarliestStartMinute,
     lunchLatestEndMinute: input.lunchLatestEndMinute,
+    lunchOrder: input.lunchOrder,
     fairnessBudget: new Prisma.Decimal(input.fairnessBudgetPercent).div(100),
     offerLimit: input.offerLimit,
     windowHours: input.windowHours,
@@ -162,6 +166,7 @@ export function toView(stored: StoredSolverSettings): SolverSettingsView {
     lunchDurationMinutes: stored.lunchDurationMinutes,
     lunchEarliestStartMinute: stored.lunchEarliestStartMinute,
     lunchLatestEndMinute: stored.lunchLatestEndMinute,
+    lunchOrder: lunchOrder.parse(stored.lunchOrder),
     fairnessBudgetPercent: canonicalDecimal(stored.fairnessBudget.mul(100)),
     offerLimit: stored.offerLimit,
     windowHours: stored.windowHours,
@@ -182,7 +187,7 @@ export function toView(stored: StoredSolverSettings): SolverSettingsView {
 
 /** The client's lunch rule, checked: a stored rule outside the bounds fails instead of being sent or skipped. */
 export function storedLunchRule(stored: StoredSolverSettings): LunchRule {
-  const rule = { enabled: stored.lunchEnabled, durationMinutes: stored.lunchDurationMinutes,
+  const rule = { enabled: stored.lunchEnabled, order: lunchOrder.parse(stored.lunchOrder), durationMinutes: stored.lunchDurationMinutes,
     earliestStartMinute: stored.lunchEarliestStartMinute, latestEndMinute: stored.lunchLatestEndMinute };
   checkLunchRule(rule);
   return rule;

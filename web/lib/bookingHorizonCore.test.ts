@@ -108,7 +108,7 @@ test("an unpaid lunch is open time nobody can book, and a span counts only the l
   const withLunch = (days: Day[]) => {
     const built = snapshot(days);
     return { ...built, technicianDays: built.technicianDays.map(day => ({ ...day,
-      lunch: { earliestStart: at(day.serviceDate, 10, 30), latestEnd: at(day.serviceDate, 13, 30), durationMinutes: 60 } })) };
+      lunch: { earliestStart: at(day.serviceDate, 10, 30), latestEnd: at(day.serviceDate, 13, 30), durationMinutes: 60, order: "LUNCH_THEN_DRIVE" as const } })) };
   };
   const fill = (visits: number) => dayFullness(withLunch([{ date: "2026-10-12", visits }]), "2026-10-12");
   // One visit ends 09:45 and two end 11:45: the lunch can still come after either span, so neither holds any of it.

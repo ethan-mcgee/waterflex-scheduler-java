@@ -40,19 +40,25 @@ class DailyDatasetTest {
     }
     /** Each technician carries a lunch key: null is the day without a lunch, a missing key or a lunch that cannot be kept fails closed. */
     @Test void lunchIsRequiredNullableValidatedAndRoundTrips() throws Exception {
+        String order = "DRIVE_THEN_LUNCH";
         reject(root -> first(root, "technicians").remove("lunch"));
-        reject(root -> first(root, "technicians").putObject("lunch").put("earliestStart", "2026-10-12T12:00:00Z").put("latestEnd", "2026-10-12T14:00:00Z"));
-        reject(root -> first(root, "technicians").putObject("lunch").put("earliestStart", "2026-10-12T12:00:00Z").put("latestEnd", "2026-10-12T14:00:00Z").put("durationMinutes", 0));
-        reject(root -> first(root, "technicians").putObject("lunch").put("earliestStart", "2026-10-12T12:00:00Z").put("latestEnd", "2026-10-12T12:30:00Z").put("durationMinutes", 60));
+        reject(root -> first(root, "technicians").putObject("lunch").put("earliestStart", "2026-10-12T12:00:00Z").put("latestEnd", "2026-10-12T14:00:00Z").put("order", order));
+        reject(root -> first(root, "technicians").putObject("lunch").put("earliestStart", "2026-10-12T12:00:00Z").put("latestEnd", "2026-10-12T14:00:00Z").put("durationMinutes", 0).put("order", order));
+        reject(root -> first(root, "technicians").putObject("lunch").put("earliestStart", "2026-10-12T12:00:00Z").put("latestEnd", "2026-10-12T12:30:00Z").put("durationMinutes", 60).put("order", order));
         // The shift runs from 10:00 to 16:00: a lunch window that starts before it is refused, never dropped.
-        reject(root -> first(root, "technicians").putObject("lunch").put("earliestStart", "2026-10-12T09:00:00Z").put("latestEnd", "2026-10-12T11:00:00Z").put("durationMinutes", 60));
-        reject(root -> first(root, "technicians").putObject("lunch").put("earliestStart", "2026-10-12T12:00:00Z").put("latestEnd", "2026-10-12T14:00:00Z").put("durationMinutes", 60).put("paid", false));
+        reject(root -> first(root, "technicians").putObject("lunch").put("earliestStart", "2026-10-12T09:00:00Z").put("latestEnd", "2026-10-12T11:00:00Z").put("durationMinutes", 60).put("order", order));
+        reject(root -> first(root, "technicians").putObject("lunch").put("earliestStart", "2026-10-12T12:00:00Z").put("latestEnd", "2026-10-12T14:00:00Z").put("durationMinutes", 60).put("order", order).put("paid", false));
+        // The order is required and exact: missing, null, blank or unknown never picks a side.
+        reject(root -> first(root, "technicians").putObject("lunch").put("earliestStart", "2026-10-12T12:00:00Z").put("latestEnd", "2026-10-12T14:00:00Z").put("durationMinutes", 60));
+        reject(root -> first(root, "technicians").putObject("lunch").put("earliestStart", "2026-10-12T12:00:00Z").put("latestEnd", "2026-10-12T14:00:00Z").put("durationMinutes", 60).putNull("order"));
+        reject(root -> first(root, "technicians").putObject("lunch").put("earliestStart", "2026-10-12T12:00:00Z").put("latestEnd", "2026-10-12T14:00:00Z").put("durationMinutes", 60).put("order", ""));
+        reject(root -> first(root, "technicians").putObject("lunch").put("earliestStart", "2026-10-12T12:00:00Z").put("latestEnd", "2026-10-12T14:00:00Z").put("durationMinutes", 60).put("order", "drive_then_lunch"));
         DailyDataset without = DailyDataset.parse(DailyDataset.seal(fixture()));
         assertNull(without.facts().technicians().getFirst().lunch());
         ObjectNode root = draft();
-        first(root, "technicians").putObject("lunch").put("earliestStart", "2026-10-12T12:00:00Z").put("latestEnd", "2026-10-12T14:00:00Z").put("durationMinutes", 60);
+        first(root, "technicians").putObject("lunch").put("earliestStart", "2026-10-12T12:00:00Z").put("latestEnd", "2026-10-12T14:00:00Z").put("durationMinutes", 60).put("order", order);
         DailyDataset with = DailyDataset.parse(DailyDataset.seal(Required.value(root.toString())));
-        TechRoute.Lunch expected = new TechRoute.Lunch(Required.value(java.time.Instant.parse("2026-10-12T12:00:00Z")), Required.value(java.time.Instant.parse("2026-10-12T14:00:00Z")), 60);
+        TechRoute.Lunch expected = new TechRoute.Lunch(Required.value(java.time.Instant.parse("2026-10-12T12:00:00Z")), Required.value(java.time.Instant.parse("2026-10-12T14:00:00Z")), 60, TechRoute.LunchOrder.DRIVE_THEN_LUNCH);
         assertEquals(expected, with.facts().technicians().getFirst().lunch());
         assertNotEquals(without.contentHash(), with.contentHash());
         for (var encoding : DailyDataset.Encoding.values()) {

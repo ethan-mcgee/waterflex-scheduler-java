@@ -129,11 +129,13 @@ model ClientSolverSettings {
   arrivalBufferMinMinutes  Int      @default(15)
   arrivalBufferMaxMinutes  Int      @default(60)
   // The unpaid lunch break (spec 1.13.0): off by default. 15 to 180 minutes within a window of America/Chicago minutes,
-  // 0 to 1440, with start + duration <= end (CHECK constraints). A rule change moves every client technician's facts.
+  // 0 to 1440, with start + duration <= end (CHECK constraints). lunchOrder is LUNCH_THEN_DRIVE (the default) or
+  // DRIVE_THEN_LUNCH (CHECK constraint). A rule change moves every client technician's facts.
   lunchEnabled             Boolean  @default(false)
   lunchDurationMinutes     Int      @default(60)
   lunchEarliestStartMinute Int      @default(630)
   lunchLatestEndMinute     Int      @default(810)
+  lunchOrder               String   @default("LUNCH_THEN_DRIVE")
   version                  Int      @default(0)
   updatedAt                DateTime @default(now()) @db.Timestamptz(6)
 

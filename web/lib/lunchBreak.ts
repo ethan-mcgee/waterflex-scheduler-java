@@ -1,3 +1,4 @@
+import { z } from "zod";
 import { localMinute } from "./zonedTime";
 
 /**
@@ -7,8 +8,18 @@ import { localMinute } from "./zonedTime";
  * holds the lunch on that date (a clock change inside the window can shorten it). The scheduler picks each technician's
  * own lunch time inside the window.
  */
+/**
+ * Which comes first when a lunch is taken at a customer (spec 1.13.0 `LunchBreak.order`): finish the job, eat there,
+ * then drive on; or drive to the next customer and eat before its job. Either way a lunch may also be taken off the
+ * clock, at the start point before the first drive out or at the end point after the last drive back.
+ */
+export const LUNCH_ORDERS = ["LUNCH_THEN_DRIVE", "DRIVE_THEN_LUNCH"] as const;
+export const lunchOrder = z.enum(LUNCH_ORDERS);
+export type LunchOrder = z.infer<typeof lunchOrder>;
+
 export interface LunchRule {
   enabled: boolean;
+  order: LunchOrder;
   durationMinutes: number;
   /** Wall-clock minutes after local midnight, as shifts are stored. */
   earliestStartMinute: number;
@@ -16,7 +27,7 @@ export interface LunchRule {
 }
 
 /** The scheduler's `TechnicianDay.lunch`. */
-export interface PublicLunch { earliestStart: string; latestEnd: string; durationMinutes: number }
+export interface PublicLunch { earliestStart: string; latestEnd: string; durationMinutes: number; order: LunchOrder }
 
 /** The portal's bounds on a lunch rule; the scheduler accepts 1 to 240 minutes. */
 export const MIN_LUNCH_MINUTES = 15;
@@ -24,6 +35,7 @@ export const MAX_LUNCH_MINUTES = 180;
 
 /** A rule that cannot be sent is an error, never a day without lunch. */
 export function checkLunchRule(rule: LunchRule): void {
+  lunchOrder.parse(rule.order);
   const minute = (value: number) => Number.isInteger(value) && value >= 0 && value <= 1440;
   if (!Number.isInteger(rule.durationMinutes) || rule.durationMinutes < MIN_LUNCH_MINUTES || rule.durationMinutes > MAX_LUNCH_MINUTES)
     throw new Error(`Invalid lunch duration ${rule.durationMinutes}`);
@@ -45,7 +57,8 @@ export function lunchFor(rule: LunchRule, date: string, shift: { startMin: numbe
   if (latest - earliest < rule.durationMinutes * 60_000) return null;
   if (at(shift.startMin, false) > earliest || at(shift.endMin, true) < latest) return null;
   if (absences.some(absence => at(absence.startMin, false) < latest && earliest < at(absence.endMin, true))) return null;
-  return { earliestStart: new Date(earliest).toISOString(), latestEnd: new Date(latest).toISOString(), durationMinutes: rule.durationMinutes };
+  return { earliestStart: new Date(earliest).toISOString(), latestEnd: new Date(latest).toISOString(), durationMinutes: rule.durationMinutes,
+    order: rule.order };
 }
 
 /** A day's lunch in local minutes, for planning views that work in wall-clock minutes. */

@@ -685,17 +685,69 @@ test.describe("placing and moving on the schedule", () => {
     await page.route(url => url.pathname === "/api/schedule/drive", route => route.fulfill({ status: 200, contentType: "application/json",
       body: JSON.stringify({ serviceDate: DATE, skipped: [], technicians: [
         { technicianId: fixture.first, departure: "DEPOT", returnTo: "HOME", segments: [{ appointmentIds: [fixture.north, fixture.south], legs: [leg(17), leg(12), leg(15)] }],
-          lunch: { start: `${DATE}T16:40:00.000Z`, end: `${DATE}T17:40:00.000Z` } },
+          lunch: { start: `${DATE}T16:40:00.000Z`, end: `${DATE}T17:40:00.000Z`, order: "DRIVE_THEN_LUNCH" } },
         { technicianId: fixture.second, departure: "DEPOT", returnTo: "DEPOT", segments: [], lunch: null }] }) }));
     await page.goto(`/work-orders/schedule?metroId=${fixture.metroId}&date=${DATE}`);
     const band = cell(page, fixture.first).locator(`[data-lunch-technician="${fixture.first}"]`);
-    await expect(band).toHaveText("Lunch 11:40 AM to 12:40 PM");
+    await expect(band.locator("[data-lunch-time]")).toHaveText("11:40 AM to 12:40 PM");
+    await expect(band).toContainText("Lunch");
+    await expect(band).toContainText("Unpaid");
+    await expect(page.locator("[data-schedule-legend]")).toContainText("Unpaid lunch");
     await expect(cell(page, fixture.second).locator("[data-lunch-technician]")).toHaveCount(0);
     // The band sits at 11:40 AM on the timeline that starts at 8 AM, an hour tall.
     const box = await settledBox(page, band), timeline = await settledBox(page, cell(page, fixture.first));
     const hour = await hourPx(page);
     expect(Math.abs(box.y - timeline.y - (220 / 60) * hour)).toBeLessThan(2);
     expect(Math.abs(box.height - hour)).toBeLessThan(2);
+  });
+
+  test("the drive beside a lunch is drawn on the side the client's lunch order puts it", async ({ page }) => {
+    const leg = (minutes: number) => ({ seconds: minutes * 50, meters: minutes * 900, minutes });
+    // North is 10:15 to 11:00 AM and South 1:15 to 2:00 PM, on the timeline that starts at 8 AM.
+    const answer = (lunch: { start: string; end: string; order: string }) => ({ serviceDate: DATE, skipped: [], technicians: [
+      { technicianId: fixture.first, departure: "DEPOT", returnTo: "HOME", segments: [{ appointmentIds: [fixture.north, fixture.south],
+        legs: [leg(17), leg(12), leg(15)] }], lunch }] });
+    const midday = { start: `${DATE}T16:40:00.000Z`, end: `${DATE}T17:40:00.000Z` }, early = { start: `${DATE}T14:00:00.000Z`, end: `${DATE}T15:00:00.000Z` };
+    const show = async (lunch: { start: string; end: string; order: string }) => {
+      await page.unrouteAll();
+      await page.route(url => url.pathname === "/api/schedule/drive", route =>
+        route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(answer(lunch)) }));
+      await page.goto(`/work-orders/schedule?metroId=${fixture.metroId}&date=${DATE}`);
+      await expect(cell(page, fixture.first).locator("[data-lunch-technician]")).toBeVisible();
+    };
+    const north = () => cell(page, fixture.first).locator(`[data-appointment-id="${fixture.north}"]`);
+    const detached = () => cell(page, fixture.first).locator("[data-drive-detached]");
+    const top = async (minute: number, locator: ReturnType<typeof detached>, height: number) => {
+      const box = await settledBox(page, locator), timeline = await settledBox(page, cell(page, fixture.first));
+      const hour = await hourPx(page);
+      expect(Math.abs(box.y - timeline.y - (minute / 60) * hour)).toBeLessThan(2);
+      expect(Math.abs(box.height - (height / 60) * hour)).toBeLessThan(2);
+    };
+
+    // Lunch, then drive: the technician eats at North when it is done and drives on to South at 12:40 PM.
+    await show({ ...midday, order: "LUNCH_THEN_DRIVE" });
+    await expect(north().locator('[data-drive="after"]')).toHaveCount(0);
+    await expect(detached()).toHaveAttribute("data-drive-detached", fixture.north);
+    await expect(detached()).toHaveAttribute("data-drive", "after");
+    await expect(detached()).toHaveAttribute("title", "12 min to next stop");
+    await top(280, detached(), 12);
+    await top(118, north(), 17 + 45);
+    // Drive, then lunch: North's drive on is drawn as it leaves, and the lunch is taken on arrival at South.
+    await show({ ...midday, order: "DRIVE_THEN_LUNCH" });
+    await expect(detached()).toHaveCount(0);
+    await expect(north().locator('[data-drive="after"]')).toHaveAttribute("title", "12 min to next stop");
+
+    // Before the first visit, drive then lunch: the drive from the depot ends as the 9 AM lunch starts at North.
+    await show({ ...early, order: "DRIVE_THEN_LUNCH" });
+    await expect(north().locator('[data-drive="before"]')).toHaveCount(0);
+    await expect(detached()).toHaveAttribute("data-drive", "before");
+    await expect(detached()).toHaveAttribute("title", "17 min from depot");
+    await top(60 - 17, detached(), 17);
+    await top(135, north(), 45 + 12);
+    // Lunch, then drive: that lunch is taken at the start point, and the drive out still ends as North starts.
+    await show({ ...early, order: "LUNCH_THEN_DRIVE" });
+    await expect(detached()).toHaveCount(0);
+    await expect(north().locator('[data-drive="before"]')).toHaveAttribute("title", "17 min from depot");
   });
 
   test("a drive answer without the lunch key is refused, never read as no lunch", async ({ page }) => {

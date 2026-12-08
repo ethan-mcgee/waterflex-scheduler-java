@@ -101,7 +101,11 @@ public final class RouteEvaluator {
     /** {@code lunch} is the lunch start this placement's segments took, or null where none of them holds the lunch. */
     private record Placement(long paid, long overtime, long drive, long waiting, long meters, long buffer,
             Map<String, Instant> arrivals, List<WorkingSegment> segments, @Nullable Instant lunch) { }
-    /** Where a segment takes its lunch: at the start point before leaving, before or after one visit's job, or back at the end point. */
+    /**
+     * Where a segment takes its lunch: at the start point before leaving, before or after one visit's job, or back at
+     * the end point. Both orders allow START and END; at a customer, lunch then drive allows AFTER and drive then lunch
+     * allows BEFORE.
+     */
     private enum LunchAt { START, BEFORE, AFTER, END }
     /**
      * One stop of a segment as the validator walks it: a visit, or the lunch (no visit). {@code travel} and
@@ -189,8 +193,9 @@ public final class RouteEvaluator {
 
         /**
          * The timings of visits {@code first} to {@code end} (exclusive) as one segment of this working interval, empty
-         * where none fits. Outside the lunch interval there is one. In it every place the lunch may be taken is walked on
-         * its own (at the start point, before or after each visit's job, at the end point) and the timings no other
+         * where none fits. Outside the lunch interval there is one. In it every place the lunch order allows is walked on
+         * its own (at the start point, after each visit's job for lunch then drive or before it for drive then lunch, at
+         * the end point) and the timings no other
          * dominates are kept, in that order: they share every leg, but may trade overtime against paid time, so the best
          * one can break a daily limit that another keeps.
          */
@@ -201,17 +206,13 @@ public final class RouteEvaluator {
                 Placement only = walk(work, first, end, null, LunchAt.END, -1);
                 return only == null ? Required.value(List.of()) : Required.value(List.of(only));
             }
+            LunchAt atCustomer = known.order().beforeTheDrive() ? LunchAt.AFTER : LunchAt.BEFORE;
+            List<@Nullable Placement> walked = new ArrayList<>();
+            walked.add(walk(work, first, end, known, LunchAt.START, -1));
+            for (int index = first; index < end; index++) walked.add(walk(work, first, end, known, atCustomer, index));
+            walked.add(walk(work, first, end, known, LunchAt.END, -1));
             List<Placement> candidates = new ArrayList<>();
-            Placement atStart = walk(work, first, end, known, LunchAt.START, -1);
-            if (atStart != null) candidates.add(atStart);
-            for (int index = first; index < end; index++) {
-                Placement before = walk(work, first, end, known, LunchAt.BEFORE, index);
-                if (before != null) candidates.add(before);
-                Placement after = walk(work, first, end, known, LunchAt.AFTER, index);
-                if (after != null) candidates.add(after);
-            }
-            Placement atEnd = walk(work, first, end, known, LunchAt.END, -1);
-            if (atEnd != null) candidates.add(atEnd);
+            for (@Nullable Placement each : walked) if (each != null) candidates.add(each);
             List<Placement> kept = new ArrayList<>();
             for (Placement each : candidates) {
                 Placement candidate = Required.value(each);

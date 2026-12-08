@@ -166,7 +166,11 @@ final class RouteTimingSearch {
         return complete;
     }
 
-    /** Where a lane takes its lunch: not in this segment (then only at the end point), at the start point, or before or after one visit's job. */
+    /**
+     * Where a lane takes its lunch: not in this segment (then only at the end point), at the start point, or before or
+     * after one visit's job. Both orders use START and END; at a customer, lunch then drive uses AFTER and drive then
+     * lunch uses BEFORE.
+     */
     private enum LunchAt { END, START, BEFORE, AFTER }
     /**
      * One way of walking the lunch interval's segment: lane 0 takes no lunch on the way, every other lane takes it at one
@@ -206,10 +210,11 @@ final class RouteTimingSearch {
     }
 
     /**
-     * The lunch interval's timings from visit {@code first}: cell {@code end} lists, in lane order (the start point, then
-     * before and after each visit's job, then the end point), the timings no other dominates that return after the visit
-     * before {@code end}. Every cell is filled with {@code everyEnd}, otherwise only the complete route's. The timings of
-     * one cell share every leg but may trade overtime against paid time, so the daily limits are applied by the caller.
+     * The lunch interval's timings from visit {@code first}: cell {@code end} lists, in lane order, the timings no other
+     * dominates that return after the visit before {@code end}: the start point, then each visit's job on the side of it
+     * the lunch order names (after it for lunch then drive, before it for drive then lunch), then the end point. Every
+     * cell is filled with {@code everyEnd}, otherwise only the complete route's. The timings of one cell share every
+     * leg but may trade overtime against paid time, so the daily limits are applied by the caller.
      */
     private static List<List<Timing>> lunchSegments(PlanFacts facts, TechRoute route, Instant origin, TechRoute.Clock clock, TechRoute.LunchClock lunch,
             Block block, int first, boolean everyEnd, boolean withArrivals) {
@@ -221,15 +226,13 @@ final class RouteTimingSearch {
         PlanFacts.ArrivalBuffer reserve = facts.arrivalBuffer();
         boolean buffered = !reserve.none();
         int technician = route.roadNumber(facts);
+        LunchAt atCustomer = lunch.order().beforeTheDrive() ? LunchAt.AFTER : LunchAt.BEFORE;
         Lane plain = new Lane(LunchAt.END, -1, technician, withArrivals);
         List<Lane> lanes = new ArrayList<>();
         lanes.add(new Lane(LunchAt.START, -1, technician, withArrivals));
         for (int index = first; index < count; index++) {
             // Lane 0's free time only grows, so once it passes the latest lunch start no later place can hold the lunch.
-            if (index == first || plain.cursor <= lunch.latestStart()) {
-                lanes.add(plain.fork(LunchAt.BEFORE, index, withArrivals));
-                lanes.add(plain.fork(LunchAt.AFTER, index, withArrivals));
-            }
+            if (index == first || plain.cursor <= lunch.latestStart()) lanes.add(plain.fork(atCustomer, index, withArrivals));
             PlanVisit visit = Required.value(route.getVisits().get(index));
             if (!step(roads, facts, origin, epoch, reserve, buffered, lunch, block, first, index, visit, plain, withArrivals)) break;
             for (Iterator<Lane> live = lanes.iterator(); live.hasNext();)

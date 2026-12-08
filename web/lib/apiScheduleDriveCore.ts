@@ -1,5 +1,6 @@
 import type { PublicSnapshot } from "./publicApi";
 import type { RouteEvaluation, RouteGeometry } from "./schedulerApi";
+import type { LunchOrder } from "./lunchBreak";
 import type { DriveAnchor, ScheduleDrive } from "./scheduleDrive";
 
 /**
@@ -65,14 +66,20 @@ export function scheduleDriveOf(serviceDate: string, snapshot: PublicSnapshot, d
       .map(day => ({ technicianId: day.technicianId, message: day.message })) };
 }
 
+/** A technician's lunch as the scheduler timed it, with the lunch order the day was sent with. */
+export interface TimedLunch { start: string; end: string; order: LunchOrder }
+
 /**
  * Each technician's lunch as the scheduler times the current order (POST /api/v1/routes/evaluate, spec 1.13.0). Only a
  * technician-day that carries a lunch has one, and only when the current order holds: a day that does not hold has no
  * timings, so its lunches are left out rather than guessed. `evaluated` is null when no technician has lunch that day.
+ * Each keeps the order its day was sent with, the rule the scheduler timed it under.
  */
-export function lunchesOf(serviceDate: string, snapshot: PublicSnapshot, evaluated: RouteEvaluation | null): Map<string, { start: string; end: string }> {
-  const carried = new Set(snapshot.technicianDays.filter(day => day.serviceDate === serviceDate && day.lunch !== undefined).map(day => day.technicianId));
-  const lunches = new Map<string, { start: string; end: string }>();
+export function lunchesOf(serviceDate: string, snapshot: PublicSnapshot, evaluated: RouteEvaluation | null): Map<string, TimedLunch> {
+  const carried = new Map<string, LunchOrder>();
+  for (const day of snapshot.technicianDays)
+    if (day.serviceDate === serviceDate && day.lunch !== undefined) carried.set(day.technicianId, day.lunch.order);
+  const lunches = new Map<string, TimedLunch>();
   if (evaluated === null) {
     if (carried.size > 0) throw new Error(`The day ${serviceDate} has lunches but was not timed`);
     return lunches;
@@ -84,8 +91,9 @@ export function lunchesOf(serviceDate: string, snapshot: PublicSnapshot, evaluat
       if (carried.has(route.technicianId)) throw new Error(`The scheduler timed ${route.technicianId} without the lunch the snapshot carries`);
       continue;
     }
-    if (!carried.has(route.technicianId)) throw new Error(`The scheduler timed a lunch for ${route.technicianId}, whose day carries none`);
-    lunches.set(route.technicianId, { start: route.lunch.start, end: route.lunch.end });
+    const order = carried.get(route.technicianId);
+    if (order === undefined) throw new Error(`The scheduler timed a lunch for ${route.technicianId}, whose day carries none`);
+    lunches.set(route.technicianId, { start: route.lunch.start, end: route.lunch.end, order });
   }
   return lunches;
 }

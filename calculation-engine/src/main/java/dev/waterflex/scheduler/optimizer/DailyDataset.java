@@ -23,8 +23,9 @@ public final class DailyDataset {
      * bump would mark every stored preview stale for no change in meaning.
      * v4 adds the late-arrival buffer ({@link PlanFacts.ArrivalBuffer}): a soft level between the phase objective and
      * cost, and a fairness-phase ceiling between the overtime target and the cost ceiling, so plans compare differently.
-     * v5 adds the unpaid lunch break ({@link TechRoute.Lunch}): a technician-day may carry one, its paid time leaves the
-     * lunch out, and a route that leaves no room for it breaks a hard rule, so plans with a lunch compare differently.
+     * v5 adds the unpaid lunch break ({@link TechRoute.Lunch}): a technician-day may carry one, taken on the side of a
+     * drive its order names, its paid time leaves the lunch out, and a route that leaves no room for it breaks a hard
+     * rule, so plans with a lunch compare differently.
      */
     public static final String SCORE_MODEL = "bendable-decimal-repair-v5";
     public enum Encoding { DENSE, SPARSE }
@@ -97,7 +98,7 @@ public final class DailyDataset {
             // Always present: null is the explicit "no lunch this day", never a missing key.
             TechRoute.Lunch lunch = route.getLunch();
             if (lunch == null) tech.putNull("lunch");
-            else tech.putObject("lunch").put("earliestStart",lunch.earliestStart().toString()).put("latestEnd",lunch.latestEnd().toString()).put("durationMinutes",lunch.durationMinutes());
+            else tech.putObject("lunch").put("earliestStart",lunch.earliestStart().toString()).put("latestEnd",lunch.latestEnd().toString()).put("durationMinutes",lunch.durationMinutes()).put("order",lunch.order().name());
             var assigned = tech.putArray("assigned"); route.getVisits().forEach(visit -> assigned.add(Required.value(visits.get(visit.getId()))));
         }
         var visitArray = root.putArray("visits");
@@ -179,8 +180,9 @@ public final class DailyDataset {
                 JsonNode lunchNode = required(tech, "lunch");
                 TechRoute.Lunch lunch = null;
                 if (!lunchNode.isNull()) {
-                    ObjectNode value = object(lunchNode, "lunch", "earliestStart", "latestEnd", "durationMinutes");
-                    lunch = new TechRoute.Lunch(instant(value, "earliestStart"), instant(value, "latestEnd"), (int) integer(value, "durationMinutes", 1, TechRoute.Lunch.MAX_MINUTES));
+                    ObjectNode value = object(lunchNode, "lunch", "earliestStart", "latestEnd", "durationMinutes", "order");
+                    lunch = new TechRoute.Lunch(instant(value, "earliestStart"), instant(value, "latestEnd"), (int) integer(value, "durationMinutes", 1, TechRoute.Lunch.MAX_MINUTES),
+                            lunchOrder(string(value, "order")));
                 }
                 techFacts.add(new PlanFacts.Technician(id, instant(tech, "shiftStart"), instant(tech, "shiftEnd"),
                         (int) integer(tech, "maxDailyMinutes", 0, Integer.MAX_VALUE), (int) integer(tech, "maxOvertimeMinutes", 0, Integer.MAX_VALUE), qualifications, absences, pinnedIds, lunch));
@@ -325,6 +327,11 @@ public final class DailyDataset {
         check(expected.isEmpty(), "missing fields in " + name + ": " + expected); return (ObjectNode) node;
     }
     private static ArrayNode array(JsonNode node, String field) { JsonNode value = required(node, field); check(value.isArray(), field + " must be an array"); return (ArrayNode) value; }
+    /** The lunch order by its exact name; any other text fails closed rather than picking a side. */
+    private static TechRoute.LunchOrder lunchOrder(String name) {
+        for (TechRoute.LunchOrder order : TechRoute.LunchOrder.values()) if (order.name().equals(name)) return order;
+        throw new IllegalArgumentException("lunch.order must be LUNCH_THEN_DRIVE or DRIVE_THEN_LUNCH");
+    }
     private static String string(JsonNode node, String field) { JsonNode value = required(node, field); check(value.isTextual() && !Required.value(value.textValue()).isBlank(), field + " must be a nonblank string"); return Required.value(value.textValue()); }
     private static void equal(JsonNode node, String field, String expected) { check(string(node, field).equals(expected), "unsupported " + field + " version/value"); }
     private static long integer(JsonNode node, String field, long min, long max) {

@@ -27,7 +27,7 @@ const USAGE = `Usage: npx tsx load.ts --url <base URL> ${TOKEN_USAGE} --metro <m
     [--concurrency 5] [--daily-concurrency 1] [--technicians 10] [--appointments 2] [--horizon-days 5]
     [--daily-technicians 20] [--daily-mode sync|async] [--daily-proposals <count>] [--jobs cold|warm] [--confirm-rate 0.3] [--offer-limit 4] [--window-hours 2]
     [--deadline-ms 5000] [--cost-seconds 5] [--fairness-seconds 0] [--daily-search TABU|TABU_KOPT|TABU_KOPT_SIZE_3] [--fairness-budget 0]
-    [--arrival-buffer <percent,minMinutes,maxMinutes>] [--lunch <minutes,HH:MM,HH:MM>]
+    [--arrival-buffer <percent,minMinutes,maxMinutes>] [--lunch <minutes,HH:MM,HH:MM,ORDER>]
     [--seed 1] [--date-spread] [--metrics-url <prometheus URL>]
     [--horizon fixed|dynamic] [--horizon-weekdays <1-15>] [--lead-weekdays 2] [--full-percent 85]
     [--booked-weekdays 0] [--booked-appointments 4] [--window-threshold 2] [--refinement-ms <0-3000>] [--docker <container,...>] [--scheduler-log <container,...>]
@@ -41,8 +41,9 @@ const USAGE = `Usage: npx tsx load.ts --url <base URL> ${TOKEN_USAGE} --metro <m
   a before-and-after pair compares the same number of solves.
   --daily-search and --fairness-budget are the policy's dailySearch and fairnessBudget (a share from 0 to 1, as the API
   takes it: "0.02" lets the fairness phase spend up to 2 percent). Without them the kit's own policy applies (TABU, 0).
-  --lunch gives every technician-day TechnicianDay.lunch (API 1.13.0), such as 60,10:30,13:30: an hour's unpaid lunch
-  starting no earlier than 10:30 and ending by 13:30 local time; without it no day has a lunch.
+  --lunch gives every technician-day TechnicianDay.lunch (API 1.13.0), such as 60,10:30,13:30,LUNCH_THEN_DRIVE: an hour's
+  unpaid lunch starting no earlier than 10:30 and ending by 13:30 local time, eaten at a customer after the job and
+  before the drive on (DRIVE_THEN_LUNCH: on arrival, before the job); without it no day has a lunch.
   --arrival-buffer sends Rates.arrivalBuffer (API 1.9.0), such as 25,15,60, the portal's default; without it the
   snapshots carry no buffer, which a scheduler before 1.9.0 requires.
   --window-threshold is the policy's regularWindowThreshold: a search whose first pass finds no more distinct regular
@@ -124,12 +125,15 @@ function settings() {
   let lunch: LunchRule | null = null;
   if (lunchText !== undefined) {
     // The API's own bounds (LunchBreak): 1 to 240 minutes, inside the kit's 08:00 to 17:00 shift, the window holding it.
-    const match = /^(\d+),(\d{2}):(\d{2}),(\d{2}):(\d{2})$/.exec(lunchText.trim());
+    const match = /^(\d+),(\d{2}):(\d{2}),(\d{2}):(\d{2}),(LUNCH_THEN_DRIVE|DRIVE_THEN_LUNCH)$/.exec(lunchText.trim());
     const [durationMinutes, startMinute, endMinute] = match === null ? [Number.NaN, Number.NaN, Number.NaN]
       : [Number(match[1]), Number(match[2]) * 60 + Number(match[3]), Number(match[4]) * 60 + Number(match[5])];
     if (!(durationMinutes >= 1 && durationMinutes <= 240 && startMinute >= 480 && endMinute <= 1020 && startMinute + durationMinutes <= endMinute))
-      throw new UsageError("--lunch is minutes,HH:MM,HH:MM: 1 to 240 minutes inside the 08:00 to 17:00 shift, the window holding the lunch, such as 60,10:30,13:30");
-    lunch = { durationMinutes, startMinute, endMinute };
+      throw new UsageError("--lunch is minutes,HH:MM,HH:MM,ORDER: 1 to 240 minutes inside the 08:00 to 17:00 shift, the window holding the lunch, "
+        + "and LUNCH_THEN_DRIVE or DRIVE_THEN_LUNCH, such as 60,10:30,13:30,LUNCH_THEN_DRIVE");
+    const order = match?.[6];
+    if (order !== "LUNCH_THEN_DRIVE" && order !== "DRIVE_THEN_LUNCH") throw new UsageError("--lunch ends with LUNCH_THEN_DRIVE or DRIVE_THEN_LUNCH");
+    lunch = { durationMinutes, startMinute, endMinute, order };
   }
   const horizonMode = oneOf(text("horizon") ?? "fixed", ["fixed", "dynamic"] as const, "--horizon");
   if (text("horizon-days") !== undefined && text("horizon-weekdays") !== undefined) throw new UsageError("Give --horizon-days or --horizon-weekdays, not both");

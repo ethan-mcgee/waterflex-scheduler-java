@@ -8,7 +8,7 @@ import { minuteOfDay, placeLine, type ReasonCodeRef } from "./workOrdersDayCore"
 import {
   bookableMinutes, demandWeeks, freeIntervals, nearestDepot, nextDue, totalMinutes, weekOfDue, type Interval, type RecurrenceUnit,
 } from "./recurringDemandCore";
-import { lunchNeed, type LunchNeed, type LunchRule } from "./lunchBreak";
+import { lunchNeed, lunchOrder, type LunchNeed, type LunchRule } from "./lunchBreak";
 
 type Db = Prisma.TransactionClient | typeof prisma;
 const day = (value: Date) => value.toISOString().slice(0, 10);
@@ -86,9 +86,10 @@ export async function technicianDays(db: Db, clientId: string, branches: readonl
   const ids = technicians.map(technician => technician.id);
   // A client without saved settings has no lunch rule: nothing is booked or routed for it until it does.
   const settings = await db.clientSolverSettings.findUnique({ where: { clientId },
-    select: { lunchEnabled: true, lunchDurationMinutes: true, lunchEarliestStartMinute: true, lunchLatestEndMinute: true } });
-  const lunchRule: LunchRule | null = settings === null ? null : { enabled: settings.lunchEnabled, durationMinutes: settings.lunchDurationMinutes,
-    earliestStartMinute: settings.lunchEarliestStartMinute, latestEndMinute: settings.lunchLatestEndMinute };
+    select: { lunchEnabled: true, lunchDurationMinutes: true, lunchEarliestStartMinute: true, lunchLatestEndMinute: true, lunchOrder: true } });
+  // The order does not change how much room a day keeps for lunch, but a stored value outside the two still fails here.
+  const lunchRule: LunchRule | null = settings === null ? null : { enabled: settings.lunchEnabled, order: lunchOrder.parse(settings.lunchOrder),
+    durationMinutes: settings.lunchDurationMinutes, earliestStartMinute: settings.lunchEarliestStartMinute, latestEndMinute: settings.lunchLatestEndMinute };
   const [appointments, absences, reservations] = await Promise.all([
     db.appointment.findMany({ where: { technicianId: { in: ids }, serviceDate: { gte: start, lt: end }, cancelledAt: null },
       include: { job: { select: { customer: { select: { firstName: true, lastName: true } }, address: { select: { lat: true, lng: true } } } } } }),

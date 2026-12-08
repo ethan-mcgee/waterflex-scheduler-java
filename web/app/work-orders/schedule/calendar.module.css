@@ -164,20 +164,64 @@
   overflow: hidden;
 }
 
-/* An unpaid lunch, as the scheduler times it; drawn under the visits so a card dragged over it stays readable. */
+/* An unpaid lunch, as the scheduler times it: a slate band apart from the green open shift time, above the hour lines
+   and under the visits, so a card dragged over it stays readable. */
 .lunchBand {
   position: absolute;
   right: 0;
   left: 0;
-  z-index: 1;
-  padding: 0.2rem;
-  border-top: 1px dashed var(--success);
-  border-bottom: 1px dashed var(--success);
-  background: var(--success-wash);
-  color: var(--success);
+  z-index: 2;
+  display: flex;
+  flex-wrap: wrap;
+  align-content: flex-start;
+  align-items: center;
+  gap: 0 0.3rem;
+  padding: 0.2rem 0.4rem;
+  border-top: 1px solid #b9c2cd;
+  border-bottom: 1px solid #b9c2cd;
+  background: #e6eaf0;
+  color: #3a4350;
   font-size: 0.7rem;
+  line-height: 1.35;
   overflow: hidden;
   pointer-events: none;
+}
+
+.lunchBand b {
+  font-weight: 700;
+}
+
+.lunchBand svg {
+  flex: 0 0 auto;
+}
+
+.lunchUnpaid {
+  color: #5b6572;
+}
+
+.lunchSwatch {
+  background: #e6eaf0;
+  border-color: #b9c2cd !important;
+}
+
+/* The drive taken after (or before) a lunch, drawn at its own time apart from the visit it belongs to. */
+.detachedDrive {
+  position: absolute;
+  right: 0.35rem;
+  left: 0.35rem;
+  z-index: 3;
+  border-left: 3px dotted color-mix(in srgb, var(--svc) 55%, var(--surface));
+  border-radius: 5px;
+  background: color-mix(in srgb, var(--svc) 9%, var(--surface));
+  pointer-events: none;
+}
+
+.detachedDrive .driveLabel {
+  right: 0.4rem;
+  padding: 0;
+  background: transparent;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
 }
 
 .absenceSwatch {

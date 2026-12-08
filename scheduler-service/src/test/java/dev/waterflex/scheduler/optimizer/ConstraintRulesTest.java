@@ -40,7 +40,8 @@ class ConstraintRulesTest {
     }
     /**
      * A 6:00 to 14:00 shift with a lunch due between 10:00 and 12:00 (an hour) and one job from 9:00: a two hour job
-     * leaves room, a five hour job ends at 14:00 and the relaxed walk's lunch starts three hours past its 11:00 limit.
+     * leaves room, a five hour job ends at 14:00 and the relaxed walk's lunch, after the job, starts three hours past its
+     * 11:00 limit.
      */
     @Test void lunchOverrunUsesSeconds() {
         penalty("Unpaid lunch break overrun seconds", lunched(120), 0);
@@ -48,7 +49,7 @@ class ConstraintRulesTest {
     }
     private static DayPlan lunched(int duration) {
         var route = new TechRoute("t", at(6), at(14), 480, 0, Required.value(Set.of("s")));
-        route.setLunch(new TechRoute.Lunch(at(10), at(12), 60));
+        route.setLunch(new TechRoute.Lunch(at(10), at(12), 60, TechRoute.LunchOrder.LUNCH_THEN_DRIVE));
         var visit = new PlanVisit("v", "s", at(9), at(10), duration, null, null);
         route.getVisits().add(visit);
         return new DayPlan(Required.value(List.<TechRoute>of(route)), Required.value(List.<PlanVisit>of(visit)),

@@ -89,18 +89,20 @@ final class RouteTimeline {
         previous = technician;
         long drive = 0, waiting = 0, meters = 0, lateness = 0, buffer = 0;
         Map<String, Instant> arrivals = withArrivals ? new LinkedHashMap<>() : Required.value(Map.of());
-        // The relaxed lunch is taken after a job, before the drive on, at the first place where it is due: the
-        // technician is free at or after the earliest start, or the next job would end past the latest start. Failing
-        // that it is taken back at the end point. Either way it is a place the canonical lanes walk too, so a relaxed
-        // walk that breaks no rule is a canonical timing, and a route with none always reads a positive penalty.
+        // The relaxed lunch is taken at the first customer the lunch order allows where it is due: the technician is
+        // free at or after the earliest start, or the next job would end past the latest start. Lunch then drive eats
+        // after a job, before the drive on; drive then lunch eats on arrival, before the job. Failing that it is taken
+        // back at the end point. Either way it is a place the canonical lanes walk too, so a relaxed walk that breaks no
+        // rule is a canonical timing, and a route with none always reads a positive penalty.
         boolean lunchPending = lunch != null, lunchInside = false;
+        boolean lunchFirst = lunch != null && lunch.order().beforeTheDrive();
         long lunchStart = 0;
         for (PlanVisit visit : route.getVisits()) {
             int here = visit.roadNumber(facts);
             RoadMatrix.Leg road = Required.value(roads.leg(previous, here));
             long travel = road.bufferedMinutes();
             long windowStart = offset(origin, visit.getWindowStart());
-            if (lunch != null && lunchPending && previous != technician) {
+            if (lunch != null && lunchPending && lunchFirst && previous != technician) {
                 long done = Math.addExact(Math.max(Math.addExact(cursor, nanos(travel)), windowStart), nanos(visit.getDurationMinutes()));
                 if (cursor >= lunch.earliest() || done > lunch.latestStart()) {
                     lunchStart = Math.max(cursor, lunch.earliest()); cursor = Math.addExact(lunchStart, lunch.duration());
@@ -108,6 +110,13 @@ final class RouteTimeline {
                 }
             }
             long earliest = Math.addExact(cursor, nanos(travel));
+            if (lunch != null && lunchPending && !lunchFirst) {
+                long done = Math.addExact(Math.max(earliest, windowStart), nanos(visit.getDurationMinutes()));
+                if (earliest >= lunch.earliest() || done > lunch.latestStart()) {
+                    lunchStart = Math.max(earliest, lunch.earliest()); earliest = Math.addExact(lunchStart, lunch.duration());
+                    lunchPending = false; lunchInside = true;
+                }
+            }
             long arrival = Math.max(earliest, windowStart), windowEnd = offset(origin, visit.getWindowEnd());
             if (arrival >= windowEnd) lateness = Math.addExact(lateness, Math.addExact(seconds(arrival - windowEnd), 1));
             long deadline = windowEnd - reserve.nanos(windowEnd - windowStart);
@@ -119,7 +128,7 @@ final class RouteTimeline {
         }
         RoadMatrix.Leg home = Required.value(roads.home(previous, technician));
         long returnMinutes = home.bufferedMinutes();
-        if (lunch != null && lunchPending && (cursor >= lunch.earliest() || Math.addExact(cursor, nanos(returnMinutes)) > lunch.latestStart())) {
+        if (lunch != null && lunchPending && lunchFirst && (cursor >= lunch.earliest() || Math.addExact(cursor, nanos(returnMinutes)) > lunch.latestStart())) {
             lunchStart = Math.max(cursor, lunch.earliest()); cursor = Math.addExact(lunchStart, lunch.duration());
             lunchPending = false; lunchInside = true;
         }

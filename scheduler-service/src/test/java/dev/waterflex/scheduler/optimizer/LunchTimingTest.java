@@ -4,16 +4,22 @@ import dev.waterflex.scheduler.Required;
 import java.time.Instant;
 import java.util.*;
 import org.junit.jupiter.api.Test;
+import static dev.waterflex.scheduler.optimizer.TechRoute.LunchOrder.DRIVE_THEN_LUNCH;
+import static dev.waterflex.scheduler.optimizer.TechRoute.LunchOrder.LUNCH_THEN_DRIVE;
 import static org.junit.jupiter.api.Assertions.*;
 
 /**
- * The unpaid lunch break in both route timings, case by case: where the lunch is taken, what it does to paid time, and
- * that the scoring timing and the independent validator report the same lunch. Every road takes {@code drive} minutes.
+ * The unpaid lunch break in both route timings, case by case: where the lunch is taken under each lunch order, what it
+ * does to paid time, and that the scoring timing and the independent validator report the same lunch. Every road takes
+ * {@code drive} minutes.
  */
 class LunchTimingTest {
-    /** The technician reaches the second customer at 10:30 and waits for its 12:00 window: the lunch fills the wait. */
-    @Test void lunchAbsorbsWaitingAtACustomer() {
-        DayPlan day = plan(30, route("t", lunch("11:00", "13:00", 60),
+    /**
+     * The technician is done at the first customer at 10:00 and the second customer's window opens at 12:00. Drive then
+     * lunch reaches the second customer at 10:30 and eats there while it waits, so its job starts at 12:00.
+     */
+    @Test void driveThenLunchAbsorbsWaitingAtTheNextCustomer() {
+        DayPlan day = plan(30, route("t", lunch("11:00", "13:00", 60, DRIVE_THEN_LUNCH),
                 visit("a", "09:00", "10:00", 60), visit("b", "12:00", "14:00", 60)));
         var result = agreed(day);
         assertEquals(at("11:00"), result.lunches().get("t"), "lunch at the second customer, before its job");
@@ -23,39 +29,75 @@ class LunchTimingTest {
         assertEquals(210, result.paidMinutes());
     }
 
-    /** The only job starts after the lunch window closes, so the lunch is taken at the start point before leaving. */
-    @Test void lunchAtTheStartPointWhenTheFirstJobIsAfterTheWindow() {
-        DayPlan day = plan(30, route("t", lunch("11:00", "13:00", 60), visit("a", "14:00", "15:00", 60)));
+    /**
+     * The same day under lunch then drive: the technician waits at the first customer until 11:00, eats there, and only
+     * then drives on, so the second job starts at 12:30. The departure is delayed by the 59 minutes the first window
+     * still allows: leaves at 09:29, back at 14:00, less the unpaid hour.
+     */
+    @Test void lunchThenDriveEatsAtTheFirstCustomerAndDrivesAfter() {
+        DayPlan day = plan(30, route("t", lunch("11:00", "13:00", 60, LUNCH_THEN_DRIVE),
+                visit("a", "09:00", "10:00", 60), visit("b", "12:00", "14:00", 60)));
         var result = agreed(day);
-        assertEquals(at("11:00"), result.lunches().get("t"));
-        assertEquals(at("13:30"), Required.value(result.segments().get("t")).getFirst().departure());
-        assertEquals(120, result.paidMinutes(), "a lunch before leaving is outside paid time");
+        assertEquals(at("11:00"), result.lunches().get("t"), "lunch at the first customer, before the drive on");
+        assertEquals(at("09:59"), result.arrivals().get("a"));
+        assertEquals(at("12:30"), result.arrivals().get("b"), "the drive follows the lunch");
+        assertEquals(211, result.paidMinutes());
     }
 
-    /** The day's work is over before the lunch window opens: the lunch is taken back at the end point, unpaid. */
+    /**
+     * The only job starts after the lunch window closes, so under either order the lunch is taken off the clock at the
+     * start point before leaving.
+     */
+    @Test void lunchAtTheStartPointWhenTheFirstJobIsAfterTheWindow() {
+        for (TechRoute.LunchOrder order : TechRoute.LunchOrder.values()) {
+            DayPlan day = plan(30, route("t", lunch("11:00", "13:00", 60, order), visit("a", "14:00", "15:00", 60)));
+            var result = agreed(day);
+            assertEquals(at("11:00"), result.lunches().get("t"), order.name());
+            assertEquals(at("13:30"), Required.value(result.segments().get("t")).getFirst().departure(), order.name());
+            assertEquals(120, result.paidMinutes(), order + ": a lunch before leaving is outside paid time");
+        }
+    }
+
+    /**
+     * The day's work is over before the lunch window opens: under either order the lunch is taken off the clock back
+     * at the end point, so no technician waits at a customer for it.
+     */
     @Test void lunchAtTheEndPointWhenTheDayEndsBeforeTheWindow() {
-        DayPlan day = plan(30, route("t", lunch("12:00", "14:00", 60), visit("a", "08:30", "09:30", 60)));
-        var result = agreed(day);
-        assertEquals(at("12:00"), result.lunches().get("t"));
-        assertEquals(120, result.paidMinutes());
+        for (TechRoute.LunchOrder order : TechRoute.LunchOrder.values()) {
+            DayPlan day = plan(30, route("t", lunch("12:00", "14:00", 60, order), visit("a", "08:30", "09:30", 60)));
+            var result = agreed(day);
+            assertEquals(at("12:00"), result.lunches().get("t"), order.name());
+            assertEquals(120, result.paidMinutes(), order.name());
+        }
     }
 
     /**
      * The first job ends at 10:00 and the lunch must start by 10:15: only a lunch at that customer, before the half
-     * hour drive on, starts in time. A lunch at the next customer would start at 10:30.
+     * hour drive on, starts in time. Lunch then drive takes it; drive then lunch would reach the next customer at 10:30,
+     * past the latest start, so that day has no room for its lunch and the relaxed walk says by how much.
      */
     @Test void onlyALunchBeforeTheDriveOnStartsInTime() {
-        DayPlan day = plan(30, route("t", lunch("10:00", "11:15", 60),
+        DayPlan day = plan(30, route("t", lunch("10:00", "11:15", 60, LUNCH_THEN_DRIVE),
                 visit("a", "09:00", "09:30", 60), visit("b", "11:00", "12:00", 30)));
         var result = agreed(day);
         assertEquals(at("10:00"), result.lunches().get("t"));
         assertEquals(at("11:30"), result.arrivals().get("b"));
         assertEquals(180, result.paidMinutes(), "08:30 to 12:30 less the unpaid hour");
+
+        DayPlan driveFirst = plan(30, route("t", lunch("10:00", "11:15", 60, DRIVE_THEN_LUNCH),
+                visit("a", "09:00", "09:30", 60), visit("b", "11:00", "12:00", 30)));
+        assertFalse(RouteEvaluator.evaluate(driveFirst).feasible());
+        var relaxed = RouteTimeline.evaluate(driveFirst.getFacts(), Required.value(driveFirst.getRoutes().getFirst()), false);
+        assertEquals(900, relaxed.violations().lunchSeconds(), "eaten on arrival at 10:30, a quarter hour past 10:15");
+        assertEquals(900, relaxed.hardPenalty());
     }
 
-    /** A four hour job across the whole lunch window leaves no room for the lunch: the route breaks a hard rule. */
+    /**
+     * A four hour job across the whole lunch window leaves no room for the lunch: the route breaks a hard rule. The
+     * relaxed walk breaks it where the order puts the lunch: after the job, or before it at the cost of a late start.
+     */
     @Test void aJobThroughTheWholeWindowLeavesNoRoomForLunch() {
-        DayPlan day = plan(30, route("t", lunch("11:00", "13:00", 60), visit("a", "10:00", "10:30", 240)));
+        DayPlan day = plan(30, route("t", lunch("11:00", "13:00", 60, LUNCH_THEN_DRIVE), visit("a", "10:00", "10:30", 240)));
         assertFalse(RouteEvaluator.evaluate(day).feasible());
         TechRoute route = Required.value(day.getRoutes().getFirst());
         var relaxed = RouteTimeline.evaluate(day.getFacts(), route, false);
@@ -66,14 +108,24 @@ class LunchTimingTest {
         assertEquals(7200, reading.lunchSeconds());
         assertFalse(reading.holds());
         assertFalse(Required.value(DayScoreCalculator.routes(day).getFirst()).holds());
+
+        DayPlan driveFirst = plan(30, route("t", lunch("11:00", "13:00", 60, DRIVE_THEN_LUNCH), visit("a", "10:00", "10:30", 240)));
+        assertFalse(RouteEvaluator.evaluate(driveFirst).feasible());
+        var before = RouteTimeline.evaluate(driveFirst.getFacts(), Required.value(driveFirst.getRoutes().getFirst()), false);
+        // Arrives at 10:00, eats from 11:00 to 12:00, and starts the job at 12:00, an hour and a half past its window.
+        assertEquals(0, before.violations().lunchSeconds());
+        assertEquals(5401, before.violations().latenessSeconds());
+        assertEquals(5401, before.hardPenalty());
     }
 
-    /** A technician with no work takes the lunch at its earliest start, wherever they are. */
+    /** A technician with no work takes the lunch at its earliest start, wherever they are, under either order. */
     @Test void aRouteWithoutVisitsReportsTheEarliestLunch() {
-        DayPlan day = plan(30, route("t", lunch("11:00", "13:00", 60)));
-        var result = agreed(day);
-        assertEquals(Map.of("t", at("11:00")), result.lunches());
-        assertEquals(0, result.paidMinutes());
+        for (TechRoute.LunchOrder order : TechRoute.LunchOrder.values()) {
+            DayPlan day = plan(30, route("t", lunch("11:00", "13:00", 60, order)));
+            var result = agreed(day);
+            assertEquals(Map.of("t", at("11:00")), result.lunches(), order.name());
+            assertEquals(0, result.paidMinutes(), order.name());
+        }
     }
 
     /** A day without a lunch reports none and keeps its timing: the lunch is only ever what the day carries. */
@@ -88,24 +140,30 @@ class LunchTimingTest {
     }
 
     /**
-     * Two technicians under the same rule (an hour between 10:30 and 13:30) get their own lunch times. The one whose
-     * job ends at 11:00 eats at that customer at 11:00. The one whose job opens at 13:30 eats there from 12:30: paid
-     * time is the same as eating at the start point at 10:30, and the earlier departure wins the tie.
+     * Two technicians under the same rule (an hour between 10:30 and 13:30) get their own lunch times, and the order
+     * moves them. The early one's job runs from 10:00 to 11:00. Lunch then drive eats at that customer at 11:00 (paid
+     * time ties the end point, and the earlier lunch wins); drive then lunch cannot eat there, so it eats back at the end
+     * point at 11:30. The late one's job opens at 13:30. Lunch then drive cannot eat after it in time, so it eats at the
+     * start point at 10:30; drive then lunch eats at that customer from 12:30, which ties the start point on paid time
+     * and wins on the earlier departure.
      */
     @Test void techniciansUnderTheSameRuleTakeLunchAtTheirOwnTimes() {
-        TechRoute early = route("early", lunch("10:30", "13:30", 60), visit("x", "10:00", "10:15", 60));
-        TechRoute late = route("late", lunch("10:30", "13:30", 60), visit("y", "13:30", "13:45", 60));
-        DayPlan day = plan(30, early, late);
-        var result = agreed(day);
-        assertEquals(at("11:00"), result.lunches().get("early"));
-        assertEquals(at("12:30"), result.lunches().get("late"));
-        assertEquals(at("13:30"), result.arrivals().get("y"));
-        assertNotEquals(result.lunches().get("early"), result.lunches().get("late"));
+        Map<TechRoute.LunchOrder, List<String>> expected = Map.of(LUNCH_THEN_DRIVE, List.of("11:00", "10:30"), DRIVE_THEN_LUNCH, List.of("11:30", "12:30"));
+        for (TechRoute.LunchOrder order : TechRoute.LunchOrder.values()) {
+            TechRoute early = route("early", lunch("10:30", "13:30", 60, order), visit("x", "10:00", "10:15", 60));
+            TechRoute late = route("late", lunch("10:30", "13:30", 60, order), visit("y", "13:30", "13:45", 60));
+            DayPlan day = plan(30, early, late);
+            var result = agreed(day);
+            List<String> times = Required.value(expected.get(order));
+            assertEquals(at(Required.value(times.get(0))), result.lunches().get("early"), order.name());
+            assertEquals(at(Required.value(times.get(1))), result.lunches().get("late"), order.name());
+            assertEquals(at("13:30"), result.arrivals().get("y"), order.name());
+        }
     }
 
     /** The lunch takes its minutes from regular capacity, before the paid daily limit caps it. */
     @Test void lunchComesOutOfRegularCapacity() {
-        TechRoute with = route("t", lunch("11:00", "13:00", 45));
+        TechRoute with = route("t", lunch("11:00", "13:00", 45, LUNCH_THEN_DRIVE));
         TechRoute without = route("u", null);
         assertEquals(9 * 60 - 45, SchedulingPolicy.regularCapacity(with));
         assertEquals(9 * 60, SchedulingPolicy.regularCapacity(without));
@@ -113,7 +171,7 @@ class LunchTimingTest {
 
     /** A repair that adds an absence over the lunch window drops that day's lunch; one clear of it keeps the lunch. */
     @Test void aRepairAbsenceOverTheWindowDropsTheLunch() {
-        DayPlan day = plan(30, route("t", lunch("11:00", "13:00", 60), visit("a", "09:00", "10:00", 60)));
+        DayPlan day = plan(30, route("t", lunch("11:00", "13:00", 60, DRIVE_THEN_LUNCH), visit("a", "09:00", "10:00", 60)));
         DayPlan over = PlanCopies.withAbsence(day, "t", new TechRoute.Unavailable(at("12:30"), at("14:00")));
         assertNull(Required.value(over.getRoutes().getFirst()).getLunch());
         DayPlan touching = PlanCopies.withAbsence(day, "t", new TechRoute.Unavailable(at("13:00"), at("14:00")));
@@ -123,12 +181,12 @@ class LunchTimingTest {
 
     /** A lunch outside the shift, over an absence, or longer than its window is refused, never dropped. */
     @Test void aLunchThatCannotBeKeptIsRefused() {
-        assertThrows(IllegalArgumentException.class, () -> lunch("11:00", "11:30", 60), "longer than its window");
-        assertThrows(IllegalArgumentException.class, () -> lunch("12:00", "11:00", 30), "ends before it starts");
-        assertThrows(IllegalArgumentException.class, () -> new TechRoute.Lunch(at("11:00"), at("13:00"), 0), "no duration");
-        TechRoute outside = route("t", lunch("07:00", "09:00", 60));
+        assertThrows(IllegalArgumentException.class, () -> lunch("11:00", "11:30", 60, LUNCH_THEN_DRIVE), "longer than its window");
+        assertThrows(IllegalArgumentException.class, () -> lunch("12:00", "11:00", 30, LUNCH_THEN_DRIVE), "ends before it starts");
+        assertThrows(IllegalArgumentException.class, () -> new TechRoute.Lunch(at("11:00"), at("13:00"), 0, LUNCH_THEN_DRIVE), "no duration");
+        TechRoute outside = route("t", lunch("07:00", "09:00", 60, LUNCH_THEN_DRIVE));
         assertThrows(IllegalArgumentException.class, () -> plan(30, outside), "before the 08:00 shift start");
-        TechRoute absent = route("t", lunch("11:00", "13:00", 60));
+        TechRoute absent = route("t", lunch("11:00", "13:00", 60, DRIVE_THEN_LUNCH));
         absent.getUnavailable().add(new TechRoute.Unavailable(at("12:00"), at("12:30")));
         assertThrows(IllegalArgumentException.class, () -> plan(30, absent), "over an absence");
     }
@@ -155,8 +213,8 @@ class LunchTimingTest {
     private static PlanVisit visit(String id, String opens, String closes, int minutes) {
         return new PlanVisit(id, "s", at(opens), at(closes), minutes, null, null);
     }
-    private static TechRoute.Lunch lunch(String earliest, String latestEnd, int minutes) {
-        return new TechRoute.Lunch(at(earliest), at(latestEnd), minutes);
+    private static TechRoute.Lunch lunch(String earliest, String latestEnd, int minutes, TechRoute.LunchOrder order) {
+        return new TechRoute.Lunch(at(earliest), at(latestEnd), minutes, order);
     }
     private static DayPlan plan(int drive, TechRoute... routes) {
         List<PlanVisit> visits = new ArrayList<>();

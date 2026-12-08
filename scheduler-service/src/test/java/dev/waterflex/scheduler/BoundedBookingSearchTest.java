@@ -430,12 +430,15 @@ class BoundedBookingSearchTest {
      * the lunch takes away windows that the same day offers without it.
      */
     @Test void noOfferBreaksTheTechniciansLunch() {
+        for (TechRoute.LunchOrder order : TechRoute.LunchOrder.values()) noOfferBreaksTheTechniciansLunch(order);
+    }
+    private static void noOfferBreaksTheTechniciansLunch(TechRoute.LunchOrder order) {
         Instant lunchFrom = Required.value(START.plusSeconds(3 * 3600)), lunchTo = Required.value(START.plusSeconds(5 * 3600));
         Map<Boolean, Set<Instant>> offered = new HashMap<>();
         for (boolean withLunch : List.of(false, true)) {
             BookingSnapshot original = fixture(60, false, false, 0);
             Day day = Required.value(original.days().get(DAY));
-            TechRoute.@org.jspecify.annotations.Nullable Lunch lunch = withLunch ? new TechRoute.Lunch(lunchFrom, lunchTo, 60) : null;
+            TechRoute.@org.jspecify.annotations.Nullable Lunch lunch = withLunch ? new TechRoute.Lunch(lunchFrom, lunchTo, 60, order) : null;
             Map<String, Technician> technicians = new HashMap<>();
             technicians.put("a", new Technician("a", START, Required.value(START.plusSeconds(8 * 3600)), 480, 0,
                     Required.value(Set.of("old-service", "new-service")), Required.value(List.of()), POINT, POINT, 1, lunch));
@@ -463,9 +466,9 @@ class BoundedBookingSearchTest {
             offered.put(withLunch, windows);
         }
         Set<Instant> without = Required.value(offered.get(false)), with = Required.value(offered.get(true));
-        assertFalse(with.isEmpty(), "the day still has room for the job beside the lunch");
-        assertTrue(without.containsAll(with), "lunch never adds a window");
-        assertTrue(without.size() > with.size(), "lunch takes away windows: " + without + " against " + with);
+        assertFalse(with.isEmpty(), order + ": the day still has room for the job beside the lunch");
+        assertTrue(without.containsAll(with), order + ": lunch never adds a window");
+        assertTrue(without.size() > with.size(), order + ": lunch takes away windows: " + without + " against " + with);
     }
 
     private static BoundedBookingSearch.Candidate candidate(BoundedBookingSearch.Candidate source, long cost, String fairness) {

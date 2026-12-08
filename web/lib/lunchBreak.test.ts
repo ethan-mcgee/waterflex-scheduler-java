@@ -4,13 +4,14 @@ import { checkLunchRule, lunchFor, type LunchRule } from "./lunchBreak";
 
 const ZONE = "America/Chicago";
 // One hour between 10:30 and 13:30, the owner's example; Chicago is UTC-5 in October.
-const RULE: LunchRule = { enabled: true, durationMinutes: 60, earliestStartMinute: 630, latestEndMinute: 810 };
+const RULE: LunchRule = { enabled: true, order: "LUNCH_THEN_DRIVE", durationMinutes: 60, earliestStartMinute: 630, latestEndMinute: 810 };
 const SHIFT = { startMin: 480, endMin: 1020 };
 
 test("a day whose shift holds the window and has no overlapping time off gets the client's lunch", () => {
   assert.deepEqual(lunchFor(RULE, "2026-10-12", SHIFT, [], ZONE),
-    { earliestStart: "2026-10-12T15:30:00.000Z", latestEnd: "2026-10-12T18:30:00.000Z", durationMinutes: 60 });
+    { earliestStart: "2026-10-12T15:30:00.000Z", latestEnd: "2026-10-12T18:30:00.000Z", durationMinutes: 60, order: "LUNCH_THEN_DRIVE" });
   assert.equal(lunchFor({ ...RULE, enabled: false }, "2026-10-12", SHIFT, [], ZONE), null, "Lunch off is no lunch");
+  assert.equal(lunchFor({ ...RULE, order: "DRIVE_THEN_LUNCH" }, "2026-10-12", SHIFT, [], ZONE)?.order, "DRIVE_THEN_LUNCH", "The client's order is sent");
 });
 
 test("time off overlapping the window skips lunch, and time off touching its edge does not", () => {
@@ -28,10 +29,10 @@ test("a shift that does not contain the whole window skips lunch", () => {
 
 test("on a clock-change date the window is resolved like a shift, and a window the change shortens below the lunch is skipped", () => {
   // 2027-03-14: Chicago springs forward at 02:00, so 01:00 to 03:00 local is one real hour.
-  const night: LunchRule = { enabled: true, durationMinutes: 90, earliestStartMinute: 60, latestEndMinute: 180 };
+  const night: LunchRule = { enabled: true, order: "DRIVE_THEN_LUNCH", durationMinutes: 90, earliestStartMinute: 60, latestEndMinute: 180 };
   assert.equal(lunchFor(night, "2027-03-14", { startMin: 0, endMin: 1440 }, [], ZONE), null);
   assert.deepEqual(lunchFor({ ...night, durationMinutes: 60 }, "2027-03-14", { startMin: 0, endMin: 1440 }, [], ZONE),
-    { earliestStart: "2027-03-14T07:00:00.000Z", latestEnd: "2027-03-14T08:00:00.000Z", durationMinutes: 60 });
+    { earliestStart: "2027-03-14T07:00:00.000Z", latestEnd: "2027-03-14T08:00:00.000Z", durationMinutes: 60, order: "DRIVE_THEN_LUNCH" });
   // Midday is in daylight time (UTC-5) after the change.
   assert.equal(lunchFor(RULE, "2027-03-14", SHIFT, [], ZONE)?.earliestStart, "2027-03-14T15:30:00.000Z");
   assert.equal(lunchFor(RULE, "2027-01-12", SHIFT, [], ZONE)?.earliestStart, "2027-01-12T16:30:00.000Z", "Standard time is UTC-6");
@@ -41,6 +42,11 @@ test("a rule that cannot be sent is an error, never a day without lunch", () => 
   for (const broken of [{ durationMinutes: 14 }, { durationMinutes: 181 }, { durationMinutes: 60.5 }, { earliestStartMinute: -1 },
     { latestEndMinute: 1441 }, { earliestStartMinute: 760 }, { durationMinutes: Number.NaN }])
     assert.throws(() => checkLunchRule({ ...RULE, ...broken }), /Invalid lunch/, JSON.stringify(broken));
+  // An order outside the two fails, even on a rule that is off.
+  // Set at run time, as a stored row written around the CHECK constraint would arrive; the type cannot express it.
+  const unknownOrder: LunchRule = { ...RULE, enabled: false };
+  Object.assign(unknownOrder, { order: "EITHER" });
+  assert.throws(() => checkLunchRule(unknownOrder));
   assert.throws(() => lunchFor({ ...RULE, enabled: false, durationMinutes: 0 }, "2026-10-12", SHIFT, [], ZONE), /Invalid lunch duration/,
     "Even a rule that is off is checked");
 });

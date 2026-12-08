@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { lunchOrder } from "./lunchBreak";
 
 /**
  * The public scheduling API's snapshot, as the portal sends it (docs/api/openapi-v1.yaml, `Snapshot`). Every object is
@@ -41,7 +42,7 @@ export const publicSnapshot = z.object({
   technicianDays: z.array(z.object({ technicianId: id, serviceDate, lastModified: instant, shift: window,
     absences: z.array(window), start: publicLocation, end: publicLocation, maxPaidMinutes: z.int().min(1).max(1440),
     // Optional since spec 1.13.0: the day's unpaid lunch; absent, the day has none.
-    lunch: z.object({ earliestStart: instant, latestEnd: instant, durationMinutes: z.int().min(1).max(240) }).strict()
+    lunch: z.object({ earliestStart: instant, latestEnd: instant, durationMinutes: z.int().min(1).max(240), order: lunchOrder }).strict()
       .refine(lunch => Date.parse(lunch.latestEnd) - Date.parse(lunch.earliestStart) >= lunch.durationMinutes * 60_000,
         "lunch.durationMinutes exceeds its window").optional() }).strict()),
   appointments: z.array(z.object({ id, technicianId: id, serviceDate, serviceId: id, durationMinutes: z.int().min(1).max(720),

@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { lunchOrder, type LunchOrder } from "./lunchBreak";
 import type { RouteInsertions } from "./insertionContract";
 import { findGap, type Original, type Spot } from "./placementRules";
 
@@ -14,8 +15,9 @@ const leg = z.object({ seconds: z.int().min(0), meters: z.int().min(0), minutes:
 // A working stretch (a day, or the part of it between approved absences): the start point, its stops, the end point.
 const segment = z.object({ appointmentIds: z.array(id).min(1), legs: z.array(leg) }).strict()
   .refine(value => value.legs.length === value.appointmentIds.length + 1, "A working stretch has one leg more than it has stops");
-// The technician's unpaid lunch as the scheduler times the current order (spec 1.13.0).
-const lunch = z.object({ start: z.iso.datetime(), end: z.iso.datetime() }).strict()
+// The technician's unpaid lunch as the scheduler times the current order (spec 1.13.0), with the client's lunch order
+// it was timed under, which says on which side of the lunch the drive beside it is drawn.
+const lunch = z.object({ start: z.iso.datetime(), end: z.iso.datetime(), order: lunchOrder }).strict()
   .refine(value => Date.parse(value.start) < Date.parse(value.end), "A lunch ends after it starts");
 // Every technician working the day, with the start and end points a placed visit would drive from and to; a day with no
 // visits, or one the scheduler could not draw, has no stretches. Lunch is required and null when the day has none, or
@@ -61,6 +63,37 @@ export function visitDrives(drive: ScheduleDrive): Map<string, VisitDrive> {
     }
   }
   return drives;
+}
+
+/** A visit on the day timeline, in local minutes after midnight, with the drive drawn around it. */
+export interface TimedVisit { id: string; start: number; end: number; drive: VisitDrive }
+
+/** The one drive leg a lunch separates from its visit's block: drawn at the lunch's edge rather than the visit's. */
+export interface LunchSplit { appointmentId: string; edge: "before" | "after" }
+
+/**
+ * Which drive leg, if any, the calendar draws on the far side of the lunch, so the day reads in the client's lunch
+ * order. Every leg is otherwise drawn against its visit: the drive out of a visit starts as it ends, and the drive in
+ * from the start point ends as the first visit of a stretch starts.
+ *
+ * - LUNCH_THEN_DRIVE: the technician eats where the last visit before the lunch ended, then drives on, so that
+ *   visit's drive after starts when the lunch ends. A lunch before any visit is taken at the start point, before the
+ *   drive out, which is already drawn against the first visit.
+ * - DRIVE_THEN_LUNCH: the technician drives to the next visit and eats there before the job. When that visit is the
+ *   first of a stretch, its drive in from the start point ends when the lunch starts. Otherwise the drive is the
+ *   previous visit's drive after, already drawn ending before the lunch. A lunch after the last visit is taken at the
+ *   end point, after the drive home, which is already drawn against the last visit.
+ *
+ * @param visits the technician's visits that day in time order
+ * @param lunch the lunch as the scheduler timed it, in the same local minutes
+ */
+export function lunchSplit(visits: readonly TimedVisit[], lunch: { start: number; end: number; order: LunchOrder }): LunchSplit | null {
+  if (lunch.order === "LUNCH_THEN_DRIVE") {
+    const before = visits.findLast(visit => visit.end <= lunch.start);
+    return before === undefined ? null : { appointmentId: before.id, edge: "after" };
+  }
+  const after = visits.find(visit => visit.start >= lunch.end);
+  return after === undefined || after.drive.before === null ? null : { appointmentId: after.id, edge: "before" };
 }
 
 /** Each drawn technician's buffered drive minutes for the day, every leg counted once; a day with no visits has none. */

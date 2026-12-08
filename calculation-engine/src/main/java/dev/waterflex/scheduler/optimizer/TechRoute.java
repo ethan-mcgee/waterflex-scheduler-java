@@ -32,10 +32,10 @@ public class TechRoute {
     record Clock(@Nullable Long origin, long shiftEnd, List<RouteTimingSearch.Block> blocks, @Nullable LunchClock lunch) { }
     /**
      * This route's lunch as the timing search reads it, in offsets from the shift start: the earliest start, the latest
-     * start (the latest end less the duration, inclusive), the duration, and the index of the one working interval that
-     * holds the whole lunch window.
+     * start (the latest end less the duration, inclusive), the duration, the index of the one working interval that
+     * holds the whole lunch window, and the order of the lunch and the drive beside it.
      */
-    record LunchClock(long earliest, long latestStart, long duration, int block) { }
+    record LunchClock(long earliest, long latestStart, long duration, int block, LunchOrder order) { }
     /** This route's road matrix number under one revision, so timing reads a field instead of probing the identity map. */
     private record Numbered(PlanFacts facts, int number) { }
     // Each is written once as a whole record, so a reader on another thread sees either nothing or a complete one.
@@ -72,14 +72,27 @@ public class TechRoute {
     public Set<String> getQualifiedServiceIds() { return Required.value(qualifiedServiceIds, "TechRoute.qualifiedServiceIds before initialization"); }
     public record Unavailable(Instant start, Instant end) { }
     /**
-     * An unpaid lunch break of {@code durationMinutes} that starts no earlier than {@code earliestStart} and ends no later
-     * than {@code latestEnd}. It is taken at a stop (the start point before leaving, a customer before or after the job,
-     * or the end point after returning), never during a drive, and never sends the technician back to their start point.
+     * Which comes first where a lunch at a customer meets a drive, as the client sets it. The lunch is always taken at
+     * a stop, never during a drive, and never sends the technician back to their start point. Under either order it may
+     * also be taken off the clock: at the start point before the first drive out, or at the end point after the last
+     * drive back.
      */
-    public record Lunch(Instant earliestStart, Instant latestEnd, int durationMinutes) {
+    public enum LunchOrder {
+        /** The technician finishes a job and eats at that customer, then drives on. */
+        LUNCH_THEN_DRIVE,
+        /** The technician drives to the next customer and eats on arrival, before its job. */
+        DRIVE_THEN_LUNCH;
+        /** Whether a lunch is taken before the drive out of a stop (true) or after the drive into one (false). */
+        public boolean beforeTheDrive() { return this == LUNCH_THEN_DRIVE; }
+    }
+    /**
+     * An unpaid lunch break of {@code durationMinutes} that starts no earlier than {@code earliestStart} and ends no later
+     * than {@code latestEnd}, taken on the side of the drive that {@code order} names.
+     */
+    public record Lunch(Instant earliestStart, Instant latestEnd, int durationMinutes, LunchOrder order) {
         public static final int MAX_MINUTES = 240;
         public Lunch {
-            Required.value(earliestStart, "lunch.earliestStart"); Required.value(latestEnd, "lunch.latestEnd");
+            Required.value(earliestStart, "lunch.earliestStart"); Required.value(latestEnd, "lunch.latestEnd"); Required.value(order, "lunch.order");
             PlanFacts.check(durationMinutes > 0 && durationMinutes <= MAX_MINUTES, "lunch.durationMinutes must be in [1, " + MAX_MINUTES + "]");
             PlanFacts.check(earliestStart.isBefore(latestEnd), "lunch must have earliestStart < latestEnd");
             PlanFacts.check(!earliestStart.plusSeconds(durationMinutes * 60L).isAfter(latestEnd), "lunch.durationMinutes must fit between earliestStart and latestEnd");
@@ -134,7 +147,7 @@ public class TechRoute {
         }
         PlanFacts.check(holding >= 0, "lunch window must lie inside one working interval");
         long duration = RouteTimeline.nanos(known.durationMinutes());
-        return new LunchClock(earliest, latestEnd - duration, duration, holding);
+        return new LunchClock(earliest, latestEnd - duration, duration, holding, known.order());
     }
     /** This route's number in the revision's road matrix, or -1 when no road names it; the identity never changes once set. */
     int roadNumber(PlanFacts facts) {

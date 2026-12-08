@@ -47,9 +47,9 @@ info:
 
     Version history:
     - 1.13.0 (2026-12-08): TechnicianDay gains an optional `lunch`, the day's unpaid lunch break: a duration taken
-      wherever the technician is, between an earliest start and a latest end. Proposals, route evaluations and booking
-      offers keep room for it, and PlannedRoute gains `lunch`, when the scheduler planned it. A day without `lunch` is
-      planned as before.
+      between an earliest start and a latest end, before or after the drive beside it as its required `order` says.
+      Proposals, route evaluations and booking offers keep room for it, and PlannedRoute gains `lunch`, when the
+      scheduler planned it. A day without `lunch` is planned as before.
     - 1.12.0 (2026-11-17): New operation POST /api/v1/routes/insertions. For one job and a snapshot that does not
       contain it, it answers every place the job could go in each technician-day's current order: the road legs into
       and out of the job, the leg it would break, the drive it adds, and the planned starts at which the day still
@@ -1012,19 +1012,27 @@ components:
     LunchBreak:
       type: object
       additionalProperties: false
-      required: [earliestStart, latestEnd, durationMinutes]
+      required: [earliestStart, latestEnd, durationMinutes, order]
       description: >-
-        Since 1.13.0. The technician-day's unpaid lunch break: durationMinutes taken wherever the technician is (at the
-        start point before leaving, at a customer before or after the job, or at the end point after returning), never
-        during a drive and never with a drive back to the start point. The scheduler chooses when, starting no earlier
-        than earliestStart and ending no later than latestEnd, and never plans work or offers a window that leaves no
-        room for it. Lunch minutes are not paid and do not count toward maxPaidMinutes. The host decides which days
+        Since 1.13.0. The technician-day's unpaid lunch break: durationMinutes taken at a stop on the side of a drive
+        that order names, never during a drive and never with a drive back to the start point. The scheduler chooses
+        when, starting no earlier than earliestStart and ending no later than latestEnd, and never plans work or offers
+        a window that leaves no room for it. Lunch minutes are not paid and do not count toward maxPaidMinutes. The
+        host decides which days
         have a lunch; it must lie inside the shift and overlap no absence (one that only touches an absence is
         accepted), or the request is refused with 400. Absent means the day has no lunch break.
       properties:
         earliestStart: { $ref: '#/components/schemas/Instant' }
         latestEnd: { $ref: '#/components/schemas/Instant' }
         durationMinutes: { type: integer, minimum: 1, maximum: 240 }
+        order:
+          type: string
+          enum: [LUNCH_THEN_DRIVE, DRIVE_THEN_LUNCH]
+          description: >-
+            Which comes first when the lunch is taken at a customer. LUNCH_THEN_DRIVE: the technician finishes the job
+            and eats there, then drives on. DRIVE_THEN_LUNCH: the technician drives to the customer and eats on arrival,
+            before its job. Under either order the lunch may also be taken off the clock, at the start point before the
+            first drive out or at the end point after the last drive back.
     Appointment:
       type: object
       additionalProperties: false

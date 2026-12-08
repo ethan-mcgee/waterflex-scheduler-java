@@ -95,7 +95,7 @@ The public endpoints and what each does:
 
 Version 1.0.0 (2026-10-13) is the first stable contract: everything in this table up to it. From 1.0.0 on, changes within v1 are additive only (a new operation, optional request field, response field, error code or enum value), raise the minor version, and are listed here and in the spec's version history before they are deployed; a breaking change is published as `/api/v2` beside v1. The CI job "Public API compatibility" enforces this with oasdiff on every pull request ([infra/openapi-compat/README.md](../infra/openapi-compat/README.md)).
 
-- **The optional `TechnicianDay.lunch`, a technician-day's unpaid lunch break taken wherever the technician is between an earliest start and a latest end, and `PlannedRoute.lunch`, its planned start and end (spec 1.13.0)**
+- **The optional `TechnicianDay.lunch`, a technician-day's unpaid lunch break taken between an earliest start and a latest end, before or after the drive beside it as its `order` says, and `PlannedRoute.lunch`, its planned start and end (spec 1.13.0)**
   - **Since:** every operation that takes a snapshot; `PlannedRoute.lunch` on daily and repair proposals and route evaluations.
   - **What WaterFlex Software does:** Nothing required: a day without `lunch` is timed as before. To give lunches, send `lunch` on each day the client's rule applies to and move the day's `lastModified` when the rule changes. A reader that rejects unknown fields takes `PlannedRoute.lunch` before the scheduler is upgraded.
 - **New operation `POST /api/v1/routes/insertions`: every place one job could go in the snapshot's routes, with the drive each place adds and the planned starts that hold, for a dispatcher placing or moving an appointment by hand (spec 1.12.0)**

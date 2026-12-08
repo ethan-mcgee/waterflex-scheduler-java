@@ -82,9 +82,10 @@ test("the page refuses a stretch whose legs do not match its stops", () => {
 });
 
 test("each technician's lunch is the scheduler's timing of the current order, and only for a day that carries one", () => {
-  // a and c have the client's lunch; b has none, so the scheduler reports none for it.
+  // a and c have a lunch, each day with its own order; b has none, so the scheduler reports none for it.
   const window = { earliestStart: `${DATE}T15:30:00.000Z`, latestEnd: `${DATE}T18:30:00.000Z`, durationMinutes: 60 };
-  const lunchDays: PublicSnapshot = { ...snapshot, technicianDays: [{ ...technicianDay("a"), lunch: window }, technicianDay("b"), { ...technicianDay("c"), lunch: window }] };
+  const lunchDays: PublicSnapshot = { ...snapshot, technicianDays: [{ ...technicianDay("a"), lunch: { ...window, order: "LUNCH_THEN_DRIVE" } },
+    technicianDay("b"), { ...technicianDay("c"), lunch: { ...window, order: "DRIVE_THEN_LUNCH" } }] };
   const route = (technicianId: string, lunch?: { start: string; end: string }) => ({ technicianId, serviceDate: DATE, stops: [], ...(lunch ? { lunch } : {}) });
   const evaluated = (routes: RouteEvaluation["routes"], feasible = true): RouteEvaluation =>
     ({ feasible, routes: feasible ? routes : [], skippedTechnicianDays: [], costCents: 0, overtimeMinutes: 0 });
@@ -92,8 +93,9 @@ test("each technician's lunch is the scheduler's timing of the current order, an
 
   const drive = scheduleDriveOf(DATE, lunchDays, drawn(), anchors, evaluated([route("a", early), route("b"), route("c", late)]));
   assert.deepEqual(scheduleDrive.parse(drive), drive, "The page accepts what the server sends");
-  assert.deepEqual(drive.technicians.map(item => [item.technicianId, item.lunch]), [["a", early], ["b", null], ["c", late]],
-    "Each technician has their own lunch time, and a day without one is an explicit null");
+  assert.deepEqual(drive.technicians.map(item => [item.technicianId, item.lunch]),
+    [["a", { ...early, order: "LUNCH_THEN_DRIVE" }], ["b", null], ["c", { ...late, order: "DRIVE_THEN_LUNCH" }]],
+    "Each technician has their own lunch time and the order their day was sent with, and a day without one is an explicit null");
   // A day that does not hold has no timings: no lunch is shown rather than one being guessed.
   assert.deepEqual(scheduleDriveOf(DATE, lunchDays, drawn(), anchors, evaluated([], false)).technicians.map(item => item.lunch), [null, null, null]);
   assert.deepEqual(scheduleDriveOf(DATE, snapshot, drawn(), anchors, null).technicians.map(item => item.lunch), [null, null, null]);
@@ -106,4 +108,7 @@ test("each technician's lunch is the scheduler's timing of the current order, an
   assert.ok(first !== undefined);
   const { lunch: _dropped, ...withoutKey } = first;
   assert.equal(scheduleDrive.safeParse({ ...drive, technicians: [withoutKey] }).success, false);
+  // A lunch without its order is refused too: the page never guesses which side of it the drive is.
+  const { order: _order, ...unordered } = { ...early, order: "LUNCH_THEN_DRIVE" };
+  assert.equal(scheduleDrive.safeParse({ ...drive, technicians: [{ ...first, lunch: unordered }] }).success, false);
 });
