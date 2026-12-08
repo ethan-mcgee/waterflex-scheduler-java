@@ -1,10 +1,10 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { Prisma } from "@prisma/client";
-import { canonicalDecimal, publicPolicy, publicRates, saveSolverSettings, solverSettingsInput, storedHorizon, toStored, toView } from "./clientSettings";
+import { canonicalDecimal, publicPolicy, publicRates, saveSolverSettings, solverSettingsInput, storedHorizon, storedLunchRule, toStored, toView } from "./clientSettings";
 
 const input = { regularHourly: "30", overtimeHourly: "45.50", mileagePerMile: "0.67", travelBufferPercent: "20",
-  travelBufferMinutes: 5, arrivalBufferPercent: 25, arrivalBufferMinMinutes: 15, arrivalBufferMaxMinutes: 60, fairnessBudgetPercent: "2.5", offerLimit: 4, windowHours: 4, bookingHorizonWeekdays: 10, horizonMode: "FIXED", horizonLeadWeekdays: 2, horizonFullPercent: 85, dailySearch: "TABU_KOPT", costSearchSeconds: 10, fairnessSearchSeconds: 5, unimprovedSearchSeconds: null, bookingDeadlineMs: 5000, regularWindowThreshold: 2 };
+  travelBufferMinutes: 5, arrivalBufferPercent: 25, arrivalBufferMinMinutes: 15, arrivalBufferMaxMinutes: 60, lunchEnabled: false, lunchDurationMinutes: 60, lunchEarliestStartMinute: 630, lunchLatestEndMinute: 810, fairnessBudgetPercent: "2.5", offerLimit: 4, windowHours: 4, bookingHorizonWeekdays: 10, horizonMode: "FIXED", horizonLeadWeekdays: 2, horizonFullPercent: 85, dailySearch: "TABU_KOPT", costSearchSeconds: 10, fairnessSearchSeconds: 5, unimprovedSearchSeconds: null, bookingDeadlineMs: 5000, regularWindowThreshold: 2 };
 
 function stored() {
   return { ...toStored(solverSettingsInput.parse(input)), version: 3, updatedAt: new Date("2026-10-08T12:00:00Z") };
@@ -93,6 +93,9 @@ test("out-of-range or malformed settings are rejected, never clamped or defaulte
     { unimprovedSearchSeconds: "5" }, { unimprovedSearchSeconds: 11 },
     { arrivalBufferPercent: 51 }, { arrivalBufferPercent: -1 }, { arrivalBufferPercent: 2.5 }, { arrivalBufferPercent: "25" }, { arrivalBufferPercent: null },
     { arrivalBufferMinMinutes: 61 }, { arrivalBufferMinMinutes: undefined }, { arrivalBufferMaxMinutes: 241 }, { arrivalBufferMaxMinutes: null },
+    { lunchEnabled: undefined }, { lunchEnabled: null }, { lunchEnabled: "true" }, { lunchDurationMinutes: 14 }, { lunchDurationMinutes: 181 },
+    { lunchDurationMinutes: 30.5 }, { lunchDurationMinutes: null }, { lunchEarliestStartMinute: -1 }, { lunchEarliestStartMinute: undefined },
+    { lunchLatestEndMinute: 1441 }, { lunchLatestEndMinute: null }, { lunchEarliestStartMinute: 760 },
   ];
   for (const change of bad) assert.equal(solverSettingsInput.safeParse({ ...input, ...change }).success, false, JSON.stringify(change));
   assert.equal(solverSettingsInput.safeParse({ ...input, travelBufferPercent: "100", fairnessBudgetPercent: "0" }).success, true);
@@ -120,6 +123,19 @@ test("the late-arrival buffer round-trips and is always sent, a zero maximum bei
     version: 1, updatedAt: new Date("2026-10-27T12:00:00Z") };
   assert.deepEqual(publicRates(off).arrivalBuffer, { percent: 0, minMinutes: 0, maxMinutes: 0 });
   assert.equal(solverSettingsInput.safeParse({ ...input, arrivalBufferMinMinutes: 60, arrivalBufferMaxMinutes: 60 }).success, true, "min may equal max");
+});
+
+test("the lunch rule round-trips, is checked when read, and keeps its window while off", () => {
+  assert.deepEqual(storedLunchRule(stored()), { enabled: false, durationMinutes: 60, earliestStartMinute: 630, latestEndMinute: 810 });
+  const on = { ...toStored(solverSettingsInput.parse({ ...input, lunchEnabled: true, lunchDurationMinutes: 45, lunchEarliestStartMinute: 660, lunchLatestEndMinute: 705 })),
+    version: 1, updatedAt: new Date("2026-12-08T12:00:00Z") };
+  assert.deepEqual(storedLunchRule(on), { enabled: true, durationMinutes: 45, earliestStartMinute: 660, latestEndMinute: 705 }, "A window exactly the lunch");
+  const view = toView(on);
+  assert.deepEqual([view.lunchEnabled, view.lunchDurationMinutes, view.lunchEarliestStartMinute, view.lunchLatestEndMinute], [true, 45, 660, 705]);
+  assert.equal("lunch" in publicRates(on) || "lunch" in publicPolicy(on), false, "Lunch is sent per technician-day, not as a rate or policy");
+  // A stored row outside the bounds (written around the CHECK constraints) fails instead of being sent or skipped.
+  assert.throws(() => storedLunchRule({ ...on, lunchDurationMinutes: 0 }), /Invalid lunch duration/);
+  assert.throws(() => storedLunchRule({ ...on, lunchLatestEndMinute: 700 }), /Invalid lunch window/);
 });
 
 test("a save must say which version it edits, or null for a client without settings", () => {

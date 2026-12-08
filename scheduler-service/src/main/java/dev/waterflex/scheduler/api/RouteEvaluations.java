@@ -87,7 +87,7 @@ public class RouteEvaluations {
                 Instant start = Required.value(result.arrivals().get(visit.getId()), "arrival for " + visit.getId());
                 stops.add(PublicResponses.stop(plan, visit, index, start));
             }
-            routes.add(new PlannedRoute(route.getId(), request.serviceDate(), Required.value(List.copyOf(stops))));
+            routes.add(new PlannedRoute(route.getId(), request.serviceDate(), Required.value(List.copyOf(stops)), PublicResponses.lunch(route, result)));
         }
         return new RouteEvaluation(true, Required.value(List.copyOf(routes)), prepared.skipped(), result.costCents(), Math.toIntExact(result.overtimeMinutes()),
                 PublicResponses.stopsInsideBuffer(plan, routes));

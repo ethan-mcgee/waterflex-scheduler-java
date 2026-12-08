@@ -59,11 +59,20 @@ public record PlanFacts(List<Technician> technicians, List<Visit> demand,
             return none() ? end : Required.value(end.minusNanos(nanos(java.time.Duration.between(start, end).toNanos())));
         }
     }
+    /**
+     * {@code lunch} is the day's unpaid lunch break, or null when the technician-day has none. Left out of the serialized
+     * form when null, so a revision without a lunch reads exactly as it did before the field existed.
+     */
     public record Technician(String id, Instant start, Instant end, int maxDaily, int maxOvertime,
-            Set<String> qualifications, List<TechRoute.Unavailable> absences, List<String> pinnedVisits) {
+            Set<String> qualifications, List<TechRoute.Unavailable> absences, List<String> pinnedVisits,
+            @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL) TechRoute.@Nullable Lunch lunch) {
         public Technician(String id, Instant start, Instant end, int maxDaily, int maxOvertime,
                 Set<String> qualifications, List<TechRoute.Unavailable> absences) {
-            this(id, start, end, maxDaily, maxOvertime, qualifications, absences, Required.value(List.of()));
+            this(id, start, end, maxDaily, maxOvertime, qualifications, absences, Required.value(List.of()), null);
+        }
+        public Technician(String id, Instant start, Instant end, int maxDaily, int maxOvertime,
+                Set<String> qualifications, List<TechRoute.Unavailable> absences, List<String> pinnedVisits) {
+            this(id, start, end, maxDaily, maxOvertime, qualifications, absences, pinnedVisits, null);
         }
         public Technician {
             identity(id, "technician.id"); check(start.isBefore(end), "technician.shift must have start < end");
@@ -74,6 +83,15 @@ public record PlanFacts(List<Technician> technicians, List<Visit> demand,
             absences.forEach(value -> check(value.start().isBefore(value.end()), "absence must have start < end"));
             pinnedVisits = Required.value(List.copyOf(pinnedVisits));
             check(new HashSet<>(pinnedVisits).size() == pinnedVisits.size(), "duplicate pinned visit");
+            if (lunch != null) checkLunch(lunch, start, end, absences);
+        }
+        /**
+         * A lunch must lie inside the shift and overlap no absence, so its whole window falls in one working interval.
+         * The host decides whether a day has a lunch; a lunch that cannot be kept is refused here, never dropped.
+         */
+        static void checkLunch(TechRoute.Lunch lunch, Instant start, Instant end, List<TechRoute.Unavailable> absences) {
+            check(!lunch.earliestStart().isBefore(start) && !lunch.latestEnd().isAfter(end), "technician lunch must lie inside the shift");
+            for (TechRoute.Unavailable absence : absences) check(!lunch.overlaps(Required.value(absence)), "technician lunch must not overlap an absence");
         }
     }
     public record Visit(String id, String service, Instant start, Instant end, int minutes,

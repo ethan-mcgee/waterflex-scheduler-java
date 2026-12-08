@@ -39,7 +39,7 @@ COLUMNS = ['account_number', 'house_number', 'street', 'city', 'state', 'lattitu
            'complaint_1_c', 'cmpl_1_desc', 'complaint_2_c', 'cmpl_2_desc', 'complaint_3_c', 'cmpl_3_desc', 'sched_fix_date',
            'actual_fix_date', 'sched_emp_id', 'actual_emp_id', 'sched_ampm_f', 'sched_hour', 'sched_minute', 'sched_duration',
            'act_strt_ampm_f', 'actual_start_hr', 'actual_start_mn', 'act_end_ampm_f', 'actual_end_hr', 'actual_end_mn']
-VERSIONS = {'policy': 'zero-overtime-four-hour-v2', 'cost': 'exact-fleet-half-up-v3', 'score': 'bendable-decimal-repair-v4'}
+VERSIONS = {'policy': 'zero-overtime-four-hour-v2', 'cost': 'exact-fleet-half-up-v3', 'score': 'bendable-decimal-repair-v5'}
 EXCLUDE = 'exclude'
 FLAG = 'flag'
 LEG_BATCH = 256
@@ -702,7 +702,7 @@ def build_day(day, rows, on_shift, pseudonyms, config, road_client, rule):
             technician_nodes.append({'id': pseudonyms[real], 'departureLocation': home, 'returnLocation': home, 'shiftStart': local_instant(day, day_start, zone),
                                      'shiftEnd': local_instant(day, tech_end[real], zone), 'maxDailyMinutes': tech_end[real] - day_start, 'maxOvertimeMinutes': 0,
                                      'qualifications': [service_index[s] for s in qualified[real]],
-                                     'absences': [], 'assigned': [visit_index[i] for i in planned.get(real, [])], 'pinnedPrefix': 0})
+                                     'absences': [], 'lunch': None, 'assigned': [visit_index[i] for i in planned.get(real, [])], 'pinnedPrefix': 0})
         visit_nodes = []
         for visit in visits:
             visit_nodes.append({'id': visit['id'], 'service': service_index[visit['service']], 'location': visit_index[visit['id']] + first_visit,

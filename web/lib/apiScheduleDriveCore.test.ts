@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { bufferedMinutes, scheduleDriveOf } from "./apiScheduleDriveCore";
 import { driveLabel, driveMinutes, scheduleDrive, visitDrives, type ScheduleDrive } from "./scheduleDrive";
 import type { PublicSnapshot } from "./publicApi";
-import type { RouteGeometry } from "./schedulerApi";
+import type { RouteEvaluation, RouteGeometry } from "./schedulerApi";
 
 const DATE = "2026-10-14";
 const location = (lat: number) => ({ lat, lng: -95.9 });
@@ -41,32 +41,32 @@ test("a leg's minutes are the scheduler's: road seconds raised by the travel buf
 });
 
 test("the drawing becomes each technician's stretches, with stops shared out in sequence order and minutes allowed per leg", () => {
-  const drive = scheduleDriveOf(DATE, snapshot, drawn(), anchors);
+  const drive = scheduleDriveOf(DATE, snapshot, drawn(), anchors, null);
   assert.deepEqual(scheduleDrive.parse(drive), drive, "The page accepts what the server sends");
   assert.deepEqual(drive.technicians.map(item => [item.technicianId, item.segments.length]), [["a", 2], ["b", 0], ["c", 0]],
     "Every working technician is listed with the points a placed visit drives from and to; one with no visits has no stretches");
   assert.deepEqual(drive.technicians[0]?.segments.map(item => item.appointmentIds), [["x"], ["y", "w"]]);
   assert.deepEqual(drive.technicians[0]?.segments[1]?.legs.map(item => item.minutes), [14, 5, 20]);
   assert.deepEqual(drive.skipped, [{ technicianId: "c", message: "Stop z has no location." }]);
-  const empty = scheduleDriveOf(DATE, snapshot, null, anchors);
+  const empty = scheduleDriveOf(DATE, snapshot, null, anchors, null);
   assert.deepEqual(empty.technicians.map(item => [item.technicianId, item.departure, item.returnTo, item.segments.length]),
     [["a", "DEPOT", "HOME", 0], ["b", "DEPOT", "HOME", 0], ["c", "DEPOT", "HOME", 0]], "A day with no visits still has its start and end points");
 });
 
 test("a drawing that does not match the day is refused, never guessed around", () => {
-  assert.throws(() => scheduleDriveOf(DATE, snapshot, drawn([leg(0, 0), leg(0, 2), leg(1, 0), leg(1, 1), leg(1, 2)]), anchors), /missing or repeated legs/);
-  assert.throws(() => scheduleDriveOf(DATE, snapshot, drawn([leg(0, 0), leg(0, 1), leg(0, 2), leg(0, 3), leg(0, 4)]), anchors), /more legs than stops/);
-  assert.throws(() => scheduleDriveOf(DATE, snapshot, drawn([leg(0, 0), leg(0, 1), leg(1, 0), leg(1, 1)]), anchors), /stops outside every stretch/);
-  assert.throws(() => scheduleDriveOf("2026-10-15", snapshot, drawn(), anchors), /drew a on 2026-10-14/);
+  assert.throws(() => scheduleDriveOf(DATE, snapshot, drawn([leg(0, 0), leg(0, 2), leg(1, 0), leg(1, 1), leg(1, 2)]), anchors, null), /missing or repeated legs/);
+  assert.throws(() => scheduleDriveOf(DATE, snapshot, drawn([leg(0, 0), leg(0, 1), leg(0, 2), leg(0, 3), leg(0, 4)]), anchors, null), /more legs than stops/);
+  assert.throws(() => scheduleDriveOf(DATE, snapshot, drawn([leg(0, 0), leg(0, 1), leg(1, 0), leg(1, 1)]), anchors, null), /stops outside every stretch/);
+  assert.throws(() => scheduleDriveOf("2026-10-15", snapshot, drawn(), anchors, null), /drew a on 2026-10-14/);
 });
 
 test("each visit carries the drive after it, and the first visit of a stretch also the drive from the start point", () => {
-  const drives = visitDrives(scheduleDriveOf(DATE, snapshot, drawn(), anchors));
+  const drives = visitDrives(scheduleDriveOf(DATE, snapshot, drawn(), anchors, null));
   assert.deepEqual(drives.get("x"), { before: { minutes: 14, from: "DEPOT" }, after: { minutes: 8, to: "HOME" } });
   assert.deepEqual(drives.get("y"), { before: { minutes: 14, from: "DEPOT" }, after: { minutes: 5, to: "NEXT" } });
   assert.deepEqual(drives.get("w"), { before: null, after: { minutes: 20, to: "HOME" } });
   assert.equal(drives.get("z"), undefined, "A visit the scheduler could not draw has no drive, not a zero one");
-  assert.deepEqual(driveMinutes(scheduleDriveOf(DATE, snapshot, drawn(), anchors)), new Map([["a", 61]]), "No minutes for a day with no visits");
+  assert.deepEqual(driveMinutes(scheduleDriveOf(DATE, snapshot, drawn(), anchors, null)), new Map([["a", 61]]), "No minutes for a day with no visits");
 });
 
 test("a drive band names where it goes", () => {
@@ -77,6 +77,33 @@ test("a drive band names where it goes", () => {
 
 test("the page refuses a stretch whose legs do not match its stops", () => {
   const broken: ScheduleDrive = { serviceDate: DATE, skipped: [], technicians: [{ technicianId: "a", departure: "DEPOT", returnTo: "HOME",
-    segments: [{ appointmentIds: ["x"], legs: [{ seconds: 600, meters: 3000, minutes: 10 }] }] }] };
+    segments: [{ appointmentIds: ["x"], legs: [{ seconds: 600, meters: 3000, minutes: 10 }] }], lunch: null }] };
   assert.equal(scheduleDrive.safeParse(broken).success, false);
+});
+
+test("each technician's lunch is the scheduler's timing of the current order, and only for a day that carries one", () => {
+  // a and c have the client's lunch; b has none, so the scheduler reports none for it.
+  const window = { earliestStart: `${DATE}T15:30:00.000Z`, latestEnd: `${DATE}T18:30:00.000Z`, durationMinutes: 60 };
+  const lunchDays: PublicSnapshot = { ...snapshot, technicianDays: [{ ...technicianDay("a"), lunch: window }, technicianDay("b"), { ...technicianDay("c"), lunch: window }] };
+  const route = (technicianId: string, lunch?: { start: string; end: string }) => ({ technicianId, serviceDate: DATE, stops: [], ...(lunch ? { lunch } : {}) });
+  const evaluated = (routes: RouteEvaluation["routes"], feasible = true): RouteEvaluation =>
+    ({ feasible, routes: feasible ? routes : [], skippedTechnicianDays: [], costCents: 0, overtimeMinutes: 0 });
+  const early = { start: `${DATE}T15:30:00.000Z`, end: `${DATE}T16:30:00.000Z` }, late = { start: `${DATE}T17:00:00.000Z`, end: `${DATE}T18:00:00.000Z` };
+
+  const drive = scheduleDriveOf(DATE, lunchDays, drawn(), anchors, evaluated([route("a", early), route("b"), route("c", late)]));
+  assert.deepEqual(scheduleDrive.parse(drive), drive, "The page accepts what the server sends");
+  assert.deepEqual(drive.technicians.map(item => [item.technicianId, item.lunch]), [["a", early], ["b", null], ["c", late]],
+    "Each technician has their own lunch time, and a day without one is an explicit null");
+  // A day that does not hold has no timings: no lunch is shown rather than one being guessed.
+  assert.deepEqual(scheduleDriveOf(DATE, lunchDays, drawn(), anchors, evaluated([], false)).technicians.map(item => item.lunch), [null, null, null]);
+  assert.deepEqual(scheduleDriveOf(DATE, snapshot, drawn(), anchors, null).technicians.map(item => item.lunch), [null, null, null]);
+  // Answers that do not match the snapshot are faults.
+  assert.throws(() => scheduleDriveOf(DATE, lunchDays, drawn(), anchors, null), /has lunches but was not timed/);
+  assert.throws(() => scheduleDriveOf(DATE, lunchDays, drawn(), anchors, evaluated([route("a"), route("c", late)])), /without the lunch/);
+  assert.throws(() => scheduleDriveOf(DATE, lunchDays, drawn(), anchors, evaluated([route("a", early), route("b", late), route("c", late)])), /whose day carries none/);
+  // The page refuses a technician without the lunch key, so a missing value is never read as "no lunch".
+  const first = drive.technicians[0];
+  assert.ok(first !== undefined);
+  const { lunch: _dropped, ...withoutKey } = first;
+  assert.equal(scheduleDrive.safeParse({ ...drive, technicians: [withoutKey] }).success, false);
 });

@@ -7,7 +7,7 @@ import * as Api from "./api.ts";
 import type { Reply, SchedulerApi } from "./client.ts";
 import type { Point } from "./points.ts";
 import { KIT_POLICY, SnapshotBuilder, UNLOCATABLE, versions, type Snapshot } from "./snapshot.ts";
-import { addDays, wallClock } from "./time.ts";
+import { addDays, localInstant, wallClock } from "./time.ts";
 
 export interface Context {
   readonly api: SchedulerApi;
@@ -292,6 +292,7 @@ export const CASES: readonly Case[] = [
       check(evaluation.overtimeMinutes === 0, `Route evaluation: ${evaluation.overtimeMinutes} overtime minutes on a short day`);
       check(evaluation.stopsInsideBuffer === undefined && evaluation.routes.every(route => route.stops.every(stop => stop.arrivalBufferStart === undefined)),
         "Route evaluation: buffer fields without Rates.arrivalBuffer");
+      check(evaluation.routes.every(route => route.lunch === undefined), "Route evaluation: a lunch on a day that carries none");
     },
   },
   {
@@ -381,6 +382,34 @@ export const CASES: readonly Case[] = [
         if (Date.parse(stop.plannedStart) >= expected) inside++;
       }
       check(evaluation.stopsInsideBuffer === inside, `Route evaluation with a buffer: stopsInsideBuffer is ${String(evaluation.stopsInsideBuffer)}, expected ${inside}`);
+    },
+  },
+  {
+    group: "Routes", name: "unpaid lunch", proves:
+      "With TechnicianDay.lunch the timed route names its lunch: the whole duration inside the window, clear of every stop; a lunch over an absence is a 400 (spec 1.13.0).",
+    run: async context => {
+      const date = addDays(context.today, 2);
+      const id = ids(context, "lunch");
+      // Visits at 09:00 and 11:00 local, 45 minutes each; an hour's lunch between 10:30 and 13:30 fits after the second.
+      const snapshot = builder(context).day(id("tech"), date, home(context))
+        .visit(id("first"), id("tech"), date, visitPoint(context), 0, 540).visit(id("second"), id("tech"), date, jobPoint(context, 0), 1, 660).build();
+      const day = snapshot.technicianDays[0] ?? fail("The lunch day was not built");
+      const lunch = { earliestStart: localInstant(date, 630, context.timeZone), latestEnd: localInstant(date, 810, context.timeZone), durationMinutes: 60 };
+      day.lunch = lunch;
+      const evaluation = expectBody(await context.api.call("POST", "/api/v1/routes/evaluate", { serviceDate: date, snapshot }, { timeoutMs: 30_000 }),
+        200, Api.RouteEvaluation, "Route evaluation with a lunch");
+      check(evaluation.feasible, "Route evaluation with a lunch: a day with room for it does not hold");
+      const route = evaluation.routes.find(item => item.technicianId === id("tech")) ?? fail("Route evaluation with a lunch: the day was not timed");
+      const planned = route.lunch ?? fail("Route evaluation with a lunch: the route names no lunch");
+      check(minutes(planned.start, planned.end) === lunch.durationMinutes, `Route evaluation with a lunch: it lasts ${minutes(planned.start, planned.end)} minutes`);
+      check(Date.parse(planned.start) >= Date.parse(lunch.earliestStart) && Date.parse(planned.end) <= Date.parse(lunch.latestEnd),
+        `Route evaluation with a lunch: ${planned.start} to ${planned.end} is outside its window`);
+      for (const stop of route.stops)
+        check(Date.parse(stop.plannedEnd) <= Date.parse(planned.start) || Date.parse(stop.plannedStart) >= Date.parse(planned.end),
+          `Route evaluation with a lunch: stop ${stop.appointmentId} overlaps the lunch`);
+      day.absences = [{ start: localInstant(date, 720, context.timeZone), end: localInstant(date, 780, context.timeZone) }];
+      expectProblem(await context.api.call("POST", "/api/v1/routes/evaluate", { serviceDate: date, snapshot }, { timeoutMs: 30_000 }),
+        400, "INVALID_REQUEST", "A lunch over an absence");
     },
   },
   {

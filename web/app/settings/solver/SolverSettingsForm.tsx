@@ -4,6 +4,7 @@ import { useState, type ChangeEvent, type FormEvent, type ReactNode } from "reac
 import { useRouter } from "next/navigation";
 import { z } from "zod";
 import { readResponse, errorMessage } from "@/lib/contracts";
+import { MAX_LUNCH_MINUTES, MIN_LUNCH_MINUTES } from "@/lib/lunchBreak";
 import { DAILY_SEARCHES, MAX_BOOKING_DEADLINE_MS, MAX_SEARCH_SECONDS, MIN_BOOKING_DEADLINE_MS, type DailySearch, type SolverSettingsView } from "@/lib/clientSettings";
 import { HORIZON_MODES, MAX_FULL_PERCENT, MAX_LEAD_WEEKDAYS, MIN_FULL_PERCENT, MIN_LEAD_WEEKDAYS, type HorizonMode } from "@/lib/bookingHorizonCore";
 import ui from "@/app/components/ui.module.css";
@@ -14,7 +15,9 @@ const savedView = z.object({ version: z.int().nonnegative(), updatedAt: z.iso.da
 
 type Draft = {
   regularHourly: string; overtimeHourly: string; mileagePerMile: string; travelBufferPercent: string;
-  travelBufferMinutes: string; arrivalBufferPercent: string; arrivalBufferMinMinutes: string; arrivalBufferMaxMinutes: string; fairnessBudgetPercent: string; offerLimit: string; windowHours: string; bookingHorizonWeekdays: string;
+  travelBufferMinutes: string; arrivalBufferPercent: string; arrivalBufferMinMinutes: string; arrivalBufferMaxMinutes: string;
+  lunchEnabled: "on" | "off"; lunchDurationMinutes: string; lunchEarliestStart: string; lunchLatestEnd: string;
+  fairnessBudgetPercent: string; offerLimit: string; windowHours: string; bookingHorizonWeekdays: string;
   horizonMode: string; horizonLeadWeekdays: string; horizonFullPercent: string;
   dailySearch: string; costSearchSeconds: string; fairnessSearchSeconds: string; unimprovedSearchSeconds: string; bookingDeadlineMs: string; regularWindowThreshold: string;
 };
@@ -25,7 +28,10 @@ const HORIZON_LABELS: Record<HorizonMode, string> = { FIXED: "Fixed number of we
 
 const EMPTY: Draft = { regularHourly: "", overtimeHourly: "", mileagePerMile: "", travelBufferPercent: "",
   // A client without settings starts from the owner's buffer default, the same one existing clients were given.
-  travelBufferMinutes: "", arrivalBufferPercent: "25", arrivalBufferMinMinutes: "15", arrivalBufferMaxMinutes: "60", fairnessBudgetPercent: "", offerLimit: "", windowHours: "", bookingHorizonWeekdays: "",
+  travelBufferMinutes: "", arrivalBufferPercent: "25", arrivalBufferMinMinutes: "15", arrivalBufferMaxMinutes: "60",
+  // Lunch starts off, with the owner's example rule ready to turn on: one hour between 10:30 and 13:30.
+  lunchEnabled: "off", lunchDurationMinutes: "60", lunchEarliestStart: "10:30", lunchLatestEnd: "13:30",
+  fairnessBudgetPercent: "", offerLimit: "", windowHours: "", bookingHorizonWeekdays: "",
   horizonMode: "", horizonLeadWeekdays: "", horizonFullPercent: "",
   dailySearch: "", costSearchSeconds: "", fairnessSearchSeconds: "", unimprovedSearchSeconds: "", bookingDeadlineMs: "", regularWindowThreshold: "" };
 
@@ -35,12 +41,26 @@ function draftOf(view: SolverSettingsView | null): Draft {
     travelBufferPercent: view.travelBufferPercent, travelBufferMinutes: String(view.travelBufferMinutes),
     arrivalBufferPercent: String(view.arrivalBufferPercent), arrivalBufferMinMinutes: String(view.arrivalBufferMinMinutes),
     arrivalBufferMaxMinutes: String(view.arrivalBufferMaxMinutes),
+    lunchEnabled: view.lunchEnabled ? "on" : "off", lunchDurationMinutes: String(view.lunchDurationMinutes),
+    lunchEarliestStart: clock(view.lunchEarliestStartMinute), lunchLatestEnd: clock(view.lunchLatestEndMinute),
     fairnessBudgetPercent: view.fairnessBudgetPercent, offerLimit: String(view.offerLimit), windowHours: String(view.windowHours),
     bookingHorizonWeekdays: String(view.bookingHorizonWeekdays), horizonMode: view.horizonMode,
     horizonLeadWeekdays: String(view.horizonLeadWeekdays), horizonFullPercent: String(view.horizonFullPercent), dailySearch: view.dailySearch,
     costSearchSeconds: String(view.costSearchSeconds), fairnessSearchSeconds: String(view.fairnessSearchSeconds),
     unimprovedSearchSeconds: view.unimprovedSearchSeconds === null ? "" : String(view.unimprovedSearchSeconds),
     bookingDeadlineMs: String(view.bookingDeadlineMs), regularWindowThreshold: String(view.regularWindowThreshold) };
+}
+
+/** Wall-clock minutes after midnight as the time box shows them; 1440, the end of the day, is 24:00. */
+function clock(minute: number): string {
+  return `${String(Math.floor(minute / 60)).padStart(2, "0")}:${String(minute % 60).padStart(2, "0")}`;
+}
+
+/** A time of day as minutes after midnight; anything else is sent as typed so the server rejects it. */
+function minuteOf(value: string): number | string {
+  const match = /^([01][0-9]|2[0-3]):([0-5][0-9])$/.exec(value.trim());
+  if (value.trim() === "24:00") return 1440;
+  return match === null ? value : Number(match[1]) * 60 + Number(match[2]);
 }
 
 /** Whole numbers only; anything else is sent as typed so the server rejects it instead of the form guessing. */
@@ -75,6 +95,8 @@ export default function SolverSettingsForm({ clientName, initial, overnight }: {
           travelBufferPercent: draft.travelBufferPercent, travelBufferMinutes: whole(draft.travelBufferMinutes),
           arrivalBufferPercent: whole(draft.arrivalBufferPercent), arrivalBufferMinMinutes: whole(draft.arrivalBufferMinMinutes),
           arrivalBufferMaxMinutes: whole(draft.arrivalBufferMaxMinutes),
+          lunchEnabled: draft.lunchEnabled === "on", lunchDurationMinutes: whole(draft.lunchDurationMinutes),
+          lunchEarliestStartMinute: minuteOf(draft.lunchEarliestStart), lunchLatestEndMinute: minuteOf(draft.lunchLatestEnd),
           fairnessBudgetPercent: draft.fairnessBudgetPercent, offerLimit: whole(draft.offerLimit), windowHours: whole(draft.windowHours),
           bookingHorizonWeekdays: whole(draft.bookingHorizonWeekdays), horizonMode: draft.horizonMode,
           horizonLeadWeekdays: whole(draft.horizonLeadWeekdays), horizonFullPercent: whole(draft.horizonFullPercent), dailySearch: draft.dailySearch,
@@ -163,6 +185,32 @@ export default function SolverSettingsForm({ clientName, initial, overnight }: {
           <Row label="Fairness budget" hint="How much a daily plan's cost may rise to spread work more evenly. 0 means fairness only breaks ties.">
             <input inputMode="decimal" {...field("fairnessBudgetPercent")} required /> <span>%</span>
           </Row>
+        </section>
+        <section className={ui.card}>
+          <h2>Lunch break</h2>
+          <p className={ui.sectionLabel}>
+            Every technician gets an unpaid lunch inside this window, taken wherever they are. The scheduler picks a time for
+            each technician, so lunches differ by route. It is not paid and does not count toward overtime or the
+            daily limit. A day gets no lunch when the shift does not cover the whole window or time off overlaps it.
+          </p>
+          <Row label="Lunch" hint="On gives every technician a lunch on every day that fits the window.">
+            <select aria-label="Lunch break" {...field("lunchEnabled")} required>
+              <option value="off">Off</option>
+              <option value="on">On</option>
+            </select>
+          </Row>
+          <Row label="Lunch length" hint={`How long each lunch is, ${MIN_LUNCH_MINUTES} to ${MAX_LUNCH_MINUTES} minutes.`}>
+            <input inputMode="numeric" {...field("lunchDurationMinutes")} required /> <span>minutes</span>
+          </Row>
+          <Row label="Lunch window" hint="The earliest a lunch may start and the latest it may end, in the metro's local time. The window must hold the whole lunch.">
+            <input type="time" aria-label="Lunch earliest start" {...field("lunchEarliestStart")} required /> <span>to</span>{" "}
+            <input type="time" aria-label="Lunch latest end" {...field("lunchLatestEnd")} required />
+          </Row>
+          {draft.lunchEnabled === "on" && initial?.lunchEnabled !== true &&
+            <p className={styles.notice} role="status">
+              Days that are already booked without room for lunch will show as not holding and get no new offers until they
+              are repaired. Check upcoming days after saving.
+            </p>}
         </section>
         <section className={ui.card}>
           <h2>Daily search</h2>

@@ -151,6 +151,7 @@ function TimelineCell({
   overlay,
   drives,
   retimed,
+  lunch,
   hourPx,
 }: {
   day: string;
@@ -170,10 +171,13 @@ function TimelineCell({
   drives?: Map<string, VisitDrive>;
   /** Visits drawn at the time the placement preview would move them to, each with its booked start. */
   retimed?: ReadonlyMap<string, string>;
+  /** The technician's unpaid lunch as the scheduler times the current order, on the day view once the drive is in. */
+  lunch?: { start: string; end: string } | null;
   /** The height of an hour, sized by the day grid so the whole day fits its space. */
   hourPx: number;
 }) {
   const daily = scheduleDay(technician, day);
+  const lunchStart = lunch ? minuteOfDay(lunch.start, timezone) : null, lunchEnd = lunch ? minuteOfDay(lunch.end, timezone) : null;
   const px = (minute: number) => ((minute - timelineStart) / 60) * hourPx;
   const closed = !daily.member || !daily.available;
   const timelineHeight = ((timelineEnd - timelineStart) / 60) * hourPx;
@@ -216,6 +220,11 @@ function TimelineCell({
         aria-label={`Approved time off ${formatMinuteOfDay(absence.startMin)} to ${formatMinuteOfDay(absence.endMin)}`}>
         Time off {formatMinuteOfDay(absence.startMin)} to {formatMinuteOfDay(absence.endMin)}
       </div>)}
+      {lunchStart !== null && lunchEnd !== null && <div className={styles.lunchBand} data-lunch-technician={technician.id}
+        style={{ top: px(lunchStart), height: ((lunchEnd - lunchStart) / 60) * hourPx }}
+        aria-label={`${technician.name} lunch ${formatMinuteOfDay(lunchStart)} to ${formatMinuteOfDay(lunchEnd)}`}>
+        Lunch {formatMinuteOfDay(lunchStart)} to {formatMinuteOfDay(lunchEnd)}
+      </div>}
       {closed && entries.length === 0 && <span className={styles.closedLabel}>No service</span>}
       {entries.map((appointment) => {
         const plannedStart = minuteOfDay(appointment.plannedStart, timezone);
@@ -485,6 +494,7 @@ function DayGrid({
           overlay={overlay(technician.id, date)}
           drives={visitDrives}
           retimed={retimed}
+          lunch={drive.status === "ready" ? drive.drive.technicians.find(item => item.technicianId === technician.id)?.lunch : undefined}
           hourPx={hourPx}
         />
       ))}

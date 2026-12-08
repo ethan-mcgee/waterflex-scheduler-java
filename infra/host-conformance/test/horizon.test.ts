@@ -60,7 +60,7 @@ test("a store with booked-out weekdays reads as full there, and open after them"
   const dates = weekdayWindow(SATURDAY, 15);
   const booked = new Set(dates.filter(isWeekday).slice(0, 12));
   const shape: MetroShape = { metroId: "metro-omaha", timeZone: "America/Chicago", serviceId: "svc", prefix: "t", technicians: 3,
-    appointmentsPerDay: 2, bookedDates: booked, bookedAppointments: 4, dates, rates: KIT_RATES, policy: KIT_POLICY };
+    appointmentsPerDay: 2, bookedDates: booked, bookedAppointments: 4, dates, rates: KIT_RATES, policy: KIT_POLICY, lunch: null };
   const host = new HostStore(shape, () => point, () => point, Date.parse("2026-10-09T12:00:00Z"));
   const decision = dynamicHorizon(SATURDAY, host.snapshot(dates), RULE);
   assert.equal(decision.lastFullDate, [...booked].at(-1));
@@ -80,7 +80,7 @@ test("a fixed horizon shorter than the booked-out weekdays keeps their records, 
   assert.deepEqual(recordDates(SATURDAY, 15, 12), weekdayWindow(SATURDAY, 15), "A wider horizon already holds every booked day");
   const booked = new Set(records.filter(isWeekday));
   const shape: MetroShape = { metroId: "metro-omaha", timeZone: "America/Chicago", serviceId: "svc", prefix: "t", technicians: 3,
-    appointmentsPerDay: 2, bookedDates: booked, bookedAppointments: 4, dates: records, rates: KIT_RATES, policy: KIT_POLICY };
+    appointmentsPerDay: 2, bookedDates: booked, bookedAppointments: 4, dates: records, rates: KIT_RATES, policy: KIT_POLICY, lunch: null };
   const host = new HostStore(shape, () => point, () => point, Date.parse("2026-10-09T12:00:00Z"));
   const search = weekdayWindow(SATURDAY, 10);
   assert.deepEqual(host.snapshot(search).technicianDays.map(day => day.serviceDate).filter((date, n, all) => all.indexOf(date) === n), search,

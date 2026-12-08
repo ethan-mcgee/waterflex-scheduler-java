@@ -6,8 +6,9 @@ import { validateVersions } from "./technicianAvailability";
 import { suggestedMinutes } from "./reasonCodesCore";
 import { minuteOfDay, placeLine, type ReasonCodeRef } from "./workOrdersDayCore";
 import {
-  demandWeeks, freeIntervals, nearestDepot, nextDue, totalMinutes, weekOfDue, type Interval, type RecurrenceUnit,
+  bookableMinutes, demandWeeks, freeIntervals, nearestDepot, nextDue, totalMinutes, weekOfDue, type Interval, type RecurrenceUnit,
 } from "./recurringDemandCore";
+import { lunchNeed, type LunchNeed, type LunchRule } from "./lunchBreak";
 
 type Db = Prisma.TransactionClient | typeof prisma;
 const day = (value: Date) => value.toISOString().slice(0, 10);
@@ -53,7 +54,11 @@ export interface DemandVisit { id: string; customerName: string; startMin: numbe
 /** One technician's working weekday at a branch: the shift, what fills it, and the free time left. */
 export interface DemandDay {
   branchId: string; technicianId: string; technicianName: string; date: string;
-  shift: Interval | null; visits: DemandVisit[]; reservations: DemandReservation[]; free: Interval[]; freeMin: number;
+  shift: Interval | null; visits: DemandVisit[]; reservations: DemandReservation[]; free: Interval[];
+  /** The client's lunch that day, or null when it gives none (off, or the shift or time off leaves no room). */
+  lunch: LunchNeed | null;
+  /** Free minutes less the lunch the day must keep. */
+  freeMin: number;
 }
 
 export interface DemandData { today: string; weeks: string[]; branches: DemandBranch[]; series: DemandSeries[]; days: DemandDay[] }
@@ -79,6 +84,11 @@ export async function technicianDays(db: Db, clientId: string, branches: readonl
       shiftOverrides: { where: { serviceDate: { gte: start, lt: end } } } },
   });
   const ids = technicians.map(technician => technician.id);
+  // A client without saved settings has no lunch rule: nothing is booked or routed for it until it does.
+  const settings = await db.clientSolverSettings.findUnique({ where: { clientId },
+    select: { lunchEnabled: true, lunchDurationMinutes: true, lunchEarliestStartMinute: true, lunchLatestEndMinute: true } });
+  const lunchRule: LunchRule | null = settings === null ? null : { enabled: settings.lunchEnabled, durationMinutes: settings.lunchDurationMinutes,
+    earliestStartMinute: settings.lunchEarliestStartMinute, latestEndMinute: settings.lunchLatestEndMinute };
   const [appointments, absences, reservations] = await Promise.all([
     db.appointment.findMany({ where: { technicianId: { in: ids }, serviceDate: { gte: start, lt: end }, cancelledAt: null },
       include: { job: { select: { customer: { select: { firstName: true, lastName: true } }, address: { select: { lat: true, lng: true } } } } } }),
@@ -116,13 +126,16 @@ export async function technicianDays(db: Db, clientId: string, branches: readonl
       }).sort((a, b) => a.startMin - b.startMin);
       const held: DemandReservation[] = reservations.filter(item => item.technicianId === technician.id && day(item.serviceDate) === date)
         .map(item => reservationView(item)).sort((a, b) => a.startMin - b.startMin);
+      const away = absences.filter(item => item.request.technicianId === technician.id && day(item.serviceDate) === date);
+      const lunch = lunchRule === null ? null : lunchNeed(lunchRule, hours, away);
       const busy = [
         ...visits.map(visit => ({ start: visit.startMin, end: visit.endMin })),
-        ...absences.filter(item => item.request.technicianId === technician.id && day(item.serviceDate) === date).map(item => ({ start: item.startMin, end: item.endMin })),
+        ...away.map(item => ({ start: item.startMin, end: item.endMin })),
         ...held.filter(item => !item.placed).map(item => ({ start: item.startMin, end: item.endMin })),
       ];
       const free = freeIntervals(shift, busy);
-      result.push({ branchId, technicianId: technician.id, technicianName: technician.name, date, shift, visits, reservations: held, free, freeMin: totalMinutes(free) });
+      result.push({ branchId, technicianId: technician.id, technicianName: technician.name, date, shift, visits, reservations: held, free, lunch,
+        freeMin: bookableMinutes(free, lunch) });
     }
   }
   return result.sort((a, b) => a.date.localeCompare(b.date) || a.technicianName.localeCompare(b.technicianName));

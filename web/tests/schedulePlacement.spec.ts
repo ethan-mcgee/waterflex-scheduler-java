@@ -494,8 +494,8 @@ test.describe("placing and moving on the schedule", () => {
     const leg = (minutes: number) => ({ seconds: minutes * 50, meters: minutes * 900, minutes });
     await page.route(url => url.pathname === "/api/schedule/drive", route => route.fulfill({ status: 200, contentType: "application/json",
       body: JSON.stringify({ serviceDate: DATE, skipped: [], technicians: [
-        { technicianId: fixture.first, departure: "DEPOT", returnTo: "HOME", segments: [{ appointmentIds: [fixture.north, fixture.south], legs: [leg(17), leg(12), leg(15)] }] },
-        { technicianId: fixture.second, departure: "DEPOT", returnTo: "DEPOT", segments: [] }] }) }));
+        { technicianId: fixture.first, departure: "DEPOT", returnTo: "HOME", segments: [{ appointmentIds: [fixture.north, fixture.south], legs: [leg(17), leg(12), leg(15)] }], lunch: null },
+        { technicianId: fixture.second, departure: "DEPOT", returnTo: "DEPOT", segments: [], lunch: null }] }) }));
     await page.goto(`/work-orders/schedule?metroId=${fixture.metroId}&date=${DATE}`);
     const northAfter = cell(page, fixture.first).locator(`[data-appointment-id="${fixture.north}"] [data-drive="after"]`);
     await expect(northAfter).toHaveAttribute("title", "12 min to next stop");
@@ -660,7 +660,7 @@ test.describe("placing and moving on the schedule", () => {
     await page.route(url => url.pathname === "/api/schedule/drive", async route => {
       asked.push(route.request().url());
       await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ serviceDate: DATE, skipped: [], technicians: [
-        { technicianId: fixture.first, departure: "DEPOT", returnTo: "HOME", segments: [{ appointmentIds: [fixture.north, fixture.south], legs: [leg(17), leg(12), leg(15)] }] }] }) });
+        { technicianId: fixture.first, departure: "DEPOT", returnTo: "HOME", segments: [{ appointmentIds: [fixture.north, fixture.south], legs: [leg(17), leg(12), leg(15)] }], lunch: null }] }) });
     });
     await page.goto(`/work-orders/schedule?metroId=${fixture.metroId}&date=${DATE}`);
     const north = cell(page, fixture.first).locator(`[data-appointment-id="${fixture.north}"]`);
@@ -677,6 +677,34 @@ test.describe("placing and moving on the schedule", () => {
     const hour = await hourPx(page);
     expect(Math.abs(box.y - timeline.y - (118 / 60) * hour)).toBeLessThan(2);
     expect(Math.abs(box.height - ((17 + 45 + 12) / 60) * hour)).toBeLessThan(2);
+  });
+
+  test("each technician's lunch is drawn at the time the scheduler gives it, and a day without one draws none", async ({ page }) => {
+    const leg = (minutes: number) => ({ seconds: minutes * 50, meters: minutes * 900, minutes });
+    // 11:40 AM to 12:40 PM Chicago (UTC-5) for the first technician; the second has no lunch that day.
+    await page.route(url => url.pathname === "/api/schedule/drive", route => route.fulfill({ status: 200, contentType: "application/json",
+      body: JSON.stringify({ serviceDate: DATE, skipped: [], technicians: [
+        { technicianId: fixture.first, departure: "DEPOT", returnTo: "HOME", segments: [{ appointmentIds: [fixture.north, fixture.south], legs: [leg(17), leg(12), leg(15)] }],
+          lunch: { start: `${DATE}T16:40:00.000Z`, end: `${DATE}T17:40:00.000Z` } },
+        { technicianId: fixture.second, departure: "DEPOT", returnTo: "DEPOT", segments: [], lunch: null }] }) }));
+    await page.goto(`/work-orders/schedule?metroId=${fixture.metroId}&date=${DATE}`);
+    const band = cell(page, fixture.first).locator(`[data-lunch-technician="${fixture.first}"]`);
+    await expect(band).toHaveText("Lunch 11:40 AM to 12:40 PM");
+    await expect(cell(page, fixture.second).locator("[data-lunch-technician]")).toHaveCount(0);
+    // The band sits at 11:40 AM on the timeline that starts at 8 AM, an hour tall.
+    const box = await settledBox(page, band), timeline = await settledBox(page, cell(page, fixture.first));
+    const hour = await hourPx(page);
+    expect(Math.abs(box.y - timeline.y - (220 / 60) * hour)).toBeLessThan(2);
+    expect(Math.abs(box.height - hour)).toBeLessThan(2);
+  });
+
+  test("a drive answer without the lunch key is refused, never read as no lunch", async ({ page }) => {
+    await page.route(url => url.pathname === "/api/schedule/drive", route => route.fulfill({ status: 200, contentType: "application/json",
+      body: JSON.stringify({ serviceDate: DATE, skipped: [], technicians: [
+        { technicianId: fixture.first, departure: "DEPOT", returnTo: "HOME", segments: [] }] }) }));
+    await page.goto(`/work-orders/schedule?metroId=${fixture.metroId}&date=${DATE}`);
+    await expect(page.locator("[data-drive-unavailable]")).toBeVisible();
+    await expect(page.locator("[data-lunch-technician]")).toHaveCount(0);
   });
 
   test("drive times that cannot be loaded are said, and visits are drawn without them", async ({ page }) => {

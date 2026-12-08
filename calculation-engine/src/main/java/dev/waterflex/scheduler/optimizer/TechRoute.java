@@ -29,7 +29,13 @@ public class TechRoute {
      * planning clone is given the field by the cloner (Timefold docs 10.9.6.1) and never recomputes. An unfrozen route
      * derives it on every call.
      */
-    record Clock(@Nullable Long origin, long shiftEnd, List<RouteTimingSearch.Block> blocks) { }
+    record Clock(@Nullable Long origin, long shiftEnd, List<RouteTimingSearch.Block> blocks, @Nullable LunchClock lunch) { }
+    /**
+     * This route's lunch as the timing search reads it, in offsets from the shift start: the earliest start, the latest
+     * start (the latest end less the duration, inclusive), the duration, and the index of the one working interval that
+     * holds the whole lunch window.
+     */
+    record LunchClock(long earliest, long latestStart, long duration, int block) { }
     /** This route's road matrix number under one revision, so timing reads a field instead of probing the identity map. */
     private record Numbered(PlanFacts facts, int number) { }
     // Each is written once as a whole record, so a reader on another thread sees either nothing or a complete one.
@@ -44,6 +50,8 @@ public class TechRoute {
     private @Nullable Integer maxOvertimeMinutes;
     private @Nullable Set<String> qualifiedServiceIds;
     private List<Unavailable> unavailable = new ArrayList<>();
+    /** The day's unpaid lunch break, or null when this technician-day has none. */
+    private @Nullable Lunch lunch;
     private boolean frozen;
     @PlanningPinToIndex private int pinnedPrefix;
     @PlanningListVariable(valueRangeProviderRefs = "visits", allowsUnassignedValues = true)
@@ -63,6 +71,30 @@ public class TechRoute {
     public int getMaxOvertimeMinutes() { return Required.value(maxOvertimeMinutes, "TechRoute.maxOvertimeMinutes before initialization"); }
     public Set<String> getQualifiedServiceIds() { return Required.value(qualifiedServiceIds, "TechRoute.qualifiedServiceIds before initialization"); }
     public record Unavailable(Instant start, Instant end) { }
+    /**
+     * An unpaid lunch break of {@code durationMinutes} that starts no earlier than {@code earliestStart} and ends no later
+     * than {@code latestEnd}. It is taken at a stop (the start point before leaving, a customer before or after the job,
+     * or the end point after returning), never during a drive, and never sends the technician back to their start point.
+     */
+    public record Lunch(Instant earliestStart, Instant latestEnd, int durationMinutes) {
+        public static final int MAX_MINUTES = 240;
+        public Lunch {
+            Required.value(earliestStart, "lunch.earliestStart"); Required.value(latestEnd, "lunch.latestEnd");
+            PlanFacts.check(durationMinutes > 0 && durationMinutes <= MAX_MINUTES, "lunch.durationMinutes must be in [1, " + MAX_MINUTES + "]");
+            PlanFacts.check(earliestStart.isBefore(latestEnd), "lunch must have earliestStart < latestEnd");
+            PlanFacts.check(!earliestStart.plusSeconds(durationMinutes * 60L).isAfter(latestEnd), "lunch.durationMinutes must fit between earliestStart and latestEnd");
+        }
+        /** The latest instant the lunch may start: the latest end less the duration. */
+        public Instant latestStart() { return Required.value(latestEnd.minusSeconds(durationMinutes * 60L)); }
+        /** Whether this half-open absence overlaps the half-open lunch window; one that only touches an edge does not. */
+        public boolean overlaps(Unavailable absence) { return absence.start().isBefore(latestEnd) && earliestStart.isBefore(absence.end()); }
+    }
+    public @Nullable Lunch getLunch() { return lunch; }
+    /** Sets the day's lunch break; null is the explicit "no lunch this day". */
+    public void setLunch(@Nullable Lunch lunch) {
+        PlanFacts.check(!frozen, "technician facts are immutable after plan initialization");
+        this.lunch = lunch;
+    }
     public List<Unavailable> getUnavailable() { return unavailable; }
     public void setUnavailable(List<Unavailable> unavailable) {
         PlanFacts.check(!frozen, "technician facts are immutable after plan initialization");
@@ -71,7 +103,7 @@ public class TechRoute {
     PlanFacts.Technician facts() {
         PlanFacts.check(pinnedPrefix >= 0 && pinnedPrefix <= visits.size(), "pinned prefix exceeds assigned route");
         return new PlanFacts.Technician(getId(), getShiftStart(), getShiftEnd(), getMaxDailyMinutes(), getMaxOvertimeMinutes(), getQualifiedServiceIds(), getUnavailable(),
-                Required.value(visits.subList(0, pinnedPrefix).stream().map(visit -> visit.getId()).toList()));
+                Required.value(visits.subList(0, pinnedPrefix).stream().map(visit -> visit.getId()).toList()), lunch);
     }
     /** This route's scoring facts under this revision; kept only once the route is frozen, as its facts may change before. */
     Scoring scoring(PlanFacts facts) {
@@ -88,7 +120,21 @@ public class TechRoute {
     }
     private Clock derive() {
         Instant origin = getShiftStart();
-        return new Clock(RouteTimeline.epochNanos(origin), RouteTimeline.offset(origin, getShiftEnd()), RouteTimeline.available(this, origin));
+        List<RouteTimingSearch.Block> blocks = RouteTimeline.available(this, origin);
+        return new Clock(RouteTimeline.epochNanos(origin), RouteTimeline.offset(origin, getShiftEnd()), blocks, lunchClock(origin, blocks));
+    }
+    private @Nullable LunchClock lunchClock(Instant origin, List<RouteTimingSearch.Block> blocks) {
+        Lunch known = lunch;
+        if (known == null) return null;
+        long earliest = RouteTimeline.offset(origin, known.earliestStart()), latestEnd = RouteTimeline.offset(origin, known.latestEnd());
+        int holding = -1;
+        for (int index = 0; index < blocks.size(); index++) {
+            RouteTimingSearch.Block block = Required.value(blocks.get(index));
+            if (block.start() <= earliest && latestEnd <= block.end()) { holding = index; break; }
+        }
+        PlanFacts.check(holding >= 0, "lunch window must lie inside one working interval");
+        long duration = RouteTimeline.nanos(known.durationMinutes());
+        return new LunchClock(earliest, latestEnd - duration, duration, holding);
     }
     /** This route's number in the revision's road matrix, or -1 when no road names it; the identity never changes once set. */
     int roadNumber(PlanFacts facts) {

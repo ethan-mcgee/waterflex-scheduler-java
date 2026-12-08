@@ -38,6 +38,7 @@ class PublicApiContractTest {
         types.put("Window", PublicTypes.Window.class);
         types.put("Rates", PublicTypes.Rates.class);
         types.put("ArrivalBuffer", PublicTypes.ArrivalBuffer.class);
+        types.put("LunchBreak", PublicTypes.LunchBreak.class);
         types.put("Policy", PublicTypes.Policy.class);
         types.put("Technician", PublicTypes.Technician.class);
         types.put("TechnicianDay", PublicTypes.TechnicianDay.class);
@@ -67,6 +68,7 @@ class PublicApiContractTest {
         types.put("WhoAmI", PublicResponses.WhoAmI.class);
         types.put("PlannedStop", PublicResponses.PlannedStop.class);
         types.put("PlannedRoute", PublicResponses.PlannedRoute.class);
+        types.put("PlannedLunch", PublicResponses.PlannedLunch.class);
         types.put("DailyProposal", PublicResponses.DailyProposal.class);
         types.put("SkippedTechnicianDay", PublicResponses.SkippedTechnicianDay.class);
         types.put("Offer", PublicResponses.Offer.class);

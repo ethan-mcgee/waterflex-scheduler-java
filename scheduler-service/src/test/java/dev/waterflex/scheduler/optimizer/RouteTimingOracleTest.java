@@ -13,8 +13,22 @@ class RouteTimingOracleTest {
     private record Window(int start, int end, int duration) { }
     private record Option(long paid, long overtime, long meters, long buffer) { }
 
+    /** A lunch window in either working interval: {@code block} is its interval, the rest are minutes from the shift start. */
+    private record Lunch(int block, int earliest, int latestEnd, int duration) { }
+
     @Test void intervalPlacementAndDepartureMatchExhaustiveEnumeration() {
         check(47291, PlanFacts.ArrivalBuffer.NONE);
+    }
+
+    /**
+     * With an unpaid lunch both production timings must find the best any departure and any lunch start give: the
+     * oracle walks every departure minute and every lunch start minute, and pushes a drive or a job that would overlap
+     * the lunch to its end. Paid time leaves out the part of the lunch between departure and return.
+     */
+    @Test void lunchPlacementMatchesExhaustiveEnumeration() {
+        check(47291, PlanFacts.ArrivalBuffer.NONE, true);
+        check(31337, PlanFacts.ArrivalBuffer.NONE, true);
+        check(90210, new PlanFacts.ArrivalBuffer(25, 10, 30), true);
     }
 
     /**
@@ -27,10 +41,18 @@ class RouteTimingOracleTest {
         check(90210, new PlanFacts.ArrivalBuffer(50, 0, 240));
     }
 
-    private static void check(long seed, PlanFacts.ArrivalBuffer buffer) {
+    private static void check(long seed, PlanFacts.ArrivalBuffer buffer) { check(seed, buffer, false); }
+
+    private static void check(long seed, PlanFacts.ArrivalBuffer buffer, boolean withLunch) {
         Random random = new Random(seed);
         for (int example = 0; example < 200; example++) {
             int regularEnd = 180, end = 210, breakStart = 60, breakEnd = 90;
+            Lunch lunch = null;
+            if (withLunch) {
+                int block = random.nextInt(2), from = block == 0 ? 0 : breakEnd, to = block == 0 ? breakStart : regularEnd;
+                int duration = 5 + random.nextInt(31), earliest = from + random.nextInt(to - from - duration + 1);
+                lunch = new Lunch(block, earliest, earliest + duration + random.nextInt(to - earliest - duration + 1), duration);
+            }
             int limit = 60 + random.nextInt(151), overtimeLimit = random.nextInt(31);
             List<Window> windows = new ArrayList<>();
             for (int index = 0; index < 3; index++) {
@@ -39,6 +61,7 @@ class RouteTimingOracleTest {
             }
             TechRoute route = new TechRoute("t", time(0), time(regularEnd), limit, overtimeLimit, Required.value(Set.of("s")));
             route.getUnavailable().add(new TechRoute.Unavailable(time(breakStart), time(breakEnd)));
+            if (lunch != null) route.setLunch(new TechRoute.Lunch(time(lunch.earliest()), time(lunch.latestEnd()), lunch.duration()));
             List<PlanVisit> visits = new ArrayList<>();
             for (int index = 0; index < windows.size(); index++) {
                 Window window = windows.get(index);
@@ -52,13 +75,13 @@ class RouteTimingOracleTest {
                     Monetary.legacy(.67), Monetary.legacy(0), 0, buffer);
             // The allowed overtime also determines the end of the last working interval.
             end = regularEnd + overtimeLimit;
-            List<Option> exact = enumerate(windows, roads, 0, 0, new int[][]{{0, breakStart}, {breakEnd, end}}, regularEnd, buffer);
+            List<Option> exact = enumerate(windows, roads, 0, 0, new int[][]{{0, breakStart}, {breakEnd, end}}, regularEnd, buffer, lunch);
             var best = exact.stream().filter(value -> value.paid() <= limit && value.overtime() <= overtimeLimit)
                     .min(Comparator.<Option>comparingLong(value -> Required.value(value).overtime()).thenComparingLong(value -> Required.value(value).buffer())
                             .thenComparing(value -> cost(Required.value(value))));
             var evaluated = RouteEvaluator.evaluate(plan);
             var scored = DayScoreCalculator.evaluate(plan);
-            String label = buffer + " case " + example;
+            String label = buffer + (lunch == null ? "" : " " + lunch) + " case " + example;
             assertEquals(best.isPresent(), evaluated.feasible(), "feasibility " + label);
             assertEquals(best.isPresent(), scored.hardPenalty() == 0, "score feasibility " + label);
             if (best.isPresent()) {
@@ -68,6 +91,12 @@ class RouteTimingOracleTest {
                 assertEquals(evaluated.arrivals(), scored.arrivals(), "arrivals " + label);
                 assertEquals(evaluated.costCents(), scored.costCents(), "score cost " + label);
                 assertEquals(evaluated.bufferSeconds(), scored.bufferSeconds(), "score buffer " + label);
+                assertEquals(evaluated.lunches(), scored.lunches(), "lunch " + label);
+                if (lunch != null) {
+                    Instant start = Required.value(evaluated.lunches().get("t"), "reported lunch " + label);
+                    assertFalse(start.isBefore(time(lunch.earliest())), "lunch start " + label);
+                    assertFalse(start.plusSeconds(lunch.duration() * 60L).isAfter(time(lunch.latestEnd())), "lunch end " + label);
+                } else assertTrue(evaluated.lunches().isEmpty(), "no lunch " + label);
             }
         }
     }
@@ -80,21 +109,26 @@ class RouteTimingOracleTest {
     }
 
     private static List<Option> enumerate(List<Window> windows, Map<String, DayPlan.RoadLeg> roads,
-            int first, int interval, int[][] blocks, int regularEnd, PlanFacts.ArrivalBuffer buffer) {
+            int first, int interval, int[][] blocks, int regularEnd, PlanFacts.ArrivalBuffer buffer, @org.jspecify.annotations.Nullable Lunch lunch) {
         if (first == windows.size()) return Required.value(List.<Option>of(new Option(0, 0, 0, 0)));
         List<Option> options = new ArrayList<>();
         for (int block = interval; block < blocks.length; block++) for (int stop = first + 1; stop <= windows.size(); stop++) {
-            List<Option> tails = enumerate(windows, roads, stop, block + 1, blocks, regularEnd, buffer);
+            List<Option> tails = enumerate(windows, roads, stop, block + 1, blocks, regularEnd, buffer, lunch);
             if (tails.isEmpty()) continue;
-            // Enumerate every possible departure, including those that create avoidable waiting.
-            for (int departure = blocks[block][0]; departure < blocks[block][1]; departure++) {
+            // Only the segment in the lunch's interval can meet the lunch; every other segment has a single, empty, choice.
+            @org.jspecify.annotations.Nullable Lunch here = lunch != null && lunch.block() == block ? lunch : null;
+            int firstLunch = here != null ? here.earliest() : 0, lastLunch = here != null ? here.latestEnd() - here.duration() : 0;
+            int lunchMinutes = here != null ? here.duration() : 0;
+            // Enumerate every possible departure and lunch start, including those that create avoidable waiting.
+            for (int departure = blocks[block][0]; departure < blocks[block][1]; departure++) for (int start = firstLunch; start <= lastLunch; start++) {
                 int cursor = departure; long meters = 0, inside = 0; boolean valid = true;
                 String previous = "t";
                 for (int visit = first; visit < stop; visit++) {
                     DayPlan.RoadLeg leg = roads.get(previous + ">v" + visit);
                     if (leg == null) { valid = false; break; }
                     Window window = windows.get(visit);
-                    cursor = Math.max(cursor + (int) (leg.seconds() / 60), window.start());
+                    cursor = clear(cursor, (int) (leg.seconds() / 60), start, lunchMinutes) + (int) (leg.seconds() / 60);
+                    cursor = clear(Math.max(cursor, window.start()), window.duration(), start, lunchMinutes);
                     if (cursor >= window.end()) { valid = false; break; }
                     int deadline = window.end() - bufferMinutes(window, buffer);
                     if (cursor >= deadline) inside += (cursor - deadline) * 60L + 1;
@@ -102,13 +136,18 @@ class RouteTimingOracleTest {
                 }
                 DayPlan.RoadLeg returned = roads.get(previous + ">t:return");
                 if (!valid || returned == null) continue;
-                cursor += (int) (returned.seconds() / 60); meters += returned.meters();
+                cursor = clear(cursor, (int) (returned.seconds() / 60), start, lunchMinutes) + (int) (returned.seconds() / 60); meters += returned.meters();
                 if (cursor > blocks[block][1]) continue;
-                long paid = cursor - departure, overtime = Math.max(0, cursor - Math.max(departure, regularEnd));
+                long lunchInside = Math.max(0, Math.min(cursor, start + lunchMinutes) - Math.max(departure, start));
+                long paid = cursor - departure - lunchInside, overtime = Math.max(0, cursor - Math.max(departure, regularEnd));
                 for (Option tail : tails) options.add(new Option(paid + tail.paid(), overtime + tail.overtime(), meters + tail.meters(), inside + tail.buffer()));
             }
         }
         return options;
+    }
+    /** The earliest start, from {@code at}, of an activity this many minutes long that does not overlap the lunch. */
+    private static int clear(int at, int minutes, int lunchStart, int lunchMinutes) {
+        return lunchMinutes > 0 && at < lunchStart + lunchMinutes && at + minutes > lunchStart ? lunchStart + lunchMinutes : at;
     }
     private static java.math.BigInteger cost(Option value) { return Required.value(java.math.BigInteger.valueOf((value.paid() - value.overtime()) * 50 + value.overtime() * 75).multiply(java.math.BigInteger.valueOf(201168)).add(java.math.BigInteger.valueOf(value.meters()).multiply(java.math.BigInteger.valueOf(8375)))); }
     private static long rounded(java.math.BigInteger numerator) { var parts = numerator.divideAndRemainder(java.math.BigInteger.valueOf(201168)); return parts[0].add(parts[1].shiftLeft(1).compareTo(java.math.BigInteger.valueOf(201168)) >= 0 ? java.math.BigInteger.ONE : java.math.BigInteger.ZERO).longValueExact(); }

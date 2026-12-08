@@ -14,9 +14,13 @@ const leg = z.object({ seconds: z.int().min(0), meters: z.int().min(0), minutes:
 // A working stretch (a day, or the part of it between approved absences): the start point, its stops, the end point.
 const segment = z.object({ appointmentIds: z.array(id).min(1), legs: z.array(leg) }).strict()
   .refine(value => value.legs.length === value.appointmentIds.length + 1, "A working stretch has one leg more than it has stops");
+// The technician's unpaid lunch as the scheduler times the current order (spec 1.13.0).
+const lunch = z.object({ start: z.iso.datetime(), end: z.iso.datetime() }).strict()
+  .refine(value => Date.parse(value.start) < Date.parse(value.end), "A lunch ends after it starts");
 // Every technician working the day, with the start and end points a placed visit would drive from and to; a day with no
-// visits, or one the scheduler could not draw, has no stretches.
-const technicianDrive = z.object({ technicianId: id, departure: anchor, returnTo: anchor, segments: z.array(segment) }).strict();
+// visits, or one the scheduler could not draw, has no stretches. Lunch is required and null when the day has none, or
+// when the current order does not hold so it has no timings.
+const technicianDrive = z.object({ technicianId: id, departure: anchor, returnTo: anchor, segments: z.array(segment), lunch: lunch.nullable() }).strict();
 
 export const scheduleDrive = z.object({
   serviceDate: z.iso.date(),

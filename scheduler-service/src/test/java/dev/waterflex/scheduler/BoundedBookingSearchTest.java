@@ -3,6 +3,7 @@ package dev.waterflex.scheduler;
 import dev.waterflex.scheduler.BookingSnapshot.*;
 import dev.waterflex.scheduler.optimizer.DayPlan;
 import dev.waterflex.scheduler.optimizer.SchedulingPolicy;
+import dev.waterflex.scheduler.optimizer.TechRoute;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.LocalDate;
@@ -421,6 +422,50 @@ class BoundedBookingSearchTest {
         }
         for (int minutes : List.of(-60, 0, 30, 90, 540))
             assertThrows(IllegalArgumentException.class, () -> new BoundedBookingSearch.Request("new", "new-service", 30, minutes, POINT));
+    }
+
+    /**
+     * Technician a works eight hours with an hour's unpaid lunch between hours three and five. No offer may leave the
+     * lunch without room: every candidate's own validation places the lunch inside its window, clear of both jobs, and
+     * the lunch takes away windows that the same day offers without it.
+     */
+    @Test void noOfferBreaksTheTechniciansLunch() {
+        Instant lunchFrom = Required.value(START.plusSeconds(3 * 3600)), lunchTo = Required.value(START.plusSeconds(5 * 3600));
+        Map<Boolean, Set<Instant>> offered = new HashMap<>();
+        for (boolean withLunch : List.of(false, true)) {
+            BookingSnapshot original = fixture(60, false, false, 0);
+            Day day = Required.value(original.days().get(DAY));
+            TechRoute.@org.jspecify.annotations.Nullable Lunch lunch = withLunch ? new TechRoute.Lunch(lunchFrom, lunchTo, 60) : null;
+            Map<String, Technician> technicians = new HashMap<>();
+            technicians.put("a", new Technician("a", START, Required.value(START.plusSeconds(8 * 3600)), 480, 0,
+                    Required.value(Set.of("old-service", "new-service")), Required.value(List.of()), POINT, POINT, 1, lunch));
+            Map<LocalDate, Day> days = new HashMap<>(original.days());
+            days.put(DAY, new Day(technicians, day.visits(), day.baseline(), 1, day.roads()));
+            var snapshot = new BookingSnapshot("metro", CAPTURED, "configuration", "roads", original.policy(), RATES, days, Required.value(Set.copyOf(days.keySet())));
+            var request = new BoundedBookingSearch.Request("new", "new-service", 180, 60, POINT);
+            var result = new BoundedBookingSearch(snapshot, request, BoundedBookingSearch.Limits.defaults(), () -> { }).search(true);
+            assertTrue(result.complete());
+            Set<Instant> windows = new HashSet<>();
+            for (var candidate : result.candidates()) {
+                windows.add(candidate.window().start());
+                var validation = candidate.validation();
+                assertTrue(validation.feasible());
+                if (!withLunch) { assertFalse(validation.lunches().containsKey("a")); continue; }
+                Instant eats = Required.value(validation.lunches().get("a"), "the offer's lunch");
+                Instant done = Required.value(eats.plusSeconds(3600));
+                assertFalse(eats.isBefore(lunchFrom) || done.isAfter(lunchTo), "lunch " + eats + " outside its window");
+                for (var job : Map.of("old", 60L, "new", 180L).entrySet()) {
+                    Instant starts = Required.value(validation.arrivals().get(job.getKey()), "the offer's " + job.getKey() + " arrival");
+                    assertTrue(!done.isAfter(starts) || !eats.isBefore(starts.plusSeconds(job.getValue() * 60)),
+                            "lunch " + eats + " overlaps " + job.getKey() + " at " + starts);
+                }
+            }
+            offered.put(withLunch, windows);
+        }
+        Set<Instant> without = Required.value(offered.get(false)), with = Required.value(offered.get(true));
+        assertFalse(with.isEmpty(), "the day still has room for the job beside the lunch");
+        assertTrue(without.containsAll(with), "lunch never adds a window");
+        assertTrue(without.size() > with.size(), "lunch takes away windows: " + without + " against " + with);
     }
 
     private static BoundedBookingSearch.Candidate candidate(BoundedBookingSearch.Candidate source, long cost, String fairness) {

@@ -93,43 +93,49 @@ model Client {
 
 // A client's own booking and routing settings. No row means the client has not configured them yet.
 model ClientSolverSettings {
-  clientId                String   @id
-  client                  Client   @relation(fields: [clientId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  clientId                 String   @id
+  client                   Client   @relation(fields: [clientId], references: [id], onDelete: Restrict, onUpdate: Restrict)
   // The scheduler's cost rate contract: at most 500 an hour and 25 a mile (CHECK constraints, spec 1.7.0).
-  regularHourly           Decimal  @db.Decimal(14, 4)
-  overtimeHourly          Decimal  @db.Decimal(14, 4)
-  mileagePerMile          Decimal  @db.Decimal(14, 4)
-  travelBufferPct         Decimal  @db.Decimal(6, 4)
-  travelBufferMinutes     Int
-  fairnessBudget          Decimal  @db.Decimal(6, 4)
-  offerLimit              Int
-  windowHours             Int
+  regularHourly            Decimal  @db.Decimal(14, 4)
+  overtimeHourly           Decimal  @db.Decimal(14, 4)
+  mileagePerMile           Decimal  @db.Decimal(14, 4)
+  travelBufferPct          Decimal  @db.Decimal(6, 4)
+  travelBufferMinutes      Int
+  fairnessBudget           Decimal  @db.Decimal(6, 4)
+  offerLimit               Int
+  windowHours              Int
   // The fixed horizon's length, or the dynamic horizon's cap: 1 to 15 weekdays (CHECK constraint).
-  bookingHorizonWeekdays  Int
+  bookingHorizonWeekdays   Int
   // FIXED or DYNAMIC (CHECK constraint); read through clientSettings.ts, which validates it.
-  horizonMode             String
+  horizonMode              String
   // 1 to 5 (CHECK constraint): weekdays a dynamic horizon books past the furthest booked-out weekday.
-  horizonLeadWeekdays     Int
+  horizonLeadWeekdays      Int
   // 50 to 100 (CHECK constraint): the route span share at which a weekday counts as booked out.
-  horizonFullPercent      Int
+  horizonFullPercent       Int
   // TABU, TABU_KOPT or TABU_KOPT_SIZE_3 (CHECK constraint); read through clientSettings.ts, which validates it.
-  dailySearch             String
-  costSearchSeconds       Int
-  fairnessSearchSeconds   Int
+  dailySearch              String
+  costSearchSeconds        Int
+  fairnessSearchSeconds    Int
   // 1 to costSearchSeconds (CHECK constraint): a daily search also ends once its best plan has not improved for
   // this long. Null is the client's choice that every search spends its whole time.
-  unimprovedSearchSeconds Int?
+  unimprovedSearchSeconds  Int?
   // 1000 to 5000 (CHECK constraint): a booking search or confirm's deadline at the scheduler.
-  bookingDeadlineMs       Int
+  bookingDeadlineMs        Int
   // 0 to 1000 (CHECK constraint): regular windows above which the booking refinement is kept short.
-  regularWindowThreshold  Int
+  regularWindowThreshold   Int
   // The late-arrival buffer (spec 1.9.0): percent of each window, 0 to 50, held between the two minute bounds, 0 to 240
   // with min <= max (CHECK constraints). A max of 0 is no buffer. Every client starts at 25 percent, 15 to 60 minutes.
-  arrivalBufferPercent    Int      @default(25)
-  arrivalBufferMinMinutes Int      @default(15)
-  arrivalBufferMaxMinutes Int      @default(60)
-  version                 Int      @default(0)
-  updatedAt               DateTime @default(now()) @db.Timestamptz(6)
+  arrivalBufferPercent     Int      @default(25)
+  arrivalBufferMinMinutes  Int      @default(15)
+  arrivalBufferMaxMinutes  Int      @default(60)
+  // The unpaid lunch break (spec 1.13.0): off by default. 15 to 180 minutes within a window of America/Chicago minutes,
+  // 0 to 1440, with start + duration <= end (CHECK constraints). A rule change moves every client technician's facts.
+  lunchEnabled             Boolean  @default(false)
+  lunchDurationMinutes     Int      @default(60)
+  lunchEarliestStartMinute Int      @default(630)
+  lunchLatestEndMinute     Int      @default(810)
+  version                  Int      @default(0)
+  updatedAt                DateTime @default(now()) @db.Timestamptz(6)
 
   @@map("client_solver_settings")
 }

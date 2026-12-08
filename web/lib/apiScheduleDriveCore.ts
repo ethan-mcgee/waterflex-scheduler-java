@@ -1,5 +1,5 @@
 import type { PublicSnapshot } from "./publicApi";
-import type { RouteGeometry } from "./schedulerApi";
+import type { RouteEvaluation, RouteGeometry } from "./schedulerApi";
 import type { DriveAnchor, ScheduleDrive } from "./scheduleDrive";
 
 /**
@@ -31,7 +31,8 @@ export function bufferedMinutes(seconds: number, pct: string, extraMinutes: numb
  * something to guess around.
  */
 export function scheduleDriveOf(serviceDate: string, snapshot: PublicSnapshot, drawn: RouteGeometry | null,
-  anchors: (technicianId: string) => { departure: DriveAnchor; returnTo: DriveAnchor }): ScheduleDrive {
+  anchors: (technicianId: string) => { departure: DriveAnchor; returnTo: DriveAnchor }, evaluated: RouteEvaluation | null): ScheduleDrive {
+  const lunches = lunchesOf(serviceDate, snapshot, evaluated);
   const { travelBufferPct, travelBufferMinutes } = snapshot.rates;
   const working = snapshot.technicianDays.filter(day => day.serviceDate === serviceDate).map(day => day.technicianId);
   const stretches = new Map<string, ScheduleDrive["technicians"][number]["segments"]>();
@@ -58,7 +59,33 @@ export function scheduleDriveOf(serviceDate: string, snapshot: PublicSnapshot, d
     if (taken !== stops.length) throw new Error(`The scheduler drew ${technicianId} with stops outside every stretch`);
     stretches.set(technicianId, segments);
   }
-  return { serviceDate, technicians: working.map(technicianId => ({ technicianId, ...anchors(technicianId), segments: stretches.get(technicianId) ?? [] })),
+  return { serviceDate, technicians: working.map(technicianId => ({ technicianId, ...anchors(technicianId), segments: stretches.get(technicianId) ?? [],
+    lunch: lunches.get(technicianId) ?? null })),
     skipped: (drawn?.skippedTechnicianDays ?? []).filter(day => day.serviceDate === serviceDate)
       .map(day => ({ technicianId: day.technicianId, message: day.message })) };
+}
+
+/**
+ * Each technician's lunch as the scheduler times the current order (POST /api/v1/routes/evaluate, spec 1.13.0). Only a
+ * technician-day that carries a lunch has one, and only when the current order holds: a day that does not hold has no
+ * timings, so its lunches are left out rather than guessed. `evaluated` is null when no technician has lunch that day.
+ */
+export function lunchesOf(serviceDate: string, snapshot: PublicSnapshot, evaluated: RouteEvaluation | null): Map<string, { start: string; end: string }> {
+  const carried = new Set(snapshot.technicianDays.filter(day => day.serviceDate === serviceDate && day.lunch !== undefined).map(day => day.technicianId));
+  const lunches = new Map<string, { start: string; end: string }>();
+  if (evaluated === null) {
+    if (carried.size > 0) throw new Error(`The day ${serviceDate} has lunches but was not timed`);
+    return lunches;
+  }
+  if (!evaluated.feasible) return lunches;
+  for (const route of evaluated.routes) {
+    if (route.serviceDate !== serviceDate) throw new Error(`The scheduler timed ${route.technicianId} on ${route.serviceDate}, not ${serviceDate}`);
+    if (route.lunch === undefined) {
+      if (carried.has(route.technicianId)) throw new Error(`The scheduler timed ${route.technicianId} without the lunch the snapshot carries`);
+      continue;
+    }
+    if (!carried.has(route.technicianId)) throw new Error(`The scheduler timed a lunch for ${route.technicianId}, whose day carries none`);
+    lunches.set(route.technicianId, { start: route.lunch.start, end: route.lunch.end });
+  }
+  return lunches;
 }

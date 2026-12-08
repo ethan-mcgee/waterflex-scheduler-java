@@ -1,7 +1,8 @@
 import { Prisma } from "@prisma/client";
 import { prisma } from "./prisma";
 import { date as dateContract, required } from "./contracts";
-import { publicPolicy, publicRates, type StoredSolverSettings } from "./clientSettings";
+import { publicPolicy, publicRates, storedLunchRule, type StoredSolverSettings } from "./clientSettings";
+import { lunchFor } from "./lunchBreak";
 import { publicSnapshot, type PublicLocation, type PublicSnapshot } from "./publicApi";
 import { resolveWeeklyDay, type AvailabilityVersion } from "./technicianAvailability";
 import { localMinute } from "./zonedTime";
@@ -111,6 +112,7 @@ export function assembleSnapshot(facts: SnapshotFacts): PublicSnapshot {
   if (facts.metro.timezone !== STORED_MINUTES_TIME_ZONE)
     throw new SnapshotError("UNSUPPORTED_TIME_ZONE", `Metro ${facts.metro.id} uses ${facts.metro.timezone}; stored shift minutes are ${STORED_MINUTES_TIME_ZONE} times`);
   const zone = facts.metro.timezone;
+  const lunchRule = storedLunchRule(facts.settings);
   const dates = [...new Set(facts.dates)].sort();
   for (const date of dates) dateContract.parse(date);
   const technicianDays: PublicSnapshot["technicianDays"] = [];
@@ -133,15 +135,18 @@ export function assembleSnapshot(facts: SnapshotFacts): PublicSnapshot {
       if (lastModified === undefined) throw inconsistent(`Technician ${technician.id} has no change time for ${date}`);
       const home = { lat: technician.homeLat, lng: technician.homeLng };
       const depot = { lat: assignment.depot.lat, lng: assignment.depot.lng };
+      const absences = technician.absences.filter(absence => absence.date === date)
+        .sort((a, b) => a.startMin - b.startMin || a.endMin - b.endMin);
+      // Sent only when the day gets one; its absence is the API's "no lunch".
+      const lunch = lunchFor(lunchRule, date, shift, absences, zone);
       technicianDays.push({
         technicianId: technician.id, serviceDate: date, lastModified,
         shift: { start: localMinute(date, shift.startMin, false, zone).toISOString(), end: localMinute(date, shift.endMin, true, zone).toISOString() },
-        absences: technician.absences.filter(absence => absence.date === date)
-          .sort((a, b) => a.startMin - b.startMin || a.endMin - b.endMin)
-          .map(absence => ({ start: localMinute(date, absence.startMin, false, zone).toISOString(), end: localMinute(date, absence.endMin, true, zone).toISOString() })),
+        absences: absences.map(absence => ({ start: localMinute(date, absence.startMin, false, zone).toISOString(), end: localMinute(date, absence.endMin, true, zone).toISOString() })),
         start: policy.departure === "HOME" ? home : depot,
         end: policy.returnTo === "HOME" ? home : depot,
         maxPaidMinutes: technician.maxDailyMinutes,
+        ...(lunch === null ? {} : { lunch }),
       });
       working.add(key(technician.id, date));
       included.set(technician.id, technician);

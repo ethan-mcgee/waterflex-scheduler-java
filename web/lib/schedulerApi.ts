@@ -52,9 +52,12 @@ export const commitReceipt = z.object({ receiptId: id,
   assignments: z.array(z.object({ appointmentId: id, technicianId: id, serviceDate, sequence: z.int().min(0), plannedStart: instant, plannedEnd: instant }).strict()),
   technicianDays: z.array(technicianDayVersion),
 }).strict();
-// arrivalBufferStart and stopsInsideBuffer (spec 1.9.0) come only when the snapshot carried a late-arrival buffer.
+// arrivalBufferStart and stopsInsideBuffer (spec 1.9.0) come only when the snapshot carried a late-arrival buffer, and
+// lunch (spec 1.13.0) only when the technician-day carried one.
+export const plannedLunch = z.object({ start: instant, end: instant }).strict()
+  .refine(lunch => Date.parse(lunch.start) < Date.parse(lunch.end), "lunch.start must be before lunch.end");
 const plannedRoute = z.object({ technicianId: id, serviceDate, stops: z.array(z.object({ appointmentId: id, sequence: z.int().min(0),
-  plannedStart: instant, plannedEnd: instant, arrivalBufferStart: instant.optional() }).strict()) }).strict();
+  plannedStart: instant, plannedEnd: instant, arrivalBufferStart: instant.optional() }).strict()), lunch: plannedLunch.optional() }).strict();
 export const dailyProposal = z.object({ proposalId: id, inputRevision: z.string().regex(/^[0-9a-f]{64}$/),
   decision: z.enum(["IMPROVED", "NO_IMPROVEMENT", "REJECTED_BY_POLICY"]), reason: z.string().min(1),
   routes: z.array(plannedRoute),

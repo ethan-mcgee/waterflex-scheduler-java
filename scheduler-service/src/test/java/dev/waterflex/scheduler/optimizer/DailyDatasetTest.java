@@ -38,6 +38,34 @@ class DailyDatasetTest {
         assertEquals(600, sparse.facts().matrix().get("v1>v0").seconds());
         assertTrue(sparse.json(DailyDataset.Encoding.SPARSE).contains("\"regularHourly\":\"20.02\""));
     }
+    /** Each technician carries a lunch key: null is the day without a lunch, a missing key or a lunch that cannot be kept fails closed. */
+    @Test void lunchIsRequiredNullableValidatedAndRoundTrips() throws Exception {
+        reject(root -> first(root, "technicians").remove("lunch"));
+        reject(root -> first(root, "technicians").putObject("lunch").put("earliestStart", "2026-10-12T12:00:00Z").put("latestEnd", "2026-10-12T14:00:00Z"));
+        reject(root -> first(root, "technicians").putObject("lunch").put("earliestStart", "2026-10-12T12:00:00Z").put("latestEnd", "2026-10-12T14:00:00Z").put("durationMinutes", 0));
+        reject(root -> first(root, "technicians").putObject("lunch").put("earliestStart", "2026-10-12T12:00:00Z").put("latestEnd", "2026-10-12T12:30:00Z").put("durationMinutes", 60));
+        // The shift runs from 10:00 to 16:00: a lunch window that starts before it is refused, never dropped.
+        reject(root -> first(root, "technicians").putObject("lunch").put("earliestStart", "2026-10-12T09:00:00Z").put("latestEnd", "2026-10-12T11:00:00Z").put("durationMinutes", 60));
+        reject(root -> first(root, "technicians").putObject("lunch").put("earliestStart", "2026-10-12T12:00:00Z").put("latestEnd", "2026-10-12T14:00:00Z").put("durationMinutes", 60).put("paid", false));
+        DailyDataset without = DailyDataset.parse(DailyDataset.seal(fixture()));
+        assertNull(without.facts().technicians().getFirst().lunch());
+        ObjectNode root = draft();
+        first(root, "technicians").putObject("lunch").put("earliestStart", "2026-10-12T12:00:00Z").put("latestEnd", "2026-10-12T14:00:00Z").put("durationMinutes", 60);
+        DailyDataset with = DailyDataset.parse(DailyDataset.seal(Required.value(root.toString())));
+        TechRoute.Lunch expected = new TechRoute.Lunch(Required.value(java.time.Instant.parse("2026-10-12T12:00:00Z")), Required.value(java.time.Instant.parse("2026-10-12T14:00:00Z")), 60);
+        assertEquals(expected, with.facts().technicians().getFirst().lunch());
+        assertNotEquals(without.contentHash(), with.contentHash());
+        for (var encoding : DailyDataset.Encoding.values()) {
+            DailyDataset decoded = DailyDataset.parse(with.json(Required.value(encoding)));
+            assertEquals(with.contentHash(), decoded.contentHash());
+            DayPlan plan = decoded.toDayPlan();
+            assertEquals(expected, Required.value(plan.getRoutes().getFirst()).getLunch());
+            assertNull(Required.value(plan.getRoutes().get(1)).getLunch());
+            var result = RouteEvaluator.evaluate(plan);
+            assertTrue(result.feasible());
+            assertEquals(Set.of("t0"), result.lunches().keySet());
+        }
+    }
     @Test void canonicalHashIgnoresObjectAndSparseEntryOrder() throws Exception {
         ObjectNode root = draft(); ArrayNode entries = (ArrayNode) root.path("roads").path("entries");
         List<com.fasterxml.jackson.databind.JsonNode> reversed = new ArrayList<>(); entries.forEach(reversed::add);

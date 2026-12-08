@@ -95,7 +95,7 @@ async function setUp() {
   await technician("a");
   await technician("b");
   const saved = await storeSolverSettings(clientId, null, { regularHourly: "30", overtimeHourly: "45", mileagePerMile: "0.67",
-    travelBufferPercent: "10", travelBufferMinutes: 2, arrivalBufferPercent: 25, arrivalBufferMinMinutes: 15, arrivalBufferMaxMinutes: 60,
+    travelBufferPercent: "10", travelBufferMinutes: 2, arrivalBufferPercent: 25, arrivalBufferMinMinutes: 15, arrivalBufferMaxMinutes: 60, lunchEnabled: false, lunchDurationMinutes: 60, lunchEarliestStartMinute: 630, lunchLatestEndMinute: 810,
     fairnessBudgetPercent: "2", offerLimit: 2, windowHours: 2, bookingHorizonWeekdays: 10, horizonMode: "FIXED", horizonLeadWeekdays: 2,
     horizonFullPercent: 85, dailySearch: "TABU_KOPT", costSearchSeconds: 10, fairnessSearchSeconds: 5, unimprovedSearchSeconds: null,
     bookingDeadlineMs: 5000, regularWindowThreshold: 2 });

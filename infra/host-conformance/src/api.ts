@@ -13,7 +13,7 @@ export const ERROR_CODES = ["INVALID_REQUEST", "NOT_FOUND", "STALE", "NOT_COMMIT
 export type ErrorCode = (typeof ERROR_CODES)[number];
 
 /** The contract this kit proves: a scheduler's X-Scheduler-Version must be this or a later 1.x (spec 1.11.0). */
-export const CONTRACT_VERSION = "1.12.0";
+export const CONTRACT_VERSION = "1.13.0";
 
 /** The codes a host may retry unchanged, with the same requestId; every Problem's retryable says so (spec 1.11.0). */
 export const RETRYABLE_CODES: ReadonlySet<ErrorCode> = new Set<ErrorCode>(["BUSY", "ROUTING_UNAVAILABLE", "CALCULATION_UNAVAILABLE", "SERVICE_UNAVAILABLE"]);
@@ -33,7 +33,10 @@ export const SkippedTechnicianDay = z.strictObject({ technicianId: Id, serviceDa
 export const PlannedStop = z.strictObject({ appointmentId: Id, sequence: z.int().min(0), plannedStart: Instant, plannedEnd: Instant,
   arrivalBufferStart: Instant.optional() });
 
-export const PlannedRoute = z.strictObject({ technicianId: Id, serviceDate: ServiceDate, stops: z.array(PlannedStop) });
+// lunch (1.13.0) is present only when the technician-day carries TechnicianDay.lunch.
+export const PlannedLunch = z.strictObject({ start: Instant, end: Instant });
+
+export const PlannedRoute = z.strictObject({ technicianId: Id, serviceDate: ServiceDate, stops: z.array(PlannedStop), lunch: PlannedLunch.optional() });
 
 export const DailyProposal = z.strictObject({
   proposalId: Id,

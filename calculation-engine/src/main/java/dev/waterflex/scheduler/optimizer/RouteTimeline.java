@@ -29,10 +29,11 @@ final class RouteTimeline {
     static long seconds(long nanos) { return Math.floorDiv(nanos, NANOS_PER_SECOND); }
     /** {@code Duration.toMinutes}: the floored whole seconds divided toward zero, as a span of these nanoseconds reads. */
     static long minutes(long nanos) { return seconds(nanos) / 60; }
+    /** {@code lunchSeconds} is how far the relaxed walk's lunch ends past the lunch's latest end, in whole seconds rounded up. */
     record Violations(long qualifications, long unavailableRoads, long latenessSeconds,
-                      long availabilitySeconds, long capacityMinutes) {
-        long total() { return Math.addExact(Math.addExact(qualifications, unavailableRoads),
-                Math.addExact(Math.addExact(latenessSeconds, availabilitySeconds), capacityMinutes)); }
+                      long availabilitySeconds, long capacityMinutes, long lunchSeconds) {
+        long total() { return Math.addExact(Math.addExact(Math.addExact(qualifications, unavailableRoads),
+                Math.addExact(Math.addExact(latenessSeconds, availabilitySeconds), capacityMinutes)), lunchSeconds); }
     }
     /** {@code arrivals} is empty when the evaluation was asked for the score alone. */
     /**
@@ -40,8 +41,13 @@ final class RouteTimeline {
      * {@code bufferSeconds} is the late-arrival buffer the arrivals use ({@link PlanFacts.ArrivalBuffer}): scored, but
      * no violation, since the window end alone decides whether an arrival is on time.
      */
+    /**
+     * {@code lunch} is the canonical timing's lunch start, read like the arrivals: null when the evaluation was asked
+     * for the score alone, for a day without a lunch, and for a route with no canonical timing.
+     */
     record Result(Violations violations, Map<String, Instant> arrivals,
-                  long paidMinutes, long overtimeMinutes, long driveMinutes, long waitingMinutes, long meters, long bufferSeconds) {
+                  long paidMinutes, long overtimeMinutes, long driveMinutes, long waitingMinutes, long meters, long bufferSeconds,
+                  @Nullable Instant lunch) {
         long hardPenalty() { return violations.total(); }
     }
     private RouteTimeline() { }
@@ -55,9 +61,12 @@ final class RouteTimeline {
         var canonical = RouteTimingSearch.solve(facts, route, origin, clock, withArrivals);
         long qualifications = 0;
         for (PlanVisit visit : route.getVisits()) if (!route.getQualifiedServiceIds().contains(visit.getServiceId())) qualifications++;
+        TechRoute.LunchClock lunch = clock.lunch();
         if (canonical != null) {
-            return result(new Violations(qualifications, 0, 0, 0, 0), canonical.arrivals(),
-                    canonical.paid(), canonical.overtime(), canonical.drive(), canonical.waiting(), canonical.meters(), canonical.buffer());
+            @Nullable Instant lunchStart = null;
+            if (withArrivals && lunch != null) lunchStart = instant(origin, canonical.lunch().length > 0 ? canonical.lunch()[0] : lunch.earliest());
+            return result(new Violations(qualifications, 0, 0, 0, 0, 0), canonical.arrivals(),
+                    canonical.paid(), canonical.overtime(), canonical.drive(), canonical.waiting(), canonical.meters(), canonical.buffer(), lunchStart);
         }
         // This trajectory is a direction of improvement, never an independent feasible-placement proof.
         // A categorical road failure has no known travel duration. Do not invent one for timing.
@@ -69,8 +78,8 @@ final class RouteTimeline {
             previous = here;
         }
         if (!route.getVisits().isEmpty() && roads.home(previous, technician) == null) unavailableRoads++;
-        if (unavailableRoads > 0) return result(new Violations(qualifications, unavailableRoads, 0, 0, 0), Required.value(Map.of()), 0, 0, 0, 0, 0, 0);
-        if (route.getVisits().isEmpty()) return result(new Violations(qualifications, 0, 0, 0, 0), Required.value(Map.of()), 0, 0, 0, 0, 0, 0);
+        if (unavailableRoads > 0) return result(new Violations(qualifications, unavailableRoads, 0, 0, 0, 0), Required.value(Map.of()), 0, 0, 0, 0, 0, 0, null);
+        if (route.getVisits().isEmpty()) return result(new Violations(qualifications, 0, 0, 0, 0, 0), Required.value(Map.of()), 0, 0, 0, 0, 0, 0, null);
         PlanFacts.ArrivalBuffer reserve = facts.arrivalBuffer();
         PlanVisit first = Required.value(route.getVisits().getFirst());
         long initialTravel = Required.value(roads.leg(technician, first.roadNumber(facts))).bufferedMinutes();
@@ -80,12 +89,25 @@ final class RouteTimeline {
         previous = technician;
         long drive = 0, waiting = 0, meters = 0, lateness = 0, buffer = 0;
         Map<String, Instant> arrivals = withArrivals ? new LinkedHashMap<>() : Required.value(Map.of());
+        // The relaxed lunch is taken after a job, before the drive on, at the first place where it is due: the
+        // technician is free at or after the earliest start, or the next job would end past the latest start. Failing
+        // that it is taken back at the end point. Either way it is a place the canonical lanes walk too, so a relaxed
+        // walk that breaks no rule is a canonical timing, and a route with none always reads a positive penalty.
+        boolean lunchPending = lunch != null, lunchInside = false;
+        long lunchStart = 0;
         for (PlanVisit visit : route.getVisits()) {
             int here = visit.roadNumber(facts);
             RoadMatrix.Leg road = Required.value(roads.leg(previous, here));
             long travel = road.bufferedMinutes();
-            long earliest = Math.addExact(cursor, nanos(travel));
             long windowStart = offset(origin, visit.getWindowStart());
+            if (lunch != null && lunchPending && previous != technician) {
+                long done = Math.addExact(Math.max(Math.addExact(cursor, nanos(travel)), windowStart), nanos(visit.getDurationMinutes()));
+                if (cursor >= lunch.earliest() || done > lunch.latestStart()) {
+                    lunchStart = Math.max(cursor, lunch.earliest()); cursor = Math.addExact(lunchStart, lunch.duration());
+                    lunchPending = false; lunchInside = true;
+                }
+            }
+            long earliest = Math.addExact(cursor, nanos(travel));
             long arrival = Math.max(earliest, windowStart), windowEnd = offset(origin, visit.getWindowEnd());
             if (arrival >= windowEnd) lateness = Math.addExact(lateness, Math.addExact(seconds(arrival - windowEnd), 1));
             long deadline = windowEnd - reserve.nanos(windowEnd - windowStart);
@@ -97,9 +119,16 @@ final class RouteTimeline {
         }
         RoadMatrix.Leg home = Required.value(roads.home(previous, technician));
         long returnMinutes = home.bufferedMinutes();
+        if (lunch != null && lunchPending && (cursor >= lunch.earliest() || Math.addExact(cursor, nanos(returnMinutes)) > lunch.latestStart())) {
+            lunchStart = Math.max(cursor, lunch.earliest()); cursor = Math.addExact(lunchStart, lunch.duration());
+            lunchPending = false; lunchInside = true;
+        }
         long returned = Math.addExact(cursor, nanos(returnMinutes));
+        if (lunch != null && lunchPending) lunchStart = Math.max(returned, lunch.earliest());
+        long lunchSeconds = 0;
+        if (lunch != null && lunchStart > lunch.latestStart()) lunchSeconds = ceilingSeconds(lunchStart - lunch.latestStart());
         drive = Math.addExact(drive, returnMinutes); meters = Math.addExact(meters, home.meters());
-        long paid = minutes(returned - departure);
+        long paid = minutes(returned - departure) - (lunch != null && lunchInside ? lunch.duration() / NANOS_PER_MINUTE : 0);
         long overtime = Math.max(0, minutes(returned - Math.max(departure, offset(origin, route.getShiftEnd()))));
         long permitted = 0;
         for (RouteTimingSearch.Block block : blocks) {
@@ -107,13 +136,15 @@ final class RouteTimeline {
             if (start < end) permitted = Math.addExact(permitted, end - start);
         }
         long unavailable = returned - departure - permitted;
-        long unavailableSeconds = unavailable == 0 ? 0 : Math.addExact(seconds(unavailable), Math.floorMod(unavailable, NANOS_PER_SECOND) == 0 ? 0 : 1);
+        long unavailableSeconds = unavailable == 0 ? 0 : ceilingSeconds(unavailable);
         long capacity = Math.addExact(Math.max(0, paid - route.getMaxDailyMinutes()), Math.max(0, overtime - route.getMaxOvertimeMinutes()));
-        return result(new Violations(qualifications, 0, lateness, unavailableSeconds, capacity), arrivals, paid, overtime, drive, waiting, meters, buffer);
+        return result(new Violations(qualifications, 0, lateness, unavailableSeconds, capacity, lunchSeconds), arrivals, paid, overtime, drive, waiting, meters, buffer, null);
     }
+    /** Whole seconds in a positive span, a part second counted as one. */
+    private static long ceilingSeconds(long nanos) { return Math.addExact(seconds(nanos), Math.floorMod(nanos, NANOS_PER_SECOND) == 0 ? 0 : 1); }
     private static Result result(Violations violations, Map<String, Instant> arrivals,
-            long paid, long overtime, long drive, long waiting, long meters, long buffer) {
-        return new Result(violations, arrivals.isEmpty() ? Required.value(Map.of()) : Required.value(Map.copyOf(arrivals)), paid, overtime, drive, waiting, meters, buffer);
+            long paid, long overtime, long drive, long waiting, long meters, long buffer, @Nullable Instant lunch) {
+        return new Result(violations, arrivals.isEmpty() ? Required.value(Map.of()) : Required.value(Map.copyOf(arrivals)), paid, overtime, drive, waiting, meters, buffer, lunch);
     }
     /** The working intervals from the shift start (offset 0) to the overtime limit, absences removed, as offsets from {@code origin}. */
     static List<RouteTimingSearch.Block> available(TechRoute route, Instant origin) {

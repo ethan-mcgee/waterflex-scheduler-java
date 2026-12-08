@@ -5,7 +5,7 @@ import { assembleSnapshot, effectiveEndpointPolicy, SnapshotError, type Appointm
 
 const DATE = "2026-10-12"; // a Monday
 const settings = { regularHourly: new Prisma.Decimal("30"), overtimeHourly: new Prisma.Decimal("45"), mileagePerMile: new Prisma.Decimal("0.67"),
-  travelBufferPct: new Prisma.Decimal("0.2"), travelBufferMinutes: 5, arrivalBufferPercent: 25, arrivalBufferMinMinutes: 15, arrivalBufferMaxMinutes: 60,
+  travelBufferPct: new Prisma.Decimal("0.2"), travelBufferMinutes: 5, arrivalBufferPercent: 25, arrivalBufferMinMinutes: 15, arrivalBufferMaxMinutes: 60, lunchEnabled: false, lunchDurationMinutes: 60, lunchEarliestStartMinute: 630, lunchLatestEndMinute: 810,
   fairnessBudget: new Prisma.Decimal("0.02"), offerLimit: 4, windowHours: 4,
   bookingHorizonWeekdays: 10, horizonMode: "FIXED", horizonLeadWeekdays: 2, horizonFullPercent: 85, dailySearch: "TABU_KOPT", costSearchSeconds: 10, fairnessSearchSeconds: 5, unimprovedSearchSeconds: null, bookingDeadlineMs: 5000, regularWindowThreshold: 2, version: 0, updatedAt: new Date("2026-10-01T00:00:00Z") };
 const week = Array.from({ length: 7 }, (_, dayOfWeek) => ({ dayOfWeek, available: dayOfWeek >= 1 && dayOfWeek <= 5,
@@ -57,6 +57,24 @@ test("a date exception replaces the weekly day, and approved time off becomes ab
   const day = snapshot.technicianDays[0];
   assert.deepEqual(day?.shift, { start: "2026-10-12T15:00:00.000Z", end: "2026-10-12T20:00:00.000Z" });
   assert.deepEqual(day?.absences, [{ start: "2026-10-12T17:00:00.000Z", end: "2026-10-12T18:00:00.000Z" }]);
+});
+
+test("a client's lunch is sent on each day it fits, and left out where the shift or time off does not leave room", () => {
+  const lunch = { ...settings, lunchEnabled: true };
+  const snapshot = assembleSnapshot(facts({ settings: lunch, technicians: [
+    technician("tech-a"),
+    technician("tech-b", { absences: [{ date: DATE, startMin: 720, endMin: 780 }] }),
+    technician("tech-c", { overrides: [{ date: DATE, available: true, shiftStartMin: 720, shiftEndMin: 1020 }] }),
+    technician("tech-d", { absences: [{ date: DATE, startMin: 480, endMin: 630 }] }),
+  ] }));
+  const byId = new Map(snapshot.technicianDays.map(day => [day.technicianId, day]));
+  const window = { earliestStart: "2026-10-12T15:30:00.000Z", latestEnd: "2026-10-12T18:30:00.000Z", durationMinutes: 60 };
+  assert.deepEqual(byId.get("tech-a")?.lunch, window);
+  assert.equal(byId.get("tech-b")?.lunch, undefined, "Time off over the window");
+  assert.equal(byId.get("tech-c")?.lunch, undefined, "A shift starting inside the window");
+  assert.deepEqual(byId.get("tech-d")?.lunch, window, "Time off ending as the window opens");
+  assert.equal("lunch" in (assembleSnapshot(facts()).technicianDays[0] ?? {}), false, "Lunch off sends no lunch key, so the snapshot is unchanged");
+  assert.throws(() => assembleSnapshot(facts({ settings: { ...lunch, lunchDurationMinutes: 500 } })), /Invalid lunch duration/);
 });
 
 test("days off, inactive technicians and other metros are left out, and so are their technicians", () => {

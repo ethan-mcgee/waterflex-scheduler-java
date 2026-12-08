@@ -17,12 +17,14 @@ final class RouteTimingSearch {
     record Block(long start, long end) { }
     /**
      * {@code departures} are offsets from the route's origin, one per working interval used. {@code buffer} is the
-     * whole seconds of late-arrival buffer the visits' arrivals use ({@link PlanFacts.ArrivalBuffer}).
+     * whole seconds of late-arrival buffer the visits' arrivals use ({@link PlanFacts.ArrivalBuffer}). {@code lunch}
+     * holds the lunch start as an offset once the timing has passed the lunch's working interval, and is empty before
+     * it and on a day without a lunch.
      */
     record Timing(long paid, long overtime, long drive, long waiting, long meters, long buffer,
-            Map<String, Instant> arrivals, long[] departures) { }
+            Map<String, Instant> arrivals, long[] departures, long[] lunch) { }
     private static final long[] NONE = {};
-    private static final Timing EMPTY = new Timing(0, 0, 0, 0, 0, 0, Required.value(Map.of()), NONE);
+    private static final Timing EMPTY = new Timing(0, 0, 0, 0, 0, 0, Required.value(Map.of()), NONE, NONE);
     private RouteTimingSearch() { }
 
     static @Nullable Timing solve(PlanFacts facts, TechRoute route, Instant origin, TechRoute.Clock clock, boolean withArrivals) {
@@ -30,10 +32,19 @@ final class RouteTimingSearch {
         int count = route.getVisits().size();
         if (count == 0) return EMPTY;
         if (blocks.isEmpty()) return null;
+        TechRoute.LunchClock lunch = clock.lunch();
         if (blocks.size() == 1) {
             // One interval: only the complete route is read, so no array of every return point is made.
-            Timing timing = segments(facts, route, origin, clock, Required.value(blocks.getFirst()), 0, null, withArrivals);
-            return timing != null && within(route, timing) ? timing : null;
+            if (lunch == null) {
+                Timing timing = segments(facts, route, origin, clock, Required.value(blocks.getFirst()), 0, null, withArrivals);
+                return timing != null && within(route, timing) ? timing : null;
+            }
+            @Nullable Timing best = null;
+            for (Timing each : Required.value(lunchSegments(facts, route, origin, clock, lunch, Required.value(blocks.getFirst()), 0, false, withArrivals).get(count))) {
+                Timing option = Required.value(each);
+                if (within(route, option) && (best == null || compare(option, best, facts) < 0)) best = option;
+            }
+            return best;
         }
         // The non-dominated timings by the number of visits they cover, walked in ascending order as a sorted map would be.
         List<List<Timing>> frontier = states(count);
@@ -43,6 +54,16 @@ final class RouteTimingSearch {
             for (int first = 0; first <= count; first++) {
                 List<Timing> prefixes = Required.value(frontier.get(first));
                 if (prefixes.isEmpty()) continue;
+                if (lunch != null && lunch.block() == interval) {
+                    // A route that skips the lunch's interval takes the lunch at its earliest start, wherever it is.
+                    for (Timing prefix : prefixes) retain(next, first, withLunch(Required.value(prefix), lunch.earliest()), facts);
+                    List<List<Timing>> parts = lunchSegments(facts, route, origin, clock, lunch, Required.value(blocks.get(interval)), first, true, withArrivals);
+                    for (int end = first + 1; end <= count; end++) for (Timing part : Required.value(parts.get(end))) for (Timing prefix : prefixes) {
+                        Timing combined = append(Required.value(prefix), Required.value(part));
+                        if (within(route, combined)) retain(next, end, combined, facts);
+                    }
+                    continue;
+                }
                 for (Timing prefix : prefixes) retain(next, first, Required.value(prefix), facts);
                 @Nullable Timing[] options = new @Nullable Timing[count + 1];
                 segments(facts, route, origin, clock, Required.value(blocks.get(interval)), first, options, withArrivals);
@@ -138,19 +159,190 @@ final class RouteTimingSearch {
                 }
             } else shifted = Required.value(Map.of());
             Timing timing = new Timing(RouteTimeline.minutes(returned - actualDeparture), Math.max(0, RouteTimeline.minutes(returned - Math.max(actualDeparture, shiftEnd))),
-                    drive + home.bufferedMinutes(), waiting - delay, meters + home.meters(), buffer, shifted, new long[]{actualDeparture});
+                    drive + home.bufferedMinutes(), waiting - delay, meters + home.meters(), buffer, shifted, new long[]{actualDeparture}, NONE);
             if (options != null) options[index + 1] = timing;
             else complete = timing;
         }
         return complete;
     }
 
+    /** Where a lane takes its lunch: not in this segment (then only at the end point), at the start point, or before or after one visit's job. */
+    private enum LunchAt { END, START, BEFORE, AFTER }
+    /**
+     * One way of walking the lunch interval's segment: lane 0 takes no lunch on the way, every other lane takes it at one
+     * place. A lane is lane 0's walk until its lunch, so lanes fork from it there; afterwards no lane is ever earlier
+     * than lane 0, so when lane 0 dies the segment ends.
+     */
+    private static final class Lane {
+        final LunchAt at;
+        final int index;
+        long departure, cursor, drive, waiting, meters, buffer, slack = Long.MAX_VALUE, lunchAt, lunchWaiting;
+        int previous;
+        boolean lunched;
+        final Map<String, Long> arrivals, cumulativeWaiting;
+        Lane(LunchAt at, int index, int previous, boolean withArrivals) {
+            this.at = at; this.index = index; this.previous = previous;
+            arrivals = withArrivals ? new LinkedHashMap<>() : Required.value(Map.of());
+            cumulativeWaiting = withArrivals ? new HashMap<>() : Required.value(Map.of());
+        }
+        private Lane(Lane source, LunchAt at, int index, boolean withArrivals) {
+            this.at = at; this.index = index;
+            departure = source.departure; cursor = source.cursor; drive = source.drive; waiting = source.waiting; meters = source.meters;
+            buffer = source.buffer; slack = source.slack; previous = source.previous;
+            arrivals = withArrivals ? new LinkedHashMap<>(source.arrivals) : Required.value(Map.of());
+            cumulativeWaiting = withArrivals ? new HashMap<>(source.cumulativeWaiting) : Required.value(Map.of());
+        }
+        Lane fork(LunchAt at, int index, boolean withArrivals) { return new Lane(this, at, index, withArrivals); }
+        /** Takes the lunch at the earliest start from {@code free}, or reports that it cannot start in time. */
+        boolean lunch(long free, TechRoute.LunchClock lunch) {
+            long start = Math.max(free, lunch.earliest());
+            if (start > lunch.latestStart()) return false;
+            waiting += RouteTimeline.minutes(start - free);
+            // The lunch may start as late as its latest start, inclusive, so its slack has no nanosecond off.
+            slack = Math.min(slack, RouteTimeline.minutes(lunch.latestStart() - start) + waiting);
+            lunchAt = start; lunchWaiting = waiting; lunched = true;
+            return true;
+        }
+    }
+
+    /**
+     * The lunch interval's timings from visit {@code first}: cell {@code end} lists, in lane order (the start point, then
+     * before and after each visit's job, then the end point), the timings no other dominates that return after the visit
+     * before {@code end}. Every cell is filled with {@code everyEnd}, otherwise only the complete route's. The timings of
+     * one cell share every leg but may trade overtime against paid time, so the daily limits are applied by the caller.
+     */
+    private static List<List<Timing>> lunchSegments(PlanFacts facts, TechRoute route, Instant origin, TechRoute.Clock clock, TechRoute.LunchClock lunch,
+            Block block, int first, boolean everyEnd, boolean withArrivals) {
+        RoadMatrix roads = facts.roads();
+        int count = route.getVisits().size();
+        List<List<Timing>> cells = states(count);
+        long shiftEnd = clock.shiftEnd();
+        @Nullable Long epoch = clock.origin();
+        PlanFacts.ArrivalBuffer reserve = facts.arrivalBuffer();
+        boolean buffered = !reserve.none();
+        int technician = route.roadNumber(facts);
+        Lane plain = new Lane(LunchAt.END, -1, technician, withArrivals);
+        List<Lane> lanes = new ArrayList<>();
+        lanes.add(new Lane(LunchAt.START, -1, technician, withArrivals));
+        for (int index = first; index < count; index++) {
+            // Lane 0's free time only grows, so once it passes the latest lunch start no later place can hold the lunch.
+            if (index == first || plain.cursor <= lunch.latestStart()) {
+                lanes.add(plain.fork(LunchAt.BEFORE, index, withArrivals));
+                lanes.add(plain.fork(LunchAt.AFTER, index, withArrivals));
+            }
+            PlanVisit visit = Required.value(route.getVisits().get(index));
+            if (!step(roads, facts, origin, epoch, reserve, buffered, lunch, block, first, index, visit, plain, withArrivals)) break;
+            for (Iterator<Lane> live = lanes.iterator(); live.hasNext();)
+                if (!step(roads, facts, origin, epoch, reserve, buffered, lunch, block, first, index, visit, Required.value(live.next()), withArrivals)) live.remove();
+            if (!everyEnd && index + 1 != count) continue;
+            List<Timing> cell = Required.value(cells.get(index + 1));
+            for (Lane lane : lanes) keep(cell, finish(roads, origin, lunch, block, shiftEnd, technician, Required.value(lane)), facts);
+            keep(cell, finish(roads, origin, lunch, block, shiftEnd, technician, plain), facts);
+        }
+        return cells;
+    }
+
+    /** Walks one visit on one lane, taking the lane's lunch when it is due; false when the lane cannot go on. */
+    private static boolean step(RoadMatrix roads, PlanFacts facts, Instant origin, @Nullable Long epoch, PlanFacts.ArrivalBuffer reserve, boolean buffered,
+            TechRoute.LunchClock lunch, Block block, int first, int index, PlanVisit visit, Lane lane, boolean withArrivals) {
+        int here = visit.roadNumber(facts);
+        RoadMatrix.Leg leg = roads.leg(lane.previous, here);
+        if (leg == null) return false;
+        long travel = leg.bufferedMinutes();
+        PlanVisit.Times times = epoch == null ? null : visit.times();
+        long windowStart, windowEnd, duration;
+        if (times != null && epoch != null) {
+            windowStart = Math.subtractExact(times.windowStart(), epoch); windowEnd = Math.subtractExact(times.windowEnd(), epoch); duration = times.duration();
+        } else {
+            windowStart = RouteTimeline.offset(origin, visit.getWindowStart()); windowEnd = RouteTimeline.offset(origin, visit.getWindowEnd());
+            duration = RouteTimeline.nanos(visit.getDurationMinutes());
+        }
+        boolean lunchBefore = lane.at == LunchAt.BEFORE && lane.index == index;
+        if (index == first) {
+            // Leave so as to reach the first stop as it opens: the lunch, for a lunch before the first job.
+            long opens = lunchBefore ? lunch.earliest() : windowStart;
+            long base = Math.max(block.start(), Math.subtractExact(opens, RouteTimeline.nanos(travel)));
+            if (lane.at == LunchAt.START) base = Math.max(base, Math.addExact(lunch.earliest(), lunch.duration()));
+            lane.departure = base; lane.cursor = base;
+        }
+        long reached = Math.addExact(lane.cursor, RouteTimeline.nanos(travel));
+        if (lunchBefore) {
+            if (!lane.lunch(reached, lunch)) return false;
+            reached = Math.addExact(lane.lunchAt, lunch.duration());
+        }
+        long arrival = Math.max(reached, windowStart);
+        if (arrival >= windowEnd) return false;
+        lane.cursor = Math.addExact(arrival, duration);
+        if (lane.cursor > block.end()) return false;
+        lane.waiting += RouteTimeline.minutes(arrival - reached);
+        long deadline = buffered ? windowEnd - reserve.nanos(windowEnd - windowStart) : windowEnd;
+        if (arrival >= deadline) {
+            lane.buffer = Math.addExact(lane.buffer, Math.addExact(RouteTimeline.seconds(arrival - deadline), 1));
+            lane.slack = Math.min(lane.slack, lane.waiting);
+        } else lane.slack = Math.min(lane.slack, RouteTimeline.minutes(deadline - 1 - arrival) + lane.waiting);
+        if (withArrivals) { lane.arrivals.put(visit.getId(), arrival); lane.cumulativeWaiting.put(visit.getId(), lane.waiting); }
+        lane.drive += travel; lane.meters += leg.meters(); lane.previous = here;
+        if (lane.at == LunchAt.AFTER && lane.index == index) {
+            if (!lane.lunch(lane.cursor, lunch)) return false;
+            lane.cursor = Math.addExact(lane.lunchAt, lunch.duration());
+            if (lane.cursor > block.end()) return false;
+        }
+        return true;
+    }
+
+    /** The lane's timing returning after its last walked visit, or null where it has no lunch yet or does not fit. */
+    private static @Nullable Timing finish(RoadMatrix roads, Instant origin, TechRoute.LunchClock lunch, Block block, long shiftEnd, int technician, Lane lane) {
+        boolean inside = lane.at == LunchAt.BEFORE || lane.at == LunchAt.AFTER;
+        if (inside && !lane.lunched) return null;
+        RoadMatrix.Leg home = roads.home(lane.previous, technician);
+        if (home == null) return null;
+        long returned = Math.addExact(lane.cursor, RouteTimeline.nanos(home.bufferedMinutes()));
+        if (returned > block.end()) return null;
+        long delay = Math.max(0, Math.min(lane.waiting, lane.slack));
+        long actualDeparture = Math.addExact(lane.departure, RouteTimeline.nanos(delay));
+        long start;
+        if (inside) start = Math.addExact(lane.lunchAt, RouteTimeline.nanos(Math.max(0, delay - lane.lunchWaiting)));
+        else if (lane.at == LunchAt.START) start = lunch.earliest();
+        else {
+            start = Math.max(returned, lunch.earliest());
+            if (start > lunch.latestStart()) return null;
+        }
+        Map<String, Instant> shifted;
+        if (!lane.arrivals.isEmpty()) {
+            shifted = new LinkedHashMap<>();
+            for (var earliest : lane.arrivals.entrySet()) {
+                long postponed = Math.max(0, delay - Required.value(lane.cumulativeWaiting.get(earliest.getKey())));
+                shifted.put(Required.value(earliest.getKey()), RouteTimeline.instant(origin, Math.addExact(Required.value(earliest.getValue()), RouteTimeline.nanos(postponed))));
+            }
+        } else shifted = Required.value(Map.of());
+        long unpaid = inside ? lunch.duration() / RouteTimeline.NANOS_PER_MINUTE : 0;
+        return new Timing(RouteTimeline.minutes(returned - actualDeparture) - unpaid, Math.max(0, RouteTimeline.minutes(returned - Math.max(actualDeparture, shiftEnd))),
+                lane.drive + home.bufferedMinutes(), lane.waiting - delay, lane.meters + home.meters(), lane.buffer, shifted, new long[]{actualDeparture}, new long[]{start});
+    }
+
+    /** Adds the timing to the cell unless one there dominates it, in arrival order so the earlier lane wins a tie. */
+    private static void keep(List<Timing> cell, @Nullable Timing proposed, PlanFacts facts) {
+        if (proposed == null) return;
+        for (Timing timing : cell) if (dominates(Required.value(timing), proposed, facts)) return;
+        cell.removeIf(timing -> dominates(proposed, Required.value(timing), facts)); cell.add(proposed);
+    }
+
     private static Timing append(Timing first, Timing second) {
         Map<String, Instant> arrivals = new LinkedHashMap<>(first.arrivals()); arrivals.putAll(second.arrivals());
-        long[] departures = Required.value(Arrays.copyOf(first.departures(), first.departures().length + second.departures().length));
-        System.arraycopy(second.departures(), 0, departures, first.departures().length, second.departures().length);
         return new Timing(first.paid() + second.paid(), first.overtime() + second.overtime(), first.drive() + second.drive(),
-                first.waiting() + second.waiting(), first.meters() + second.meters(), Math.addExact(first.buffer(), second.buffer()), arrivals, departures);
+                first.waiting() + second.waiting(), first.meters() + second.meters(), Math.addExact(first.buffer(), second.buffer()), arrivals,
+                concatenate(first.departures(), second.departures()), concatenate(first.lunch(), second.lunch()));
+    }
+    private static long[] concatenate(long[] first, long[] second) {
+        if (second.length == 0) return first;
+        if (first.length == 0) return second;
+        long[] joined = Required.value(Arrays.copyOf(first, first.length + second.length));
+        System.arraycopy(second, 0, joined, first.length, second.length);
+        return joined;
+    }
+    private static Timing withLunch(Timing timing, long start) {
+        return new Timing(timing.paid(), timing.overtime(), timing.drive(), timing.waiting(), timing.meters(), timing.buffer(), timing.arrivals(),
+                timing.departures(), concatenate(timing.lunch(), new long[]{start}));
     }
     private static boolean within(TechRoute route, Timing timing) { return timing.paid() <= route.getMaxDailyMinutes() && timing.overtime() <= route.getMaxOvertimeMinutes(); }
     private static void retain(List<List<Timing>> states, int visits, Timing proposed, PlanFacts facts) {
@@ -161,16 +353,17 @@ final class RouteTimingSearch {
     private static boolean dominates(Timing first, Timing second, PlanFacts facts) {
         return first.paid() <= second.paid() && first.overtime() <= second.overtime() && first.waiting() <= second.waiting()
                 && first.buffer() <= second.buffer() && cost(first, second, facts) <= 0 && first.departures().length == second.departures().length
-                && departures(first.departures(), second.departures()) <= 0;
+                && departures(first.departures(), second.departures()) <= 0 && departures(first.lunch(), second.lunch()) <= 0;
     }
-    /** The score's order (DayScores): overtime, then buffer seconds, then cost, then the tie breaks. */
+    /** The score's order (DayScores): overtime, then buffer seconds, then cost, then the tie breaks, the earlier lunch last. */
     private static int compare(Timing first, Timing second, PlanFacts facts) {
         int order = Long.compare(first.overtime(), second.overtime());
         if (order == 0) order = Long.compare(first.buffer(), second.buffer());
         if (order == 0) order = cost(first, second, facts);
         if (order == 0) order = Long.compare(first.waiting(), second.waiting());
         if (order == 0) order = Long.compare(first.paid(), second.paid());
-        return order == 0 ? departures(first.departures(), second.departures()) : order;
+        if (order == 0) order = departures(first.departures(), second.departures());
+        return order == 0 ? departures(first.lunch(), second.lunch()) : order;
     }
     private static int departures(long[] first, long[] second) {
         for (int index = 0; index < Math.min(first.length, second.length); index++) {

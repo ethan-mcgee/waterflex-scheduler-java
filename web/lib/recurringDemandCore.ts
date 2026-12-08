@@ -9,6 +9,7 @@
 
 import { addCalendarDays, mondayOfWeek } from "./date";
 import { haversineMiles } from "./geo";
+import type { LunchNeed } from "./lunchBreak";
 
 export type RecurrenceUnit = "WEEK" | "MONTH";
 
@@ -99,13 +100,28 @@ export function freeIntervals(shift: Interval | null, busy: readonly Interval[])
 
 export const totalMinutes = (intervals: readonly Interval[]) => intervals.reduce((sum, item) => sum + item.end - item.start, 0);
 
-/** The earliest quarter-hour start where `duration` minutes fit inside one free span, or null. */
-export function firstFit(free: readonly Interval[], duration: number): Interval | null {
+/**
+ * The earliest quarter-hour start where `duration` minutes fit inside one free span, or null. With a lunch, the fit
+ * must also leave the lunch room inside its window, so a later start is tried when the earliest would take it.
+ */
+export function firstFit(free: readonly Interval[], duration: number, lunch: LunchNeed | null): Interval | null {
   for (const span of free) {
-    const start = Math.ceil(span.start / RESERVE_STEP_MIN) * RESERVE_STEP_MIN;
-    if (start + duration <= span.end) return { start, end: start + duration };
+    for (let start = Math.ceil(span.start / RESERVE_STEP_MIN) * RESERVE_STEP_MIN; start + duration <= span.end; start += RESERVE_STEP_MIN) {
+      const fit = { start, end: start + duration };
+      if (lunch === null || lunchFits(withoutSpan(free, fit), lunch)) return fit;
+    }
   }
   return null;
+}
+
+/** Whether one free span holds the whole lunch inside its window. */
+export function lunchFits(free: readonly Interval[], lunch: LunchNeed): boolean {
+  return free.some(span => Math.min(span.end, lunch.window.end) - Math.max(span.start, lunch.window.start) >= lunch.duration);
+}
+
+/** The free minutes a day can still book: its free time less the lunch it must keep, never below none. */
+export function bookableMinutes(free: readonly Interval[], lunch: LunchNeed | null): number {
+  return Math.max(0, totalMinutes(free) - (lunch?.duration ?? 0));
 }
 
 /** Takes a reserved span out of a day's free time. */
@@ -117,13 +133,14 @@ export function withoutSpan(free: readonly Interval[], taken: Interval): Interva
 }
 
 export interface DueCustomer { seriesId: string; dueDate: string; durationMin: number }
-export interface TechnicianDay { technicianId: string; date: string; free: Interval[] }
+/** A technician-day offered for reservations: its free time and, when the client gives lunch that day, the lunch it must keep. */
+export interface TechnicianDay { technicianId: string; date: string; free: Interval[]; lunch: LunchNeed | null }
 export interface PlannedReservation { seriesId: string; dueDate: string; technicianId: string; date: string; startMin: number; endMin: number }
 
 /**
  * Reserves a time for each customer, earliest due first: the first offered technician-day, in the order given, with a
- * free span the visit fits, at its earliest quarter hour. Each reservation leaves that time taken for the next, so no
- * two overlap and none overlaps booked work. Customers that fit nowhere are returned unplaced, never squeezed in.
+ * free span the visit fits, at its earliest quarter hour that still leaves the day's lunch room. Each reservation leaves
+ * that time taken for the next, so no two overlap and none overlaps booked work. Customers that fit nowhere are returned unplaced, never squeezed in.
  */
 export function planReservations(customers: readonly DueCustomer[], days: readonly TechnicianDay[]): { planned: PlannedReservation[]; unplaced: string[] } {
   const remaining = days.map(day => ({ ...day, free: [...day.free] }));
@@ -132,7 +149,7 @@ export function planReservations(customers: readonly DueCustomer[], days: readon
   for (const customer of order) {
     let placed = false;
     for (const day of remaining) {
-      const fit = firstFit(day.free, customer.durationMin);
+      const fit = firstFit(day.free, customer.durationMin, day.lunch);
       if (fit === null) continue;
       day.free = withoutSpan(day.free, fit);
       planned.push({ seriesId: customer.seriesId, dueDate: customer.dueDate, technicianId: day.technicianId, date: day.date, startMin: fit.start, endMin: fit.end });

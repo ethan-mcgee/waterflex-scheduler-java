@@ -6,6 +6,8 @@ import dev.waterflex.scheduler.Required;
 import dev.waterflex.scheduler.optimizer.DayPlan;
 import dev.waterflex.scheduler.optimizer.PlanFacts;
 import dev.waterflex.scheduler.optimizer.PlanVisit;
+import dev.waterflex.scheduler.optimizer.RouteEvaluator;
+import dev.waterflex.scheduler.optimizer.TechRoute;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
@@ -40,11 +42,27 @@ public final class PublicResponses {
         boolean insideBuffer() { Instant start = arrivalBufferStart; return start != null && !plannedStart.isBefore(start); }
     }
 
-    public record PlannedRoute(String technicianId, LocalDate serviceDate, List<PlannedStop> stops) {
+    /**
+     * {@code lunch} (spec 1.13.0) is when the technician takes the day's unpaid lunch break, present exactly when the
+     * technician-day carried one.
+     */
+    public record PlannedRoute(String technicianId, LocalDate serviceDate, List<PlannedStop> stops,
+                               @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL) @Nullable PlannedLunch lunch) {
         public PlannedRoute {
             Input.id(technicianId, "technicianId");
             Input.present(serviceDate, "serviceDate");
             stops = Input.list(stops, "stops");
+        }
+        /** A route whose technician-day has no lunch break. */
+        public PlannedRoute(String technicianId, LocalDate serviceDate, List<PlannedStop> stops) { this(technicianId, serviceDate, stops, null); }
+    }
+
+    /** The lunch break the scheduler chose, inside the technician-day's lunch window. */
+    public record PlannedLunch(Instant start, Instant end) {
+        public PlannedLunch {
+            Input.present(start, "lunch.start");
+            Input.present(end, "lunch.end");
+            if (!start.isBefore(end)) throw new IllegalArgumentException("lunch.start must be before lunch.end");
         }
     }
 
@@ -92,6 +110,16 @@ public final class PublicResponses {
         PlanFacts.ArrivalBuffer buffer = plan.getArrivalBuffer();
         return new PlannedStop(visit.getId(), sequence, start, Required.value(start.plus(Duration.ofMinutes(visit.getDurationMinutes()))),
                 buffer.none() ? null : buffer.deadline(visit.getWindowStart(), visit.getWindowEnd()));
+    }
+    /**
+     * The route's planned lunch from a feasible evaluation, or null when its technician-day has no lunch. A day with a
+     * lunch always has one in a feasible evaluation, so a missing one is an error, never left out.
+     */
+    static @Nullable PlannedLunch lunch(TechRoute route, RouteEvaluator.Result evaluation) {
+        TechRoute.Lunch rule = route.getLunch();
+        if (rule == null) return null;
+        Instant start = Required.value(evaluation.lunches().get(route.getId()), "lunch for " + route.getId());
+        return new PlannedLunch(start, Required.value(start.plus(Duration.ofMinutes(rule.durationMinutes()))));
     }
     /** The stops planned inside their late-arrival buffer, or null when the plan has no buffer. */
     static @Nullable Integer stopsInsideBuffer(DayPlan plan, List<PlannedRoute> routes) {

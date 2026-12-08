@@ -164,6 +164,22 @@
   overflow: hidden;
 }
 
+/* An unpaid lunch, as the scheduler times it; drawn under the visits so a card dragged over it stays readable. */
+.lunchBand {
+  position: absolute;
+  right: 0;
+  left: 0;
+  z-index: 1;
+  padding: 0.2rem;
+  border-top: 1px dashed var(--success);
+  border-bottom: 1px dashed var(--success);
+  background: var(--success-wash);
+  color: var(--success);
+  font-size: 0.7rem;
+  overflow: hidden;
+  pointer-events: none;
+}
+
 .absenceSwatch {
   display: inline-block;
   width: 0.85rem;

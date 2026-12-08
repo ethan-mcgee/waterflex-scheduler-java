@@ -8,9 +8,12 @@ export interface Address { line1: string; city: string; state: string; postalCod
 export type Location = Point | { address: Address };
 export interface Window { start: string; end: string }
 
+/** TechnicianDay.lunch (1.13.0): an unpaid lunch taken wherever the technician is, inside the window. Absent means none. */
+export interface Lunch { earliestStart: string; latestEnd: string; durationMinutes: number }
+
 export interface TechnicianDay {
   technicianId: string; serviceDate: string; lastModified: string; shift: Window; absences: Window[];
-  start: Location; end: Location; maxPaidMinutes: number;
+  start: Location; end: Location; maxPaidMinutes: number; lunch?: Lunch;
 }
 
 export interface Appointment {
