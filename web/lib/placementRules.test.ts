@@ -41,21 +41,27 @@ test("the best fits are the gaps with a start, least added drive first", () => {
   assert.equal(spotKey({ technicianId: "a", serviceDate: DATE }), "a|2026-11-18|start|end", "an empty day's only gap");
 });
 
-test("the recommendation is the best fit; a move is recommended only where it keeps its promise, from the first start that does", () => {
-  assert.equal(recommendation(answer, false)?.key, spotKey(endOfB));
-  assert.equal(recommendation(answer, true)?.firstStart.plannedStart, at(15, 30));
+test("the recommendation is the best fit; a move is recommended only where it keeps its promise, from the first start that does, and never where it is", () => {
+  assert.equal(recommendation(answer, null)?.key, spotKey(endOfB));
+  assert.equal(recommendation(answer, original)?.firstStart.plannedStart, at(15, 30));
   // When the cheapest place offers only a changed window, the move is recommended to the cheapest place that keeps it.
-  const changing: RouteInsertions = { ...answer, technicianDays: answer.technicianDays.map(item => item.technicianId !== "b" ? item
+  const elsewhere: RouteInsertions = { ...answer, technicianDays: [...answer.technicianDays,
+    day("d", totals(0, 0), [gap(undefined, undefined, 20, [start(15, 0, totals(20, 5000), true)])])] };
+  const changing: RouteInsertions = { ...elsewhere, technicianDays: elsewhere.technicianDays.map(item => item.technicianId !== "b" ? item
     : day("b", totals(60, 15000), [gap("b1", undefined, 5, [start(18, 0, totals(66, 16100), false)])])) };
-  assert.equal(recommendation(changing, false)?.key, spotKey(endOfB));
-  assert.equal(recommendation(changing, true)?.key, spotKey({ technicianId: "a", serviceDate: DATE, afterAppointmentId: "a1", beforeAppointmentId: "a2" }));
+  assert.equal(recommendation(changing, null)?.key, spotKey(endOfB));
+  assert.equal(recommendation(changing, original)?.key, spotKey({ technicianId: "d", serviceDate: DATE }));
+  // Its own place (a1 to a2) keeps the promise and is cheaper than d's, but putting it back where it is moves nothing.
+  const ownOnly: RouteInsertions = { ...changing, technicianDays: changing.technicianDays.filter(item => item.technicianId !== "d") };
+  assert.equal(recommendation(ownOnly, original), null, "Only its own place keeps the promise: nothing is recommended");
+  assert.equal(recommendation(ownOnly, null)?.key, spotKey(endOfB), "A new job has no place of its own");
   const nothingKeeps: RouteInsertions = { ...answer, technicianDays: [day("b", totals(60, 15000), [gap("b1", undefined, 5, [start(18, 0, totals(66, 16100), false)])])] };
-  assert.equal(recommendation(nothingKeeps, true), null);
-  assert.equal(recommendation({ ...answer, technicianDays: [] }, false), null);
+  assert.equal(recommendation(nothingKeeps, original), null);
+  assert.equal(recommendation({ ...answer, technicianDays: [] }, null), null);
 });
 
 test("a gap's drive is said against the recommendation's", () => {
-  const best = recommendation(answer, false);
+  const best = recommendation(answer, null);
   assert.ok(best !== null);
   assert.equal(relativeToBest(5, best), "Same as best");
   assert.equal(relativeToBest(9, best), "+4 min vs best");
@@ -150,19 +156,22 @@ test("a new job is offered its best distinct arrival windows, the recommendation
   ] };
   const options = bestOptions(busy, null);
   assert.equal(options.length, 4);
-  assert.equal(options[0]?.key, recommendation(busy, false)?.key);
-  assert.equal(options[0]?.start.plannedStart, recommendation(busy, false)?.firstStart.plannedStart);
+  assert.equal(options[0]?.key, recommendation(busy, null)?.key);
+  assert.equal(options[0]?.start.plannedStart, recommendation(busy, null)?.firstStart.plannedStart);
   assert.deepEqual(options.map(option => [option.spot.technicianId, option.start.plannedStart, option.addedBufferedMinutes]),
     [["b", at(17), 5], ["a", at(15), 9], ["a", at(16), 9], ["b", at(13), 20]],
     "17:30 shares b's 17:00 to 19:00 window and 15:30 shares a's 15:00 window, so each window is offered once");
   assert.equal(bestOptions(busy, null, 2).length, 2);
 });
 
-test("a move is offered its best places that keep the promise, one start each, and says where it is now", () => {
+test("a move is offered its best places that keep the promise, one start each, never where it is booked now", () => {
   const options = bestOptions(answer, original);
-  assert.deepEqual(options.map(option => [option.key, option.start.plannedStart, option.samePlace]), [
-    [spotKey(endOfB), at(15, 30), false],
-    [spotKey({ technicianId: "a", serviceDate: DATE, afterAppointmentId: "a1", beforeAppointmentId: "a2" }), at(15), true]]);
+  // a1 to a2 is where it is booked, at 15:10; neither 15:00 nor 15:30 there is offered, though both keep the window.
+  assert.deepEqual(options.map(option => [option.key, option.start.plannedStart, option.samePlace]), [[spotKey(endOfB), at(15, 30), false]]);
+  const ownOnlyKeeps: RouteInsertions = { ...answer, technicianDays: answer.technicianDays.map(item => item.technicianId !== "b" ? item
+    : day("b", totals(60, 15000), [gap("b1", undefined, 5, [start(18, 0, totals(66, 16100), false)])])) };
+  assert.deepEqual(bestOptions(ownOnlyKeeps, original).map(option => [option.key, option.start.keepsWindow]), [[spotKey(endOfB), false]],
+    "When only its own place keeps the window, the places that change it are offered");
   const nowhere: RouteInsertions = { ...answer, technicianDays: [day("b", totals(60, 15000), [gap("b1", undefined, 5, [start(18, 0, totals(66, 16100), false)])])] };
   assert.deepEqual(bestOptions(nowhere, original).map(option => option.start.keepsWindow), [false], "With no place that keeps it, window-changing places are offered");
   assert.deepEqual(bestOptions({ ...answer, technicianDays: [] }, original), [], "Nothing fits, nothing is offered");
@@ -189,11 +198,11 @@ test("today ranks after every later day, so it is recommended only when nothing 
   const NEXT = "2026-11-19";
   const split: RouteInsertions = { ...answer, technicianDays: answer.technicianDays.map(item => item.technicianId === "a" ? { ...item, serviceDate: NEXT } : item) };
   const aOnNext = spotKey({ technicianId: "a", serviceDate: NEXT, afterAppointmentId: "a1", beforeAppointmentId: "a2" });
-  assert.equal(recommendation(split, false)?.key, spotKey(endOfB), "Without a today, the cheapest place wins");
-  assert.equal(recommendation(split, false, DATE)?.key, aOnNext, "With DATE as today, the later day is recommended");
+  assert.equal(recommendation(split, null)?.key, spotKey(endOfB), "Without a today, the cheapest place wins");
+  assert.equal(recommendation(split, null, DATE)?.key, aOnNext, "With DATE as today, the later day is recommended");
   assert.deepEqual(rankedFits(split, DATE).map(fit => fit.key), [aOnNext, spotKey(endOfB)], "Today's gap is still listed, last");
   assert.equal(bestOptions(split, null, 4, DATE)[0]?.key, aOnNext);
   assert.equal(bestOptions(split, null, 4, DATE).at(-1)?.spot.serviceDate, DATE);
   const onlyToday: RouteInsertions = { ...answer, technicianDays: answer.technicianDays.filter(item => item.technicianId === "b") };
-  assert.equal(recommendation(onlyToday, false, DATE)?.key, spotKey(endOfB), "When only today fits, today is recommended");
+  assert.equal(recommendation(onlyToday, null, DATE)?.key, spotKey(endOfB), "When only today fits, today is recommended");
 });

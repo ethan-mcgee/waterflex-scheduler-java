@@ -7,6 +7,8 @@
 .wrap {
   /* Unassigned and every technician share one head height, so the columns start on one line. */
   --column-head-height: 88px;
+  /* How far the other visits step back while one is selected, placed or dragged. */
+  --dim-opacity: 0.5;
   /* The calendar fills the height the schedule page gives it: notices and the legend keep theirs, the body takes the rest. */
   display: flex;
   min-width: 0;
@@ -538,21 +540,40 @@
   user-select: none;
 }
 
-.draggingCard {
-  opacity: 0.45;
-}
-
-/* While a card is dragged the other visits step back a little, and the one picked up is only a trace of where it was. */
+/*
+ * While something is being placed the visit being moved stays at full strength with a ring until a place is picked,
+ * every other visit steps back, and the one in the user's hand while dragging is only a trace of where it was.
+ */
 .timelineCard {
   transition: opacity 120ms ease;
 }
 
-.wrap[data-dragging] .timelineCard {
-  opacity: 0.6;
+.selectedCard {
+  z-index: 4;
+  box-shadow: 0 0 0 2px var(--brand), 0 6px 14px rgba(24, 33, 30, 0.18);
 }
 
-.wrap[data-dragging] .draggingCard {
+.dimmedCard {
+  opacity: var(--dim-opacity);
+}
+
+.traceCard {
   opacity: 0.25;
+}
+
+/* A moved visit's old slot, once a place is picked: a click puts it back, so its ring thickens when pointed at. */
+.returnCard {
+  cursor: pointer;
+}
+
+.selectedCard.returnCard:hover,
+.selectedCard.returnCard:focus-visible {
+  box-shadow: 0 0 0 3px var(--brand), 0 6px 14px rgba(24, 33, 30, 0.18);
+}
+
+/* Every other visit while a move holds a picked place: none can be picked up until it is put back, saved or cancelled. */
+.heldCard {
+  cursor: not-allowed;
 }
 
 /* The card in the user's hand: the visit at full strength, lifted off the calendar, with where a drop would land. */
@@ -793,32 +814,44 @@
   font-weight: 500;
 }
 
-/* On the left edge, so a marker never covers the drive label at the right of the band it sits on. */
-.gapMarker {
+/*
+ * A place the subject could go, over the time it would take there: striped so it never reads as a visit, at full
+ * strength while the visits step back, and clicked to pick it. The best place has a solid border.
+ */
+.placeWindow {
   position: absolute;
-  left: 0.5rem;
-  z-index: 4;
-  padding: 0.05rem 0.4rem;
-  border: 1px solid var(--success);
-  border-radius: 999px;
-  background: var(--success-wash);
-  color: var(--success);
-  font-size: 0.65rem;
-  font-weight: 700;
-  transform: translateY(-50%);
+  right: 0.35rem;
+  left: 0.35rem;
+  z-index: 2;
+  margin: 0;
+  padding: 0.2rem 0.4rem;
+  border: 1.5px dashed var(--place, var(--brand));
+  border-radius: 6px;
+  /* Striped in the subject's reason code color (`--place`, set on the window), or the brand color without one. */
+  background: repeating-linear-gradient(135deg, color-mix(in srgb, var(--place, var(--brand)) 14%, var(--surface)) 0 6px, var(--surface) 6px 12px);
+  color: var(--place-text, var(--brand-dark));
+  font: inherit;
+  font-size: 0.68rem;
+  font-weight: 650;
+  line-height: 1.2;
+  text-align: left;
+  overflow: hidden;
   cursor: pointer;
 }
 
-.gapMarkerMuted {
-  border-color: var(--line-strong);
-  background: var(--canvas);
-  color: var(--muted);
-  font-weight: 500;
+.placeWindow:hover,
+.placeWindow:focus-visible {
+  border-style: solid;
+  outline: 2px solid var(--place-soft, var(--brand-soft));
+  outline-offset: 1px;
 }
 
-.gapMarkerChosen {
-  outline: 2px solid var(--brand);
-  outline-offset: 1px;
+.placeWindowBest {
+  border: 2px solid var(--place, var(--brand));
+}
+
+.placeWindowTime {
+  font-weight: 700;
 }
 
 .placementGhost {
@@ -841,12 +874,6 @@
   border-color: var(--danger);
   background: rgba(254, 226, 226, 0.85);
   color: var(--danger);
-}
-
-.gapMarkerBest {
-  border-color: var(--success);
-  background: var(--success);
-  color: var(--surface);
 }
 
 /*
@@ -974,9 +1001,15 @@
   font-weight: 700;
 }
 
-.gapMarkerHover {
-  outline: 2px dashed var(--brand);
-  outline-offset: 1px;
+/* A picked place in the subject's service color, as it would be booked; the dashed edge keeps it a preview. */
+.ghostService {
+  border-color: var(--svc);
+  background: var(--svc-tint);
+  color: var(--svc-text);
+}
+
+.ghostService .ghostDrive {
+  background: var(--svc-drive);
 }
 
 /* The chosen place, picked up again to try another until Save or Cancel. */
@@ -987,7 +1020,7 @@
   user-select: none;
 }
 
-/* A visit the placement preview moves to a later or earlier time; it is not saved until Save. */
+/* A visit the picked place would move to a later or earlier time: drawn at its booked time, saying the new one. */
 .retimedCard {
   outline: 2px dashed var(--brand);
   outline-offset: -2px;
@@ -1105,24 +1138,6 @@
 }
 .loadDrive {
   background: var(--brand-soft);
-}
-
-/* Places that fit, shown only while something is being placed: the best one filled in. */
-.gapMarker {
-  border-color: var(--line-strong);
-  background: var(--surface);
-  color: var(--ink);
-  font-weight: 600;
-}
-.gapMarker:hover {
-  border-color: var(--brand);
-  color: var(--brand);
-}
-.gapMarkerBest,
-.gapMarkerBest:hover {
-  border-color: var(--brand);
-  background: var(--brand);
-  color: var(--surface);
 }
 
 /* The place being chosen: a short header, the best options as one list, and the chosen one's details. */

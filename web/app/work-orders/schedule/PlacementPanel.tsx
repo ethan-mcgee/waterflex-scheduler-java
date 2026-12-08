@@ -243,6 +243,7 @@ function RecommendedTimes({ offers, now, timezone, onBook, onSearch }: {
       {chosen === null ? <p className={styles.subtle}>Pick a row, or drag onto a technician.</p> : <div className={styles.choice}>
         {decided?.kind === "CANNOT_HOLD" && <p className={styles.placementProblem} role="alert">{decided.reason} It can be dropped here, but not saved.</p>}
         {legs !== null && <p className={styles.subtle}>{legs}</p>}
+        {moving && <p className={styles.subtle} data-placement-hint>Click its old slot to put it back. Esc cancels the move.</p>}
         {starts.length > 1 && <fieldset className={styles.startChips}>
           <legend>Start</legend>
           {starts.map(start => (

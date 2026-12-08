@@ -198,6 +198,13 @@ export function usePlacement(metroId: string, monday: string, shown: readonly st
       ...(current.status === "ready" ? { saveError: null, notice: null } : {}) });
   }, []);
 
+  /** Lets go of the picked place: the subject is selected where it is booked again, with every place to pick from. */
+  const unchoose = useCallback(() => {
+    pendingDrop.current = null;
+    setStored(current => current === null || current.chosen === null ? current : { ...current, chosen: null, acknowledged: false, sameDayAcknowledged: false,
+      ...(current.status === "ready" ? { saveError: null, notice: null } : {}) });
+  }, []);
+
   /**
    * Asks the week again for the placement on screen, after the schedule changed underneath it. The panel stays as it
    * is until the answer arrives. A chosen place the new answer still offers is kept; one that is gone is cleared and
@@ -273,5 +280,5 @@ export function usePlacement(metroId: string, monday: string, shown: readonly st
 
   useAbortOnUnmount(abortAll);
 
-  return { placement, start, prefetch, settle, refresh, choose, drop, acknowledge, acknowledgeSameDay, cancel, save };
+  return { placement, start, prefetch, settle, refresh, choose, unchoose, drop, acknowledge, acknowledgeSameDay, cancel, save };
 }
