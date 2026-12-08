@@ -4,7 +4,7 @@ import { todayInTz } from "./date";
 import { loadSolverSettings } from "./clientSettingsStore";
 import { buildClientSnapshot, SnapshotError } from "./clientSnapshot";
 import { resolveMetroForLocation } from "./serviceArea";
-import { checkReceipt, failedSearch, offersView, sentAgainWhileStale } from "./apiBookingCore";
+import { checkReceipt, failedSearch, offersView, sentAgainWhileStale, stagesOf } from "./apiBookingCore";
 import { clientHorizon, describeHorizon } from "./bookingHorizon";
 import { writeReceipt } from "./apiReceipt";
 import { confirmBookingHold, createBookingOffers, releaseBookingOffer, SchedulerApiError, selectBookingOffer, type CommitReceipt } from "./schedulerApi";
@@ -48,6 +48,14 @@ function refusedFor(error: unknown): never {
  * horizon from today (fixed, or chosen from the metro's schedule), or `onlyDate` alone when a generator books a chosen day.
  */
 export async function searchApiOffers(clientId: string, jobId: string, onlyDate?: string) {
+  return (await searchApiOffersMeasured(clientId, jobId, onlyDate)).view;
+}
+
+/**
+ * `searchApiOffers` with what the search covered and how long its stages took, for the booking test. The customer
+ * routes use `searchApiOffers`, which leaves these internal measurements out.
+ */
+export async function searchApiOffersMeasured(clientId: string, jobId: string, onlyDate?: string) {
   const started = performance.now();
   const elapsed = () => Math.ceil(performance.now() - started);
   const job = await prisma.job.findFirst({ where: { id: jobId, customer: { clientId } },
@@ -78,8 +86,9 @@ export async function searchApiOffers(clientId: string, jobId: string, onlyDate?
       job: { id: job.id, serviceId: job.serviceId, durationMinutes: job.durationMin, location: { lat, lng } },
       horizon: { firstDate, lastDate } })));
   } catch (error) {
-    if (error instanceof SchedulerApiError && error.code === "BUSY") return failedSearch(jobId, "SERVICE_BUSY", elapsed());
-    if (error instanceof SchedulerApiError && error.code === "ROUTING_UNAVAILABLE") return failedSearch(jobId, "ROUTING_UNAVAILABLE", elapsed());
+    if (error instanceof SchedulerApiError && error.code === "BUSY") return { view: failedSearch(jobId, "SERVICE_BUSY", elapsed()), stages: stagesOf(dates, null) };
+    if (error instanceof SchedulerApiError && error.code === "ROUTING_UNAVAILABLE")
+      return { view: failedSearch(jobId, "ROUTING_UNAVAILABLE", elapsed()), stages: stagesOf(dates, null) };
     return refusedFor(error);
   }
   if (set.skippedTechnicianDays.length > 0)
@@ -93,7 +102,7 @@ export async function searchApiOffers(clientId: string, jobId: string, onlyDate?
       offers: { create: offerSet.offers.map(item => ({ id: item.offerId, serviceDate: day(item.serviceDate),
         windowStart: new Date(item.window.start), windowEnd: new Date(item.window.end) })) } } });
   });
-  return offersView(jobId, offerSet, elapsed());
+  return { view: offersView(jobId, offerSet, elapsed()), stages: stagesOf(dates, offerSet) };
 }
 
 export { StaleReceipt } from "./apiReceipt";

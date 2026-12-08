@@ -5,7 +5,7 @@ import { createAddressCandidateBatch, evaluateAddressCandidateBatch, generateRea
 import { haversineMiles } from "./geo";
 
 const config = { count: 3, seed: 42, policy: "earliest" as const, weights: [1, 1, 1, 1], radiusMi: 30 as const };
-const area = { radiusMi: 65, stateCode: "NE", depots: [{ lat: 41.2565, lng: -95.9345 }] };
+const area = { radiusMi: 65, depots: [{ lat: 41.2565, lng: -95.9345 }] };
 const location = (lat: number, lng: number): GeneratedTestLocation => ({ slug: `${lat}:${lng}`, neighborhood: "Omaha", line1: `${Math.abs(Math.round(lat * 100000))} Test Road`, city: "Omaha", state: "Nebraska", postalCode: "68102", lat, lng });
 
 test("candidate batches persist deterministic random state and rotate fairly across missing ordinals", () => {
@@ -86,18 +86,46 @@ test("malformed or incomplete Nominatim responses are rejected", async () => {
   try {
     for (const body of [null, {}, { lat: "NaN", lon: "-95", address: {} }, { lat: "41", lon: "-95", address: { house_number: "1", road: "Main", state: "Nebraska", postcode: "68102", country_code: "us" } }]) {
       globalThis.fetch = async () => new Response(JSON.stringify(body), { status: 200 });
-      assert.equal(await reverseTestAddress(41, -95, new AbortController().signal, "NE"), null);
+      assert.equal(await reverseTestAddress(41, -95, new AbortController().signal), null);
     }
   } finally { globalThis.fetch = original; }
 });
 
-test("configured state completes bounded Nominatim results and rejects conflicts", async () => {
+/** The reverse lookup for `body`, as the local Nominatim would answer it. */
+async function reverseWith(body: unknown) {
   const original = globalThis.fetch;
-  const base = { lat: "41.2526", lon: "-95.9605", address: { house_number: "3206", road: "Leavenworth Street", city: "Omaha", postcode: "68105", country_code: "us" } };
   try {
-    globalThis.fetch = async () => new Response(JSON.stringify(base), { status: 200 });
-    assert.equal((await reverseTestAddress(41.25, -95.96, new AbortController().signal, "NE"))?.state, "NE");
-    globalThis.fetch = async () => new Response(JSON.stringify({ ...base, address: { ...base.address, state: "Iowa" } }), { status: 200 });
-    assert.equal(await reverseTestAddress(41.25, -95.96, new AbortController().signal, "NE"), null);
+    globalThis.fetch = async () => new Response(JSON.stringify(body), { status: 200 });
+    return await reverseTestAddress(41.25, -95.96, new AbortController().signal);
   } finally { globalThis.fetch = original; }
+}
+const omaha = { lat: "41.2526", lon: "-95.9605", address: { house_number: "3206", road: "Leavenworth Street", city: "Omaha", postcode: "68105", country_code: "us" } };
+const withAddress = (body: typeof omaha, address: Record<string, string>) => ({ ...body, address: { ...body.address, ...address } });
+
+test("a result without a state takes the state of its ZIP, never the metro's", async () => {
+  assert.equal((await reverseWith(omaha))?.state, "NE");
+  assert.equal((await reverseWith(withAddress(omaha, { city: "Council Bluffs", postcode: "51501" })))?.state, "IA");
+  assert.equal((await reverseWith(withAddress(omaha, { city: "Rock Port", postcode: "64482-1234" })))?.state, "MO");
+});
+
+test("the Iowa address the local Nominatim returned without a state is labeled IA", async () => {
+  // Run 0ca4b117 stored this response as "1754 325th Street, Cincinnati Township, NE 51555".
+  const location = await reverseWith({ lat: "41.5357759", lon: "-95.9650536", address: { house_number: "1754", road: "325th Street",
+    municipality: "Cincinnati Township", county: "Harrison County", postcode: "51555", country: "United States", country_code: "us" } });
+  assert.equal(location?.state, "IA");
+  assert.equal(location?.slug, "1754 325th street|cincinnati township|ia|51555");
+});
+
+test("a reported state must agree with the ZIP", async () => {
+  assert.equal((await reverseWith(withAddress(omaha, { state: "Iowa", postcode: "51555" })))?.state, "IA");
+  assert.equal((await reverseWith(withAddress(omaha, { "ISO3166-2-lvl4": "US-NE" })))?.state, "NE");
+  assert.equal(await reverseWith(withAddress(omaha, { state: "Nebraska", postcode: "51555" })), null);
+  assert.equal(await reverseWith(withAddress(omaha, { "ISO3166-2-lvl4": "US-IA" })), null);
+  assert.equal(await reverseWith(withAddress(omaha, { state: "Nebraska", "ISO3166-2-lvl4": "US-IA" })), null);
+  assert.equal(await reverseWith(withAddress(omaha, { state: "Atlantis" })), null);
+});
+
+test("an address whose state cannot be established is rejected", async () => {
+  for (const postcode of ["6810", "68105-12", "ABCDE", "68105;68106", "00001", "96201"])
+    assert.equal(await reverseWith(withAddress(omaha, { postcode })), null, postcode);
 });
