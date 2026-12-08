@@ -70,7 +70,7 @@ export async function createTestRun(id: string, value: unknown, clientId: string
   if (!(await servesMetro(clientId, OMAHA_METRO_ID))) throw new TestRunError("The active client has no depot in the Omaha metro.", 422);
   const metro = await prisma.metro.findUnique({ where: { id: OMAHA_METRO_ID }, include: { depots: { select: { lat: true, lng: true } } } });
   if (metro?.timezone !== OMAHA_TIMEZONE) throw new TestRunError("Configure the existing Omaha metro first.", 422);
-  if (!Number.isFinite(metro.serviceRadiusMi) || metro.serviceRadiusMi <= 0 || !metro.depots.length || !metro.stateCode) throw new TestRunError("Configure the Omaha service area and state code first.", 422);
+  if (!Number.isFinite(metro.serviceRadiusMi) || metro.serviceRadiusMi <= 0 || !metro.depots.length) throw new TestRunError("Configure the Omaha service area first.", 422);
   if (config.radiusMi > metro.serviceRadiusMi) throw new TestRunError("Test radius cannot exceed the configured Omaha service radius.", 422);
   const saved = await prisma.bookingTestRun.upsert({ where: { id }, update: {}, create: {
     id, clientId, config: json(config), horizon: bookingHorizon(),
@@ -219,8 +219,8 @@ type AdvanceDependencies = TestEngine & { generation?: AddressGenerationDependen
 
 async function advanceGeneration(id: string, config: TestConfig, generation: ReturnType<typeof parseGeneration>, dependencies: AddressGenerationDependencies) {
   const metro = await prisma.metro.findUnique({ where: { id: OMAHA_METRO_ID }, include: { depots: { select: { lat: true, lng: true } } } });
-  if (metro?.timezone !== OMAHA_TIMEZONE || !metro.stateCode) throw new Error("Configure the existing Omaha metro first.");
-  const area: TestServiceArea = { radiusMi: config.radiusMi, stateCode: metro.stateCode, depots: metro.depots };
+  if (metro?.timezone !== OMAHA_TIMEZONE) throw new Error("Configure the existing Omaha metro first.");
+  const area: TestServiceArea = { radiusMi: config.radiusMi, depots: metro.depots };
   let pending: PendingAddressCandidate[];
   if (generation.pending) pending = generation.pending;
   else if (generation.accepted.length < config.count) {
