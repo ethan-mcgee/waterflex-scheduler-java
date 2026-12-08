@@ -71,14 +71,24 @@ export function rankedFits(answer: RouteInsertions, sameDay?: string): Fit[] {
 }
 
 /**
+ * Whether a spot is where a moved appointment is booked now: its technician, day and neighbors. Any start there is no
+ * move at all, since the scheduler times the route itself, so it is never recommended and never saved.
+ */
+export function isOwnSpot(original: Original | null, spot: Spot): boolean {
+  return original !== null && original.technicianId === spot.technicianId && original.serviceDate === spot.serviceDate
+    && original.afterAppointmentId === spot.afterAppointmentId && original.beforeAppointmentId === spot.beforeAppointmentId;
+}
+
+/**
  * The place to recommend: the best fit, starting at its first start. A move recommends only places that keep the
  * customer's promised day and window, from the first start that keeps it, because a changed promise breaks the
- * dealership's policy; with no such place it recommends nothing. Null when nothing fits. Today (`sameDay`) is recommended
- * only when no later day fits.
+ * dealership's policy, and never the place it is booked now; with no such place it recommends nothing. Null when
+ * nothing fits. Today (`sameDay`) is recommended only when no later day fits.
  */
-export function recommendation(answer: RouteInsertions, moving: boolean, sameDay?: string): Fit | null {
+export function recommendation(answer: RouteInsertions, original: Original | null, sameDay?: string): Fit | null {
   for (const fit of rankedFits(answer, sameDay)) {
-    if (!moving) return fit;
+    if (original === null) return fit;
+    if (isOwnSpot(original, fit.spot)) continue;
     const keeping = fit.gap.starts.find(start => start.keepsWindow === true);
     if (keeping !== undefined) return { ...fit, firstStart: keeping };
   }
@@ -88,14 +98,15 @@ export function recommendation(answer: RouteInsertions, moving: boolean, sameDay
 /** One option offered to the dispatcher: a place, a start in it, and what it promises and costs in driving. */
 export interface PlaceOption {
   spot: Spot; key: string; start: InsertionStart; addedBufferedMinutes: number;
-  /** Whether a moved appointment would be back where it is booked now. */
+  /** Whether a moved appointment would be back where it is booked now: never offered, only a place picked by a drop. */
   samePlace: boolean;
 }
 
 /**
  * The best `count` options to offer, least added drive first, and the first is always the recommendation. A new job
  * gets distinct arrival windows, the choice a customer makes. A move gets distinct places that keep the promised window,
- * since its window is fixed; only when no place keeps it are window-changing places offered. Ties go to the earlier
+ * since its window is fixed, never the place it is booked now; only when no other place keeps it are window-changing
+ * places offered. Ties go to the earlier
  * date, then the earlier start, then the technician, so the order never depends on the answer's order. Options on
  * `sameDay` (today) come after every other day's.
  */
@@ -106,14 +117,14 @@ export function bestOptions(answer: RouteInsertions, original: Original | null, 
     for (const gap of day.gaps) {
       if (gap.addedBufferedMinutes === undefined) continue;
       const spot = gapSpot(day, gap), key = spotKey(spot);
-      const samePlace = original !== null && original.technicianId === spot.technicianId && original.serviceDate === spot.serviceDate
-        && original.afterAppointmentId === spot.afterAppointmentId && original.beforeAppointmentId === spot.beforeAppointmentId;
-      for (const start of gap.starts) candidates.push({ spot, key, start, addedBufferedMinutes: gap.addedBufferedMinutes, samePlace });
+      // Back where it is booked, at any start, is no move: nothing to offer.
+      if (isOwnSpot(original, spot)) continue;
+      for (const start of gap.starts) candidates.push({ spot, key, start, addedBufferedMinutes: gap.addedBufferedMinutes, samePlace: false });
     }
   }
   const keeping = candidates.filter(option => option.start.keepsWindow === true);
   const pool = moving && keeping.length > 0 ? keeping : candidates;
-  const best = recommendation(answer, moving, sameDay);
+  const best = recommendation(answer, original, sameDay);
   const isBest = (option: PlaceOption) => best !== null && option.key === best.key && option.start.plannedStart === best.firstStart.plannedStart;
   const today = (option: PlaceOption) => Number(option.spot.serviceDate === sameDay);
   pool.sort((a, b) => Number(isBest(b)) - Number(isBest(a)) || today(a) - today(b) || a.addedBufferedMinutes - b.addedBufferedMinutes
@@ -282,9 +293,7 @@ export function verdict(answer: RouteInsertions, original: Original | null, spot
   if (original === null) return { kind: "NEW", start };
   const comparison = compare(answer, original, spot, start);
   if (spot.serviceDate === original.serviceDate && start.keepsWindow === true) {
-    const samePlace = spot.technicianId === original.technicianId && spot.afterAppointmentId === original.afterAppointmentId
-      && spot.beforeAppointmentId === original.beforeAppointmentId;
-    return { kind: "KEEPS_PROMISE", start, samePlace, comparison };
+    return { kind: "KEEPS_PROMISE", start, samePlace: isOwnSpot(original, spot), comparison };
   }
   return { kind: "CHANGES_PROMISE", start, previous: { serviceDate: original.serviceDate, window: original.window }, comparison };
 }
