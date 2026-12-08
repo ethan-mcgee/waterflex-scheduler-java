@@ -169,9 +169,9 @@ export const lunchRuleInput = z.object({
   { message: "The lunch window must be at least as long as the lunch", path: ["latestEndMinute"] });
 
 const ruleView = z.object({ effectiveDate: z.iso.date(), rule: lunchRuleInput }).strict();
-/** GET /api/clients/lunch-rule: the rule in effect today, the changes still to come, and where a change would start. */
+/** GET /api/clients/lunch-rule: the rule in effect today, the changes still to come, and where an immediate change starts. */
 export const lunchRuleStateResponse = z.object({ today: z.iso.date(), current: ruleView, upcoming: z.array(ruleView),
-  scheduledDate: z.iso.date(), immediateDate: z.iso.date() }).strict()
+  immediateDate: z.iso.date() }).strict()
   .refine(state => state.current.effectiveDate <= state.today
     && state.upcoming.every((version, index) => version.effectiveDate > (state.upcoming[index - 1]?.effectiveDate ?? state.today)),
     "The current rule has started, and the changes to come have not, in date order");
@@ -179,12 +179,18 @@ export type LunchRuleStateResponse = z.infer<typeof lunchRuleStateResponse>;
 const affectedDay = z.object({ technicianId: z.string().min(1), technicianName: z.string(), serviceDate: z.iso.date(),
   reason: z.enum(UNHELD_REASONS) }).strict();
 export type AffectedLunchDay = z.infer<typeof affectedDay>;
-/** POST /api/clients/lunch-rule/check: the booked technician-days a change would break, scheduled and applied now. */
+/**
+ * POST /api/clients/lunch-rule/check: the booked technician-days a change would break applied now, and the soonest date
+ * it breaks none, which is the immediate date exactly when nothing is affected and otherwise after the last affected day.
+ */
 export const lunchRuleCheckResponse = z.object({
-  scheduled: z.object({ date: z.iso.date(), affected: z.array(affectedDay) }).strict(),
   now: z.object({ date: z.iso.date(), affected: z.array(affectedDay) }).strict(),
+  soonest: z.object({ date: z.iso.date() }).strict(),
   unchanged: z.boolean(),
-}).strict();
+}).strict()
+  .refine(check => check.now.affected.length === 0 ? check.soonest.date === check.now.date
+    : check.now.affected.every(day => day.serviceDate < check.soonest.date),
+  "The soonest date is the immediate date when nothing breaks, otherwise after every affected day");
 export type LunchRuleCheckResponse = z.infer<typeof lunchRuleCheckResponse>;
 /** A refused save: the booked technician-days the change would break. */
 export const lunchRuleRefusal = z.object({ error: z.string().min(1), affected: z.array(affectedDay) }).strict();

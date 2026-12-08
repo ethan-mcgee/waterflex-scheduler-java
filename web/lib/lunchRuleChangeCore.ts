@@ -1,25 +1,17 @@
 import { policyEffectiveDate } from "./apiMasterDataCore";
 import { lunchRuleOn, sameLunchRule, validateLunchVersions, type LunchRule, type LunchRuleVersion, type UnheldReason } from "./lunchBreak";
 import type { RouteEvaluation } from "./schedulerApi";
-import { nextTemplateEffectiveDate } from "./technicianAvailability";
+import { addCalendarDays } from "./date";
 
 /**
- * The pure rules for changing a client's dated lunch rule. A change normally starts the day after the client's booking
- * horizon cap, as a weekly availability change does, so no day a customer could already book moves under a rule it was
- * not planned with. An admin may start it sooner (today before the 6 a.m. freeze, otherwise tomorrow) only when no
- * booked technician-day that holds at its planned starts today would stop holding under the new rule.
+ * The pure rules for changing a client's dated lunch rule. A change starts on the immediate date (today before the
+ * 6 a.m. freeze, otherwise tomorrow) only when no booked technician-day that holds at its planned starts would stop
+ * holding under the new rule; otherwise it starts on the soonest date from which none would, the day after the last
+ * booked day it breaks.
  */
-
-/** How a change is applied: from the day after the booking horizon, or as soon as the schedule allows. */
-export type LunchRuleTiming = "SCHEDULED" | "NOW";
 
 const stamp = (date: string) => new Date(`${date}T00:00:00Z`);
 const dateOf = (version: LunchRuleVersion) => version.effectiveDate.toISOString().slice(0, 10);
-
-/** The first date a scheduled change applies: the day after the furthest weekday a customer can already book. */
-export function scheduledDate(capWeekdays: number, now: Date): string {
-  return nextTemplateEffectiveDate(capWeekdays, now);
-}
 
 /** The first date an immediate change applies: today while today's routes are not frozen, otherwise tomorrow. */
 export function immediateDate(today: string, todayFrozen: boolean): string {
@@ -28,7 +20,7 @@ export function immediateDate(today: string, todayFrozen: boolean): string {
 
 /**
  * The version in effect today and the ones still to come, in date order: a change applied after today's freeze starts
- * tomorrow, and a scheduled one after the booking horizon, so a client can have both.
+ * tomorrow, and one held back by a booked day it would break starts later, so a client can have several.
  */
 export function currentAndUpcoming(versions: readonly LunchRuleVersion[], today: string): { current: LunchRuleVersion; upcoming: LunchRuleVersion[] } {
   const sorted = validateLunchVersions(versions);
@@ -39,8 +31,7 @@ export function currentAndUpcoming(versions: readonly LunchRuleVersion[], today:
 
 /**
  * The versions after saving `rule` from `effectiveDate` on: every version starting before that date is kept, so a
- * change scheduled after the booking horizon never undoes one already applied sooner, and every version from that date
- * on is replaced. A rule the same as the one it would follow adds no version, so saving it cancels later changes instead.
+ * change that starts later never undoes one already applied sooner, and every version from that date on is replaced. A rule the same as the one it would follow adds no version, so saving it cancels later changes instead.
  */
 export function proposedVersions(versions: readonly LunchRuleVersion[], today: string, effectiveDate: string, rule: LunchRule): LunchRuleVersion[] {
   if (effectiveDate < today) throw new Error(`A lunch rule change cannot start on ${effectiveDate}, before today ${today}`);
@@ -80,6 +71,19 @@ export function affectedDays(serviceDate: string, current: RouteEvaluation, prop
   return (proposed.unheldTechnicianDays ?? []).filter(day => holding.has(day.technicianId))
     .map(day => ({ technicianId: day.technicianId, serviceDate, reason: day.reason }))
     .sort((a, b) => a.technicianId.localeCompare(b.technicianId));
+}
+
+/**
+ * The soonest date a change can start without breaking a booked day. A change from any date puts its rule on every
+ * date from it on, and each technician-day holds or not on its own, so the days a change from date D breaks are the
+ * days a change from `immediate` breaks, from D on. The soonest safe date is therefore `immediate` when nothing breaks,
+ * and otherwise the day after the last broken day. `affected` must be what the change breaks from `immediate`.
+ */
+export function soonestSafeDate(immediate: string, affected: readonly AffectedDay[]): string {
+  const last = affected.map(day => day.serviceDate).sort().at(-1);
+  if (last === undefined) return immediate;
+  const after = addCalendarDays(last, 1);
+  return after > immediate ? after : immediate;
 }
 
 /** The rule as a key, so a date and rule are evaluated once however many modes ask for them. */

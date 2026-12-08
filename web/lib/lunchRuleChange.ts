@@ -2,6 +2,7 @@ import { Prisma } from "@prisma/client";
 import { prisma } from "./prisma";
 import { assembleSnapshot, loadSnapshotFacts, STORED_MINUTES_TIME_ZONE } from "./clientSnapshot";
 import { DispatchRefused, refusedFor } from "./apiDispatch";
+import { required } from "./contracts";
 import { ChangeRefused } from "./apiMasterDataCore";
 import { currentLastModified } from "./apiReceipt";
 import { bookedDays } from "./apiRetime";
@@ -9,14 +10,15 @@ import { frozen } from "./apiTimeOffCore";
 import { todayInTz } from "./date";
 import { lunchRuleColumns, lunchRuleOn, lunchRuleValues, sameLunchRule, storedLunchVersion, validateLunchVersions,
   type LunchRule, type LunchRuleVersion } from "./lunchBreak";
-import { affectedDays, cancelledVersions, changedDates, currentAndUpcoming, immediateDate, proposedVersions, ruleKey, scheduledDate,
-  type AffectedDay, type LunchRuleTiming } from "./lunchRuleChangeCore";
+import { affectedDays, cancelledVersions, changedDates, currentAndUpcoming, immediateDate, proposedVersions, ruleKey, soonestSafeDate,
+  type AffectedDay } from "./lunchRuleChangeCore";
 import { evaluateRoutes, type RouteEvaluation } from "./schedulerApi";
 
 /**
  * Changing a client's dated lunch rule. Every booked technician-day whose rule a change moves is evaluated by the
  * scheduler at its planned starts (POST /api/v1/routes/evaluate with keepPlannedStarts) under the rule in effect and
- * under the change; a day that holds now and would not is affected, and a change with any affected day is refused. The
+ * under the change; a day that holds now and would not is affected. Applied now, a change with any affected day is
+ * refused; applied from the soonest safe date, it starts the day after the last one. The
  * save finds the same booked days, versions and technician-day changes again inside its transaction, so a booking or
  * edit made meanwhile refuses it rather than slipping past the check.
  */
@@ -38,32 +40,36 @@ export interface NamedAffectedDay extends AffectedDay { technicianName: string }
 /** A version as the page shows it. */
 export interface LunchRuleVersionView { effectiveDate: string; rule: LunchRule }
 
-/** The client's lunch rule today, the changes still to come in date order, and the dates a change would start on. */
+/** The client's lunch rule today, the changes still to come in date order, and the date an immediate change starts on. */
 export interface LunchRuleState {
   today: string;
   current: LunchRuleVersionView;
   upcoming: LunchRuleVersionView[];
-  /** The day after the booking horizon cap: where a scheduled change starts. */
-  scheduledDate: string;
   /** Today before the 6 a.m. freeze, otherwise tomorrow: where an immediate change starts. */
   immediateDate: string;
 }
 
-/** What a change would do, scheduled and applied now. `unchanged` is true when neither moves any date's rule. */
+/**
+ * What a change would do applied now, and the soonest date it breaks no booked day. `soonest.date` is `now.date` when
+ * nothing is affected, otherwise the day after the last affected day. `unchanged` is true when it moves no date's rule.
+ */
 export interface LunchRuleCheck {
-  scheduled: { date: string; affected: NamedAffectedDay[] };
   now: { date: string; affected: NamedAffectedDay[] };
+  soonest: { date: string };
   unchanged: boolean;
 }
 
-interface Clock { now: Date; today: string; immediate: string; scheduled: string }
+/** A save: from the immediate date, from the soonest safe date the page was shown, or cancelling the last change. */
+export type LunchRuleSave = { kind: "NOW"; rule: LunchRule } | { kind: "SOONEST"; rule: LunchRule; date: string } | { kind: "CANCEL" };
+
+interface Clock { now: Date; today: string; immediate: string }
 
 async function clock(clientId: string, now: Date): Promise<Clock> {
-  const settings = await prisma.clientSolverSettings.findUnique({ where: { clientId }, select: { bookingHorizonWeekdays: true } });
-  if (settings === null) throw new ChangeRefused(409, "This client has no solver settings, so its booking horizon is unknown; save them first");
+  // The save locks the settings row, so a client without one cannot change its lunch rule.
+  const settings = await prisma.clientSolverSettings.findUnique({ where: { clientId }, select: { clientId: true } });
+  if (settings === null) throw new ChangeRefused(409, "This client has no solver settings; save them first");
   const today = todayInTz(STORED_MINUTES_TIME_ZONE, now);
-  return { now, today, immediate: immediateDate(today, frozen(today, now, STORED_MINUTES_TIME_ZONE)),
-    scheduled: scheduledDate(settings.bookingHorizonWeekdays, now) };
+  return { now, today, immediate: immediateDate(today, frozen(today, now, STORED_MINUTES_TIME_ZONE)) };
 }
 
 async function loadVersions(db: Prisma.TransactionClient, clientId: string): Promise<LunchRuleVersion[]> {
@@ -78,8 +84,7 @@ const view = (version: LunchRuleVersion): LunchRuleVersionView => ({ effectiveDa
 export async function lunchRuleState(clientId: string, now = new Date()): Promise<LunchRuleState> {
   const times = await clock(clientId, now);
   const { current, upcoming } = currentAndUpcoming(await loadVersions(prisma, clientId), times.today);
-  return { today: times.today, current: view(current), upcoming: upcoming.map(view),
-    scheduledDate: times.scheduled, immediateDate: times.immediate };
+  return { today: times.today, current: view(current), upcoming: upcoming.map(view), immediateDate: times.immediate };
 }
 
 interface Evaluated {
@@ -151,17 +156,16 @@ async function named(clientId: string, days: readonly AffectedDay[]): Promise<Na
   }).sort((a, b) => a.serviceDate.localeCompare(b.serviceDate) || a.technicianName.localeCompare(b.technicianName));
 }
 
-/** What `rule` would break, scheduled after the booking horizon and applied now. Reads only. */
+/** What `rule` would break applied now, and the soonest date it breaks nothing. Reads only. */
 export async function checkLunchRule(clientId: string, rule: LunchRule, now = new Date()): Promise<LunchRuleCheck> {
   const times = await clock(clientId, now);
   const current = await loadVersions(prisma, clientId);
   currentAndUpcoming(current, times.today);
-  const scheduled = proposedVersions(current, times.today, times.scheduled, rule);
   const immediate = proposedVersions(current, times.today, times.immediate, rule);
-  const result = await evaluate(clientId, current, [scheduled, immediate], times.today);
-  const unchanged = [scheduled, immediate].every(proposal => sameVersions(proposal, current));
-  return { scheduled: { date: times.scheduled, affected: await named(clientId, result.affected[0] ?? []) },
-    now: { date: times.immediate, affected: await named(clientId, result.affected[1] ?? []) }, unchanged };
+  const affected = required((await evaluate(clientId, current, [immediate], times.today)).affected[0], "The immediate change's affected days");
+  // Every later start puts the same rule on the dates from it on, so one comparison with the rule in effect answers both.
+  return { now: { date: times.immediate, affected: await named(clientId, affected) },
+    soonest: { date: soonestSafeDate(times.immediate, affected) }, unchanged: sameVersions(immediate, current) };
 }
 
 function sameVersions(left: readonly LunchRuleVersion[], right: readonly LunchRuleVersion[]): boolean {
@@ -182,24 +186,30 @@ function sameBooked(left: ReadonlyMap<string, readonly string[]>, right: Readonl
 }
 
 /**
- * Saves `rule` from the day after the booking horizon (SCHEDULED) or as soon as the schedule allows (NOW), replacing
- * every change from that date on and keeping the ones before it; `rule` null cancels the last change still to come.
- * Refused with the affected technician-days when any booked day that holds now would not under it, and as stale when
- * the schedule or the rule changed since it was checked.
+ * Saves a rule from the immediate date (NOW) or from the soonest date it breaks no booked day (SOONEST), replacing every
+ * change from that date on and keeping the ones before it, or cancels the last change still to come (CANCEL). NOW and
+ * CANCEL are refused with the affected technician-days when any booked day that holds now would not under them.
+ * SOONEST is refused as stale when its soonest date is no longer the one the page was shown, and every save is refused
+ * as stale when the schedule or the rule changed since it was checked.
  */
-export async function saveLunchRule(clientId: string, rule: LunchRule | null, timing: LunchRuleTiming, now = new Date()): Promise<LunchRuleState> {
+export async function saveLunchRule(clientId: string, change: LunchRuleSave, now = new Date()): Promise<LunchRuleState> {
   const times = await clock(clientId, now);
   const current = await loadVersions(prisma, clientId);
   let proposal: LunchRuleVersion[];
   try {
-    proposal = rule === null ? cancelledVersions(current, times.today)
-      : proposedVersions(current, times.today, timing === "NOW" ? times.immediate : times.scheduled, rule);
+    proposal = change.kind === "CANCEL" ? cancelledVersions(current, times.today) : proposedVersions(current, times.today, times.immediate, change.rule);
   } catch (error) {
     throw new ChangeRefused(409, error instanceof Error ? error.message : "This lunch rule change cannot be made");
   }
   const result = await evaluate(clientId, current, [proposal], times.today);
-  const affected = result.affected[0] ?? [];
-  if (affected.length > 0) throw new LunchRuleRefused(await named(clientId, affected));
+  const affected = required(result.affected[0], "The change's affected days");
+  if (change.kind === "SOONEST") {
+    // The days a later start breaks are these, from it on (soonestSafeDate), so the soonest start breaks none and the
+    // evaluation above already holds every booked day and change time the save must find unchanged.
+    const soonest = soonestSafeDate(times.immediate, affected);
+    if (soonest !== change.date) throw new ChangeRefused(409, CHANGED);
+    proposal = proposedVersions(current, times.today, soonest, change.rule);
+  } else if (affected.length > 0) throw new LunchRuleRefused(await named(clientId, affected));
   const checkedDays = [...result.checked.keys()].map(key => {
     const [technicianId, serviceDate] = key.split("|");
     if (technicianId === undefined || serviceDate === undefined) throw new Error(`Invalid technician-day key ${key}`);

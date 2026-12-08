@@ -48,9 +48,9 @@ function describe(rule: LunchRule): string {
 type Status = { kind: "saved" | "error"; text: string; affected?: AffectedLunchDay[] };
 
 /**
- * The client's dated lunch rule. A change is checked first against every booked day: it can always start the day after
- * the booking horizon, where nothing a customer could book moves, unless a day already booked out there would break;
- * it can start now only when no booked day that holds today would stop holding under it.
+ * The client's dated lunch rule. A change is checked first against every booked day: it can start now only when no
+ * booked day that holds today would stop holding under it, and it can always start on the soonest date it breaks no
+ * booked day, the day after the last one it would break.
  */
 export default function LunchRuleSettings({ initial }: { initial: LunchRuleStateResponse | null }) {
   const router = useRouter();
@@ -116,8 +116,9 @@ export default function LunchRuleSettings({ initial }: { initial: LunchRuleState
     router.refresh();
   }
 
-  const schedule = (when: "SCHEDULED" | "NOW", date: string) =>
-    run(() => send("PUT", { rule: check?.rule, when }, `Lunch rule saved. It applies from ${day(date)}.`));
+  const applyNow = (date: string) => run(() => send("PUT", { rule: check?.rule, when: "NOW" }, `Lunch rule saved. It applies from ${day(date)}.`));
+  const applySoonest = (date: string) =>
+    run(() => send("PUT", { rule: check?.rule, when: "SOONEST", date }, `Lunch rule saved. It applies from ${day(date)}.`));
   const cancel = (date: string) => run(() => send("DELETE", undefined, `The change from ${day(date)} is cancelled.`));
 
   const result = check?.result ?? null;
@@ -159,28 +160,26 @@ export default function LunchRuleSettings({ initial }: { initial: LunchRuleState
         </select>
       </Row>
       <p className={`${ui.sectionLabel} ${styles.ruleNote}`}>
-        A change starts after the booking horizon, on {day(state.scheduledDate)}, so no day a customer can already book moves
-        under a rule it was not planned with. It can apply from {day(state.immediateDate)} instead when no booked day would
-        stop holding under it.
+        A change applies from {day(state.immediateDate)} when no booked day would stop holding under it, otherwise from the
+        day after the last booked day it would break.
       </p>
       <div className={styles.actions}>
         {result === null || result.unchanged
           ? <button type="button" className={`${ui.button} ${ui.buttonBrand}`} onClick={() => void checkChange()} disabled={busy}>
             {busy ? "Checking" : "Check change"}</button>
-          : <>
-            {result.scheduled.affected.length === 0 &&
-              <button type="button" className={`${ui.button} ${ui.buttonBrand}`} onClick={() => void schedule("SCHEDULED", result.scheduled.date)} disabled={busy}>
-                Schedule for {day(result.scheduled.date)}</button>}
-            <button type="button" className={ui.button} onClick={() => void schedule("NOW", result.now.date)}
-              disabled={busy || result.now.affected.length > 0}>Apply from {day(result.now.date)}</button>
-          </>}
+          : result.now.affected.length === 0
+            ? <button type="button" className={`${ui.button} ${ui.buttonBrand}`} onClick={() => void applyNow(result.now.date)} disabled={busy}>
+              Apply from {day(result.now.date)}</button>
+            : <>
+              {/* The booked days listed below hold it back; from the day after the last of them, it breaks none. */}
+              <button type="button" className={`${ui.button} ${ui.buttonBrand}`} onClick={() => void applySoonest(result.soonest.date)} disabled={busy}>
+                Apply from {day(result.soonest.date)}</button>
+              <button type="button" className={ui.button} disabled>Apply from {day(result.now.date)}</button>
+            </>}
         {status && <p role={status.kind === "error" ? "alert" : "status"} className={status.kind === "error" ? styles.error : styles.saved}>{status.text}</p>}
       </div>
-      {result !== null && !result.unchanged && <Affected heading={`Booked days this change would break from ${day(result.now.date)}`}
+      {result !== null && !result.unchanged && <Affected heading={`Booked days that keep this change from applying before ${day(result.soonest.date)}`}
         days={result.now.affected} none="No booked day would break, so it can apply now." />}
-      {result !== null && !result.unchanged && result.scheduled.affected.length > 0 &&
-        <Affected heading={`Booked days it would break from ${day(result.scheduled.date)}`} days={result.scheduled.affected}
-          none="" />}
       {status?.affected !== undefined && <Affected heading="Booked days this change would break" days={status.affected} none="" />}
     </section>
   );

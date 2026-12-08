@@ -9,7 +9,7 @@ import { checkLunchRule } from "@/lib/lunchRuleChange";
 const checkLunchRuleRequest = z.object({ rule: lunchRuleInput }).strict();
 
 /**
- * Which booked technician-days a lunch rule change would break, scheduled after the booking horizon and applied now.
+ * Which booked technician-days a lunch rule change would break applied now, and the soonest date it would break none.
  * Reads only: nothing is saved.
  */
 export async function POST(request: NextRequest) {
