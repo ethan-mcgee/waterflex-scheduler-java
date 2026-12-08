@@ -13,7 +13,7 @@ export const ERROR_CODES = ["INVALID_REQUEST", "NOT_FOUND", "STALE", "NOT_COMMIT
 export type ErrorCode = (typeof ERROR_CODES)[number];
 
 /** The contract this kit proves: a scheduler's X-Scheduler-Version must be this or a later 1.x (spec 1.11.0). */
-export const CONTRACT_VERSION = "1.13.0";
+export const CONTRACT_VERSION = "1.14.0";
 
 /** The codes a host may retry unchanged, with the same requestId; every Problem's retryable says so (spec 1.11.0). */
 export const RETRYABLE_CODES: ReadonlySet<ErrorCode> = new Set<ErrorCode>(["BUSY", "ROUTING_UNAVAILABLE", "CALCULATION_UNAVAILABLE", "SERVICE_UNAVAILABLE"]);
@@ -89,10 +89,13 @@ export const RefinementStop = z.enum(["CAP", "DEADLINE"]);
  * `refinement` is absent only on a replay of an offer set answered before spec 1.2.0, and `incompleteDates` before 1.3.0.
  * `refinementStop` is present only when the refinement is SHORTENED; `regularWindowsFound` is the first pass's distinct
  * regular window count, absent when that pass did not finish (both since 1.5.0, absent on a replay from before it).
+ * `stageTimings` (1.14.0) is how long the insertion pass and a started refinement took; absent on a replay from before it.
  */
+export const StageTimings = z.strictObject({ insertionMs: z.number().int().min(0), refinementMs: z.number().int().min(0).optional() });
 export const OfferSet = z.strictObject({ offerSetId: Id, expiresAt: Instant, offers: z.array(Offer).max(4), searchComplete: z.boolean(),
   refinement: Refinement.optional(), incompleteDates: z.array(ServiceDate).optional(), skippedTechnicianDays: z.array(SkippedTechnicianDay),
-  refinementStop: RefinementStop.optional(), regularWindowsFound: z.number().int().min(0).optional() })
+  refinementStop: RefinementStop.optional(), regularWindowsFound: z.number().int().min(0).optional(),
+  stageTimings: StageTimings.optional() })
   .refine(set => set.refinementStop === undefined || set.refinement === "SHORTENED", "refinementStop belongs to a SHORTENED refinement only");
 
 export const Hold = z.strictObject({ holdId: Id, offerId: Id, expiresAt: Instant });

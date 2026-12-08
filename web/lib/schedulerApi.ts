@@ -37,12 +37,15 @@ export const problem = z.object({ error: z.enum(["INVALID_REQUEST", "NOT_FOUND",
 /**
  * `refinement` is absent only on a replay of an offer set answered before spec 1.2.0, and `incompleteDates` before 1.3.0.
  * `refinementStop` (what ended a SHORTENED refinement) and `regularWindowsFound` (the first pass's distinct regular
- * windows) arrived in 1.5.0; each is absent when it does not apply or on a replay from before it.
+ * windows) arrived in 1.5.0; each is absent when it does not apply or on a replay from before it. `stageTimings` (1.14.0)
+ * is how long the insertion pass and a started refinement took; absent on a replay from before 1.14.0, and its
+ * `refinementMs` absent when no refinement started.
  */
 export const offerSet = z.object({ offerSetId: id, expiresAt: instant, searchComplete: z.boolean(),
   refinement: z.enum(["COMPLETE", "SHORTENED", "SKIPPED", "UNAVAILABLE", "SHED"]).optional(),
   refinementStop: z.enum(["CAP", "DEADLINE"]).optional(),
   regularWindowsFound: z.int().min(0).optional(),
+  stageTimings: z.object({ insertionMs: z.int().min(0), refinementMs: z.int().min(0).optional() }).strict().optional(),
   incompleteDates: z.array(serviceDate).optional(),
   offers: z.array(z.object({ offerId: id, serviceDate, window }).strict()).max(4),
   skippedTechnicianDays: z.array(skippedTechnicianDay),

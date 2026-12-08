@@ -138,7 +138,7 @@ class BookingOffersRefinementTest {
         assertNull(searched.stop(), "an unavailable refinement has no stop: it did not run to a cap or the deadline");
         var last = searched;
         assertThrows(IllegalArgumentException.class, () -> new BookingOffers.Searched(last.snapshot(), last.result(), Refinement.COMPLETE, false,
-                last.incompleteDates(), PublicResponses.RefinementStop.CAP, null), "a stop belongs to a SHORTENED refinement only");
+                last.incompleteDates(), PublicResponses.RefinementStop.CAP, null, last.timings()), "a stop belongs to a SHORTENED refinement only");
     }
 
     @Test void theFirstPassesRegularWindowCountIsReportedWhenThatPassFinished() {
@@ -154,7 +154,7 @@ class BookingOffersRefinementTest {
         assertEquals(found, searched.regularWindowsFound(), "the count is the first pass's, whatever follows it");
         var last = searched;
         assertThrows(IllegalArgumentException.class, () -> new BookingOffers.Searched(last.snapshot(), last.result(), Refinement.SKIPPED, false,
-                last.incompleteDates(), null, -1));
+                last.incompleteDates(), null, -1, last.timings()));
     }
 
     @Test void thePublishReserveFloorLeavesPublishItsDatabaseConnection() throws java.io.IOException {
@@ -199,6 +199,7 @@ class BookingOffersRefinementTest {
                 var searched = fixture.offers.calculate(fixture.roads, fixture.input.snapshot(), fixture.input.request(), BUDGET_MS);
                 assertEquals(1, fixture.stages.get(), "the refinement did not run");
                 assertEquals(Refinement.SHED, searched.refinement());
+                assertNull(searched.timings().refinementMs(), "a shed refinement never started");
                 assertTrue(searched.complete(), "shedding an optional refinement keeps the search complete");
                 assertEquals(1, fixture.offers.shedRefinements());
                 held.close();
@@ -274,6 +275,44 @@ class BookingOffersRefinementTest {
         assertEquals(Refinement.SKIPPED, searched.refinement());
         assertFalse(searched.complete());
         assertFalse(searched.incompleteDates().isEmpty());
+    }
+
+    /**
+     * Each stage's wall time is measured on its own: the insertion pass always, the refinement step only when it started,
+     * however it ended. A refinement that never started reports no time rather than 0.
+     */
+    @Test void theSearchReportsHowLongEachStageTook() {
+        var input = withThreshold(CalculationFixture.booking(), REQUIRED);
+        var stages = new AtomicInteger();
+        var transport = mock(CalculationTransport.class, invocation -> {
+            stages.incrementAndGet();
+            BookingCalculation.Input stage = Required.value(invocation.getArgument(0));
+            Thread.sleep(stage.stage() == BookingCalculation.Stage.INSERTION ? 40 : 80);
+            return BookingCalculation.run(stage);
+        });
+        var slow = fixture(input, transport, stages, "BOUNDED");
+        var timings = slow.offers.calculate(slow.roads, slow.input.snapshot(), slow.input.request(), BUDGET_MS).timings();
+        assertEquals(2, stages.get());
+        assertTrue(timings.insertionMs() >= 40 && timings.insertionMs() < 80 + 40, "the insertion pass alone: " + timings);
+        assertTrue(Required.value(timings.refinementMs(), "a started refinement has a time") >= 80, "the refinement step: " + timings);
+
+        var shortened = failingRefinement(OPTIONAL, BoundedBookingSearch.RefinementLimit::new);
+        assertNotNull(shortened.offers.calculate(shortened.roads, shortened.input.snapshot(), shortened.input.request(), BUDGET_MS).timings().refinementMs(),
+                "a refinement cut short still started");
+        var unavailable = failingRefinement(REQUIRED, () -> new RoadClient.RoadUnavailable("routing down"));
+        assertNotNull(unavailable.offers.calculate(unavailable.roads, unavailable.input.snapshot(), unavailable.input.request(), BUDGET_MS).timings().refinementMs(),
+                "an unavailable refinement still started");
+
+        var budgetZero = refining(OPTIONAL, "BOUNDED", output -> output);
+        var skipped = budgetZero.offers.calculate(budgetZero.roads, budgetZero.input.snapshot(), budgetZero.input.request(), 0);
+        assertEquals(Refinement.SKIPPED, skipped.refinement());
+        assertNull(skipped.timings().refinementMs(), "no refinement started, so none is reported");
+        assertTrue(skipped.timings().insertionMs() >= 0);
+        var insertionOnly = refining(REQUIRED, "INSERTION", output -> output);
+        assertNull(insertionOnly.offers.calculate(insertionOnly.roads, insertionOnly.input.snapshot(), insertionOnly.input.request(), BUDGET_MS)
+                .timings().refinementMs(), "the INSERTION variant never refines");
+        assertThrows(IllegalArgumentException.class, () -> new PublicResponses.StageTimings(-1L, null));
+        assertThrows(IllegalArgumentException.class, () -> new PublicResponses.StageTimings(1L, -1L));
     }
 
     @Test void anInvalidInsertionStillFailsTheSearch() {

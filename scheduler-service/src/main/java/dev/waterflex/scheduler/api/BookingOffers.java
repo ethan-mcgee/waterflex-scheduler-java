@@ -340,7 +340,7 @@ public class BookingOffers {
             writes.put(day.key(), new BookingStore.DayWrite(day.stored().version(), next, ended, placed));
         }
         var body = new OfferSet(offerSetId, expiresAt, Required.value(List.copyOf(offers)), searched.complete() && bundle.completed(), built.skipped(),
-                searched.refinement(), Required.value(List.copyOf(searched.incompleteDates())), searched.stop(), searched.regularWindowsFound());
+                searched.refinement(), Required.value(List.copyOf(searched.incompleteDates())), searched.stop(), searched.regularWindowsFound(), searched.timings());
         SearchDeadline.beforeCommit();
         bookings.publish(tenantId, owner, writes, heldBefore, new BookingStore.Publication(offerSetId, request.requestId(), job.jobId(), metro, expiresAt, body, newOffers));
         return body;
@@ -361,10 +361,13 @@ public class BookingOffers {
      * until the refinement finishes too. {@code incompleteDates}: the dates where a pass the offers need did not finish.
      * {@code stop}: what ended a SHORTENED refinement, null for every other outcome. {@code regularWindowsFound}: the
      * insertion pass's distinct regular windows, null when that pass did not finish and the count is only a lower bound.
+     * {@code timings}: how long the insertion pass and, when one started, the refinement step took.
      */
     record Searched(BookingSnapshot snapshot, BoundedBookingSearch.Result result, Refinement refinement, boolean refinementRequired,
-                    SortedSet<LocalDate> incompleteDates, @Nullable RefinementStop stop, @Nullable Integer regularWindowsFound) {
+                    SortedSet<LocalDate> incompleteDates, @Nullable RefinementStop stop, @Nullable Integer regularWindowsFound,
+                    PublicResponses.StageTimings timings) {
         Searched {
+            Required.value(timings, "timings");
             incompleteDates = Required.value(Collections.unmodifiableSortedSet(new TreeSet<>(incompleteDates)));
             if (stop != null && refinement != Refinement.SHORTENED) throw new IllegalArgumentException("Only a SHORTENED refinement has a stop");
             if (regularWindowsFound != null && regularWindowsFound < 0) throw new IllegalArgumentException("Negative regular window count");
@@ -407,23 +410,27 @@ public class BookingOffers {
 
     Searched calculate(RoadClient roads, BookingSnapshot snapshot, BoundedBookingSearch.Request job, int optionalMillis) {
         if (optionalMillis < 0 || optionalMillis > MAX_REFINEMENT_MS) throw new IllegalArgumentException("Invalid optional refinement budget");
+        long insertionStarted = System.nanoTime();
         var inserted = timed(() -> transport.booking(new BookingCalculation.Input(snapshot, job, BookingCalculation.Stage.INSERTION, variant, null, 0)));
+        long insertionMs = millisSince(insertionStarted);
+        // Every return before the refinement starts reports no refinement time; none is invented for a step that did not run.
+        var insertionOnly = new PublicResponses.StageTimings(insertionMs, null);
         BoundedBookingSearch.Result result = inserted.result();
         // The count the threshold is compared with; an insertion pass the deadline stopped only knows a lower bound.
         @Nullable Integer found = result.complete() ? result.distinctRegularWindows() : null;
         // The INSERTION variant is the whole search by configuration; nothing more is owed.
-        if (variant.equals("INSERTION")) return new Searched(snapshot, result, Refinement.SKIPPED, false, unfinished(result), null, found);
+        if (variant.equals("INSERTION")) return new Searched(snapshot, result, Refinement.SKIPPED, false, unfinished(result), null, found, insertionOnly);
         // With more distinct regular windows than the threshold the offers are already plentiful and the refinement is optional.
         boolean required = result.distinctRegularWindows() <= snapshot.policy().regularWindowThreshold();
         if ("DEADLINE".equals(result.stopReason()))
-            return new Searched(snapshot, result, Refinement.SKIPPED, required, required ? searched(result) : unfinished(result), null, found);
+            return new Searched(snapshot, result, Refinement.SKIPPED, required, required ? searched(result) : unfinished(result), null, found, insertionOnly);
         boolean optional = !required;
         SortedSet<LocalDate> inserting = unfinished(result);
-        if (optional && optionalMillis == 0) return new Searched(snapshot, incomplete(result, "REFINEMENT_SKIPPED"), Refinement.SKIPPED, false, inserting, null, found);
+        if (optional && optionalMillis == 0) return new Searched(snapshot, incomplete(result, "REFINEMENT_SKIPPED"), Refinement.SKIPPED, false, inserting, null, found, insertionOnly);
         if (optional && admission.state().queuedBookings() > 0) {
             // Other customers are waiting for a booking slot: give them this one instead of improving plentiful offers.
             shedRefinements.increment();
-            return new Searched(snapshot, incomplete(result, "REFINEMENT_SHED"), Refinement.SHED, false, inserting, null, found);
+            return new Searched(snapshot, incomplete(result, "REFINEMENT_SHED"), Refinement.SHED, false, inserting, null, found, insertionOnly);
         }
         // A required refinement that did not return leaves every date unproven; an optional one leaves the insertion pass's.
         SortedSet<LocalDate> unreturned = optional ? inserting : searched(result);
@@ -449,24 +456,32 @@ public class BookingOffers {
                 invalidRefinements.increment();
                 LOG.error("Refinement result for job {} failed validation ({} since this process started); keeping the insertion offers: {}",
                         job.jobId(), invalidRefinements.sum(), invalid.getMessage(), invalid);
-                return new Searched(widened, incomplete(result, "REFINEMENT_INVALID"), Refinement.UNAVAILABLE, required, unreturned, null, found);
+                return new Searched(widened, incomplete(result, "REFINEMENT_INVALID"), Refinement.UNAVAILABLE, required, unreturned, null, found, refined(insertionMs, started));
             }
             // The engine stops at its cap or the deadline by returning what it found, marked incomplete window by window.
             return new Searched(widened, refined, refined.complete() ? Refinement.COMPLETE : Refinement.SHORTENED, required,
-                    optional ? inserting : unfinished(refined), refined.complete() ? null : stopOf(refined.stopReason()), found);
+                    optional ? inserting : unfinished(refined), refined.complete() ? null : stopOf(refined.stopReason()), found, refined(insertionMs, started));
         } catch (BoundedBookingSearch.RefinementLimit limit) {
-            return new Searched(widened, incomplete(result, "REFINEMENT_TIME_LIMIT"), Refinement.SHORTENED, required, unreturned, RefinementStop.CAP, found);
+            return new Searched(widened, incomplete(result, "REFINEMENT_TIME_LIMIT"), Refinement.SHORTENED, required, unreturned, RefinementStop.CAP, found, refined(insertionMs, started));
         } catch (SearchDeadline.Expired expired) {
-            return new Searched(widened, incomplete(result, "DEADLINE"), Refinement.SHORTENED, required, unreturned, RefinementStop.DEADLINE, found);
+            return new Searched(widened, incomplete(result, "DEADLINE"), Refinement.SHORTENED, required, unreturned, RefinementStop.DEADLINE, found, refined(insertionMs, started));
         } catch (RoadClient.RoadUnavailable unavailable) {
-            return new Searched(widened, incomplete(result, "ROUTING_UNAVAILABLE"), Refinement.UNAVAILABLE, required, unreturned, null, found);
+            return new Searched(widened, incomplete(result, "ROUTING_UNAVAILABLE"), Refinement.UNAVAILABLE, required, unreturned, null, found, refined(insertionMs, started));
         } catch (SearchAdmission.Busy busy) {
             // The refinement's routes could not get a database connection or shared routing capacity in time (a cold
             // search on a large fleet spends most of its deadline fetching legs). The search already holds the insertion
             // pass's offers: publishing them beats answering BUSY, which a retry of the same search would answer again.
-            return new Searched(widened, incomplete(result, "REFINEMENT_BUSY"), Refinement.UNAVAILABLE, required, unreturned, null, found);
+            return new Searched(widened, incomplete(result, "REFINEMENT_BUSY"), Refinement.UNAVAILABLE, required, unreturned, null, found, refined(insertionMs, started));
         }
     }
+
+    /** The timings of a search whose refinement started at {@code refinementStarted} (System.nanoTime) and has just ended. */
+    private static PublicResponses.StageTimings refined(long insertionMs, long refinementStarted) {
+        return new PublicResponses.StageTimings(insertionMs, millisSince(refinementStarted));
+    }
+
+    /** Whole milliseconds of wall time since {@code started} (System.nanoTime). */
+    private static long millisSince(long started) { return (System.nanoTime() - started) / 1_000_000; }
 
     /**
      * What ended a refinement the engine returned unfinished: its cap ({@code REFINEMENT_TIME_LIMIT}) or the deadline. The
