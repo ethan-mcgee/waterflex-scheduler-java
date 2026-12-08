@@ -164,44 +164,43 @@
   overflow: hidden;
 }
 
-/* An unpaid lunch, as the scheduler times it: a slate band apart from the green open shift time, above the hour lines
-   and under the visits, so a card dragged over it stays readable. */
-.lunchBand {
+/* A lunch, as the scheduler times it: drawn like a visit's block (inset, rounded, a solid accent on the left over a
+   tint) in slate, so it reads as part of the day apart from the service colors. Flush with its time, as the drive blocks
+   are, so a drive drawn against it meets it on the minute. Above the hour lines and under the visits, so a card dragged
+   over it stays readable. */
+.lunchBlock {
+  --lunch: #64748b;
   position: absolute;
-  right: 0;
-  left: 0;
+  right: 0.35rem;
+  left: 0.35rem;
   z-index: 2;
   display: flex;
-  flex-wrap: wrap;
-  align-content: flex-start;
-  align-items: center;
-  gap: 0 0.3rem;
-  padding: 0.2rem 0.4rem;
-  border-top: 1px solid #b9c2cd;
-  border-bottom: 1px solid #b9c2cd;
-  background: #e6eaf0;
-  color: #3a4350;
-  font-size: 0.7rem;
-  line-height: 1.35;
+  flex-direction: column;
+  justify-content: center;
+  padding: 0.15rem 0.45rem;
+  border-left: 3px solid var(--lunch);
+  border-radius: 7px;
+  background: color-mix(in srgb, var(--lunch) 16%, var(--surface));
+  color: #334155;
   overflow: hidden;
   pointer-events: none;
 }
 
-.lunchBand b {
-  font-weight: 700;
+.lunchBlock .cardTime {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
 }
 
-.lunchBand svg {
+.lunchBlock svg {
   flex: 0 0 auto;
-}
-
-.lunchUnpaid {
-  color: #5b6572;
+  color: var(--lunch);
 }
 
 .lunchSwatch {
-  background: #e6eaf0;
-  border-color: #b9c2cd !important;
+  background: color-mix(in srgb, #64748b 16%, var(--surface));
+  border-color: color-mix(in srgb, #64748b 40%, var(--surface)) !important;
+  border-left: 3px solid #64748b !important;
 }
 
 /* The drive taken after (or before) a lunch, drawn at its own time apart from the visit it belongs to. */

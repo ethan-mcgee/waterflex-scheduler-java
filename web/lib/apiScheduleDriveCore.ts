@@ -28,12 +28,15 @@ export function bufferedMinutes(seconds: number, pct: string, extraMinutes: numb
  * The schedule's drive times for one day from the scheduler's drawing of it: every technician working the day with the
  * start and end points a placed visit would use, and the stretches of those the scheduler drew. Stops are taken in
  * sequence order and shared out to the stretches in turn, each taking one stop fewer than it has legs. `drawn` is null
- * for a day with no visits, which has nothing to draw. A drawing that does not match the snapshot is a fault, never
- * something to guess around.
+ * for a day with no visits, which has nothing to draw. `lunchOrder` is the client's, which the page draws every day's
+ * drive by, with or without a lunch. A drawing that does not match the snapshot is a fault, never something to guess around.
  */
 export function scheduleDriveOf(serviceDate: string, snapshot: PublicSnapshot, drawn: RouteGeometry | null,
-  anchors: (technicianId: string) => { departure: DriveAnchor; returnTo: DriveAnchor }, evaluated: RouteEvaluation | null): ScheduleDrive {
+  anchors: (technicianId: string) => { departure: DriveAnchor; returnTo: DriveAnchor }, evaluated: RouteEvaluation | null,
+  lunchOrder: LunchOrder): ScheduleDrive {
   const lunches = lunchesOf(serviceDate, snapshot, evaluated);
+  for (const [technicianId, lunch] of lunches)
+    if (lunch.order !== lunchOrder) throw new Error(`${technicianId}'s lunch was timed under ${lunch.order}, not the client's ${lunchOrder}`);
   const { travelBufferPct, travelBufferMinutes } = snapshot.rates;
   const working = snapshot.technicianDays.filter(day => day.serviceDate === serviceDate).map(day => day.technicianId);
   const stretches = new Map<string, ScheduleDrive["technicians"][number]["segments"]>();
@@ -60,7 +63,7 @@ export function scheduleDriveOf(serviceDate: string, snapshot: PublicSnapshot, d
     if (taken !== stops.length) throw new Error(`The scheduler drew ${technicianId} with stops outside every stretch`);
     stretches.set(technicianId, segments);
   }
-  return { serviceDate, technicians: working.map(technicianId => ({ technicianId, ...anchors(technicianId), segments: stretches.get(technicianId) ?? [],
+  return { serviceDate, lunchOrder, technicians: working.map(technicianId => ({ technicianId, ...anchors(technicianId), segments: stretches.get(technicianId) ?? [],
     lunch: lunches.get(technicianId) ?? null })),
     skipped: (drawn?.skippedTechnicianDays ?? []).filter(day => day.serviceDate === serviceDate)
       .map(day => ({ technicianId: day.technicianId, message: day.message })) };

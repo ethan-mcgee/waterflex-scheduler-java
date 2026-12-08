@@ -18,7 +18,7 @@ import { useJobOffers, type JobOffer } from "./useJobOffers";
 import PlacementPanel, { addedDriveText, currentVerdict } from "./PlacementPanel";
 import { findGap, gapSpot, previewTimes, recommendation, relativeToBest, spotAt, spotKey, verdict, type Fit, type Spot } from "@/lib/placementRules";
 import type { InsertionGap } from "@/lib/insertionContract";
-import { driveLabel, lunchSplit, previewDrives, type LunchSplit, type VisitDrive } from "@/lib/scheduleDrive";
+import { attachedDrive, driveLabel, lunchSplit, ownDriveMinutes, previewDrives, type LunchSplit, type VisitDrive } from "@/lib/scheduleDrive";
 import type { LunchOrder } from "@/lib/lunchBreak";
 import { useScheduleDrive, type DriveState } from "./useScheduleDrive";
 import { placementUndone, type PlacementPreview, type PlacementSaved } from "@/lib/contracts";
@@ -172,15 +172,18 @@ function TimelineCell({
   dropState: "none" | "valid" | "over";
   /** While a job or an appointment is being placed: this day's gaps and the preview of the chosen start. */
   overlay?: CellOverlay;
-  /** The drive around each visit, on the day view once it is in; a visit without one is drawn on its own. */
-  drives?: Map<string, VisitDrive>;
+  /**
+   * The drive around each visit, on the day view once it is in, with the client's lunch order, which says which visit
+   * each leg between two visits is drawn with; a visit without one is drawn on its own.
+   */
+  drives?: { visits: Map<string, VisitDrive>; order: LunchOrder };
   /** Visits drawn at the time the placement preview would move them to, each with its booked start. */
   retimed?: ReadonlyMap<string, string>;
   /**
-   * The technician's unpaid lunch as the scheduler times the current order, on the day view once the drive is in, with
-   * the client's lunch order, which says on which side of it the drive beside it is drawn.
+   * The technician's unpaid lunch as the scheduler times the current order, on the day view once the drive is in. The
+   * drive beside it is drawn on the side the lunch order in `drives` puts it.
    */
-  lunch?: { start: string; end: string; order: LunchOrder } | null;
+  lunch?: { start: string; end: string } | null;
   /** The height of an hour, sized by the day grid so the whole day fits its space. */
   hourPx: number;
 }) {
@@ -198,11 +201,11 @@ function TimelineCell({
   let split: LunchSplit | null = null;
   if (lunch && lunchStart !== null && lunchEnd !== null && drives !== undefined) {
     const visits = entries.flatMap(appointment => {
-      const drive = drives.get(appointment.id);
+      const drive = drives.visits.get(appointment.id);
       return drive === undefined ? [] : [{ id: appointment.id, start: minuteOfDay(appointment.plannedStart, timezone),
         end: minuteOfDay(appointment.plannedEnd, timezone), drive }];
     }).sort((left, right) => left.start - right.start);
-    split = lunchSplit(visits, { start: lunchStart, end: lunchEnd, order: lunch.order });
+    split = lunchSplit(visits, { start: lunchStart, end: lunchEnd, order: drives.order });
   }
 
   return (
@@ -238,19 +241,21 @@ function TimelineCell({
         aria-label={`Approved time off ${formatMinuteOfDay(absence.startMin)} to ${formatMinuteOfDay(absence.endMin)}`}>
         Time off {formatMinuteOfDay(absence.startMin)} to {formatMinuteOfDay(absence.endMin)}
       </div>)}
-      {lunchStart !== null && lunchEnd !== null && <div className={styles.lunchBand} data-lunch-technician={technician.id}
+      {lunchStart !== null && lunchEnd !== null && <div className={styles.lunchBlock} data-lunch-technician={technician.id}
         style={{ top: px(lunchStart), height: ((lunchEnd - lunchStart) / 60) * hourPx }}
-        aria-label={`${technician.name} unpaid lunch ${formatMinuteOfDay(lunchStart)} to ${formatMinuteOfDay(lunchEnd)}`}>
-        <Utensils size={12} strokeWidth={2.25} aria-hidden="true" />
-        <b>Lunch</b>
-        <span data-lunch-time>{formatMinuteOfDay(lunchStart)} to {formatMinuteOfDay(lunchEnd)}</span>
-        <span className={styles.lunchUnpaid}>Unpaid</span>
+        aria-label={`${technician.name} lunch ${formatMinuteOfDay(lunchStart)} to ${formatMinuteOfDay(lunchEnd)}`}>
+        <span className={styles.cardTime}>
+          <Utensils size={14} strokeWidth={2.25} aria-hidden="true" />
+          <span data-lunch-time>{formatMinuteOfDay(lunchStart)} - {formatMinuteOfDay(lunchEnd)}</span>
+        </span>
+        <span className={styles.cardCustomer}>Lunch</span>
       </div>}
       {closed && entries.length === 0 && <span className={styles.closedLabel}>No service</span>}
       {entries.map((appointment) => {
         const plannedStart = minuteOfDay(appointment.plannedStart, timezone);
         const plannedEnd = minuteOfDay(appointment.plannedEnd, timezone);
-        const drive = drives?.get(appointment.id);
+        const legs = drives?.visits.get(appointment.id);
+        const drive = legs === undefined || drives === undefined ? undefined : attachedDrive(legs, drives.order);
         let timelineStyle: CSSProperties, block: { before: DriveBand | null; after: DriveBand | null } | undefined;
         let detached: { edge: "before" | "after"; top: number; band: DriveBand } | null = null;
         if (drive === undefined) {
@@ -258,8 +263,8 @@ function TimelineCell({
           const visibleEnd = Math.min(plannedEnd, timelineEnd);
           timelineStyle = { top: px(visibleStart) + 3, height: Math.max(minCardPx(hourPx), px(visibleEnd) - px(visibleStart) - 6) };
         } else {
-          // The block runs from the drive in (first visit of a stretch) through the visit to the end of the drive after it,
-          // less a leg the lunch separates: that one is drawn on its own, against the lunch.
+          // The block runs from the drive in through the visit to the end of the drive out, each when the lunch order draws
+          // it with this visit, less a leg the lunch separates: that one is drawn on its own, against the lunch.
           const cut = split?.appointmentId === appointment.id ? split.edge : null;
           const before = cut === "before" ? null : drive.before, after = cut === "after" ? null : drive.after;
           const blockStart = Math.max(plannedStart - (before?.minutes ?? 0), timelineStart);
@@ -272,9 +277,9 @@ function TimelineCell({
             after: after === null ? null : { px: Math.max(0, bottom - px(plannedEnd)), minutes: after.minutes, label: driveLabel(after.minutes, { to: after.to }) },
           };
           if (cut !== null && lunchStart !== null && lunchEnd !== null) {
-            const leg = cut === "after" ? { minutes: drive.after.minutes, label: driveLabel(drive.after.minutes, { to: drive.after.to }) }
-              : drive.before === null ? null : { minutes: drive.before.minutes, label: driveLabel(drive.before.minutes, { from: drive.before.from }) };
-            if (leg === null) throw new Error(`The lunch split the drive in of ${appointment.id}, which has none`);
+            const part = cut === "after" ? drive.after : drive.before;
+            if (part === null) throw new Error(`The lunch split the drive ${cut} ${appointment.id}, which is not drawn with it`);
+            const leg = { minutes: part.minutes, label: "to" in part ? driveLabel(part.minutes, { to: part.to }) : driveLabel(part.minutes, { from: part.from }) };
             // After lunch the drive starts as it ends; before lunch the drive in ends as it starts.
             const start = Math.max(cut === "after" ? lunchEnd : lunchStart - leg.minutes, timelineStart);
             const end = Math.min(cut === "after" ? lunchEnd + leg.minutes : lunchStart, timelineEnd);
@@ -330,19 +335,19 @@ function TimelineCell({
             {detail}{ghost.label}
           </div>
         );
-        // With its road legs, the preview is drawn like a booked visit: the drive in when it is first, the visit, the drive on.
+        // With its road legs, the preview is drawn like a booked visit: the visit with the legs the lunch order draws with it.
         const top = px(Math.max(ghost.startMinute - (bands.before?.minutes ?? 0), timelineStart));
         const visitTop = px(ghost.startMinute), visitBottom = px(ghost.startMinute + ghost.durationMinutes);
-        const bottom = px(Math.min(ghost.startMinute + ghost.durationMinutes + bands.after.minutes, timelineEnd));
+        const bottom = px(Math.min(ghost.startMinute + ghost.durationMinutes + (bands.after?.minutes ?? 0), timelineEnd));
         return (
           <div className={`${classes} ${styles.ghostBlock}`} {...kinds} {...grab} style={{ top, height: Math.max(bottom - top, 0) }}>
             {bands.before !== null && <span className={styles.ghostDrive} style={{ height: Math.max(0, visitTop - top) }} data-drive="before">
               <span className={styles.driveLabel}>{bands.before.label}</span>
             </span>}
             <span className={styles.ghostBody}>{detail}{ghost.label}</span>
-            <span className={styles.ghostDrive} style={{ height: Math.max(0, bottom - visitBottom) }} data-drive="after">
+            {bands.after !== null && <span className={styles.ghostDrive} style={{ height: Math.max(0, bottom - visitBottom) }} data-drive="after">
               <span className={styles.driveLabel}>{bands.after.label}</span>
-            </span>
+            </span>}
           </div>
         );
       })()}
@@ -362,7 +367,7 @@ interface CellOverlay {
   gaps: GapMarker[];
   /**
    * The chosen start's preview, or while dragging, where a drop under the pointer would land (`hover`, with `detail`
-   * saying the start and the drive). `bands` are its drive in (when it is first) and on, null with no road route;
+   * saying the start and the drive). `bands` are the drive in and on the lunch order draws with it, null with no road route;
    * `onPress` picks the chosen place up again.
    */
   ghost: { startMinute: number; durationMinutes: number; label: string; kind: string; ok: boolean; bands: GhostBands | null;
@@ -392,7 +397,7 @@ const recommendedPlace = (today: string): DropResolver => preview => {
 };
 
 /** The drive drawn on a preview: in (only when it is first of its stretch) and on, each with its label. */
-interface GhostBands { before: { minutes: number; label: string } | null; after: { minutes: number; label: string } }
+interface GhostBands { before: { minutes: number; label: string } | null; after: { minutes: number; label: string } | null }
 
 /** Where a drop under the pointer would land, for the preview drawn while dragging. */
 interface Hover {
@@ -533,7 +538,7 @@ function DayGrid({
           drag={drag}
           dropState={dropState(technician.id, date)}
           overlay={overlay(technician.id, date)}
-          drives={visitDrives}
+          {...(drive.status === "ready" && visitDrives !== undefined ? { drives: { visits: visitDrives, order: drive.drive.lunchOrder } } : {})}
           retimed={retimed}
           lunch={drive.status === "ready" ? drive.drive.technicians.find(item => item.technicianId === technician.id)?.lunch : undefined}
           hourPx={hourPx}
@@ -1002,12 +1007,12 @@ export default function ScheduleView({
         if (item.id === placement.subject.id) continue;
         const legs = drivePreview.visits.get(item.id);
         if (legs === undefined) whole = false;
-        else total += (legs.before?.minutes ?? 0) + legs.after.minutes;
+        else total += ownDriveMinutes(legs);
       }
       if (previewSpot.technicianId === technician.id && previewSpot.serviceDate === date) {
         const placed = drivePreview.placed;
         if (placed === null) whole = false;
-        else total += (placed.before?.minutes ?? 0) + placed.after.minutes;
+        else total += ownDriveMinutes(placed);
       }
       if (whole) totals.set(technician.id, total);
     }
@@ -1019,11 +1024,11 @@ export default function ScheduleView({
    * Null when the gap has no road route, so nothing is drawn that the answer does not give.
    */
   const ghostBands = (spot: Spot): GhostBands | null => {
-    if (drivePreview !== null) {
-      const placed = drivePreview.placed;
-      return placed === null ? null : { before: placed.before === null ? null
-        : { minutes: placed.before.minutes, label: driveLabel(placed.before.minutes, { from: placed.before.from }) },
-        after: { minutes: placed.after.minutes, label: driveLabel(placed.after.minutes, { to: placed.after.to }) } };
+    if (drivePreview !== null && drive.status === "ready") {
+      if (drivePreview.placed === null) return null;
+      const { before, after } = attachedDrive(drivePreview.placed, drive.drive.lunchOrder);
+      return { before: before === null ? null : { minutes: before.minutes, label: driveLabel(before.minutes, { from: before.from }) },
+        after: after === null ? null : { minutes: after.minutes, label: driveLabel(after.minutes, { to: after.to }) } };
     }
     if (placement === null || placement.status !== "ready") return null;
     const gap = findGap(placement.preview.answer, spot)?.gap;
@@ -1118,7 +1123,7 @@ export default function ScheduleView({
         <b>Shading</b>
         <span><i className={styles.openSwatch} />Open shift time</span>
         <span><i className={styles.driveSwatch} />Drive</span>
-        <span><i className={styles.lunchSwatch} />Unpaid lunch</span>
+        <span><i className={styles.lunchSwatch} />Lunch</span>
         <span><i className={styles.absenceSwatch} />Time off</span>
         <span><i className={styles.closedSwatch} />Off shift</span>
       </span>
