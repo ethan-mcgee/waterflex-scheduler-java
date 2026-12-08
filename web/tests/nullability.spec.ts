@@ -147,13 +147,13 @@ test("sequential runs default to a fixed 30-mile radius and submit the selected 
   let submittedConfig: unknown;
   await page.route("**/api/dispatch/testing**", async route => {
     if (route.request().method() === "GET") return route.fulfill({ status: 200, contentType: "application/json",
-      body: JSON.stringify({ runs: [], horizon: ["2026-10-05"] }) });
+      body: JSON.stringify({ runs: [], horizon: { mode: "FIXED", dates: ["2026-10-05"] } }) });
     const body = z.object({ action: z.string(), config: z.unknown().optional() }).parse(route.request().postDataJSON() as unknown);
     if (body.action === "create") submittedConfig = body.config;
     const parsed = z.object({ count: z.number(), seed: z.number().nullable(), policy: z.string(), weights: z.array(z.number()), radiusMi: z.number() })
       .parse(submittedConfig);
     const run = { id, status: "STOPPED", createdAt: "2026-09-21T12:00:00Z", config: { ...parsed, seed: parsed.seed ?? 123 },
-      purgedAt: null, purgedCount: null, generation: null, revision: 1, error: null, horizon: ["2026-10-05"], currentHorizon: ["2026-10-05"],
+      purgedAt: null, purgedCount: null, generation: null, revision: 1, error: null, horizon: ["2026-10-05"], currentHorizon: { mode: "DYNAMIC", dates: ["2026-10-05"] },
       requests: [], previews: [] };
     return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(run) });
   });
@@ -181,11 +181,50 @@ const bookedRequestFixture = (runId: string, ordinal: number) => {
       line1: `${100 + ordinal} Fixture St`, city: "Omaha", state: "NE", postalCode: "68102", lat: 41.2565, lng: -95.9345 } } };
 };
 
+test("each request shows the days its search covered and its stage times, and what was not measured says so", async ({ page }) => {
+  const id = "55555555-5555-4555-8555-555555555555";
+  const attempt = (stages: Record<string, unknown> | undefined) => ({ at: "2026-09-21T12:00:00Z", horizon: stages ? ["2026-10-05", "2026-10-06"] : [],
+    elapsedMs: 900, offers: [], selected: null, outcome: "BOOKED", error: null, search: null, ...(stages ? { stages } : {}) });
+  const requests = [
+    { ...bookedRequestFixture(id, 0), attempts: [attempt({ searchedDates: ["2026-10-05", "2026-10-06"], refinement: "COMPLETE", insertionMs: 38, refinementMs: 250 })] },
+    { ...bookedRequestFixture(id, 1), attempts: [attempt({ searchedDates: ["2026-10-05"], refinement: "SKIPPED", insertionMs: 12 })] },
+    // A run saved before searches were measured: its attempt has no stages.
+    { ...bookedRequestFixture(id, 2), attempts: [{ ...attempt(undefined), horizon: ["2026-10-05", "2026-10-06", "2026-10-07"] }] },
+  ];
+  const run = { id, status: "COMPLETED", createdAt: "2026-09-21T12:00:00Z", config: { count: 3, seed: 42, policy: "earliest", weights: [1, 1, 1, 1], radiusMi: 30 },
+    purgedAt: null, purgedCount: null, generation: null, revision: 2, error: null, horizon: ["2026-10-05"], currentHorizon: { mode: "DYNAMIC", dates: ["2026-10-05", "2026-10-06"] },
+    requests, previews: [] };
+  await page.route("http://localhost:8083/**", route => route.fulfill({ status: 404 }));
+  await page.route("**/api/dispatch/geometry**", route => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({
+    type: "FeatureCollection", routingIdentity: "routing-test", serviceDate: "2026-10-05", phase: "current", features: [], stops: [] }) }));
+  await page.route("**/api/dispatch/testing**", route => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(
+    new URL(route.request().url()).searchParams.has("id") ? run : { runs: [run], horizon: null }) }));
+
+  await page.goto(`/dispatch/testing?run=${id}`);
+  await expect(page.getByText("Booking horizon today: 2026-10-05, 2026-10-06 (dynamic horizon, America/Chicago).")).toBeVisible();
+  const rows = page.locator("table tbody tr");
+  await expect(rows.nth(0)).toContainText("2026-10-05 to 2026-10-06 (2 days)");
+  await expect(rows.nth(0)).toContainText("38 ms");
+  await expect(rows.nth(0)).toContainText("250 ms");
+  await expect(rows.nth(1)).toContainText("2026-10-05 (1 day)");
+  await expect(rows.nth(1)).toContainText("not run (skipped)");
+  await expect(rows.nth(2).getByRole("cell", { name: "not measured" })).toHaveCount(3);
+  await expect(page.getByText("Mean insertion 25.0 ms (2)")).toBeVisible();
+  await expect(page.getByText("Mean refinement 250.0 ms (1)")).toBeVisible();
+});
+
+test("an unavailable booking horizon is named, not shown as an empty list", async ({ page }) => {
+  await page.route("**/api/dispatch/testing**", route => route.fulfill({ status: 200, contentType: "application/json",
+    body: JSON.stringify({ runs: [], horizon: null }) }));
+  await page.goto("/dispatch/testing");
+  await expect(page.getByText(/Booking horizon today: unavailable/)).toBeVisible();
+});
+
 test("running sequential polling retains each booked day's route map and does not refetch roads", async ({ page }) => {
   const id = "22222222-2222-4222-8222-222222222222";
   // Two bookings on one day share one route map; a run has no proposals.
   const run = { id, status: "RUNNING", createdAt: "2026-09-21T12:00:00Z", config: { count: 2, seed: 42, policy: "earliest", weights: [1, 1, 1, 1], radiusMi: 30 },
-    purgedAt: null, purgedCount: null, generation: null, revision: 2, error: null, horizon: ["2026-10-05"], currentHorizon: ["2026-10-05"],
+    purgedAt: null, purgedCount: null, generation: null, revision: 2, error: null, horizon: ["2026-10-05"], currentHorizon: { mode: "DYNAMIC", dates: ["2026-10-05"] },
     requests: [bookedRequestFixture(id, 0), bookedRequestFixture(id, 1)], previews: [] };
   let runReads = 0;
   const geometryQueries: string[] = [];
@@ -200,7 +239,7 @@ test("running sequential polling retains each booked day's route map and does no
     const url = new URL(route.request().url());
     if (route.request().method() === "GET" && url.searchParams.has("id")) runReads++;
     return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(
-      route.request().method() === "GET" && !url.searchParams.has("id") ? { runs: [run], horizon: ["2026-10-05"] } : run) });
+      route.request().method() === "GET" && !url.searchParams.has("id") ? { runs: [run], horizon: { mode: "FIXED", dates: ["2026-10-05"] } } : run) });
   });
 
   await page.goto(`/dispatch/testing?run=${id}`);
@@ -226,12 +265,12 @@ test("address generation progress survives pause, reload, and resume into bookin
   const advanceGate = new Promise<void>(resolve => { releaseAdvance = resolve; });
   const responseRun = () => ({ id, status, createdAt: "2026-09-21T12:00:00Z",
     config: { count: 3, seed: 42, policy: "earliest", weights: [1, 1, 1, 1], radiusMi: 30 }, purgedAt: null, purgedCount: null,
-    generation: { ...progress }, revision: status === "RUNNING" ? 3 : 4, error: null, horizon: ["2026-10-05"], currentHorizon: ["2026-10-05"],
+    generation: { ...progress }, revision: status === "RUNNING" ? 3 : 4, error: null, horizon: ["2026-10-05"], currentHorizon: { mode: "DYNAMIC", dates: ["2026-10-05"] },
     requests: [], previews: [] });
   await page.route("**/api/dispatch/testing**", async route => {
     const url = new URL(route.request().url());
     if (route.request().method() === "GET") return route.fulfill({ status: 200, contentType: "application/json",
-      body: JSON.stringify(url.searchParams.has("id") ? responseRun() : { runs: [responseRun()], horizon: ["2026-10-05"] }) });
+      body: JSON.stringify(url.searchParams.has("id") ? responseRun() : { runs: [responseRun()], horizon: { mode: "FIXED", dates: ["2026-10-05"] } }) });
     const body = z.object({ action: z.string() }).parse(route.request().postDataJSON() as unknown);
     if (body.action === "resume") status = "RUNNING";
     if (body.action === "pause") { status = "PAUSED"; releaseAdvance(); }
@@ -267,7 +306,7 @@ test("older runs' saved engine previews and unresolved proposals cannot be appli
   const unresolved = proposalFixture({ proposalId: "proposal-unresolved", serviceDate: "2026-10-06", decision: "REJECTED_BY_POLICY",
     reason: "Some appointments could not be placed", state: "NOT_COMMITTABLE", unresolvedAppointmentIds: ["unplaced"] });
   const run = { id, status: "COMPLETED", createdAt: "2026-09-21T12:00:00Z", config: { count: 1, seed: 42, policy: "earliest", weights: [1, 1, 1, 1], radiusMi: 30 },
-    purgedAt: null, purgedCount: null, generation: null, revision: 2, error: null, horizon: ["2026-10-05", "2026-10-06"], currentHorizon: ["2026-10-05", "2026-10-06"], requests: [],
+    purgedAt: null, purgedCount: null, generation: null, revision: 2, error: null, horizon: ["2026-10-05", "2026-10-06"], currentHorizon: { mode: "DYNAMIC", dates: ["2026-10-05", "2026-10-06"] }, requests: [],
     previews: [{ id: "engine", serviceDate: "2026-10-05", optimizationId: "engine-preview", result: engine, error: null },
       { id: "unresolved", serviceDate: "2026-10-06", optimizationId: unresolved.proposalId, result: unresolved, error: null }] };
   await page.route("http://localhost:8083/**", route => route.fulfill({ status: 404 }));
@@ -275,7 +314,7 @@ test("older runs' saved engine previews and unresolved proposals cannot be appli
     type: "FeatureCollection", routingIdentity: "routing-test", serviceDate: new URL(route.request().url()).searchParams.get("date"), phase: "current", features: [], stops: [],
   }) }));
   await page.route("**/api/dispatch/testing**", route => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(
-    new URL(route.request().url()).searchParams.has("id") ? run : { runs: [run], horizon: ["2026-10-05", "2026-10-06"] }) }));
+    new URL(route.request().url()).searchParams.has("id") ? run : { runs: [run], horizon: { mode: "FIXED", dates: ["2026-10-05", "2026-10-06"] } }) }));
   await page.goto(`/dispatch/testing?run=${id}`);
   await expect(page.getByRole("heading", { name: "Saved proposals" })).toBeVisible();
   await expect(page.getByText(/Saved engine preview engine-preview: preview, 2 appointment\(s\) moved. Engine previews can no longer be applied./)).toBeVisible();
@@ -288,7 +327,7 @@ test("an older run's saved proposal confirms guarded apply, reports conflicts, a
   const id = "11111111-1111-4111-8111-111111111111";
   const proposal = proposalFixture();
   const baseRun = { id, status: "COMPLETED", createdAt: "2026-09-21T12:00:00Z", config: { count: 1, seed: 42, policy: "earliest", weights: [1, 1, 1, 1], radiusMi: 30 },
-    purgedAt: null, purgedCount: null, generation: null, revision: 2, error: null, horizon: ["2026-10-05"], currentHorizon: ["2026-10-05"], requests: [] };
+    purgedAt: null, purgedCount: null, generation: null, revision: 2, error: null, horizon: ["2026-10-05"], currentHorizon: { mode: "DYNAMIC", dates: ["2026-10-05"] }, requests: [] };
   let applied = false, purged = false, applyCalls = 0, runReads = 0;
   const committed = () => ({ ...proposal, state: "COMMITTED", committedAt: "2026-09-21T13:00:00Z" });
   await page.route("http://localhost:8083/**", route => route.fulfill({ status: 404 }));
@@ -310,7 +349,7 @@ test("an older run's saved proposal confirms guarded apply, reports conflicts, a
       previews: [{ id: `${id}:2026-10-05`, serviceDate: "2026-10-05", optimizationId: proposal.proposalId, result: applied ? committed() : proposal, error: null }] };
     const url = new URL(route.request().url());
     if (route.request().method() === "GET" && url.searchParams.has("id")) runReads++;
-    return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(route.request().method() === "GET" && !url.searchParams.has("id") ? { runs: [run], horizon: ["2026-10-05"] } : run) });
+    return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(route.request().method() === "GET" && !url.searchParams.has("id") ? { runs: [run], horizon: { mode: "FIXED", dates: ["2026-10-05"] } } : run) });
   });
   await page.goto(`/dispatch/testing?run=${id}`);
   await expect(page.getByRole("button", { name: "Apply proposal" })).toBeVisible();

@@ -1,7 +1,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { bookingHorizon, checkReceipt, instantMicros, offersView, sameInstant, sentAgainWhileStale, STALE_ATTEMPTS } from "./apiBookingCore";
-import { offersResponse, required } from "./contracts";
+import { bookingHorizon, checkReceipt, instantMicros, offersView, sameInstant, sentAgainWhileStale, stagesOf, STALE_ATTEMPTS } from "./apiBookingCore";
+import { offersResponse, required, searchStages } from "./contracts";
+import { offerSet } from "./schedulerApi";
 
 test("the booking horizon runs from tomorrow through the last counted weekday, weekends between included", () => {
   assert.deepEqual(bookingHorizon("2026-10-09", 2), ["2026-10-10", "2026-10-11", "2026-10-12", "2026-10-13"], "Friday: the weekend, then two weekdays");
@@ -55,6 +56,23 @@ test("offer sets become the booking page's search results", () => {
   const incomplete = offersResponse.parse(offersView("job-1", { ...set, offers: [], searchComplete: false }, 40));
   assert.equal(incomplete.search.outcome, "SEARCH_INCOMPLETE", "An empty incomplete search does not claim there is no capacity");
   assert.equal(incomplete.search.retryable, true);
+});
+
+test("a search's stages carry the dates it covered and the timings the scheduler reported, never invented ones", () => {
+  const set = offerSet.parse({ offerSetId: "set-1", expiresAt: "2026-10-12T15:10:00-05:00", searchComplete: true, skippedTechnicianDays: [],
+    offers: [], refinement: "COMPLETE", stageTimings: { insertionMs: 38, refinementMs: 250 } });
+  const dates = ["2026-12-09", "2026-12-10"];
+  assert.deepEqual(searchStages.parse(stagesOf(dates, set)), { searchedDates: dates, refinement: "COMPLETE", insertionMs: 38, refinementMs: 250 });
+  const skipped = stagesOf(dates, { ...set, refinement: "SKIPPED", stageTimings: { insertionMs: 12 } });
+  assert.deepEqual(skipped, { searchedDates: dates, refinement: "SKIPPED", insertionMs: 12 }, "a refinement that never started has no time");
+  assert.equal("refinementMs" in skipped, false);
+  const { stageTimings: _omitted, ...beforeTimings } = set;
+  assert.deepEqual(stagesOf(dates, beforeTimings), { searchedDates: dates, refinement: "COMPLETE" }, "an offer set from before 1.14.0 has no timings");
+  assert.deepEqual(stagesOf(dates, null), { searchedDates: dates }, "a search that could not run has only its dates");
+  assert.throws(() => searchStages.parse({ searchedDates: [] }), "a search covers at least one date");
+  assert.throws(() => searchStages.parse({ searchedDates: dates, insertionMs: -1 }));
+  assert.throws(() => offerSet.parse({ ...set, stageTimings: { refinementMs: 5 } }), "insertionMs is required");
+  assert.throws(() => offerSet.parse({ ...set, stageTimings: { insertionMs: 5, routingMs: 1 } }), "unknown timing");
 });
 
 test("a STALE answer is sent again from current records with a new requestId, a bounded number of times", async () => {

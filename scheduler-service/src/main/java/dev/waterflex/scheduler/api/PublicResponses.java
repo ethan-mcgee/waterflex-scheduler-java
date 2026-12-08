@@ -368,13 +368,15 @@ public final class PublicResponses {
      * {@code refinementStop} (spec 1.5.0) says what ended a SHORTENED refinement and is null for any other outcome, or
      * for an offer set answered before 1.5.0. {@code regularWindowsFound} (spec 1.5.0) is how many distinct regular
      * windows the first pass found, the number compared with the client's threshold; null when the first pass did not
-     * finish, so the count is not known, or before 1.5.0.
+     * finish, so the count is not known, or before 1.5.0. {@code stageTimings} (spec 1.14.0) is how long the search's
+     * stages took; null only for an offer set answered before 1.14.0.
      */
     public record OfferSet(String offerSetId, Instant expiresAt, List<Offer> offers, Boolean searchComplete, List<SkippedTechnicianDay> skippedTechnicianDays,
                            @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL) @Nullable Refinement refinement,
                            @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL) @Nullable List<LocalDate> incompleteDates,
                            @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL) @Nullable RefinementStop refinementStop,
-                           @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL) @Nullable Integer regularWindowsFound) {
+                           @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL) @Nullable Integer regularWindowsFound,
+                           @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL) @Nullable StageTimings stageTimings) {
         public OfferSet {
             Input.id(offerSetId, "offerSetId");
             Input.present(expiresAt, "expiresAt");
@@ -392,6 +394,21 @@ public final class PublicResponses {
             }
             if (refinementStop != null && refinement != Refinement.SHORTENED) throw new IllegalArgumentException("Only a SHORTENED refinement has a refinementStop");
             if (regularWindowsFound != null) Input.integer(regularWindowsFound, "regularWindowsFound", 0, Integer.MAX_VALUE);
+        }
+    }
+
+    /**
+     * How long a booking search's stages took, in whole milliseconds of wall time. {@code insertionMs}: the greedy
+     * insertion pass. {@code refinementMs}: the refinement step, routing its wider neighborhoods included, from its
+     * start to its end however it ended; null when no refinement started (SKIPPED or SHED, or the insertion pass ran
+     * out the deadline), never 0 in its place.
+     */
+    public record StageTimings(Long insertionMs,
+                               @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL) @Nullable Long refinementMs) {
+        public StageTimings {
+            Input.present(insertionMs, "insertionMs");
+            if (insertionMs < 0) throw new IllegalArgumentException("insertionMs must not be negative");
+            if (refinementMs != null && refinementMs < 0) throw new IllegalArgumentException("refinementMs must not be negative");
         }
     }
 

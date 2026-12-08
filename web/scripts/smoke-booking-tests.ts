@@ -9,7 +9,7 @@ import { randomUUID } from "node:crypto";
 import { prisma } from "../lib/prisma";
 import { advanceTestRun, apiTestEngine, controlTestRun, createTestRun, purgeTestRun, readTestRun, TestRunError } from "../lib/bookingTestRunner";
 import { BookingRefused } from "../lib/apiBooking";
-import { validateTestConfig } from "../lib/bookingTestCore";
+import { bookingHorizon, validateTestConfig } from "../lib/bookingTestCore";
 import { OMAHA_FAKE_LOCATIONS } from "../lib/fakeDataCore";
 import { ensureOmahaConfiguration } from "../lib/omahaConfiguration";
 import type { AddressGenerationDependencies } from "../lib/bookingTestAddresses";
@@ -133,8 +133,8 @@ async function runs() {
       const service = await prisma.serviceCatalog.findUniqueOrThrow({ where: { code: "FILTER_SWAP" } });
       const job = await prisma.job.create({ data: { id: collisionRecordId, customerId: customer.id, addressId: address.id, serviceId: service.id, durationMin: 30 } });
       const technician = await prisma.technician.findFirstOrThrow({ where: { active: true } });
-      const start = new Date(`${required(collision.currentHorizon[0])}T14:00:00Z`);
-      await prisma.appointment.create({ data: { id: collisionRecordId, jobId: job.id, technicianId: technician.id, serviceDate: new Date(`${required(collision.currentHorizon[0])}T00:00:00Z`),
+      const start = new Date(`${required(bookingHorizon()[0])}T14:00:00Z`);
+      await prisma.appointment.create({ data: { id: collisionRecordId, jobId: job.id, technicianId: technician.id, serviceDate: new Date(`${required(bookingHorizon()[0])}T00:00:00Z`),
         windowStart: start, windowEnd: new Date(start.getTime() + 7_200_000), plannedStart: start, plannedEnd: new Date(start.getTime() + 1_800_000), sequence: 0 } });
       return new Set(candidates.map(candidate => candidate.id));
     },
@@ -179,6 +179,13 @@ async function runs() {
   assert.ok(await prisma.portalApiOfferSet.findFirst({ where: { clientId: CLIENT, jobId: first.jobId, selectedOfferId: selection.offerId, receiptId: { not: null } } }),
     "Appointment came through a confirmed public-API hold");
   assert.equal(await prisma.customer.count({ where: { id: first.jobId, clientId: CLIENT } }), 1, "The booking belongs to the run's client");
+  // The attempt records the dates the search covered and how long its stages took, as the scheduler reported them.
+  const searched = required(testAttempt.array().parse(required(run.requests[0]).attempts).at(-1));
+  const stages = required(searched.stages);
+  assert.deepEqual(searched.horizon, stages.searchedDates, "The attempt's horizon is the dates its search covered");
+  assert.ok(stages.searchedDates.includes(first.serviceDate.toISOString().slice(0, 10)), "The booked date was searched");
+  assert.ok(stages.insertionMs !== undefined && stages.refinement !== undefined, "The scheduler timed the insertion pass and said how the refinement ended");
+  assert.equal(stages.refinementMs !== undefined, !["SKIPPED", "SHED"].includes(stages.refinement), "A refinement has a time exactly when it started");
   assert.deepEqual((await advanceTestRun(id, revision)).requests.map(r => r.status), run.requests.map(r => r.status), "Duplicate advance does not move to the next job");
   await controlTestRun(id, "pause");
   run = await readTestRun(id);
@@ -213,6 +220,9 @@ async function runs() {
   run = await advanceTestRun(id, run.revision, { ...engine, offers: async jobId => ({ jobId, offers: [],
     search: { outcome: "NO_CANDIDATE_FOUND", prescribedSearchCompleted: true, elapsedMs: 1, retryable: false } }) });
   assert.equal(required(run.requests[2]).status, "NO_OFFER"); assert.equal(run.status, "RUNNING");
+  const unmeasured = required(testAttempt.array().parse(required(run.requests[2]).attempts).at(-1));
+  assert.equal(unmeasured.stages, null, "An engine that does not measure records no stages, not zeros");
+  assert.deepEqual(unmeasured.horizon, [], "nor a horizon it did not search");
   const appointments = () => prisma.appointment.findMany({ orderBy: { id: "asc" } });
   const before = await appointments();
   const proposalsBefore = await prisma.portalApiDailyProposal.count();

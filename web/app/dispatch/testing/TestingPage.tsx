@@ -1,7 +1,7 @@
 "use client";
 
 import { z } from "zod";
-import { readResponse, testRun, testHistory, testConfig, testRadiusMi, errorMessage } from "@/lib/contracts";
+import { readResponse, testRun, testHistory, testConfig, testRadiusMi, errorMessage, type testAttempt, type testHorizon } from "@/lib/contracts";
 import { useCallback, useEffect, useRef, useState } from "react";
 import dynamic from "next/dynamic";
 import { calendarDateInTz } from "@/lib/date";
@@ -21,11 +21,13 @@ interface GenerationProgress { acceptedCount: number; targetCount: number; candi
   completedAt: string | null; consecutiveNoProgressBatches: number }
 interface RunSummary { id: string; status: string; createdAt: string; config: TestConfig; purgedAt: string | null; purgedCount: number | null;
   generation: GenerationProgress | null }
+type Attempt = z.infer<typeof testAttempt>;
+type Horizon = z.infer<typeof testHorizon>;
 interface Run extends RunSummary {
-  revision: number; error: string | null; horizon: string[]; currentHorizon: string[];
+  revision: number; error: string | null; horizon: string[]; currentHorizon: Horizon;
   requests: Array<{ id: string; ordinal: number; input: { location: FakeLocation; serviceCode: string }; status: string;
     offers: SlotOffer[]; selected: SlotOffer | null; elapsedMs: number; serviceDate: string | null;
-    startedAt: string | null; error: string | null; attempts: unknown[] }>;
+    startedAt: string | null; error: string | null; attempts: Attempt[] }>;
   previews: Array<{ id: string; serviceDate: string; optimizationId: string | null; result: OptimizationRun | ApiProposal | null; error: string | null }>;
 }
 async function api<T>(schema: z.ZodType<T>, body?: object, id?: string) {
@@ -37,6 +39,26 @@ async function api<T>(schema: z.ZodType<T>, body?: object, id?: string) {
 function windowLabel(offer: SlotOffer) {
   const format = (value: string) => new Intl.DateTimeFormat("en-US", { timeZone: OMAHA_TIMEZONE, hour: "numeric", minute: "2-digit" }).format(new Date(value));
   return `${offer.date}: ${format(offer.windowStart)} to ${format(offer.windowEnd)}`;
+}
+/** The stages of a request's latest search, or null when none of its attempts recorded them (a run from before they were). */
+function lastStages(attempts: readonly Attempt[]) {
+  return [...attempts].reverse().find(attempt => attempt.stages)?.stages ?? null;
+}
+function searchedDays(stages: Attempt["stages"]) {
+  if (!stages) return "not measured";
+  const first = stages.searchedDates[0], last = stages.searchedDates.at(-1), count = stages.searchedDates.length;
+  return first === last ? `${first} (1 day)` : `${first} to ${last} (${count} days)`;
+}
+function refinementTime(stages: Attempt["stages"]) {
+  if (stages?.refinementMs !== undefined) return `${stages.refinementMs} ms${stages.refinement && stages.refinement !== "COMPLETE" ? ` (${stages.refinement.toLowerCase()})` : ""}`;
+  // A refinement that never started has no time; one the scheduler did not time is not measured.
+  if (stages?.refinement === "SKIPPED" || stages?.refinement === "SHED") return `not run (${stages.refinement.toLowerCase()})`;
+  return "not measured";
+}
+function horizonLabel(horizon: Horizon | undefined) {
+  if (horizon === undefined) return "loading";
+  if (horizon === null) return "unavailable (the client's booking settings or schedule could not be read; see the web log)";
+  return `${horizon.dates.join(", ")} (${horizon.mode === "DYNAMIC" ? "dynamic" : "fixed"} horizon, America/Chicago)`;
 }
 const mean = (values: number[]) => values.length ? (values.reduce((a, b) => a + b, 0) / values.length).toFixed(1) : "n/a";
 function duration(ms: number) {
@@ -55,7 +77,7 @@ export default function TestingPage() {
   const [config, setConfig] = useState<TestConfigInput>({ ...DEFAULT_TEST_CONFIG, weights: [...DEFAULT_TEST_CONFIG.weights] });
   const [runs, setRuns] = useState<RunSummary[]>([]);
   const [run, setRun] = useState<Run | null>(null);
-  const [horizon, setHorizon] = useState<string[]>([]);
+  const [horizon, setHorizon] = useState<Horizon | undefined>(undefined);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false), [driving, setDriving] = useState(false);
   const continueRef = useRef(false), mounted = useRef(true), newId = useRef<string | null>(null);
@@ -106,11 +128,16 @@ export default function TestingPage() {
   const noOffer = run?.requests.filter(request => request.status === "NO_OFFER") ?? [];
   const completed = [...booked, ...noOffer];
   const routeDates = [...new Set(booked.flatMap(request => request.serviceDate ? [request.serviceDate] : []))].sort();
+  const stagesByRequest = new Map(run?.requests.map(request => [request.id, lastStages(request.attempts)]) ?? []);
+  const measured = (pick: (stages: NonNullable<Attempt["stages"]>) => number | undefined) => {
+    const values = [...stagesByRequest.values()].flatMap(stages => { const value = stages ? pick(stages) : undefined; return value === undefined ? [] : [value]; });
+    return values.length ? `${mean(values)} ms (${values.length})` : "not measured";
+  };
   const daysUntil = booked.flatMap(request => request.serviceDate && request.startedAt ? [(Date.parse(request.serviceDate) - Date.parse(calendarDateInTz(new Date(request.startedAt), OMAHA_TIMEZONE))) / 86400000] : []);
   return <div className={styles.page}>
     <PageHeader crumbs={["Booking test", "Sequential booking test"]} title="Sequential booking test"
       description="Book distinct real OSM house addresses across the configured Omaha service area with the current booking search, then review the road routes those bookings produce. Runs never optimize." />
-    <p><strong>Booking horizon:</strong> {(run?.currentHorizon ?? horizon).join(", ")} (America/Chicago, next ten weekdays).</p>
+    <p><strong>Booking horizon today:</strong> {horizonLabel(run ? run.currentHorizon : horizon)}.</p>
     <section className={styles.panel}><h2>New run</h2><fieldset disabled={busy || driving} className={styles.controls}>
       <label>Requests<input type="number" min="1" max="100" value={config.count} onChange={event => setConfig({ ...config, count: Number(event.target.value) })} /></label>
       <label>Random seed (optional)<input type="number" min="0" max="4294967295" value={config.seed ?? ""} placeholder="Generated securely" onChange={event => setConfig({ ...config, seed: event.target.value === "" ? null : Number(event.target.value) })} /></label>
@@ -142,11 +169,15 @@ export default function TestingPage() {
         </section>}
         <div className={styles.stats}><span>Requested <strong>{run.config.count}</strong></span><span>Booked <strong>{booked.length}</strong></span><span>No offer <strong>{noOffer.length}</strong></span>
           <span>Errors <strong>{run.requests.filter(request => request.status === "ERROR").length}</strong></span><span>Offer availability <strong>{completed.length ? `${(100 * booked.length / completed.length).toFixed(1)}%` : "n/a"}</strong></span>
-          <span>Mean offers / completed request <strong>{mean(completed.map(request => request.offers.length))}</strong></span><span>Mean booking latency <strong>{mean(booked.map(request => request.elapsedMs / 1000))} s</strong></span><span>Mean days until service <strong>{mean(daysUntil)}</strong></span></div>
+          <span>Mean offers / completed request <strong>{mean(completed.map(request => request.offers.length))}</strong></span><span>Mean booking latency <strong>{mean(booked.map(request => request.elapsedMs / 1000))} s</strong></span><span>Mean days until service <strong>{mean(daysUntil)}</strong></span>
+          <span>Mean insertion <strong>{measured(stages => stages.insertionMs)}</strong></span><span>Mean refinement <strong>{measured(stages => stages.refinementMs)}</strong></span></div>
         {run.error && <p role="alert" className={styles.error}>{run.error}</p>}
-        <div className={styles.scroll}><table><thead><tr><th>#</th><th>Location</th><th>Service</th><th>Offered windows</th><th>Chosen window</th><th>Outcome</th><th>Elapsed</th></tr></thead><tbody>
+        <div className={styles.scroll}><table><thead><tr><th>#</th><th>Location</th><th>Service</th><th>Offered windows</th><th>Chosen window</th><th>Outcome</th><th>Searched days</th><th>Insertion</th><th>Refinement</th><th>Elapsed</th></tr></thead><tbody>
           {run.requests.map(request => <tr key={request.id}><td>{request.ordinal + 1}</td><td>{request.input.location.line1}<br />{request.input.location.city}, {request.input.location.state} {request.input.location.postalCode}</td><td>{request.input.serviceCode.replaceAll("_", " ")}</td>
-            <td>{request.offers.map(offer => <div key={offer.offerId}>{windowLabel(offer)}</div>)}</td><td>{request.selected ? windowLabel(request.selected) : "None"}</td><td>{request.status}{request.error && <div className={styles.error}>{request.error}</div>}</td><td>{(request.elapsedMs / 1000).toFixed(1)} s</td></tr>)}</tbody></table></div>
+            <td>{request.offers.map(offer => <div key={offer.offerId}>{windowLabel(offer)}</div>)}</td><td>{request.selected ? windowLabel(request.selected) : "None"}</td><td>{request.status}{request.error && <div className={styles.error}>{request.error}</div>}</td>
+            <td>{searchedDays(stagesByRequest.get(request.id) ?? null)}</td>
+            <td>{stagesByRequest.get(request.id)?.insertionMs !== undefined ? `${stagesByRequest.get(request.id)?.insertionMs} ms` : "not measured"}</td>
+            <td>{refinementTime(stagesByRequest.get(request.id) ?? null)}</td><td>{(request.elapsedMs / 1000).toFixed(1)} s</td></tr>)}</tbody></table></div>
         <h2>Routes</h2><p>Each booked day&apos;s current road routes, as the booking search placed every visit. They follow the live schedule.</p>
         {!routeDates.length && <p>Routes appear after requests are booked.</p>}
         {routeDates.map(date => <article key={date} className={styles.preview} aria-label={`Routes for ${date}`}><h3>{date}</h3>

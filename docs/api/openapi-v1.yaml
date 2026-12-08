@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: WaterFlex Scheduler public API
-  version: 1.13.0
+  version: 1.14.0
   summary: Stateless scheduling and booking for WaterFlex Software.
   description: |
     Version 1 of the scheduler's public contract. docs/integration-guide.md shows how to use it; the design is in
@@ -46,6 +46,10 @@ info:
     minor version before the scheduler is upgraded. A breaking change is published as /api/v2 beside v1, never in place.
 
     Version history:
+    - 1.14.0 (2026-12-08): OfferSet gains `stageTimings`, how long the search's stages took: `insertionMs`, the
+      greedy insertion pass, and `refinementMs`, the refinement step with the routing of its wider neighborhoods,
+      left out when no refinement started. Informational; a replay of an offer set answered before 1.14.0 leaves it
+      out.
     - 1.13.0 (2026-12-08): TechnicianDay gains an optional `lunch`, the day's unpaid lunch break: a duration taken
       between an earliest start and a latest end, before or after the drive beside it as its required `order` says.
       Proposals, route evaluations and booking offers keep room for it, and PlannedRoute gains `lunch`, when the
@@ -1578,6 +1582,26 @@ components:
           type: array
           description: Technician-days left out of the search because a location could not be located; nothing is offered on them.
           items: { $ref: '#/components/schemas/SkippedTechnicianDay' }
+        stageTimings:
+          type: object
+          additionalProperties: false
+          required: [insertionMs]
+          description: >-
+            Since 1.14.0. How long the search's stages took, in whole milliseconds of wall time. Informational, for
+            measuring searches; it says nothing about the offers. Sent on every offer set since 1.14.0; a replay of an
+            offer set answered by an earlier version leaves it out, and a replay sends the original search's timings.
+          properties:
+            insertionMs:
+              type: integer
+              minimum: 0
+              description: The greedy insertion pass.
+            refinementMs:
+              type: integer
+              minimum: 0
+              description: >-
+                The refinement step, routing its wider neighborhoods included, from its start to its end however it
+                ended (refinement COMPLETE, SHORTENED or UNAVAILABLE). Left out when no refinement started (SKIPPED or
+                SHED).
     Hold:
       type: object
       additionalProperties: false
@@ -1916,6 +1940,7 @@ components:
         regularWindowsFound: 7
         incompleteDates: []
         skippedTechnicianDays: []
+        stageTimings: { insertionMs: 38, refinementMs: 250 }
         offers:
           - { offerId: offer-1, serviceDate: '2026-10-12', window: { start: '2026-10-12T15:00:00Z', end: '2026-10-12T17:00:00Z' } }
           - { offerId: offer-2, serviceDate: '2026-10-12', window: { start: '2026-10-12T18:00:00Z', end: '2026-10-12T20:00:00Z' } }

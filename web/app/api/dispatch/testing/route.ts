@@ -1,8 +1,7 @@
 import { readBody, testOperation } from "@/lib/contracts";
 import { NextRequest, NextResponse } from "next/server";
 import { localTestRequestAllowed } from "@/lib/bookingTestAccess";
-import { advanceTestRun, controlTestRun, createTestRun, listTestRuns, purgeTestRun, readTestRun, TestRunError } from "@/lib/bookingTestRunner";
-import { bookingHorizon } from "@/lib/bookingTestCore";
+import { advanceTestRun, controlTestRun, createTestRun, listTestRuns, purgeTestRun, readTestRun, testClientHorizon, TestRunError } from "@/lib/bookingTestRunner";
 import { activeClient } from "@/lib/activeClient";
 
 export const dynamic = "force-dynamic";
@@ -14,7 +13,7 @@ export async function GET(request: NextRequest) {
   if (!localTestRequestAllowed(request)) return new NextResponse(null, { status: 404 });
   try {
     const id = request.nextUrl.searchParams.get("id");
-    return NextResponse.json(id ? await readTestRun(id) : { runs: await listTestRuns(), horizon: bookingHorizon() });
+    return NextResponse.json(id ? await readTestRun(id) : { runs: await listTestRuns(), horizon: await testClientHorizon((await activeClient(request)).id) });
   } catch (error) { return failure(error); }
 }
 export async function POST(request: NextRequest) {

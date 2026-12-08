@@ -276,9 +276,9 @@ class PublicApiContractTest {
         var offers = PublicRequests.read(example("OfferSet"), PublicResponses.OfferSet.class);
         List<PublicResponses.Offer> five = new ArrayList<>();
         for (int i = 0; i < 5; i++) five.add(Required.value(offers.offers().getFirst()));
-        assertThrows(IllegalArgumentException.class, () -> new PublicResponses.OfferSet(offers.offerSetId(), offers.expiresAt(), five, true, offers.skippedTechnicianDays(), offers.refinement(), offers.incompleteDates(), offers.refinementStop(), offers.regularWindowsFound()));
+        assertThrows(IllegalArgumentException.class, () -> new PublicResponses.OfferSet(offers.offerSetId(), offers.expiresAt(), five, true, offers.skippedTechnicianDays(), offers.refinement(), offers.incompleteDates(), offers.refinementStop(), offers.regularWindowsFound(), offers.stageTimings()));
         List<PublicResponses.Offer> twice = Required.value(List.of(Required.value(offers.offers().getFirst()), Required.value(offers.offers().getFirst())));
-        assertThrows(IllegalArgumentException.class, () -> new PublicResponses.OfferSet(offers.offerSetId(), offers.expiresAt(), twice, true, offers.skippedTechnicianDays(), offers.refinement(), offers.incompleteDates(), offers.refinementStop(), offers.regularWindowsFound()));
+        assertThrows(IllegalArgumentException.class, () -> new PublicResponses.OfferSet(offers.offerSetId(), offers.expiresAt(), twice, true, offers.skippedTechnicianDays(), offers.refinement(), offers.incompleteDates(), offers.refinementStop(), offers.regularWindowsFound(), offers.stageTimings()));
         assertThrows(IllegalArgumentException.class, () -> PublicRequests.read("{\"requestId\":\"0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d\",\"technicianDays\":[]}", PublicRequests.CommitRequest.class));
     }
 
@@ -289,7 +289,7 @@ class PublicApiContractTest {
         String stored = Required.value(current.replace("\"refinement\":\"SHORTENED\",", "").replace("\"refinementStop\":\"CAP\",", ""));
         var old = PublicRequests.read(stored, PublicResponses.OfferSet.class);
         assertNull(old.refinement(), "an offer set from before 1.2.0 has no refinement");
-        assertFalse(CalculationJson.write(old).contains("refinement"), "and its replay leaves the field out rather than sending null");
+        assertFalse(CalculationJson.write(old).contains("\"refinement\""), "and its replay leaves the field out rather than sending null");
         assertTrue(CalculationJson.write(PublicRequests.read(current, PublicResponses.OfferSet.class)).contains("\"refinement\":\"SHORTENED\""));
         assertThrows(IllegalArgumentException.class, () -> PublicRequests.read(Required.value(current.replace("SHORTENED", "PARTIAL")), PublicResponses.OfferSet.class));
     }
@@ -310,6 +310,25 @@ class PublicApiContractTest {
                 "\"incompleteDates\":[\"2026-10-12\",\"2026-10-12\"]")), PublicResponses.OfferSet.class), "repeated");
         assertThrows(IllegalArgumentException.class, () -> PublicRequests.read(Required.value(current.replace("\"incompleteDates\":[]",
                 "\"incompleteDates\":[\"2026-10-12\"]")), PublicResponses.OfferSet.class), "a complete search lists none");
+    }
+
+    @Test void anOfferSetSaysHowLongItsStagesTookAndAnOlderOneReplaysWithoutTimings() {
+        String current = example("OfferSet");
+        assertTrue(current.contains("\"stageTimings\":{\"insertionMs\":38,\"refinementMs\":250}"), current);
+        var read = PublicRequests.read(current, PublicResponses.OfferSet.class);
+        assertEquals(new PublicResponses.StageTimings(38L, 250L), read.stageTimings());
+        var noRefinement = PublicRequests.read(Required.value(current.replace(",\"refinementMs\":250", "")), PublicResponses.OfferSet.class);
+        assertNull(Required.value(noRefinement.stageTimings()).refinementMs());
+        assertFalse(CalculationJson.write(noRefinement).contains("refinementMs"), "a refinement that never started is left out, never sent as 0 or null");
+        var old = PublicRequests.read(Required.value(current.replace(",\"stageTimings\":{\"insertionMs\":38,\"refinementMs\":250}", "")), PublicResponses.OfferSet.class);
+        assertNull(old.stageTimings(), "an offer set from before 1.14.0 has no timings");
+        assertFalse(CalculationJson.write(old).contains("stageTimings"), "and its replay leaves them out rather than sending null");
+        assertThrows(IllegalArgumentException.class, () -> PublicRequests.read(Required.value(current.replace("\"insertionMs\":38", "\"insertionMs\":-1")),
+                PublicResponses.OfferSet.class), "negative");
+        assertThrows(IllegalArgumentException.class, () -> PublicRequests.read(Required.value(current.replace("{\"insertionMs\":38,", "{")),
+                PublicResponses.OfferSet.class), "insertionMs is required");
+        assertThrows(IllegalArgumentException.class, () -> PublicRequests.read(Required.value(current.replace("\"refinementMs\":250", "\"refinementMs\":250,\"routingMs\":1")),
+                PublicResponses.OfferSet.class), "unknown field");
     }
 
     @Test void anOfferSetSaysWhatStoppedAShortenedRefinementAndHowManyWindowsTheFirstPassFound() {

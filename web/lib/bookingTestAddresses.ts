@@ -1,16 +1,17 @@
 import { z } from "zod";
 import { generateTestInputPlans, type TestConfig } from "./bookingTestCore";
 import { haversineMiles } from "./geo";
+import { stateCodeFor, stateForZip } from "./usPostalState";
 
 export interface TestDepot { lat: number; lng: number }
-export interface TestServiceArea { radiusMi: number; stateCode: string; depots: TestDepot[] }
+export interface TestServiceArea { radiusMi: number; depots: TestDepot[] }
 export interface GeneratedTestLocation {
   slug: string; neighborhood: string; line1: string; city: string; state: string; postalCode: string; lat: number; lng: number;
 }
 export interface AddressCollisionSets { addresses: Set<string>; coordinates: Set<string> }
 export interface AddressCandidate { id: string; serviceCode: string; lat: number; lng: number }
 export interface AddressGenerationDependencies {
-  reverse(lat: number, lng: number, signal: AbortSignal, stateCode: string): Promise<GeneratedTestLocation | null>;
+  reverse(lat: number, lng: number, signal: AbortSignal): Promise<GeneratedTestLocation | null>;
   routable(candidates: AddressCandidate[], signal: AbortSignal): Promise<Set<string>>;
 }
 export interface PendingAddressCandidate extends AddressCandidate {
@@ -33,6 +34,7 @@ const reverseResult = z.object({
     municipality: z.string().trim().min(1).optional(), state: z.string().trim().min(1).optional(), postcode: z.string().trim().min(1),
     country_code: z.string().trim().toLowerCase(), neighbourhood: z.string().trim().min(1).optional(),
     suburb: z.string().trim().min(1).optional(), city_district: z.string().trim().min(1).optional(),
+    "ISO3166-2-lvl4": z.string().trim().min(1).optional(),
   }),
 });
 
@@ -43,7 +45,13 @@ export function coordinateKey(location: Pick<GeneratedTestLocation, "lat" | "lng
   return `${location.lat.toFixed(5)},${location.lng.toFixed(5)}`;
 }
 
-export async function reverseTestAddress(lat: number, lng: number, signal: AbortSignal, stateCode: string): Promise<GeneratedTestLocation | null> {
+/**
+ * A house address for a point, labeled with its real state. A service area can cross state lines (Omaha's reaches into
+ * Iowa and Missouri), and the local Nominatim may leave out the state, so the state comes from the ZIP. A state
+ * Nominatim does give must agree with it, and an address whose state cannot be established is rejected, never
+ * labeled with the metro's state.
+ */
+export async function reverseTestAddress(lat: number, lng: number, signal: AbortSignal): Promise<GeneratedTestLocation | null> {
   const url = new URL("/reverse", process.env.NOMINATIM_URL ?? "http://localhost:8082");
   url.searchParams.set("lat", String(lat)); url.searchParams.set("lon", String(lng));
   url.searchParams.set("format", "jsonv2"); url.searchParams.set("addressdetails", "1"); url.searchParams.set("zoom", "18");
@@ -56,13 +64,21 @@ export async function reverseTestAddress(lat: number, lng: number, signal: Abort
     const address = parsed.data.address;
     const city = address.city ?? address.town ?? address.village ?? address.municipality;
     if (!city) return null;
-    const normalizedState = address.state?.trim().toLowerCase();
-    if (normalizedState && ![stateCode.toLowerCase(), `us-${stateCode.toLowerCase()}`, ...(stateCode === "NE" ? ["nebraska"] : [])].includes(normalizedState)) return null;
+    const state = addressState(address.postcode, [address.state, address["ISO3166-2-lvl4"]]);
+    if (state === null) return null;
     const line1 = `${address.house_number} ${address.road}`;
     const neighborhood = address.neighbourhood ?? address.suburb ?? address.city_district ?? city;
-    return { slug: addressKey({ line1, city, state: stateCode, postalCode: address.postcode }), neighborhood, line1, city, state: stateCode,
+    return { slug: addressKey({ line1, city, state, postalCode: address.postcode }), neighborhood, line1, city, state,
       postalCode: address.postcode, lat: parsed.data.lat, lng: parsed.data.lon };
   } catch { return null; }
+}
+
+/** The ZIP's state when every state Nominatim reported names the same one; null on a conflict, an unknown name or no ZIP state. */
+function addressState(postcode: string, reported: ReadonlyArray<string | undefined>): string | null {
+  const state = stateForZip(postcode);
+  if (state === null) return null;
+  for (const value of reported) if (value !== undefined && stateCodeFor(value) !== state) return null;
+  return state;
 }
 
 function samplePoint(random: () => number, area: TestServiceArea): { lat: number; lng: number } {
@@ -114,7 +130,7 @@ export function createAddressCandidateBatch(config: TestConfig, area: TestServic
 }
 
 function validateServiceArea(area: TestServiceArea) {
-  if (!Number.isFinite(area.radiusMi) || area.radiusMi <= 0 || !/^[A-Z]{2}$/.test(area.stateCode) || area.depots.length === 0 ||
+  if (!Number.isFinite(area.radiusMi) || area.radiusMi <= 0 || area.depots.length === 0 ||
       area.depots.some(point => !Number.isFinite(point.lat) || !Number.isFinite(point.lng))) throw new Error("Invalid configured Omaha service area.");
 }
 
@@ -122,7 +138,7 @@ export async function evaluateAddressCandidateBatch(batch: readonly PendingAddre
   collisions: AddressCollisionSets, dependencies: AddressGenerationDependencies) {
   validateServiceArea(area);
   const controller = new AbortController();
-  const reversed = await Promise.all(batch.map(item => dependencies.reverse(item.lat, item.lng, controller.signal, area.stateCode)));
+  const reversed = await Promise.all(batch.map(item => dependencies.reverse(item.lat, item.lng, controller.signal)));
   const candidates = batch.flatMap((item, index) => {
     const location = reversed[index];
     if (!location || !area.depots.some(depot => haversineMiles(location.lat, location.lng, depot.lat, depot.lng) <= area.radiusMi)
