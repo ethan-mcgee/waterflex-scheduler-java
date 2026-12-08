@@ -164,6 +164,103 @@
   overflow: hidden;
 }
 
+/* A lunch, as the scheduler times it: drawn like a visit's block (inset, rounded, a solid accent on the left over a
+   tint) in slate, so it reads as part of the day apart from the service colors. Flush with its time, as the drive blocks
+   are, so a drive drawn against it meets it on the minute. Above the hour lines and under the visits, so a card dragged
+   over it stays readable. */
+.lunchBlock {
+  --lunch: #64748b;
+  position: absolute;
+  right: 0.35rem;
+  left: 0.35rem;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  padding: 0.15rem 0.45rem;
+  border-left: 3px solid var(--lunch);
+  border-radius: 7px;
+  background: color-mix(in srgb, var(--lunch) 16%, var(--surface));
+  color: #334155;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.lunchBlock .cardTime {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+}
+
+.lunchBlock svg {
+  flex: 0 0 auto;
+  color: var(--lunch);
+}
+
+.lunchSwatch {
+  background: color-mix(in srgb, #64748b 16%, var(--surface));
+  border-color: color-mix(in srgb, #64748b 40%, var(--surface)) !important;
+  border-left: 3px solid #64748b !important;
+}
+
+/*
+ * A technician-day that does not hold at its planned starts, most often a lunch rule that leaves its lunch no room:
+ * the lunch window, tinted and fully outlined in the warning colour, under the visits so they stay readable.
+ */
+.unheldBand {
+  position: absolute;
+  right: 0.35rem;
+  left: 0.35rem;
+  z-index: 2;
+  display: flex;
+  align-items: flex-start;
+  padding: 0.2rem 0.45rem;
+  border: 1px dashed var(--warning);
+  border-radius: 7px;
+  background: color-mix(in srgb, var(--warning-wash) 85%, transparent);
+  color: var(--ink);
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.unheldLabel {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+  font-size: 0.75rem;
+  font-weight: 600;
+}
+
+.unheldBand svg {
+  flex: 0 0 auto;
+  color: var(--warning);
+}
+
+.unheldSwatch {
+  background: var(--warning-wash);
+  border: 1px dashed var(--warning) !important;
+}
+
+/* The drive taken after (or before) a lunch, drawn at its own time apart from the visit it belongs to. */
+.detachedDrive {
+  position: absolute;
+  right: 0.35rem;
+  left: 0.35rem;
+  z-index: 3;
+  border-left: 3px dotted color-mix(in srgb, var(--svc) 55%, var(--surface));
+  border-radius: 5px;
+  background: color-mix(in srgb, var(--svc) 9%, var(--surface));
+  pointer-events: none;
+}
+
+.detachedDrive .driveLabel {
+  right: 0.4rem;
+  padding: 0;
+  background: transparent;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
 .absenceSwatch {
   display: inline-block;
   width: 0.85rem;
@@ -810,6 +907,16 @@
   color: var(--ink);
   font-size: 0.65rem;
   font-weight: 700;
+}
+
+.techUnheld {
+  display: inline-flex;
+  flex: 0 0 auto;
+  color: var(--warning);
+}
+
+.techUnheld svg {
+  flex: 0 0 auto;
 }
 
 .legend i.serviceSwatch {

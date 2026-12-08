@@ -10,6 +10,21 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class BookingRouteBoundsTest {
     @Test void noFeasibleInsertionIsPrunedAcrossDirectedAbsenceAndChangedPromiseCases() {
+        int[] counts = samples(false);
+        assertTrue(counts[0] > 100); assertTrue(counts[1] > 0);
+    }
+
+    /**
+     * The bounds ignore lunch, so they stay optimistic: an insertion that holds with the technician's unpaid lunch also
+     * holds without it, and the full evaluation, which enforces the lunch, still decides every survivor.
+     */
+    @Test void boundsThatIgnoreLunchNeverPruneAnInsertionThatHoldsWithIt() {
+        int[] counts = samples(true);
+        assertTrue(counts[0] > 50, "feasible insertions with lunch: " + counts[0]); assertTrue(counts[1] > 0);
+    }
+
+    /** Feasible and pruned insertion counts over the random days, each technician with or without a lunch. */
+    private static int[] samples(boolean withLunch) {
         Random random = new Random(9017); int feasible = 0, pruned = 0;
         Instant start = Required.value(Instant.parse("2026-10-26T13:00:00Z"));
         var point = new RoadPoint(41, -96);
@@ -17,8 +32,12 @@ class BookingRouteBoundsTest {
             var rates = new Rates(30, 45, .67, sample % 2 == 0 ? .2 : 0, sample % 3);
             List<TechRoute.Unavailable> absences = sample % 2 == 0
                     ? Required.value(List.<TechRoute.Unavailable>of(new TechRoute.Unavailable(Required.value(start.plusSeconds(90 * 60)), Required.value(start.plusSeconds(120 * 60))))) : Required.value(List.of());
+            // A 30-minute lunch between 2.5 and 3.75 hours into the shift, clear of the absence, in each order in turn.
+            TechRoute.LunchOrder lunchOrder = sample % 4 < 2 ? TechRoute.LunchOrder.LUNCH_THEN_DRIVE : TechRoute.LunchOrder.DRIVE_THEN_LUNCH;
+            TechRoute.@org.jspecify.annotations.Nullable Lunch lunch = withLunch
+                    ? new TechRoute.Lunch(Required.value(start.plusSeconds(150 * 60)), Required.value(start.plusSeconds(225 * 60)), 30, lunchOrder) : null;
             var technician = new Technician("tech", start, Required.value(start.plusSeconds(240 * 60)), 240, 30,
-                    Required.value(Set.of("service")), absences, point, point, 0);
+                    Required.value(Set.of("service")), absences, point, point, 0, lunch);
             Map<String, Visit> facts = new HashMap<>();
             for (int index = 0; index < 3; index++) {
                 String id = "v" + index; Instant window = Required.value(start.plusSeconds((index * 45L + random.nextInt(15)) * 60));
@@ -58,6 +77,6 @@ class BookingRouteBoundsTest {
                 }
             }
         }
-        assertTrue(feasible > 100); assertTrue(pruned > 0);
+        return new int[] {feasible, pruned};
     }
 }

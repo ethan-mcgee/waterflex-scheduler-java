@@ -1,5 +1,7 @@
 package dev.waterflex.scheduler;
 
+import org.jspecify.annotations.Nullable;
+
 import dev.waterflex.scheduler.optimizer.DayPlan;
 import dev.waterflex.scheduler.optimizer.PlanFacts;
 import dev.waterflex.scheduler.optimizer.PlanVisit;
@@ -59,9 +61,16 @@ public record BookingSnapshot(String metroId, Instant capturedAt, String configu
         }
     }
 
+    /** {@code lunch} is the day's unpaid lunch break, or null when the technician-day has none. */
     public record Technician(String id, Instant shiftStart, Instant shiftEnd, int maxDailyMinutes,
             int maxOvertimeMinutes, Set<String> services, List<TechRoute.Unavailable> absences,
-            RoadPoint departure, RoadPoint returnTo, long scheduleVersion) {
+            RoadPoint departure, RoadPoint returnTo, long scheduleVersion,
+            @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL) TechRoute.@Nullable Lunch lunch) {
+        /** A technician-day without a lunch break. */
+        public Technician(String id, Instant shiftStart, Instant shiftEnd, int maxDailyMinutes, int maxOvertimeMinutes, Set<String> services,
+                List<TechRoute.Unavailable> absences, RoadPoint departure, RoadPoint returnTo, long scheduleVersion) {
+            this(id, shiftStart, shiftEnd, maxDailyMinutes, maxOvertimeMinutes, services, absences, departure, returnTo, scheduleVersion, null);
+        }
         public Technician {
             text(id);
             if (!shiftStart.isBefore(shiftEnd) || maxDailyMinutes <= 0 || maxOvertimeMinutes < 0 || scheduleVersion < 0)
@@ -70,10 +79,17 @@ public record BookingSnapshot(String metroId, Instant capturedAt, String configu
             absences = Required.value(List.copyOf(absences));
             for (TechRoute.Unavailable absence : absences) if (!absence.start().isBefore(absence.end()))
                 throw new IllegalArgumentException("Invalid approved absence");
+            if (lunch != null) {
+                if (lunch.earliestStart().isBefore(shiftStart) || lunch.latestEnd().isAfter(shiftEnd))
+                    throw new IllegalArgumentException("Lunch break outside the shift");
+                for (TechRoute.Unavailable absence : absences) if (lunch.overlaps(Required.value(absence)))
+                    throw new IllegalArgumentException("Lunch break overlaps an approved absence");
+            }
         }
         TechRoute route() {
             TechRoute route = new TechRoute(id, shiftStart, shiftEnd, maxDailyMinutes, maxOvertimeMinutes, services);
             route.setUnavailable(new ArrayList<>(absences));
+            route.setLunch(lunch);
             return route;
         }
         public long regularCapacity() { return SchedulingPolicy.regularCapacity(route()); }

@@ -1,4 +1,5 @@
 import { test } from "node:test";
+import { INITIAL_LUNCH_RULE } from "./lunchBreak";
 import assert from "node:assert/strict";
 import { Prisma } from "@prisma/client";
 import { assembleSnapshot, type AppointmentFacts, type SnapshotFacts, type TechnicianFacts } from "./clientSnapshot";
@@ -33,7 +34,7 @@ function appointment(id: string, technicianId: string, sequence: number, startHo
 /** Three technicians: `a` with three stops, `b` with two, `c` with one that only matters as a bystander. */
 function facts(change: Partial<SnapshotFacts> = {}): SnapshotFacts {
   const technicians = change.technicians ?? [technician("a"), technician("b"), technician("c")];
-  return { metro: { id: "metro", timezone: "America/Chicago" }, settings, dates: [DATE], technicians,
+  return { metro: { id: "metro", timezone: "America/Chicago" }, settings, lunchRules: [{ effectiveDate: new Date("1900-01-01T00:00:00Z"), rule: INITIAL_LUNCH_RULE }], dates: [DATE], technicians,
     appointments: [appointment("a1", "a", 0, 14), appointment("a2", "a", 1, 16), appointment("a3", "a", 2, 18),
       appointment("b1", "b", 0, 14), appointment("b2", "b", 1, 18), appointment("c1", "c", 0, 15)],
     lastModified: new Map(technicians.map(item => [`${item.id}|${DATE}`, "2026-10-08T12:00:00.123456Z"])), ...change };

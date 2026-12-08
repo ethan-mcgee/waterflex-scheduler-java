@@ -76,6 +76,7 @@ public final class RequestDay {
             List<TechRoute.Unavailable> absences = new ArrayList<>();
             for (PublicTypes.Window absence : day.absences()) absences.add(new TechRoute.Unavailable(absence.start(), absence.end()));
             route.setUnavailable(absences);
+            route.setLunch(day.engineLunch());
             routes.put(day.technicianId(), route);
         }
         List<PlanVisit> visits = new ArrayList<>();

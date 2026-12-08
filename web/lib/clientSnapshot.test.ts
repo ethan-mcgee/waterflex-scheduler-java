@@ -1,4 +1,5 @@
 import { test } from "node:test";
+import { INITIAL_LUNCH_RULE, type LunchRule, type LunchRuleVersion } from "./lunchBreak";
 import assert from "node:assert/strict";
 import { Prisma } from "@prisma/client";
 import { assembleSnapshot, effectiveEndpointPolicy, SnapshotError, type AppointmentFacts, type SnapshotFacts, type TechnicianFacts } from "./clientSnapshot";
@@ -28,7 +29,7 @@ function appointment(id: string, technicianId: string, change: Partial<Appointme
 
 function facts(change: Partial<SnapshotFacts> = {}): SnapshotFacts {
   const technicians = change.technicians ?? [technician("tech-a")];
-  return { metro: { id: "metro", timezone: "America/Chicago" }, settings, dates: [DATE], technicians, appointments: [],
+  return { metro: { id: "metro", timezone: "America/Chicago" }, settings, lunchRules: [{ effectiveDate: new Date("1900-01-01T00:00:00Z"), rule: INITIAL_LUNCH_RULE }], dates: [DATE], technicians, appointments: [],
     lastModified: new Map(technicians.map(item => [`${item.id}|${DATE}`, "2026-10-08T12:00:00.123456Z"])), ...change };
 }
 
@@ -57,6 +58,50 @@ test("a date exception replaces the weekly day, and approved time off becomes ab
   const day = snapshot.technicianDays[0];
   assert.deepEqual(day?.shift, { start: "2026-10-12T15:00:00.000Z", end: "2026-10-12T20:00:00.000Z" });
   assert.deepEqual(day?.absences, [{ start: "2026-10-12T17:00:00.000Z", end: "2026-10-12T18:00:00.000Z" }]);
+});
+
+const FIRST = new Date("1900-01-01T00:00:00Z");
+const lunchOn = (change: Partial<LunchRule> = {}): LunchRuleVersion[] => [{ effectiveDate: FIRST, rule: { ...INITIAL_LUNCH_RULE, enabled: true, ...change } }];
+
+test("a client's lunch is sent on each day it fits, and left out where the shift or time off does not leave room", () => {
+  const snapshot = assembleSnapshot(facts({ lunchRules: lunchOn(), technicians: [
+    technician("tech-a"),
+    technician("tech-b", { absences: [{ date: DATE, startMin: 720, endMin: 780 }] }),
+    technician("tech-c", { overrides: [{ date: DATE, available: true, shiftStartMin: 720, shiftEndMin: 1020 }] }),
+    technician("tech-d", { absences: [{ date: DATE, startMin: 480, endMin: 630 }] }),
+  ] }));
+  const byId = new Map(snapshot.technicianDays.map(day => [day.technicianId, day]));
+  const window = { earliestStart: "2026-10-12T15:30:00.000Z", latestEnd: "2026-10-12T18:30:00.000Z", durationMinutes: 60, order: "LUNCH_THEN_DRIVE" };
+  assert.deepEqual(byId.get("tech-a")?.lunch, window);
+  assert.equal(byId.get("tech-b")?.lunch, undefined, "Time off over the window");
+  assert.equal(byId.get("tech-c")?.lunch, undefined, "A shift starting inside the window");
+  assert.deepEqual(byId.get("tech-d")?.lunch, window, "Time off ending as the window opens");
+  assert.equal("lunch" in (assembleSnapshot(facts()).technicianDays[0] ?? {}), false, "Lunch off sends no lunch key, so the snapshot is unchanged");
+  assert.throws(() => assembleSnapshot(facts({ lunchRules: lunchOn({ durationMinutes: 500 }) })), /Invalid lunch duration/);
+  // The client's order goes out on every lunch it sends.
+  const driveFirst = assembleSnapshot(facts({ lunchRules: lunchOn({ order: "DRIVE_THEN_LUNCH" }), technicians: [technician("tech-a")] }));
+  assert.equal(driveFirst.technicianDays[0]?.lunch?.order, "DRIVE_THEN_LUNCH");
+});
+
+test("each date takes the lunch rule in effect on it, and a missing or doubled rule stops the build", () => {
+  const NEXT = "2026-10-13";
+  const versions: LunchRuleVersion[] = [...lunchOn(),
+    { effectiveDate: new Date(`${NEXT}T00:00:00Z`), rule: { ...INITIAL_LUNCH_RULE, enabled: true, order: "DRIVE_THEN_LUNCH", durationMinutes: 30 } }];
+  const lastModified = new Map([[`tech-a|${DATE}`, "2026-10-08T12:00:00Z"], [`tech-a|${NEXT}`, "2026-10-08T12:00:00Z"]]);
+  const snapshot = assembleSnapshot(facts({ lunchRules: versions, dates: [NEXT, DATE], lastModified }));
+  const byDate = new Map(snapshot.technicianDays.map(day => [day.serviceDate, day.lunch]));
+  assert.deepEqual([byDate.get(DATE)?.order, byDate.get(DATE)?.durationMinutes], ["LUNCH_THEN_DRIVE", 60], "Before the change, the rule it replaces");
+  assert.deepEqual([byDate.get(NEXT)?.order, byDate.get(NEXT)?.durationMinutes], ["DRIVE_THEN_LUNCH", 30], "From its date on, the new rule");
+  // A version that turns lunch off sends no lunch from its date on.
+  const off = assembleSnapshot(facts({ lunchRules: [...lunchOn(), { effectiveDate: new Date(`${NEXT}T00:00:00Z`), rule: INITIAL_LUNCH_RULE }],
+    dates: [DATE, NEXT], lastModified }));
+  assert.deepEqual(off.technicianDays.map(day => [day.serviceDate, day.lunch !== undefined]), [[DATE, true], [NEXT, false]]);
+  assert.equal(code(() => assembleSnapshot(facts({ lunchRules: [] }))), "INCONSISTENT", "No rule is never read as lunch off");
+  assert.equal(code(() => assembleSnapshot(facts({ lunchRules: [{ effectiveDate: new Date(`${NEXT}T00:00:00Z`), rule: INITIAL_LUNCH_RULE }] }))),
+    "INCONSISTENT", "A date before the first version has no rule");
+  assert.equal(code(() => assembleSnapshot(facts({ lunchRules: [...lunchOn(), ...lunchOn()] }))), "INCONSISTENT", "Two versions on one date");
+  assert.equal(code(() => assembleSnapshot(facts({ lunchRules: [{ effectiveDate: new Date("1900-01-01T06:00:00Z"), rule: INITIAL_LUNCH_RULE }] }))),
+    "INCONSISTENT", "A version not at midnight");
 });
 
 test("days off, inactive technicians and other metros are left out, and so are their technicians", () => {

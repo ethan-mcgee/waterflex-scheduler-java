@@ -42,6 +42,10 @@ public class DayConstraintProvider implements ConstraintProvider {
                         .asConstraint("Shift absences and return travel violation seconds"),
                 routes.penalize(DayScores.hard(DayScores.QUANTITATIVE), result -> Math.multiplyExact(result.metrics().violations().capacityMinutes(), 60))
                         .asConstraint("Daily and overtime capacity excess seconds"),
+                // Only a route whose work leaves no room for its lunch in time reads any; the rest never reach the scorer.
+                routes.filter(result -> result.metrics().violations().lunchSeconds() > 0)
+                        .penalize(DayScores.hard(DayScores.QUANTITATIVE), result -> result.metrics().violations().lunchSeconds())
+                        .asConstraint("Unpaid lunch break overrun seconds"),
                 factory.forEachIncludingUnassigned(PlanVisit.class).filter(visit -> visit.getTechnician() == null)
                         .penalize(DayScores.hard(DayScores.UNASSIGNED)).asConstraint("Unassigned demand"),
                 routes.join(RouteScoringFacts.class).filter((_, facts) -> facts.target() == null)

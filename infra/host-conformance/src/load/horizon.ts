@@ -61,13 +61,18 @@ export function dayFullness(snapshot: Snapshot, date: string): DayFullness {
   for (const day of days) {
     const shiftStart = instant(day.shift.start), shiftEnd = instant(day.shift.end);
     if (shiftEnd <= shiftStart) throw new Error(`Technician ${day.technicianId} has an empty shift on ${date}`);
-    const open = Math.min(day.maxPaidMinutes, (shiftEnd - shiftStart) / MINUTE - coveredMinutes(shiftStart, shiftEnd, day.absences));
+    // As the portal reads it: an unpaid lunch is open time nobody can book, and a span counts only the lunch it must hold.
+    const lunch = day.lunch === undefined ? null : { duration: day.lunch.durationMinutes, latestEnd: instant(day.lunch.latestEnd) };
+    const open = Math.min(day.maxPaidMinutes,
+      (shiftEnd - shiftStart) / MINUTE - coveredMinutes(shiftStart, shiftEnd, day.absences) - (lunch?.duration ?? 0));
     if (open <= 0) continue;
     let spanEnd = shiftStart;
     for (const appointment of snapshot.appointments)
       if (appointment.technicianId === day.technicianId && appointment.serviceDate === date)
         spanEnd = Math.max(spanEnd, instant(appointment.plannedStart) + appointment.durationMinutes * MINUTE);
-    busy += Math.min(open, Math.max(0, (spanEnd - shiftStart) / MINUTE - coveredMinutes(shiftStart, spanEnd, day.absences)));
+    const lunchInSpan = lunch === null ? 0
+      : Math.max(0, Math.min(spanEnd, lunch.latestEnd) - (lunch.latestEnd - lunch.duration * MINUTE)) / MINUTE;
+    busy += Math.min(open, Math.max(0, (spanEnd - shiftStart) / MINUTE - coveredMinutes(shiftStart, spanEnd, day.absences) - lunchInSpan));
     available += open;
   }
   return available === 0 ? { state: "NO_CAPACITY" } : { state: "MEASURED", busyMinutes: busy, availableMinutes: available };

@@ -4,7 +4,7 @@
   "mode": "ASSIGNED",
   "snapshotId": "fixture-only",
   "contentHash": null,
-  "versions": {"policy": "zero-overtime-four-hour-v2", "cost": "exact-fleet-half-up-v3", "score": "bendable-decimal-repair-v4"},
+  "versions": {"policy": "zero-overtime-four-hour-v2", "cost": "exact-fleet-half-up-v3", "score": "bendable-decimal-repair-v5"},
   "routing": {"provider": "fixture", "profile": "car", "identity": "asymmetric-v1"},
   "revisions": {"schedule": ["s0", "s1"], "configuration": "c0", "reservation": "r0"},
   "search": {"variant": "TABU", "seed": 17, "remainingMillis": 20000},
@@ -19,8 +19,8 @@
   ],
   "services": [{"id": "service"}],
   "technicians": [
-    {"id": "t0", "departureLocation": 0, "returnLocation": 1, "shiftStart": "2026-10-12T10:00:00Z", "shiftEnd": "2026-10-12T16:00:00Z", "maxDailyMinutes": 360, "maxOvertimeMinutes": 0, "qualifications": [0], "absences": [], "assigned": [0], "pinnedPrefix": 0},
-    {"id": "t1", "departureLocation": 2, "returnLocation": 3, "shiftStart": "2026-10-12T10:00:00Z", "shiftEnd": "2026-10-12T16:00:00Z", "maxDailyMinutes": 360, "maxOvertimeMinutes": 0, "qualifications": [0], "absences": [], "assigned": [1], "pinnedPrefix": 0}
+    {"id": "t0", "departureLocation": 0, "returnLocation": 1, "shiftStart": "2026-10-12T10:00:00Z", "shiftEnd": "2026-10-12T16:00:00Z", "maxDailyMinutes": 360, "maxOvertimeMinutes": 0, "qualifications": [0], "absences": [], "lunch": null, "assigned": [0], "pinnedPrefix": 0},
+    {"id": "t1", "departureLocation": 2, "returnLocation": 3, "shiftStart": "2026-10-12T10:00:00Z", "shiftEnd": "2026-10-12T16:00:00Z", "maxDailyMinutes": 360, "maxOvertimeMinutes": 0, "qualifications": [0], "absences": [], "lunch": null, "assigned": [1], "pinnedPrefix": 0}
   ],
   "visits": [
     {"id": "v0", "service": 0, "location": 4, "windowStart": "2026-10-12T10:00:00Z", "windowEnd": "2026-10-12T14:00:00Z", "durationMinutes": 60, "originalTechnician": 0, "originalPlannedStart": "2026-10-12T10:00:00Z"},

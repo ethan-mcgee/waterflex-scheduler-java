@@ -93,6 +93,8 @@ test("out-of-range or malformed settings are rejected, never clamped or defaulte
     { unimprovedSearchSeconds: "5" }, { unimprovedSearchSeconds: 11 },
     { arrivalBufferPercent: 51 }, { arrivalBufferPercent: -1 }, { arrivalBufferPercent: 2.5 }, { arrivalBufferPercent: "25" }, { arrivalBufferPercent: null },
     { arrivalBufferMinMinutes: 61 }, { arrivalBufferMinMinutes: undefined }, { arrivalBufferMaxMinutes: 241 }, { arrivalBufferMaxMinutes: null },
+    // The lunch rule is dated and saved on its own (lunchRuleChange), never with the other settings.
+    { lunchEnabled: false }, { lunchOrder: "LUNCH_THEN_DRIVE" },
   ];
   for (const change of bad) assert.equal(solverSettingsInput.safeParse({ ...input, ...change }).success, false, JSON.stringify(change));
   assert.equal(solverSettingsInput.safeParse({ ...input, travelBufferPercent: "100", fairnessBudgetPercent: "0" }).success, true);
@@ -120,6 +122,10 @@ test("the late-arrival buffer round-trips and is always sent, a zero maximum bei
     version: 1, updatedAt: new Date("2026-10-27T12:00:00Z") };
   assert.deepEqual(publicRates(off).arrivalBuffer, { percent: 0, minMinutes: 0, maxMinutes: 0 });
   assert.equal(solverSettingsInput.safeParse({ ...input, arrivalBufferMinMinutes: 60, arrivalBufferMaxMinutes: 60 }).success, true, "min may equal max");
+});
+
+test("lunch is sent per technician-day, never as a rate or policy", () => {
+  assert.equal("lunch" in publicRates(stored()) || "lunch" in publicPolicy(stored()), false);
 });
 
 test("a save must say which version it edits, or null for a client without settings", () => {

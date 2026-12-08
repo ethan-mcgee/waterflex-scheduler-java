@@ -5,7 +5,7 @@ import { dayOfWeek } from "./technicianAvailability";
 /**
  * The dynamic booking horizon: from tomorrow through `leadWeekdays` weekdays past the furthest booked-out weekday,
  * never past the client's cap. A weekday is booked out when its technicians' route spans (shift start to the end of the
- * last planned visit) fill `fullPercent` of their available minutes. Pure, so the rule is tested without a database.
+ * last planned visit) fill `fullPercent` of their available minutes, an unpaid lunch counted in neither. Pure, so the rule is tested without a database.
  */
 
 export const HORIZON_MODES = ["FIXED", "DYNAMIC"] as const;
@@ -53,13 +53,20 @@ export function dayFullness(snapshot: PublicSnapshot, date: string): DayFullness
   for (const day of days) {
     const shiftStart = instant(day.shift.start), shiftEnd = instant(day.shift.end);
     if (shiftEnd <= shiftStart) throw new Error(`Technician ${day.technicianId} has an empty shift on ${date}`);
-    const open = Math.min(day.maxPaidMinutes, (shiftEnd - shiftStart) / MINUTE - coveredMinutes(shiftStart, shiftEnd, day.absences));
+    // An unpaid lunch is open time nobody can book, but not paid time, so it comes off the shift and not off the paid limit.
+    const lunch = day.lunch === undefined ? null : { duration: day.lunch.durationMinutes, latestEnd: instant(day.lunch.latestEnd) };
+    const open = Math.min(day.maxPaidMinutes,
+      (shiftEnd - shiftStart) / MINUTE - coveredMinutes(shiftStart, shiftEnd, day.absences) - (lunch?.duration ?? 0));
     if (open <= 0) continue;
     let spanEnd = shiftStart;
     for (const appointment of snapshot.appointments)
       if (appointment.technicianId === day.technicianId && appointment.serviceDate === date)
         spanEnd = Math.max(spanEnd, instant(appointment.plannedStart) + appointment.durationMinutes * MINUTE);
-    const span = (spanEnd - shiftStart) / MINUTE - coveredMinutes(shiftStart, spanEnd, day.absences);
+    // The lunch minutes the span must hold: those it overlaps even with the lunch as late as the window allows. The exact
+    // lunch time is the scheduler's, so a span is never counted as busier than it can be.
+    const lunchInSpan = lunch === null ? 0
+      : Math.max(0, Math.min(spanEnd, lunch.latestEnd) - (lunch.latestEnd - lunch.duration * MINUTE)) / MINUTE;
+    const span = (spanEnd - shiftStart) / MINUTE - coveredMinutes(shiftStart, spanEnd, day.absences) - lunchInSpan;
     busy += Math.min(open, Math.max(0, span));
     available += open;
   }

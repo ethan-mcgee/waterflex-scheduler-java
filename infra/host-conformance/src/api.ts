@@ -13,7 +13,7 @@ export const ERROR_CODES = ["INVALID_REQUEST", "NOT_FOUND", "STALE", "NOT_COMMIT
 export type ErrorCode = (typeof ERROR_CODES)[number];
 
 /** The contract this kit proves: a scheduler's X-Scheduler-Version must be this or a later 1.x (spec 1.11.0). */
-export const CONTRACT_VERSION = "1.12.0";
+export const CONTRACT_VERSION = "1.13.0";
 
 /** The codes a host may retry unchanged, with the same requestId; every Problem's retryable says so (spec 1.11.0). */
 export const RETRYABLE_CODES: ReadonlySet<ErrorCode> = new Set<ErrorCode>(["BUSY", "ROUTING_UNAVAILABLE", "CALCULATION_UNAVAILABLE", "SERVICE_UNAVAILABLE"]);
@@ -33,7 +33,10 @@ export const SkippedTechnicianDay = z.strictObject({ technicianId: Id, serviceDa
 export const PlannedStop = z.strictObject({ appointmentId: Id, sequence: z.int().min(0), plannedStart: Instant, plannedEnd: Instant,
   arrivalBufferStart: Instant.optional() });
 
-export const PlannedRoute = z.strictObject({ technicianId: Id, serviceDate: ServiceDate, stops: z.array(PlannedStop) });
+// lunch (1.13.0) is present only when the technician-day carries TechnicianDay.lunch.
+export const PlannedLunch = z.strictObject({ start: Instant, end: Instant });
+
+export const PlannedRoute = z.strictObject({ technicianId: Id, serviceDate: ServiceDate, stops: z.array(PlannedStop), lunch: PlannedLunch.optional() });
 
 export const DailyProposal = z.strictObject({
   proposalId: Id,
@@ -48,10 +51,15 @@ export const DailyProposal = z.strictObject({
   stopsInsideBuffer: z.int().min(0).optional(),
 });
 
+// unheldTechnicianDays (1.13.0) is present exactly when the request set keepPlannedStarts.
+export const UnheldTechnicianDay = z.strictObject({ technicianId: Id, serviceDate: ServiceDate,
+  reason: z.enum(["NO_ROOM_FOR_LUNCH", "PLANNED_STARTS_NOT_KEPT", "NOT_QUALIFIED"]) });
+
 export const RouteEvaluation = z.strictObject({
   feasible: z.boolean(),
   routes: z.array(PlannedRoute),
   skippedTechnicianDays: z.array(SkippedTechnicianDay),
+  unheldTechnicianDays: z.array(UnheldTechnicianDay).optional(),
   costCents: z.int().min(0),
   overtimeMinutes: z.int().min(0).max(1440),
   stopsInsideBuffer: z.int().min(0).optional(),
@@ -127,7 +135,7 @@ export const RouteInsertionResult = z.strictObject({ routingIdentity: z.string()
   skippedTechnicianDays: z.array(SkippedTechnicianDay) });
 
 /** Every object above under its name in the spec's components.schemas, for the drift test. */
-export const SPEC_SCHEMAS = { Problem, TechnicianDayVersion, StaleProblem, SkippedTechnicianDay, PlannedStop, PlannedRoute, DailyProposal,
+export const SPEC_SCHEMAS = { Problem, TechnicianDayVersion, StaleProblem, SkippedTechnicianDay, UnheldTechnicianDay, PlannedStop, PlannedRoute, DailyProposal,
   RouteEvaluation, LocatedStop, GeometryLeg, GeometryRoute, RouteGeometry, Window, Offer, OfferSet, Hold, Released, Assignment, CommitReceipt,
   WhoAmI, RequestResult, RequestStatus, RouteTotals, InsertionLeg, InsertionStart, InsertionGap, InsertionTechnicianDay, RouteInsertionResult } as const;
 

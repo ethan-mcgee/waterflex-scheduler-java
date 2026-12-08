@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: WaterFlex Scheduler public API
-  version: 1.12.0
+  version: 1.13.0
   summary: Stateless scheduling and booking for WaterFlex Software.
   description: |
     Version 1 of the scheduler's public contract. docs/integration-guide.md shows how to use it; the design is in
@@ -46,6 +46,14 @@ info:
     minor version before the scheduler is upgraded. A breaking change is published as /api/v2 beside v1, never in place.
 
     Version history:
+    - 1.13.0 (2026-12-08): TechnicianDay gains an optional `lunch`, the day's unpaid lunch break: a duration taken
+      between an earliest start and a latest end, before or after the drive beside it as its required `order` says.
+      Proposals, route evaluations and booking offers keep room for it, and PlannedRoute gains `lunch`, when the
+      scheduler planned it. A day without `lunch` is planned as before. RouteEvaluationRequest gains an optional
+      `keepPlannedStarts`: true keeps every appointment at its plannedStart and places only the lunch, so a host can
+      show a changed lunch rule without moving an arrival; absent, it times the order again as before. Kept at
+      planned starts, each technician-day holds or not on its own: the evaluation routes every one that holds and
+      lists the rest in `unheldTechnicianDays` with a reason.
     - 1.12.0 (2026-11-17): New operation POST /api/v1/routes/insertions. For one job and a snapshot that does not
       contain it, it answers every place the job could go in each technician-day's current order: the road legs into
       and out of the job, the leg it would break, the drive it adds, and the planned starts at which the day still
@@ -230,7 +238,10 @@ paths:
         end point, and reports whether the day holds every window, shift and paid limit. Nothing is optimized or
         stored, so a host can check a change to its own facts (a depot's location or route endpoints, a technician's
         depot) by sending the snapshot as it would be after the change. Technician-days whose locations cannot be
-        resolved are listed in skippedTechnicianDays and not timed.
+        resolved are listed in skippedTechnicianDays and not timed. With keepPlannedStarts (since 1.13.0) no
+        appointment moves: each stays at its plannedStart and only the lunch is placed around them, so a host can show
+        a day under a changed lunch rule as planned, and learn which technician-days no longer leave room for it:
+        those are listed in unheldTechnicianDays and every other technician-day is routed.
       x-implementation: implemented
       requestBody:
         required: true
@@ -1004,6 +1015,31 @@ components:
         start: { $ref: '#/components/schemas/Location' }
         end: { $ref: '#/components/schemas/Location' }
         maxPaidMinutes: { type: integer, minimum: 1, maximum: 1440 }
+        lunch: { $ref: '#/components/schemas/LunchBreak' }
+    LunchBreak:
+      type: object
+      additionalProperties: false
+      required: [earliestStart, latestEnd, durationMinutes, order]
+      description: >-
+        Since 1.13.0. The technician-day's unpaid lunch break: durationMinutes taken at a stop on the side of a drive
+        that order names, never during a drive and never with a drive back to the start point. The scheduler chooses
+        when, starting no earlier than earliestStart and ending no later than latestEnd, and never plans work or offers
+        a window that leaves no room for it. Lunch minutes are not paid and do not count toward maxPaidMinutes. The
+        host decides which days
+        have a lunch; it must lie inside the shift and overlap no absence (one that only touches an absence is
+        accepted), or the request is refused with 400. Absent means the day has no lunch break.
+      properties:
+        earliestStart: { $ref: '#/components/schemas/Instant' }
+        latestEnd: { $ref: '#/components/schemas/Instant' }
+        durationMinutes: { type: integer, minimum: 1, maximum: 240 }
+        order:
+          type: string
+          enum: [LUNCH_THEN_DRIVE, DRIVE_THEN_LUNCH]
+          description: >-
+            Which comes first when the lunch is taken at a customer. LUNCH_THEN_DRIVE: the technician finishes the job
+            and eats there, then drives on. DRIVE_THEN_LUNCH: the technician drives to the customer and eats on arrival,
+            before its job. Under either order the lunch may also be taken off the clock, at the start point before the
+            first drive out or at the end point after the last drive back.
     Appointment:
       type: object
       additionalProperties: false
@@ -1086,6 +1122,20 @@ components:
         stops:
           type: array
           items: { $ref: '#/components/schemas/PlannedStop' }
+        lunch:
+          $ref: '#/components/schemas/PlannedLunch'
+          description: Since 1.13.0. Present exactly when the technician-day carries a lunch.
+    PlannedLunch:
+      type: object
+      additionalProperties: false
+      required: [start, end]
+      description: >-
+        Since 1.13.0. When the technician takes the day's lunch break. Different technicians under the same lunch
+        rule get their own times, each where it fits their route. A technician with no work in the lunch window takes
+        it at its earliest start.
+      properties:
+        start: { $ref: '#/components/schemas/Instant' }
+        end: { $ref: '#/components/schemas/Instant' }
     DailyProposal:
       type: object
       additionalProperties: false
@@ -1135,6 +1185,17 @@ components:
       properties:
         serviceDate: { $ref: '#/components/schemas/ServiceDate' }
         snapshot: { $ref: '#/components/schemas/Snapshot' }
+        keepPlannedStarts:
+          type: boolean
+          description: >-
+            Since 1.13.0. True keeps every appointment at its plannedStart instead of timing the order again. Each
+            plannedStart must lie inside its window, and each appointment inside one working interval of its shift
+            less absences, reached in sequence over the road from the stop before. The technician leaves as late as
+            reaches the first stop and drives back after the last; each lunch goes where its order allows, at the place
+            the scheduler ranks best (least overtime, then cost, waiting and paid minutes, then the earlier departure and
+            the earlier lunch). A technician-day whose planned starts cannot be kept, or that leaves its lunch no place,
+            does not hold and is listed in the evaluation's unheldTechnicianDays; the others are routed as usual. Absent
+            or false (null is read as absent) times the order again, as before 1.13.0.
     RouteEvaluation:
       type: object
       additionalProperties: false
@@ -1142,18 +1203,30 @@ components:
       properties:
         feasible:
           type: boolean
-          description: True when every timed route holds its windows, shifts, absences and paid limits.
+          description: >-
+            True when every timed route holds its windows, shifts, absences and paid limits, and, with
+            keepPlannedStarts, every planned start and a place for every lunch.
         routes:
           type: array
-          description: Every routed technician-day with its appointments timed in order; empty when feasible is false.
+          description: >-
+            Every routed technician-day with its appointments timed in order. Timed again, it is empty when feasible is
+            false. With keepPlannedStarts it holds every technician-day that holds at its planned starts, whatever the
+            others do; it is empty only when the day's appointments are repeated or unassigned.
           items: { $ref: '#/components/schemas/PlannedRoute' }
         skippedTechnicianDays:
           type: array
           items: { $ref: '#/components/schemas/SkippedTechnicianDay' }
+        unheldTechnicianDays:
+          type: array
+          description: >-
+            Since 1.13.0. Present exactly when the request set keepPlannedStarts: every technician-day that does not
+            hold at its planned starts, with the reason. Such a day is not in routes. feasible is false when the list
+            is not empty.
+          items: { $ref: '#/components/schemas/UnheldTechnicianDay' }
         costCents:
           type: integer
           minimum: 0
-          description: Modeled fleet cost of the timed routes.
+          description: Modeled fleet cost of the timed routes; when feasible is false it is a diagnostic reading.
         overtimeMinutes:
           type: integer
           minimum: 0
@@ -1373,6 +1446,22 @@ components:
         skippedTechnicianDays:
           type: array
           items: { $ref: '#/components/schemas/SkippedTechnicianDay' }
+    UnheldTechnicianDay:
+      type: object
+      additionalProperties: false
+      required: [technicianId, serviceDate, reason]
+      description: Since 1.13.0. A technician-day that does not hold at its planned starts.
+      properties:
+        technicianId: { $ref: '#/components/schemas/Id' }
+        serviceDate: { $ref: '#/components/schemas/ServiceDate' }
+        reason:
+          type: string
+          enum: [NO_ROOM_FOR_LUNCH, PLANNED_STARTS_NOT_KEPT, NOT_QUALIFIED]
+          description: >-
+            NO_ROOM_FOR_LUNCH means the planned starts hold without the lunch but no place its order allows holds it.
+            PLANNED_STARTS_NOT_KEPT means a planned start is outside its window or cannot be reached in sequence, or
+            the day runs outside its shift, absences or paid limit. NOT_QUALIFIED means the technician lacks a
+            qualification one of the day's appointments needs.
     SkippedTechnicianDay:
       type: object
       additionalProperties: false

@@ -11,7 +11,7 @@ const AREA = parseArea("35.40,-120.90,35.70,-120.50");
 function generated(technicians = 2) {
   const points = new AreaPoints(AREA);
   return DaySource.generated({ metroId: "metro-paso-robles", timeZone: "America/Los_Angeles", serviceId: "svc", prefix: "t", technicians,
-    appointmentsPerDay: 3, dates: ["2026-12-01"], rates: KIT_RATES, policy: KIT_POLICY }, () => points.next());
+    appointmentsPerDay: 3, dates: ["2026-12-01"], rates: KIT_RATES, policy: KIT_POLICY, lunch: null }, () => points.next());
 }
 
 const recordedJson = () => ({ serviceDate: "2026-11-17", snapshot: generated(1).day("repeat").snapshot });

@@ -1,4 +1,5 @@
 import { test } from "node:test";
+import { INITIAL_LUNCH_RULE } from "./lunchBreak";
 import assert from "node:assert/strict";
 import { Prisma } from "@prisma/client";
 import type { AppointmentFacts, SnapshotFacts, TechnicianFacts } from "./clientSnapshot";
@@ -21,7 +22,7 @@ const appointment = (id: string, technicianId: string, sequence: number, hour: n
   id, technicianId, serviceDate: DATE, serviceId: "svc", durationMin: 60, windowStart: at(DATE, hour), windowEnd: at(DATE, hour + 2), sequence,
   plannedStart: at(DATE, hour, 10), address: { line1: "1 Main St", line2: null, city: "Omaha", state: "NE", postalCode: "68102", lat: 41.26, lng: -95.94 },
   ...change });
-const facts = (): SnapshotFacts => ({ metro: { id: "metro", timezone: "America/Chicago" }, settings, dates: [DATE, NEXT],
+const facts = (): SnapshotFacts => ({ metro: { id: "metro", timezone: "America/Chicago" }, settings, lunchRules: [{ effectiveDate: new Date("1900-01-01T00:00:00Z"), rule: INITIAL_LUNCH_RULE }], dates: [DATE, NEXT],
   technicians: [technician("a"), technician("b")],
   appointments: [appointment("a1", "a", 0, 14), appointment("m", "a", 1, 15), appointment("a2", "a", 2, 18), appointment("b1", "b", 0, 14)],
   lastModified: new Map([[`a|${DATE}`, "2026-11-10T12:00:00.123456Z"], [`b|${DATE}`, "2026-11-11T12:00:00.654321Z"], [`b|${NEXT}`, "2026-11-11T13:00:00Z"]]) });

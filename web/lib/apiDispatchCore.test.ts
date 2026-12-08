@@ -1,7 +1,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { checkDailyReceipt, checkProposal, proposalChanges, storedProposal } from "./apiDispatchCore";
-import { problem, type CommitReceipt, type DailyProposal } from "./schedulerApi";
+import { dailyProposal, problem, type CommitReceipt, type DailyProposal } from "./schedulerApi";
+import { apiProposal } from "./contracts";
 import type { PublicSnapshot } from "./publicApi";
 
 const DATE = "2026-10-12";
@@ -74,6 +75,21 @@ test("stored proposal JSON is validated before use", () => {
   assert.equal(storedProposal.safeParse({ proposal: { ...improved, overtimeMinutes: 5 }, technicianDays: covered, baseline }).success, false);
   assert.equal(storedProposal.safeParse({ proposal: improved, technicianDays: [], baseline }).success, false, "A proposal always covers a technician-day");
   assert.equal(storedProposal.safeParse({ proposal: improved, technicianDays: covered, baseline: null }).success, false);
+});
+
+test("a proposal whose route has a lunch reaches the page: every route the scheduler sends, the browser accepts", () => {
+  // Technician a has lunch that day (spec 1.13.0); b has none, so its route has no lunch key.
+  const lunch = { start: at("11:00"), end: at("12:00") };
+  const withLunch: DailyProposal = { ...improved, routes: improved.routes.map(route => route.technicianId === "a" ? { ...route, lunch } : route) };
+  assert.equal(dailyProposal.safeParse(withLunch).success, true, "The scheduler's answer");
+  // The page is sent the stored routes as they are (lib/apiDispatch.ts view).
+  const sent = { proposalId: withLunch.proposalId, serviceDate: DATE, createdAt: "2026-10-11T21:04:17.123Z", decision: withLunch.decision,
+    reason: withLunch.reason, costCents: withLunch.costCents, state: "OPEN", committedAt: null, refusal: null, routes: withLunch.routes,
+    unresolvedAppointmentIds: [], skippedTechnicianDays: [], changes: [], overnightRunId: null };
+  assert.equal(apiProposal.safeParse(sent).success, true, "A route with a lunch is not an invalid response");
+  assert.equal(apiProposal.safeParse({ ...sent, routes: [{ ...withLunch.routes[0], lunch: { start: at("12:00"), end: at("11:00") } }] }).success, false,
+    "A lunch that ends before it starts is still refused");
+  assert.equal(apiProposal.safeParse({ ...sent, routes: [{ ...withLunch.routes[0], lunch: null }] }).success, false, "No lunch is a missing key, never null");
 });
 
 test("a STALE refusal keeps its changed technician-days, and only a STALE refusal may carry them", () => {

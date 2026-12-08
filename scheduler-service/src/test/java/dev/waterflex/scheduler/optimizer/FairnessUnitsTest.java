@@ -197,8 +197,9 @@ class FairnessUnitsTest {
                 if (violations.latenessSeconds() > 0) parts.add("hard 1 lateness");
                 if (violations.availabilitySeconds() > 0) parts.add("hard 1 availability");
                 if (violations.capacityMinutes() > 0) parts.add("hard 1 capacity");
+                if (violations.lunchSeconds() > 0) parts.add("hard 1 lunch");
                 categorical += violations.qualifications() + violations.unavailableRoads();
-                quantitative += violations.latenessSeconds() + violations.availabilitySeconds() + violations.capacityMinutes() * 60;
+                quantitative += violations.latenessSeconds() + violations.availabilitySeconds() + violations.capacityMinutes() * 60 + violations.lunchSeconds();
                 overtime += evaluation.overtimeMinutes(); buffer += evaluation.bufferSeconds();
             }
             long cents = DayScoreCalculator.evaluate(plan).costCents();
@@ -250,7 +251,7 @@ class FairnessUnitsTest {
     }
 
     private static RouteScoringFacts.ScoredRoute route(String id, long capacity, long paid) {
-        var metrics = new RouteTimeline.Result(new RouteTimeline.Violations(0, 0, 0, 0, 0), Required.value(Map.of()), paid, 0, 0, 0, 0, 0);
+        var metrics = new RouteTimeline.Result(new RouteTimeline.Violations(0, 0, 0, 0, 0, 0), Required.value(Map.of()), paid, 0, 0, 0, 0, 0, null);
         return new RouteScoringFacts.ScoredRoute(id, capacity, true, metrics);
     }
     private static final RouteScoringFacts FACTS = DayConstraintProviderTest.fixture().getScoringFacts();

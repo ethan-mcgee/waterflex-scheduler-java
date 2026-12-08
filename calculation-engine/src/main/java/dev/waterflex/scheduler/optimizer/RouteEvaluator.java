@@ -15,11 +15,29 @@ public final class RouteEvaluator {
      * {@code bufferSeconds} is the late-arrival buffer the final arrivals use ({@link PlanFacts.ArrivalBuffer}), read from
      * the arrival instants themselves rather than from the search that placed them.
      */
+    /**
+     * {@code lunches} holds each feasible route's lunch start by technician, for the routes whose day has a lunch; a
+     * route whose lunch interval has no working segment takes it at the earliest start, wherever the technician is.
+     */
+    /**
+     * {@code unheld} names, by technician, each route that does not hold on its own, with the reason; it is filled only
+     * when the routes were kept at their planned starts, and is otherwise empty. {@code coverageHolds} is false when a
+     * visit is repeated or, where coverage is required, left off every route: a failure of the day, not of one route.
+     */
     public record Result(boolean feasible, long costCents, Map<String, Instant> arrivals,
                          long paidMinutes, long overtimeMinutes, long driveMinutes, long waitingMinutes, long meters, long bufferSeconds,
-                         Map<String, List<WorkingSegment>> segments) {
+                         Map<String, List<WorkingSegment>> segments, Map<String, Instant> lunches, Map<String, UnheldReason> unheld, boolean coverageHolds) {
+        /** A result that names no unheld route, for evaluations that time the routes again. */
+        public Result(boolean feasible, long costCents, Map<String, Instant> arrivals,
+                      long paidMinutes, long overtimeMinutes, long driveMinutes, long waitingMinutes, long meters, long bufferSeconds,
+                      Map<String, List<WorkingSegment>> segments, Map<String, Instant> lunches) {
+            this(feasible, costCents, arrivals, paidMinutes, overtimeMinutes, driveMinutes, waitingMinutes, meters, bufferSeconds, segments, lunches,
+                    Required.value(Map.of()), true);
+        }
         public Result {
-            arrivals=Required.value(Map.copyOf(arrivals)); Map<String,List<WorkingSegment>> copy=new TreeMap<>();
+            unheld=Required.value(Map.copyOf(unheld));
+            if (feasible && (!unheld.isEmpty() || !coverageHolds)) throw new IllegalArgumentException("A feasible result has every route and visit holding");
+            arrivals=Required.value(Map.copyOf(arrivals)); lunches=Required.value(Map.copyOf(lunches)); Map<String,List<WorkingSegment>> copy=new TreeMap<>();
             segments.forEach((id,values) -> copy.put(Required.value(id),Required.value(List.copyOf(values)))); segments=Required.value(Map.copyOf(copy));
             if (costCents < 0 || paidMinutes < 0 || overtimeMinutes < 0 || driveMinutes < 0 || waitingMinutes < 0 || meters < 0 || bufferSeconds < 0) throw new IllegalArgumentException("Invalid route resource metrics");
         }
@@ -43,8 +61,23 @@ public final class RouteEvaluator {
     }
     private record Segment(String previous, Instant departure, Instant done) { }
     private record Timing(PlanVisit visit, Instant arrival, long waitingBefore) { }
-    private record Work(Instant start, Instant end) { }
-    private record RouteResult(boolean feasible, long paid, long overtime, long drive, long waiting, long meters, long buffer) { }
+    /** A working interval: the shift to the overtime limit, absences removed. */
+    record Work(Instant start, Instant end) { }
+    /** Why a route kept at its planned starts does not hold on its own. */
+    public enum UnheldReason {
+        /** The planned starts hold without the lunch, but no place the lunch order allows holds it. */
+        NO_ROOM_FOR_LUNCH,
+        /** A planned start cannot be kept: outside its window, unreachable in sequence, or outside the working intervals or limits. */
+        PLANNED_STARTS_NOT_KEPT,
+        /** The technician is not qualified for one of the route's visits. */
+        NOT_QUALIFIED
+    }
+    /** {@code reason} is why the route does not hold, for a route kept at its planned starts; null otherwise. */
+    private record RouteResult(boolean feasible, long paid, long overtime, long drive, long waiting, long meters, long buffer, @Nullable UnheldReason reason) {
+        RouteResult(boolean feasible, long paid, long overtime, long drive, long waiting, long meters, long buffer) {
+            this(feasible, paid, overtime, drive, waiting, meters, buffer, null);
+        }
+    }
     private RouteEvaluator() { }
 
     public static Result evaluate(DayPlan plan) {
@@ -54,7 +87,18 @@ public final class RouteEvaluator {
     public static Result evaluateAssigned(DayPlan plan) {
         return evaluate(plan, false);
     }
+    /**
+     * Validates every route at its visits' planned starts instead of timing it again ({@link PlannedStartTiming}): no
+     * arrival moves, and the lunch goes in the best place the planned starts leave for it. A route whose planned starts
+     * cannot be kept, or that leaves the lunch no place, is not feasible.
+     */
+    public static Result evaluateAtPlannedStarts(DayPlan plan) {
+        return evaluate(plan, true, true);
+    }
     private static Result evaluate(DayPlan plan, boolean requireCoverage) {
+        return evaluate(plan, requireCoverage, false);
+    }
+    private static Result evaluate(DayPlan plan, boolean requireCoverage, boolean atPlannedStarts) {
         plan.getFacts().validateEntities(plan, false);
         Set<String> expected = new HashSet<>();
         boolean feasible = true;
@@ -63,34 +107,80 @@ public final class RouteEvaluator {
         Map<String, Instant> arrivals = new HashMap<>();
         long paid = 0, overtime = 0, drive = 0, waiting = 0, meters = 0, buffer = 0;
         Map<String, List<WorkingSegment>> segments = new LinkedHashMap<>();
+        Map<String, Instant> lunches = new HashMap<>();
+        Map<String, UnheldReason> unheld = new HashMap<>();
+        boolean coverage = feasible;
         for (TechRoute route : plan.getRoutes()) {
             for (PlanVisit visit : route.getVisits())
-                if (!seen.add(visit.getId()) || !expected.contains(visit.getId())) feasible = false;
+                if (!seen.add(visit.getId()) || !expected.contains(visit.getId())) coverage = false;
             List<WorkingSegment> routeSegments = new ArrayList<>();
-            RouteResult result = validateRoute(plan, route, arrivals, routeSegments);
+            RouteResult result = atPlannedStarts ? validateAtPlannedStarts(plan, route, arrivals, routeSegments, lunches)
+                    : validateRoute(plan, route, arrivals, routeSegments, lunches);
             segments.put(route.getId(), Required.value(List.copyOf(routeSegments)));
             feasible &= result.feasible();
+            UnheldReason reason = result.reason();
+            if (reason != null) unheld.put(route.getId(), reason);
             paid = Math.addExact(paid, result.paid()); overtime = Math.addExact(overtime, result.overtime()); drive += result.drive();
             waiting += result.waiting(); meters = Math.addExact(meters, result.meters()); buffer = Math.addExact(buffer, result.buffer());
         }
-        feasible &= arrivals.keySet().equals(seen) && (!requireCoverage || seen.equals(expected));
+        coverage &= !requireCoverage || seen.equals(expected);
+        feasible &= coverage && arrivals.keySet().equals(seen);
         long cents = Monetary.cents(paid, overtime, meters, plan.getRegularHourly(), plan.getOvertimeHourly(), plan.getMileagePerMile());
-        return new Result(feasible, cents, Required.value(Map.copyOf(arrivals)), paid, overtime, drive, waiting, meters, buffer, Required.value(Map.copyOf(segments)));
+        return new Result(feasible, cents, Required.value(Map.copyOf(arrivals)), paid, overtime, drive, waiting, meters, buffer, Required.value(Map.copyOf(segments)), lunches,
+                unheld, coverage);
     }
 
-    private static RouteResult validateRoute(DayPlan plan, TechRoute route, Map<String, Instant> arrivals, List<WorkingSegment> segments) {
-        Placement timing = new TimingValidation(plan, route).solve();
+    private static RouteResult validateRoute(DayPlan plan, TechRoute route, Map<String, Instant> arrivals, List<WorkingSegment> segments,
+            Map<String, Instant> lunches) {
+        TimingValidation validation = new TimingValidation(plan, route);
+        Placement timing = validation.solve();
         if (timing == null) {
             RouteResult incomplete = infeasibleRoute(plan, route, arrivals, segments);
             return new RouteResult(false, incomplete.paid(), incomplete.overtime(), incomplete.drive(), incomplete.waiting(), incomplete.meters(), incomplete.buffer());
         }
         arrivals.putAll(timing.arrivals()); segments.addAll(timing.segments());
+        Instant lunch = validation.effectiveLunch(timing, validation.intervals.size());
+        if (lunch != null) lunches.put(route.getId(), lunch);
         boolean qualified = route.getVisits().stream().allMatch(visit -> route.getQualifiedServiceIds().contains(visit.getServiceId()));
         return new RouteResult(qualified, timing.paid(), timing.overtime(), timing.drive(), timing.waiting(), timing.meters(), timing.buffer());
     }
 
+    /**
+     * The route at its planned starts, with the reason it does not hold when it does not. One whose starts cannot be
+     * kept reads the same diagnostic resources as an infeasible route timed again, so an infeasible evaluation reports
+     * the same cost either way. A route that holds without its lunch but not with it has no room for the lunch.
+     */
+    private static RouteResult validateAtPlannedStarts(DayPlan plan, TechRoute route, Map<String, Instant> arrivals, List<WorkingSegment> segments,
+            Map<String, Instant> lunches) {
+        PlannedStartTiming.Timed timing = PlannedStartTiming.time(plan, route);
+        if (timing == null) {
+            UnheldReason reason = route.getLunch() != null && PlannedStartTiming.time(plan, route, null) != null
+                    ? UnheldReason.NO_ROOM_FOR_LUNCH : UnheldReason.PLANNED_STARTS_NOT_KEPT;
+            RouteResult incomplete = infeasibleRoute(plan, route, arrivals, segments);
+            return new RouteResult(false, incomplete.paid(), incomplete.overtime(), incomplete.drive(), incomplete.waiting(), incomplete.meters(), incomplete.buffer(), reason);
+        }
+        arrivals.putAll(timing.arrivals()); segments.addAll(timing.segments());
+        Instant lunch = timing.lunch();
+        if (lunch != null) lunches.put(route.getId(), lunch);
+        boolean qualified = route.getVisits().stream().allMatch(visit -> route.getQualifiedServiceIds().contains(visit.getServiceId()));
+        return new RouteResult(qualified, timing.paid(), timing.overtime(), timing.drive(), timing.waiting(), timing.meters(), timing.buffer(),
+                qualified ? null : UnheldReason.NOT_QUALIFIED);
+    }
+
+    /** {@code lunch} is the lunch start this placement's segments took, or null where none of them holds the lunch. */
     private record Placement(long paid, long overtime, long drive, long waiting, long meters, long buffer,
-            Map<String, Instant> arrivals, List<WorkingSegment> segments) { }
+            Map<String, Instant> arrivals, List<WorkingSegment> segments, @Nullable Instant lunch) { }
+    /**
+     * Where a segment takes its lunch: at the start point before leaving, before or after one visit's job, or back at
+     * the end point. Both orders allow START and END; at a customer, lunch then drive allows AFTER and drive then lunch
+     * allows BEFORE.
+     */
+    private enum LunchAt { START, BEFORE, AFTER, END }
+    /**
+     * One stop of a segment as the validator walks it: a visit, or the lunch (no visit). {@code travel} and
+     * {@code meters} are the leg into it, zero for a lunch at the previous stop and for a job after a lunch at its own place.
+     */
+    private record Stop(@Nullable PlanVisit visit, long travel, long meters, Instant opens, long minutes) { }
     private record Prefix(int interval, int nextVisit) { }
     private record Choice(int interval, int first, int end) { }
 
@@ -99,17 +189,45 @@ public final class RouteEvaluator {
         final DayPlan plan;
         final TechRoute route;
         final List<Work> intervals;
-        final Map<Choice, Optional<Placement>> choices = new HashMap<>();
+        /** The day's lunch and the index of the working interval holding its whole window, or null and -1 without one. */
+        final TechRoute.@Nullable Lunch lunch;
+        final int lunchInterval;
+        final Map<Choice, List<Placement>> choices = new HashMap<>();
         final Map<Prefix, List<Placement>> visited = new HashMap<>();
         @Nullable Placement best;
-        TimingValidation(DayPlan plan, TechRoute route) { this.plan = plan; this.route = route; intervals = workingIntervals(route); }
+        TimingValidation(DayPlan plan, TechRoute route) {
+            this.plan = plan; this.route = route; intervals = workingIntervals(route); lunch = route.getLunch();
+            int holding = -1;
+            TechRoute.Lunch known = lunch;
+            if (known != null) for (int index = 0; index < intervals.size(); index++) {
+                Work work = Required.value(intervals.get(index));
+                if (!work.start().isAfter(known.earliestStart()) && !known.latestEnd().isAfter(work.end())) { holding = index; break; }
+            }
+            if (known != null && holding < 0) throw new IllegalArgumentException("lunch window must lie inside one working interval");
+            lunchInterval = holding;
+        }
+        /**
+         * The lunch start a placement reports once it has passed {@code interval} working intervals: its own, or the
+         * earliest start when the lunch interval went by without a segment. Null before the lunch interval, and always
+         * for a day without a lunch.
+         */
+        @Nullable Instant effectiveLunch(Placement value, int interval) {
+            TechRoute.Lunch known = lunch;
+            if (known == null || interval <= lunchInterval) return null;
+            Instant placed = value.lunch();
+            return placed != null ? placed : known.earliestStart();
+        }
 
         @Nullable Placement solve() {
-            Placement empty = new Placement(0, 0, 0, 0, 0, 0, Required.value(Map.of()), Required.value(List.of()));
+            Placement empty = new Placement(0, 0, 0, 0, 0, 0, Required.value(Map.of()), Required.value(List.of()), null);
             if (route.getVisits().isEmpty()) return empty;
             if (intervals.size() == 1) {
-                Placement single = place(0, 0, route.getVisits().size());
-                return single != null && allowed(single) ? single : null;
+                @Nullable Placement single = null;
+                for (Placement each : place(0, 0, route.getVisits().size())) {
+                    Placement option = Required.value(each);
+                    if (allowed(option) && (single == null || compare(option, single, 1) < 0)) single = option;
+                }
+                return single;
             }
             explore(0, 0, empty);
             return best;
@@ -119,99 +237,175 @@ public final class RouteEvaluator {
             SearchDeadline.checkpoint();
             if (next == route.getVisits().size()) {
                 Placement current = best;
-                if (current == null || compare(prefix, current) < 0) best = prefix;
+                if (current == null || compare(prefix, current, intervals.size()) < 0) best = prefix;
                 return;
             }
             Prefix key = new Prefix(interval, next);
             List<Placement> prior = visited.computeIfAbsent(key, _ -> new ArrayList<>());
-            for (Placement value : prior) if (dominates(Required.value(value), prefix)) return;
-            prior.removeIf(value -> dominates(prefix, Required.value(value))); prior.add(prefix);
+            for (Placement value : prior) if (dominates(Required.value(value), prefix, interval)) return;
+            prior.removeIf(value -> dominates(prefix, Required.value(value), interval)); prior.add(prefix);
             for (int block = interval; block < intervals.size(); block++) for (int end = next + 1; end <= route.getVisits().size(); end++) {
                 SearchDeadline.checkpoint();
                 Choice choice = new Choice(block, next, end);
-                Optional<Placement> cached = choices.get(choice);
-                if (cached == null) { cached = Optional.ofNullable(place(block, next, end)); choices.put(choice, cached); }
-                Placement segment = cached.orElse(null);
-                if (segment == null) continue;
-                Map<String, Instant> arrivals = new LinkedHashMap<>(prefix.arrivals()); arrivals.putAll(segment.arrivals());
-                List<WorkingSegment> segments = new ArrayList<>(prefix.segments()); segments.addAll(segment.segments());
-                Placement combined = new Placement(prefix.paid() + segment.paid(), prefix.overtime() + segment.overtime(), prefix.drive() + segment.drive(),
-                        prefix.waiting() + segment.waiting(), prefix.meters() + segment.meters(), Math.addExact(prefix.buffer(), segment.buffer()), arrivals, segments);
-                if (allowed(combined)) explore(block + 1, end, combined);
+                List<Placement> cached = choices.get(choice);
+                if (cached == null) { cached = place(block, next, end); choices.put(choice, cached); }
+                for (Placement segment : cached) {
+                    Map<String, Instant> arrivals = new LinkedHashMap<>(prefix.arrivals()); arrivals.putAll(segment.arrivals());
+                    List<WorkingSegment> segments = new ArrayList<>(prefix.segments()); segments.addAll(segment.segments());
+                    Instant lunchStart = segment.lunch() != null ? segment.lunch() : prefix.lunch();
+                    Placement combined = new Placement(prefix.paid() + segment.paid(), prefix.overtime() + segment.overtime(), prefix.drive() + segment.drive(),
+                            prefix.waiting() + segment.waiting(), prefix.meters() + segment.meters(), Math.addExact(prefix.buffer(), segment.buffer()), arrivals, segments, lunchStart);
+                    if (allowed(combined)) explore(block + 1, end, combined);
+                }
             }
         }
 
-        @Nullable Placement place(int interval, int first, int end) {
+        /**
+         * The timings of visits {@code first} to {@code end} (exclusive) as one segment of this working interval, empty
+         * where none fits. Outside the lunch interval there is one. In it every place the lunch order allows is walked on
+         * its own (at the start point, after each visit's job for lunch then drive or before it for drive then lunch, at
+         * the end point) and the timings no other
+         * dominates are kept, in that order: they share every leg, but may trade overtime against paid time, so the best
+         * one can break a daily limit that another keeps.
+         */
+        List<Placement> place(int interval, int first, int end) {
             Work work = Required.value(intervals.get(interval));
-            PlanVisit initial = Required.value(route.getVisits().get(first));
-            DayPlan.RoadLeg outbound = plan.getMatrix().get(route.getId() + ">" + initial.getId());
-            PlanVisit last = Required.value(route.getVisits().get(end - 1));
-            DayPlan.RoadLeg home = plan.getMatrix().get(last.getId() + ">" + route.getId() + ":return");
-            if (outbound == null || home == null) return null;
-            Instant departure = latest(work.start(), Required.value(initial.getWindowStart().minus(Duration.ofMinutes(travel(plan, outbound)))));
-            Instant clock = departure;
-            List<Instant> earliest = new ArrayList<>(); List<Long> waits = new ArrayList<>(); List<String> ids = new ArrayList<>();
-            long driving = 0, waiting = 0, meters = 0;
-            for (int index = first; index < end; index++) {
-                PlanVisit visit = Required.value(route.getVisits().get(index));
-                String previous = index == first ? route.getId() : route.getVisits().get(index - 1).getId();
+            TechRoute.Lunch known = interval == lunchInterval ? lunch : null;
+            if (known == null) {
+                Placement only = walk(work, first, end, null, LunchAt.END, -1);
+                return only == null ? Required.value(List.of()) : Required.value(List.of(only));
+            }
+            LunchAt atCustomer = known.order().beforeTheDrive() ? LunchAt.AFTER : LunchAt.BEFORE;
+            List<@Nullable Placement> walked = new ArrayList<>();
+            walked.add(walk(work, first, end, known, LunchAt.START, -1));
+            for (int index = first; index < end; index++) walked.add(walk(work, first, end, known, atCustomer, index));
+            walked.add(walk(work, first, end, known, LunchAt.END, -1));
+            List<Placement> candidates = new ArrayList<>();
+            for (@Nullable Placement each : walked) if (each != null) candidates.add(each);
+            List<Placement> kept = new ArrayList<>();
+            for (Placement each : candidates) {
+                Placement candidate = Required.value(each);
+                boolean dominated = false;
+                for (Placement other : kept) if (dominates(Required.value(other), candidate, interval + 1)) { dominated = true; break; }
+                if (dominated) continue;
+                kept.removeIf(other -> dominates(candidate, Required.value(other), interval + 1)); kept.add(candidate);
+            }
+            return kept;
+        }
+
+        /**
+         * One segment walked as early as possible from its earliest sensible departure, then the departure delayed to
+         * absorb waiting without moving the return or pushing any stop past its bound: a visit past its buffer deadline,
+         * the lunch past its latest start. Without {@code known} it is the segment without a lunch; with it the lunch is
+         * taken where {@code at} and {@code index} say, or the walk returns null where it cannot be.
+         */
+        @Nullable Placement walk(Work work, int first, int end, TechRoute.@Nullable Lunch known, LunchAt at, int index) {
+            List<Stop> stops = new ArrayList<>();
+            for (int position = first; position < end; position++) {
+                PlanVisit visit = Required.value(route.getVisits().get(position));
+                String previous = position == first ? route.getId() : route.getVisits().get(position - 1).getId();
                 DayPlan.RoadLeg road = plan.getMatrix().get(previous + ">" + visit.getId());
                 if (road == null) return null;
                 long minutes = travel(plan, road);
-                Instant reached = Required.value(clock.plus(Duration.ofMinutes(minutes)));
-                Instant arrival = latest(reached, visit.getWindowStart());
-                if (!arrival.isBefore(visit.getWindowEnd())) return null;
-                clock = Required.value(arrival.plus(Duration.ofMinutes(visit.getDurationMinutes())));
+                if (known != null && at == LunchAt.BEFORE && position == index) {
+                    stops.add(new Stop(null, minutes, road.meters(), known.earliestStart(), known.durationMinutes()));
+                    stops.add(new Stop(visit, 0, 0, visit.getWindowStart(), visit.getDurationMinutes()));
+                } else stops.add(new Stop(visit, minutes, road.meters(), visit.getWindowStart(), visit.getDurationMinutes()));
+                if (known != null && at == LunchAt.AFTER && position == index) {
+                    stops.add(new Stop(null, 0, 0, known.earliestStart(), known.durationMinutes()));
+                }
+            }
+            PlanVisit last = Required.value(route.getVisits().get(end - 1));
+            DayPlan.RoadLeg home = plan.getMatrix().get(last.getId() + ">" + route.getId() + ":return");
+            if (home == null) return null;
+            Stop initial = Required.value(stops.getFirst());
+            Instant departure = latest(work.start(), Required.value(initial.opens().minus(Duration.ofMinutes(initial.travel()))));
+            if (known != null && at == LunchAt.START) departure = latest(departure, Required.value(known.earliestStart().plus(Duration.ofMinutes(known.durationMinutes()))));
+            Instant clock = departure;
+            List<Instant> earliest = new ArrayList<>(); List<Long> waits = new ArrayList<>(); List<String> ids = new ArrayList<>();
+            long driving = 0, waiting = 0, meters = 0;
+            for (Stop stop : stops) {
+                Instant reached = Required.value(clock.plus(Duration.ofMinutes(stop.travel())));
+                Instant arrival = latest(reached, stop.opens());
+                PlanVisit visit = stop.visit();
+                if (visit != null ? !arrival.isBefore(visit.getWindowEnd()) : arrival.isAfter(Required.value(known).latestStart())) return null;
+                clock = Required.value(arrival.plus(Duration.ofMinutes(stop.minutes())));
                 if (clock.isAfter(work.end())) return null;
                 waiting += Duration.between(reached, arrival).toMinutes();
-                driving += minutes; meters = Math.addExact(meters, road.meters()); earliest.add(arrival); waits.add(waiting); ids.add(visit.getId());
+                driving += stop.travel(); meters = Math.addExact(meters, stop.meters()); earliest.add(arrival); waits.add(waiting);
+                if (visit != null) ids.add(visit.getId());
             }
             Instant returned = Required.value(clock.plus(Duration.ofMinutes(travel(plan, home))));
             if (returned.isAfter(work.end())) return null;
+            if (known != null && at == LunchAt.END && latest(returned, known.earliestStart()).isAfter(known.latestStart())) return null;
             // Backward latest-arrival bounds independently constrain the departure shift. A visit's bound is its buffer
             // deadline less one nanosecond (the window end without a buffer), or its earliest arrival when that is
-            // already at or past the deadline: delaying the departure must never add late-arrival buffer seconds.
+            // already at or past the deadline: delaying the departure must never add late-arrival buffer seconds. The
+            // lunch's bound is its latest start, which it may reach.
             PlanFacts.ArrivalBuffer reserve = plan.getArrivalBuffer();
-            Instant latestArrival = Required.value(work.end().minus(Duration.ofMinutes(travel(plan, home) + last.getDurationMinutes())));
-            for (int index = end - 1; index >= first; index--) {
-                PlanVisit visit = Required.value(route.getVisits().get(index));
-                Instant deadline = reserve.deadline(visit.getWindowStart(), visit.getWindowEnd());
-                Instant reached = Required.value(earliest.get(index - first));
-                Instant exclusive = reached.isBefore(deadline) ? Required.value(deadline.minusNanos(1)) : reached;
-                if (exclusive.isBefore(latestArrival)) latestArrival = exclusive;
-                if (index > first) {
-                    PlanVisit previous = Required.value(route.getVisits().get(index - 1));
-                    DayPlan.RoadLeg leg = Required.value(plan.getMatrix().get(previous.getId() + ">" + visit.getId()), "validated segment leg");
-                    latestArrival = Required.value(latestArrival.minus(Duration.ofMinutes(previous.getDurationMinutes() + travel(plan, leg))));
+            Stop closing = Required.value(stops.getLast());
+            Instant latestArrival = Required.value(work.end().minus(Duration.ofMinutes(travel(plan, home) + closing.minutes())));
+            for (int position = stops.size() - 1; position >= 0; position--) {
+                Stop stop = Required.value(stops.get(position));
+                PlanVisit visit = stop.visit();
+                Instant bound;
+                if (visit == null) bound = Required.value(known).latestStart();
+                else {
+                    Instant deadline = reserve.deadline(visit.getWindowStart(), visit.getWindowEnd());
+                    Instant reached = Required.value(earliest.get(position));
+                    bound = reached.isBefore(deadline) ? Required.value(deadline.minusNanos(1)) : reached;
                 }
+                if (bound.isBefore(latestArrival)) latestArrival = bound;
+                if (position > 0) latestArrival = Required.value(latestArrival.minus(Duration.ofMinutes(Required.value(stops.get(position - 1)).minutes() + stop.travel())));
             }
-            Instant latestDeparture = Required.value(latestArrival.minus(Duration.ofMinutes(travel(plan, outbound))));
+            Instant latestDeparture = Required.value(latestArrival.minus(Duration.ofMinutes(initial.travel())));
             long delay = Math.max(0, Math.min(waiting, Duration.between(departure, latestDeparture).toMinutes()));
             Instant actualDeparture = Required.value(departure.plus(Duration.ofMinutes(delay)));
             Map<String, Instant> arrivals = new LinkedHashMap<>();
-            for (int index = 0; index < ids.size(); index++) arrivals.put(ids.get(index), Required.value(earliest.get(index)
-                    .plus(Duration.ofMinutes(Math.max(0, delay - waits.get(index))))));
+            @Nullable Instant lunchStart = null;
+            for (int position = 0; position < stops.size(); position++) {
+                Instant shifted = Required.value(Required.value(earliest.get(position)).plus(Duration.ofMinutes(Math.max(0, delay - Required.value(waits.get(position))))));
+                PlanVisit visit = Required.value(stops.get(position)).visit();
+                if (visit != null) arrivals.put(visit.getId(), shifted);
+                else lunchStart = shifted;
+            }
+            long unpaid = 0;
+            if (known != null) {
+                if (at == LunchAt.START) lunchStart = known.earliestStart();
+                else if (at == LunchAt.END) lunchStart = latest(returned, known.earliestStart());
+                else unpaid = known.durationMinutes();
+            }
             List<WorkingSegment> segments = new ArrayList<>(); segments.add(new WorkingSegment(actualDeparture, returned, Required.value(List.copyOf(ids))));
             long buffer = bufferSeconds(reserve, Required.value(route.getVisits().subList(first, end)), arrivals);
-            return new Placement(Duration.between(actualDeparture, returned).toMinutes(), Math.max(0, Duration.between(latest(actualDeparture, route.getShiftEnd()), returned).toMinutes()),
-                    driving + travel(plan, home), waiting - delay, meters + home.meters(), buffer, arrivals, segments);
+            return new Placement(Duration.between(actualDeparture, returned).toMinutes() - unpaid,
+                    Math.max(0, Duration.between(latest(actualDeparture, route.getShiftEnd()), returned).toMinutes()),
+                    driving + travel(plan, home), waiting - delay, meters + home.meters(), buffer, arrivals, segments, lunchStart);
         }
 
         boolean allowed(Placement value) { return value.paid() <= route.getMaxDailyMinutes() && value.overtime() <= route.getMaxOvertimeMinutes(); }
         java.math.BigDecimal cost(Placement value) {
             return Monetary.numerator(value.paid(), value.overtime(), value.meters(), plan.getRegularHourly(), plan.getOvertimeHourly(), plan.getMileagePerMile());
         }
-        boolean dominates(Placement first, Placement second) {
+        /** Dominance between placements that have both passed {@code interval} working intervals. */
+        boolean dominates(Placement first, Placement second, int interval) {
             return first.paid() <= second.paid() && first.overtime() <= second.overtime() && first.waiting() <= second.waiting() && first.buffer() <= second.buffer()
-                    && cost(first).compareTo(cost(second)) <= 0 && first.segments().size() == second.segments().size() && departureOrder(first, second) <= 0;
+                    && cost(first).compareTo(cost(second)) <= 0 && first.segments().size() == second.segments().size() && departureOrder(first, second) <= 0
+                    && lunchOrder(first, second, interval) <= 0;
         }
-        int compare(Placement first, Placement second) {
+        /** The score's order, then the tie breaks: earlier departures, then the earlier lunch. */
+        int compare(Placement first, Placement second, int interval) {
             int order = Long.compare(first.overtime(), second.overtime());
             if (order == 0) order = Long.compare(first.buffer(), second.buffer());
             if (order == 0) order = cost(first).compareTo(cost(second));
             if (order == 0) order = Long.compare(first.waiting(), second.waiting());
             if (order == 0) order = Long.compare(first.paid(), second.paid());
-            return order == 0 ? departureOrder(first, second) : order;
+            if (order == 0) order = departureOrder(first, second);
+            return order == 0 ? lunchOrder(first, second, interval) : order;
+        }
+        int lunchOrder(Placement first, Placement second, int interval) {
+            Instant left = effectiveLunch(first, interval), right = effectiveLunch(second, interval);
+            if (left == null || right == null) return 0;
+            return left.compareTo(right);
         }
         int departureOrder(Placement first, Placement second) {
             for (int index = 0; index < Math.min(first.segments().size(), second.segments().size()); index++) {
@@ -308,7 +502,7 @@ public final class RouteEvaluator {
         return delay;
     }
 
-    private static List<Work> workingIntervals(TechRoute route) {
+    static List<Work> workingIntervals(TechRoute route) {
         List<Work> work = new ArrayList<>();
         Instant end = route.getShiftEnd().plus(Duration.ofMinutes(route.getMaxOvertimeMinutes()));
         Instant cursor = route.getShiftStart();
@@ -324,7 +518,7 @@ public final class RouteEvaluator {
         return work;
     }
 
-    private static long travel(DayPlan plan, DayPlan.RoadLeg road) {
+    static long travel(DayPlan plan, DayPlan.RoadLeg road) {
         return dev.waterflex.scheduler.Monetary.bufferedMinutes(road.seconds(), plan.getTravelBufferPct(), plan.getTravelBufferMinutes());
     }
     private static Instant latest(Instant a, Instant b) { return a.isAfter(b) ? a : b; }

@@ -2,6 +2,7 @@ import { Prisma } from "@prisma/client";
 import { prisma } from "./prisma";
 import { date as dateContract, required } from "./contracts";
 import { publicPolicy, publicRates, type StoredSolverSettings } from "./clientSettings";
+import { lunchFor, lunchRuleColumns, lunchRuleOn, storedLunchVersion, validateLunchVersions, type LunchRule, type LunchRuleVersion } from "./lunchBreak";
 import { publicSnapshot, type PublicLocation, type PublicSnapshot } from "./publicApi";
 import { resolveWeeklyDay, type AvailabilityVersion } from "./technicianAvailability";
 import { localMinute } from "./zonedTime";
@@ -40,6 +41,8 @@ export interface AppointmentFacts {
 export interface SnapshotFacts {
   metro: { id: string; timezone: string };
   settings: StoredSolverSettings;
+  /** The client's dated lunch rule (spec 1.13.0); each date takes the version in effect on it. */
+  lunchRules: LunchRuleVersion[];
   dates: string[];
   technicians: TechnicianFacts[];
   appointments: AppointmentFacts[];
@@ -106,11 +109,19 @@ function appointmentLocation(address: AppointmentFacts["address"]): PublicLocati
   return address.lat != null && address.lng != null ? { lat: address.lat, lng: address.lng } : { address: postal };
 }
 
+/** The client's lunch rule on a date; missing or broken versions stop the build, never leave the day without lunch. */
+export function lunchRuleFor(facts: Pick<SnapshotFacts, "lunchRules">, date: string): LunchRule {
+  try { return lunchRuleOn(facts.lunchRules, date); }
+  catch (error) { throw inconsistent(`Lunch rule: ${error instanceof Error ? error.message : "the client's lunch rule is invalid"}`); }
+}
+
 /** Applies the scheduler's rules to the loaded rows. Pure, so the rules are tested without a database. */
 export function assembleSnapshot(facts: SnapshotFacts): PublicSnapshot {
   if (facts.metro.timezone !== STORED_MINUTES_TIME_ZONE)
     throw new SnapshotError("UNSUPPORTED_TIME_ZONE", `Metro ${facts.metro.id} uses ${facts.metro.timezone}; stored shift minutes are ${STORED_MINUTES_TIME_ZONE} times`);
   const zone = facts.metro.timezone;
+  try { validateLunchVersions(facts.lunchRules); }
+  catch (error) { throw inconsistent(`Lunch rule: ${error instanceof Error ? error.message : "the client's lunch rule is invalid"}`); }
   const dates = [...new Set(facts.dates)].sort();
   for (const date of dates) dateContract.parse(date);
   const technicianDays: PublicSnapshot["technicianDays"] = [];
@@ -118,6 +129,7 @@ export function assembleSnapshot(facts: SnapshotFacts): PublicSnapshot {
   const included = new Map<string, TechnicianFacts>();
   const inMetro = new Set<string>();
   for (const date of dates) {
+    const lunchRule = lunchRuleFor(facts, date);
     for (const technician of [...facts.technicians].sort((a, b) => a.id.localeCompare(b.id))) {
       const assignment = effective(technician.assignments, date);
       if (assignment === undefined || assignment.depot.metroId !== facts.metro.id) continue;
@@ -133,15 +145,18 @@ export function assembleSnapshot(facts: SnapshotFacts): PublicSnapshot {
       if (lastModified === undefined) throw inconsistent(`Technician ${technician.id} has no change time for ${date}`);
       const home = { lat: technician.homeLat, lng: technician.homeLng };
       const depot = { lat: assignment.depot.lat, lng: assignment.depot.lng };
+      const absences = technician.absences.filter(absence => absence.date === date)
+        .sort((a, b) => a.startMin - b.startMin || a.endMin - b.endMin);
+      // Sent only when the day gets one; its absence is the API's "no lunch".
+      const lunch = lunchFor(lunchRule, date, shift, absences, zone);
       technicianDays.push({
         technicianId: technician.id, serviceDate: date, lastModified,
         shift: { start: localMinute(date, shift.startMin, false, zone).toISOString(), end: localMinute(date, shift.endMin, true, zone).toISOString() },
-        absences: technician.absences.filter(absence => absence.date === date)
-          .sort((a, b) => a.startMin - b.startMin || a.endMin - b.endMin)
-          .map(absence => ({ start: localMinute(date, absence.startMin, false, zone).toISOString(), end: localMinute(date, absence.endMin, true, zone).toISOString() })),
+        absences: absences.map(absence => ({ start: localMinute(date, absence.startMin, false, zone).toISOString(), end: localMinute(date, absence.endMin, true, zone).toISOString() })),
         start: policy.departure === "HOME" ? home : depot,
         end: policy.returnTo === "HOME" ? home : depot,
         maxPaidMinutes: technician.maxDailyMinutes,
+        ...(lunch === null ? {} : { lunch }),
       });
       working.add(key(technician.id, date));
       included.set(technician.id, technician);
@@ -170,6 +185,12 @@ export function assembleSnapshot(facts: SnapshotFacts): PublicSnapshot {
 }
 
 const day = (value: string) => new Date(`${value}T00:00:00Z`);
+
+/** Stored versions, checked: a broken one stops the build. */
+function lunchVersions(rows: Parameters<typeof storedLunchVersion>[0][]): LunchRuleVersion[] {
+  try { return rows.map(storedLunchVersion); }
+  catch (error) { throw inconsistent(`Lunch rule: ${error instanceof Error ? error.message : "a stored lunch rule is invalid"}`); }
+}
 const dateKey = (value: Date) => value.toISOString().slice(0, 10);
 
 /** Loads one client's rows for a metro and dates in a single repeatable-read transaction, then assembles the snapshot. */
@@ -187,8 +208,9 @@ export async function loadSnapshotFacts(clientId: string, metroId: string, dates
   const days = [...new Set(dates)].sort();
   const stamps = days.map(day);
   const facts = await prisma.$transaction(async tx => {
-    const [settings, metro, served] = await Promise.all([
+    const [settings, lunchRules, metro, served] = await Promise.all([
       tx.clientSolverSettings.findUnique({ where: { clientId } }),
+      tx.clientLunchRule.findMany({ where: { clientId }, select: lunchRuleColumns }),
       tx.metro.findUnique({ where: { id: metroId }, select: { id: true, timezone: true } }),
       tx.depot.count({ where: { metroId, dealership: { clientId } } }),
     ]);
@@ -220,11 +242,12 @@ export async function loadSnapshotFacts(clientId: string, metroId: string, dates
         LEFT JOIN technician_day_change sd ON sd."technicianId" = t.id AND sd."serviceDate" = d.day::timestamp
         WHERE t.id IN (${Prisma.join(ids)})`),
     ]);
-    return { settings, metro, technicians, intervals, appointments, changes };
+    return { settings, lunchRules, metro, technicians, intervals, appointments, changes };
   }, { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead });
 
   return {
     metro: facts.metro, settings: facts.settings, dates: [...dates],
+    lunchRules: lunchVersions(facts.lunchRules),
     technicians: facts.technicians.map(technician => ({
       id: technician.id, active: technician.active, homeLat: technician.homeLat, homeLng: technician.homeLng,
       maxDailyMinutes: technician.maxDailyMinutes, qualifications: technician.qualifications.map(item => item.serviceId),

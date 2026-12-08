@@ -74,6 +74,27 @@ class CurrentRoutesInfeasibleTest {
         assertFalse(message.contains("tech-2"), message);
     }
 
+    @Test void aLunchWithNoRoomNamesItsWindowAndHowLateItWouldEnd() {
+        // appt-7 must start by 08:30 and lasts an hour; the lunch must start by 09:00. Eating first makes the job late,
+        // and eating after it starts the lunch past 09:00.
+        DayPlan plan = plan(600, request -> {
+            ArrayNode appointments = (ArrayNode) Required.value(request.path("snapshot").get("appointments"));
+            ((ObjectNode) Required.value(appointments.get(0).get("window"))).put("end", "2026-10-12T08:30:00-05:00");
+            ArrayNode days = (ArrayNode) Required.value(request.path("snapshot").get("technicianDays"));
+            ((ObjectNode) Required.value(days.get(0))).putObject("lunch")
+                    .put("earliestStart", "2026-10-12T08:00:00-05:00").put("latestEnd", "2026-10-12T10:00:00-05:00").put("durationMinutes", 60).put("order", "LUNCH_THEN_DRIVE");
+        });
+        assertFalse(RouteEvaluator.evaluate(plan).feasible());
+        var broken = Required.value(DayScoreCalculator.violations(plan).getFirst());
+        assertEquals("tech-1", broken.technicianId());
+        assertTrue(broken.lunchSeconds() > 0, broken.toString());
+        assertEquals(0, broken.latenessSeconds(), "The job is on time; the lunch is what has no room");
+        String message = DailyProposals.infeasible(plan, DAY);
+        assertTrue(message.contains("tech-1 on 2026-10-12 has no room for its 60 min lunch between 2026-10-12T13:00:00Z and 2026-10-12T15:00:00Z (it would end "), message);
+        assertTrue(message.contains(" late)"), message);
+        assertFalse(message.contains("tech-2"), message);
+    }
+
     @Test void aDayFarOutOfReachNamesTheTechnicianDayWithWorkAndMatchesTheScore() {
         // Twelve hours each way: tech-1 reaches no window and is not back inside the shift; tech-2 has no work, so it holds.
         DayPlan plan = plan(43_200);
@@ -81,7 +102,7 @@ class CurrentRoutesInfeasibleTest {
         assertFalse(Required.value(routes.getFirst()).holds(), routes.toString());
         assertTrue(Required.value(routes.get(1)).holds(), routes.toString());
         long total = 0;
-        for (var route : routes) total += route.unqualifiedVisits() + route.unavailableRoads() + route.latenessSeconds() + route.outsideHoursSeconds() + route.capacityMinutes();
+        for (var route : routes) total += route.unqualifiedVisits() + route.unavailableRoads() + route.latenessSeconds() + route.outsideHoursSeconds() + route.capacityMinutes() + route.lunchSeconds();
         assertEquals(DayScoreCalculator.evaluate(plan).hardPenalty(), total, "the readings are the score's own, route by route");
         String message = DailyProposals.infeasible(plan, DAY);
         assertTrue(message.contains("tech-1 on 2026-10-12") && !message.contains("tech-2"), message);
@@ -89,6 +110,6 @@ class CurrentRoutesInfeasibleTest {
     }
 
     @Test void aReadingIsNeverNegative() {
-        assertThrows(IllegalArgumentException.class, () -> new DayScoreCalculator.RouteViolations("tech-1", 0, 0, -1, 0, 0, 0));
+        assertThrows(IllegalArgumentException.class, () -> new DayScoreCalculator.RouteViolations("tech-1", 0, 0, -1, 0, 0, 0, 0));
     }
 }
