@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import type { InsertionGap, InsertionStart, InsertionTechnicianDay, RouteInsertions, RouteTotals } from "./insertionContract";
-import { bestOptions, comparisonSentence, previewTimes, rankedFits, recommendation, relativeToBest, spotAt, spotKey, verdict, whyNot, withTimedDays, type Original } from "./placementRules";
+import { bestOptions, comparisonSentence, previewTimes, rankedFits, recommendation, relativeToBest, saveGate, spotAt, spotKey, verdict, whyNot, withTimedDays, type Original, type Verdict } from "./placementRules";
 
 const DATE = "2026-11-18";
 const totals = (driveMinutes: number, costCents: number, meters = driveMinutes * 1000, bufferSeconds = 0): RouteTotals =>
@@ -205,4 +205,27 @@ test("today ranks after every later day, so it is recommended only when nothing 
   assert.equal(bestOptions(split, null, 4, DATE).at(-1)?.spot.serviceDate, DATE);
   const onlyToday: RouteInsertions = { ...answer, technicianDays: answer.technicianDays.filter(item => item.technicianId === "b") };
   assert.equal(recommendation(onlyToday, null, DATE)?.key, spotKey(endOfB), "When only today fits, today is recommended");
+});
+test("Enter saves only a place that breaks no policy; Save still takes an acknowledged one", () => {
+  const begin = start(9, 0, totals(10, 100), true);
+  const keeps: Verdict = { kind: "KEEPS_PROMISE", start: begin, samePlace: false, comparison: null };
+  const changes: Verdict = { kind: "CHANGES_PROMISE", start: begin, previous: { serviceDate: DATE, window: begin.window }, comparison: null };
+  const base = { plannedStart: begin.plannedStart, onToday: false, acknowledged: false, sameDayAcknowledged: false, saving: false };
+
+  assert.deepEqual(saveGate({ ...base, verdict: keeps }), { savable: true, byEnter: true });
+  assert.deepEqual(saveGate({ ...base, verdict: { kind: "NEW", start: begin } }), { savable: true, byEnter: true });
+  // A changed promise: never by Enter, and Save only once acknowledged.
+  assert.deepEqual(saveGate({ ...base, verdict: changes }), { savable: false, byEnter: false });
+  assert.deepEqual(saveGate({ ...base, verdict: changes, acknowledged: true }), { savable: true, byEnter: false });
+  // Today's route: never by Enter, and Save only once the dispatcher says they will call the technician.
+  assert.deepEqual(saveGate({ ...base, verdict: keeps, onToday: true }), { savable: false, byEnter: false });
+  assert.deepEqual(saveGate({ ...base, verdict: keeps, onToday: true, sameDayAcknowledged: true }), { savable: true, byEnter: false });
+  // A place that cannot hold, the visit's own place, nothing chosen and a save on its way are never saved.
+  assert.deepEqual(saveGate({ ...base, verdict: { kind: "CANNOT_HOLD", reason: "No." }, acknowledged: true, sameDayAcknowledged: true }),
+    { savable: false, byEnter: false });
+  assert.deepEqual(saveGate({ ...base, verdict: { ...keeps, samePlace: true } }), { savable: false, byEnter: false });
+  assert.deepEqual(saveGate({ ...base, verdict: null }), { savable: false, byEnter: false });
+  assert.deepEqual(saveGate({ ...base, verdict: keeps, saving: true }), { savable: false, byEnter: false });
+  // A start not known yet is not guessed at by a key.
+  assert.deepEqual(saveGate({ ...base, verdict: keeps, plannedStart: null }), { savable: true, byEnter: false });
 });

@@ -335,3 +335,28 @@ export function withTimedDays(answer: RouteInsertions, extra: RouteInsertions, d
     technicianDays: [...keep(answer.technicianDays), ...take(extra.technicianDays)],
     skippedTechnicianDays: [...keep(answer.skippedTechnicianDays), ...take(extra.skippedTechnicianDays)] };
 }
+
+/** What the Save button and the Enter key are allowed to do with the place chosen now. */
+export interface SaveGate {
+  /** Save may be clicked: the place holds, it is not where the visit already is, and every policy box is acknowledged. */
+  savable: boolean;
+  /**
+   * Enter may save: only a place that breaks no policy at all. A changed promise or a place on today's route is saved
+   * only by a click on Save after its box is ticked, never by a key, so the dispatcher reads the warning first.
+   */
+  byEnter: boolean;
+}
+
+/**
+ * The one rule for saving a chosen place, shared by the Save button and the Enter key so they cannot drift apart.
+ * `verdict` is null while nothing is chosen or the answer is not in; `plannedStart` is null until a start is known.
+ */
+export function saveGate(input: { verdict: Verdict | null; plannedStart: string | null; onToday: boolean; acknowledged: boolean;
+  sameDayAcknowledged: boolean; saving: boolean }): SaveGate {
+  const { verdict: decided, plannedStart, onToday, acknowledged, sameDayAcknowledged, saving } = input;
+  if (decided === null || saving || decided.kind === "CANNOT_HOLD") return { savable: false, byEnter: false };
+  if (decided.kind === "KEEPS_PROMISE" && decided.samePlace) return { savable: false, byEnter: false };
+  const savable = (decided.kind !== "CHANGES_PROMISE" || acknowledged) && (!onToday || sameDayAcknowledged);
+  const clean = decided.kind === "NEW" || decided.kind === "KEEPS_PROMISE";
+  return { savable, byEnter: savable && clean && !onToday && plannedStart !== null };
+}
