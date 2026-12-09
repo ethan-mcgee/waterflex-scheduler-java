@@ -46,6 +46,14 @@ export function workOrderLabel(fields: Pick<WorkOrderFields, "reasonCodes">): st
   return label;
 }
 
+/**
+ * The schedule card's account line: "Acct 456 | Salt bridge +1 more". A customer taken in from a typed address has no
+ * account, and the card says so rather than leaving the number out.
+ */
+export function cardAccountLine(accountNumber: string | null, label: string): string {
+  return `${accountNumber === null ? "No account" : `Acct ${accountNumber}`} | ${label}`;
+}
+
 export interface WorkOrderCard {
   appointmentId: string; jobId: string; technicianId: string;
   /** Null when the job's status has no work order status yet (see workOrderStatus). */

@@ -128,3 +128,19 @@ export function parseUsDate(input: string): string | null {
   const iso = `${match[3]}-${match[1]}-${match[2]}`;
   return dateContract.safeParse(iso).success ? iso : null;
 }
+
+/**
+ * A visit's start and end as its card shows them, "1:30 - 3:30 PM": in the metro's time zone, with the day period written
+ * once when both ends share it. A locale that writes no day period (a 24-hour clock) shows both times whole.
+ */
+export function formatTimeRange(start: string, end: string, timeZone: string, locale?: string): string {
+  const format = new Intl.DateTimeFormat(locale, { timeZone, hour: "numeric", minute: "2-digit" });
+  const startDate = new Date(start), endDate = new Date(end);
+  if (Number.isNaN(startDate.getTime()) || Number.isNaN(endDate.getTime())) throw new Error(`A visit has an unreadable time: ${start} to ${end}`);
+  const startParts = format.formatToParts(startDate);
+  const period = (parts: Intl.DateTimeFormatPart[]) => parts.find(part => part.type === "dayPeriod")?.value;
+  const startPeriod = period(startParts);
+  const shared = startPeriod !== undefined && startPeriod === period(format.formatToParts(endDate));
+  const startText = shared ? startParts.filter(part => part.type !== "dayPeriod").map(part => part.value).join("").trim() : format.format(startDate);
+  return `${startText} - ${format.format(endDate)}`;
+}

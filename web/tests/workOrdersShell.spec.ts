@@ -97,7 +97,11 @@ test.describe("the work orders section", () => {
     await expect(visit).toContainText("10:15");
     await expect(visit).toContainText("Wo Customer");
     await expect(visit).toHaveAttribute("title", "Wo Customer, Wo softener service");
-    await expect(visit.getByRole("img", { name: "Scheduled" })).toBeVisible();
+    await expect(visit).toContainText("10:15 - 11:00 AM");
+    // The card names the city and ZIP, and no longer carries the status clock; the legend has no status group to explain it.
+    await expect(visit.locator("[data-card-place]")).toHaveText("Omaha68102");
+    await expect(visit.getByRole("img", { name: "Scheduled" })).toHaveCount(0);
+    await expect(page.locator("[data-schedule-legend]")).not.toContainText("Work order status");
     await expect(unassigned(page).locator(`[data-waiting-order="${fixture.waitingJob}"]`)).toContainText("Wo repair call +1 more, 60 min");
     await expect(unassigned(page)).toContainText("Unassigned 1");
 

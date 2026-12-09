@@ -48,7 +48,8 @@ export async function loadCalendar(clientId: string, metro: CalendarMetro, date:
   const technicianIds = metroTechnicians.map(technician => technician.id);
   const appointments = await prisma.appointment.findMany({
     where: { technicianId: { in: technicianIds }, serviceDate: { gte: weekStart, lt: weekEnd }, cancelledAt: null },
-    include: { technician: { select: { name: true } }, job: { include: { customer: true, address: true, ...WORK_ORDER_INCLUDE } } },
+    include: { technician: { select: { name: true } },
+      job: { include: { customer: { include: { account: { select: { accountNumber: true } } } }, address: true, ...WORK_ORDER_INCLUDE } } },
     orderBy: [{ technicianId: "asc" }, { serviceDate: "asc" }, { plannedStart: "asc" }, { sequence: "asc" }],
   });
   const absenceIntervals = await prisma.timeOffInterval.findMany({
@@ -88,6 +89,7 @@ export async function loadCalendar(clientId: string, metro: CalendarMetro, date:
       technicianName: appointment.technician.name,
       date: appointment.serviceDate.toISOString().slice(0, 10),
       customerName: `${appointment.job.customer.firstName} ${appointment.job.customer.lastName}`,
+      accountNumber: appointment.job.customer.account?.accountNumber ?? null,
       serviceCode: appointment.job.service.code,
       serviceName: appointment.job.service.name,
       serviceColor: colorOf(colors, appointment.job.service.code),
@@ -95,6 +97,8 @@ export async function loadCalendar(clientId: string, metro: CalendarMetro, date:
       workOrder: workOrderFields(appointment.job),
       addressLine: [address.line1, address.line2, address.city, address.state, address.postalCode].filter(Boolean).join(", "),
       place: placeLine(address.city, address.state, address.postalCode),
+      city: address.city,
+      postalCode: address.postalCode,
       windowStart: appointment.windowStart.toISOString(),
       windowEnd: appointment.windowEnd.toISOString(),
       plannedStart: appointment.plannedStart.toISOString(),

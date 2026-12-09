@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  cardMatches, clockLabel, durationLabel, hasFilters, hourLabel, initials, itemMatches, minuteOfDay, NO_FILTERS, pastelOf, placeLine, routeOf,
+  cardAccountLine, cardMatches, clockLabel, durationLabel, hasFilters, hourLabel, initials, itemMatches, minuteOfDay, NO_FILTERS, pastelOf, placeLine, routeOf,
   TYPE_PASTELS, typePastels, waitingMatches, workOrderStatus, type WaitingWorkOrder, type WorkOrderCard, type WorkOrderFields, type WorkOrderTechnician,
 } from "./workOrdersDayCore";
 
@@ -108,4 +108,9 @@ test("a route lists one technician's stops in order and spans first start to las
   assert.equal(route.startMin, 540);
   assert.equal(route.endMin, 760);
   assert.deepEqual(routeOf("nobody", cards), { stops: [], startMin: null, endMin: null });
+});
+
+test("the card's account line names the account, or says the customer has none", () => {
+  assert.equal(cardAccountLine("456", "Leaking pipe +1 more"), "Acct 456 | Leaking pipe +1 more");
+  assert.equal(cardAccountLine(null, "Salt bridge"), "No account | Salt bridge");
 });

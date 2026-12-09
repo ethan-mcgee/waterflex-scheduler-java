@@ -376,7 +376,7 @@ model JobReasonCode {
 
 // A WaterFlex customer account: its service address and the coordinates WaterFlex geocoded it to. Filled from
 // WaterFlex's account export (scripts/import-accounts.ts) until the portal can ask WaterFlex itself; lib/accountLookup.ts
-// is the only reader. An account without coordinates can be booked only as a follow-up.
+// reads it for booking, and the schedule's calendar loader reads only its number for the visit cards. An account without coordinates can be booked only as a follow-up.
 model Account {
   id              String            @id @default(cuid())
   clientId        String

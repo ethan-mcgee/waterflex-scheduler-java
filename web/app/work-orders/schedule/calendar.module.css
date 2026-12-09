@@ -331,7 +331,8 @@
   left: 0.35rem;
   width: auto;
   margin: 0;
-  padding: 0.35rem 0.45rem;
+  /* 5 px above and below plus the 1 px borders: CARD_CHROME_PX in lib/calendarFitCore.ts. */
+  padding: 5px 7px;
   overflow: hidden;
   z-index: 3;
 }
@@ -351,6 +352,86 @@
   margin-top: 0.1rem;
   color: var(--ink-soft);
   font-size: 0.72rem;
+}
+
+/*
+ * A visit card's lines, each at a fixed height that lib/calendarFitCore.ts lays the card out by: CARD_LINE_PX for the
+ * time, account and description lines, CARD_NAME_LINE_PX for the customer. Change them together.
+ */
+.visitLine {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  height: 14px;
+  font-size: 0.72rem;
+  line-height: 14px;
+}
+
+.visitTime {
+  flex: none;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.visitInlineCustomer,
+.visitCity,
+.visitCustomer,
+.visitMeta {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.visitInlineCustomer {
+  min-width: 0;
+  font-weight: 700;
+}
+
+/* The city gives way first; the ZIP always shows whole. */
+.visitPlace {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+  font-weight: 500;
+  opacity: 0.85;
+}
+
+.visitPlace svg {
+  flex: none;
+}
+
+.visitCity {
+  min-width: 0;
+}
+
+.visitZip {
+  flex: none;
+  margin-left: 2px;
+}
+
+.visitCustomer {
+  display: block;
+  font-size: 0.8rem;
+  font-weight: 700;
+  line-height: 16px;
+}
+
+.visitMeta,
+.visitWas {
+  display: block;
+  font-size: 0.72rem;
+  line-height: 14px;
+}
+
+.visitDescription {
+  display: -webkit-box;
+  overflow: hidden;
+  font-size: 0.72rem;
+  line-height: 14px;
+  opacity: 0.85;
+  -webkit-box-orient: vertical;
 }
 
 .empty {

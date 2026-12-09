@@ -1,0 +1,22 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { formatTimeRange } from "./date";
+
+const plain = (text: string) => text.replace(/\s/g, " ");
+
+test("a visit within one half of the day writes AM or PM once", () => {
+  assert.equal(plain(formatTimeRange("2026-10-07T18:30:00.000Z", "2026-10-07T20:30:00.000Z", "America/Chicago", "en-US")), "1:30 - 3:30 PM");
+  assert.equal(plain(formatTimeRange("2026-10-07T14:00:00.000Z", "2026-10-07T15:00:00.000Z", "America/Chicago", "en-US")), "9:00 - 10:00 AM");
+});
+
+test("a visit across noon writes both", () => {
+  assert.equal(plain(formatTimeRange("2026-10-07T16:30:00.000Z", "2026-10-07T18:00:00.000Z", "America/Chicago", "en-US")), "11:30 AM - 1:00 PM");
+});
+
+test("a 24-hour locale shows both times whole", () => {
+  assert.equal(plain(formatTimeRange("2026-10-07T18:30:00.000Z", "2026-10-07T20:30:00.000Z", "America/Chicago", "en-GB")), "13:30 - 15:30");
+});
+
+test("an unreadable time is an error, not a made-up time", () => {
+  assert.throws(() => formatTimeRange("not a time", "2026-10-07T20:30:00.000Z", "America/Chicago", "en-US"), /unreadable time/);
+});

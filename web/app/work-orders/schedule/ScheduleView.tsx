@@ -4,10 +4,10 @@ import Link from "next/link";
 import { errorMessage } from "@/lib/contracts";
 import { useRouter } from "next/navigation";
 import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent } from "react";
-import { TriangleAlert, Utensils } from "lucide-react";
+import { MapPin, TriangleAlert, Utensils } from "lucide-react";
 import { useAbortOnUnmount } from "@/app/portal/useAbortOnUnmount";
-import { todayInTz } from "@/lib/date";
-import { DEFAULT_HOUR_PX, fittedHourPx, minCardPx } from "@/lib/calendarFitCore";
+import { formatTimeRange, todayInTz } from "@/lib/date";
+import { cardLayout, DEFAULT_HOUR_PX, fittedHourPx, minCardPx } from "@/lib/calendarFitCore";
 import styles from "./calendar.module.css";
 import type { MoveCheckResult } from "@/lib/contracts";
 import { moveCheckStart, recordMoveCheck, requestMoveCheck } from "@/lib/moveCheck";
@@ -25,11 +25,10 @@ import { UNHELD_REASON_TEXT, type LunchOrder, type UnheldReason } from "@/lib/lu
 import { useScheduleDrive, type DriveState } from "./useScheduleDrive";
 import { placementUndone, type PlacementPreview, type PlacementSaved } from "@/lib/contracts";
 import type { ScheduleAbsence, ScheduleAppointment, ScheduleJob, ScheduleService, ScheduleServiceLegend, ScheduleTechnician } from "./types";
-import { hasFilters, itemMatches, workOrderLabel, type CardFilters } from "@/lib/workOrdersDayCore";
+import { cardAccountLine, hasFilters, itemMatches, workOrderLabel, type CardFilters } from "@/lib/workOrdersDayCore";
 import WorkOrderPanel from "./WorkOrderPanel";
 import NewWorkOrderDrawer from "./NewWorkOrderDrawer";
 import { scheduleHref } from "./scheduleHref";
-import { STATUS_LABEL, StatusIcon } from "@/app/portal/ui";
 
 function localDate(dateKey: string): Date {
   const [year, month, day] = dateKey.split("-").map(Number);
@@ -106,6 +105,7 @@ function AppointmentCard({
   timezone,
   onSelect,
   timelineStyle,
+  bodyPx,
   drag,
   drive,
   emphasis,
@@ -117,6 +117,11 @@ function AppointmentCard({
   timezone: string;
   onSelect: (appointment: ScheduleAppointment) => void;
   timelineStyle?: CSSProperties;
+  /**
+   * On the timeline: how tall the visit itself is drawn, which decides the lines the card has room for. Absent in the
+   * agenda list, where a card is as tall as its lines.
+   */
+  bodyPx?: number;
   /** Present on the timelines, where a card can be dragged to another place. */
   drag?: { press: (appointment: ScheduleAppointment, event: ReactPointerEvent) => void; clickSuppressed: () => boolean };
   /**
@@ -140,6 +145,13 @@ function AppointmentCard({
   stand?: CardStand;
 }) {
   const colors = appointment.serviceColor;
+  const layout = cardLayout(bodyPx ?? null, lane?.lanes ?? 1);
+  const label = workOrderLabel(appointment.workOrder);
+  const time = formatTimeRange(appointment.plannedStart, appointment.plannedEnd, timezone);
+  // The customer request is the card's description; a work order without one draws no description line.
+  const request = appointment.workOrder.customerRequest;
+  const description = layout.kind === "stacked" && layout.descriptionLines > 0 && request !== null && request.trim() !== ""
+    ? { text: request, lines: layout.descriptionLines } : null;
   // The band shows the minutes; where the drive goes is in its title, so the day stays quiet until it is pointed at.
   const band = (part: DriveBand, edge: "before" | "after") => (
     <span className={styles.driveBand} style={{ height: part.px }} data-drive={edge} data-drive-minutes={part.minutes} title={part.label}>
@@ -167,15 +179,30 @@ function AppointmentCard({
     >
       {drive?.before && band(drive.before, "before")}
       <span className={styles.cardBody}>
-        <span className={styles.cardTime}>
-          {appointment.status !== null && <StatusIcon status={appointment.status} size={14} />}
-          {formatTime(appointment.plannedStart, timezone)}
-          {timelineStyle && ` - ${formatTime(appointment.plannedEnd, timezone)}`}
-        </span>
-        <span className={styles.cardCustomer}>{appointment.customerName}</span>
-        {/* The time a picked place would give the visit takes the service line, so the card stays its booked height. */}
-        {ifSaved !== undefined ? <span className={styles.cardWas}>{ifSaved} if saved</span>
-          : !drive && <span className={styles.cardService}>{workOrderLabel(appointment.workOrder)}</span>}
+        {layout.kind === "single" ? (
+          <span className={styles.visitLine}>
+            <span className={styles.visitTime}>{time}</span>
+            <span className={styles.visitInlineCustomer}>{appointment.customerName}</span>
+          </span>
+        ) : (
+          <span className={styles.visitLine}>
+            <span className={styles.visitTime}>{time}</span>
+            {layout.place && <span className={styles.visitPlace} data-card-place>
+              <MapPin size={11} aria-hidden />
+              <span className={styles.visitCity}>{appointment.city}</span>
+              <span className={styles.visitZip}>{appointment.postalCode}</span>
+            </span>}
+          </span>
+        )}
+        {layout.kind === "stacked" && <span className={styles.visitCustomer}>{appointment.customerName}</span>}
+        {/* The time a picked place would give the visit takes the account line, so the card stays its booked height. */}
+        {ifSaved !== undefined ? <span className={`${styles.cardWas} ${styles.visitWas}`}>{ifSaved} if saved</span>
+          : layout.kind === "stacked" && layout.thirdLine !== null && <span className={styles.visitMeta} data-card-meta>
+            {layout.thirdLine === "account" ? cardAccountLine(appointment.accountNumber, label) : label}
+          </span>}
+        {description !== null && <span className={styles.visitDescription} style={{ WebkitLineClamp: description.lines }} data-card-description>
+          {description.text}
+        </span>}
       </span>
       {drive?.after && band(drive.after, "after")}
     </button>
@@ -263,11 +290,14 @@ function TimelineCell({
     const legs = drives?.visits.get(appointment.id);
     const drive = legs === undefined || drives === undefined ? undefined : attachedDrive(legs, drives.order);
     let timelineStyle: { top: number; height: number }, block: { before: DriveBand | null; after: DriveBand | null } | undefined;
+    // The visit's own height inside the card, which decides the lines it has room for: the whole card without drives.
+    let bodyPx: number;
     let detached: { edge: "before" | "after"; top: number; band: DriveBand } | null = null;
     if (drive === undefined) {
       const visibleStart = Math.max(plannedStart, timelineStart);
       const visibleEnd = Math.min(plannedEnd, timelineEnd);
       timelineStyle = { top: px(visibleStart) + 3, height: Math.max(minCardPx(hourPx), px(visibleEnd) - px(visibleStart) - 6) };
+      bodyPx = timelineStyle.height;
     } else {
       // The block runs from the drive in through the visit to the end of the drive out, each when the lunch order draws
       // it with this visit, less a leg the lunch separates: that one is drawn on its own, against the lunch.
@@ -277,6 +307,7 @@ function TimelineCell({
       const blockEnd = Math.min(plannedEnd + (after?.minutes ?? 0), timelineEnd);
       const top = px(blockStart), bottom = Math.max(px(blockEnd), top);
       timelineStyle = { top, height: bottom - top };
+      bodyPx = Math.max(0, px(Math.min(plannedEnd, timelineEnd)) - px(Math.max(plannedStart, timelineStart)));
       block = {
         before: before === null ? null : { px: Math.max(0, px(plannedStart) - top), minutes: before.minutes,
           label: driveLabel(before.minutes, { from: before.from }) },
@@ -292,7 +323,7 @@ function TimelineCell({
         detached = { edge: cut, top: px(start), band: { px: Math.max(0, px(end) - px(start)), ...leg } };
       }
     }
-    return { appointment, timelineStyle, block, detached };
+    return { appointment, timelineStyle, bodyPx, block, detached };
   });
   // The places this technician-day could take, each over the time the subject would take there.
   const windowBoxes = (overlay?.windows ?? []).map(window => {
@@ -381,7 +412,7 @@ function TimelineCell({
         </span>
       </div>}
       {closed && entries.length === 0 && <span className={styles.closedLabel}>No service</span>}
-      {cards.map(({ appointment, timelineStyle, block, detached }) => {
+      {cards.map(({ appointment, timelineStyle, bodyPx, block, detached }) => {
         const colors = appointment.serviceColor;
         const lane = lanes.get(appointment.id);
         const saving = ifSaved?.get(appointment.id);
@@ -397,6 +428,7 @@ function TimelineCell({
             timezone={timezone}
             onSelect={onSelect}
             timelineStyle={{ ...timelineStyle, ...laneStyle(lane) }}
+            bodyPx={bodyPx}
             drive={block}
             {...(saving === undefined ? {} : { ifSaved: formatTime(saving, timezone) })}
             {...(lane === undefined ? {} : { lane })}
@@ -1282,13 +1314,9 @@ export default function ScheduleView({
     router.push(scheduleHref({ metroId, view: compact ? "dual" : "day", date: nextDate }));
   }
 
-  /** Statuses and colors, under the grid as the design has them. */
+  /** The reason code colors, under the grid as the design has them. */
   const legend = (
     <div className={styles.legend} aria-label="Schedule legend" data-schedule-legend>
-      <span className={styles.legendGroup}>
-        <b>Work order status</b>
-        {(["SCHEDULED", "COMPLETED"] as const).map(status => <span key={status}><StatusIcon status={status} size={14} />{STATUS_LABEL[status]}</span>)}
-      </span>
       <span className={styles.legendGroup}>
         <b>Color = reason code</b>
         {serviceLegend.length === 0
