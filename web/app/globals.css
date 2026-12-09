@@ -34,6 +34,32 @@
   --danger: #c62828;
   --danger-wash: #fdecea;
   --shadow: 0 6px 24px rgba(24, 25, 25, 0.08);
+
+  /*
+   * The portal's size scale: every stylesheet sizes text and spacing from these, so the whole portal's density is set
+   * here. They sit near 80% of the portal's first sizes, rounded to whole pixels, with text no smaller than 10px.
+   */
+  --text-2xs: 10px;
+  --text-xs: 11px;
+  --text-sm: 11.5px;
+  --text-md: 12px;
+  --text-lg: 13px;
+  --text-xl: 14px;
+  --text-2xl: 17px;
+  --text-3xl: 20px;
+  --text-4xl: 26px;
+  --space-1: 2px;
+  --space-2: 4px;
+  --space-3: 6px;
+  --space-4: 8px;
+  --space-5: 10px;
+  --space-6: 12px;
+  --space-7: 16px;
+  --space-8: 20px;
+  --space-9: 24px;
+  --space-10: 32px;
+  --space-11: 40px;
+  --space-12: 48px;
 }
 
 * {
@@ -90,7 +116,7 @@ button:disabled {
   width: 1px;
   height: 1px;
   padding: 0;
-  margin: -1px;
+  margin: calc(var(--space-1) * -1);
   overflow: hidden;
   clip: rect(0, 0, 0, 0);
   white-space: nowrap;

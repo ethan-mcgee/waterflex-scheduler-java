@@ -54,7 +54,7 @@ export default function ColorPicker({ value, onChange }: { value: string; onChan
         className={`${styles.customTrigger} ${open ? styles.customTriggerOpen : ""}`}
         onClick={toggleOpen}
       >
-        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round">
+        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round">
           <path d="m2 22 1-1h3l9-9" />
           <path d="M3 21v-3l9-9" />
           <path d="m15 6 3.4-3.4a2.1 2.1 0 1 1 3 3L18 9l.4.4a2.1 2.1 0 1 1-3 3l-3.8-3.8a2.1 2.1 0 1 1 3-3l.4.4Z" />
@@ -68,7 +68,7 @@ export default function ColorPicker({ value, onChange }: { value: string; onChan
           <input type="range" min={0} max={360} value={hue} onChange={changeHue} className={styles.hueSlider} />
           <div className={styles.previewRow}>
             <span className={styles.previewSwatch}><span style={{ background: value }} />{value}</span>
-            <button type="button" className={styles.customTrigger} style={{ width: "auto", borderRadius: 6, padding: "5px 10px", fontSize: "11.5px", fontWeight: 650 }} onClick={() => setOpen(false)}>Done</button>
+            <button type="button" className={styles.customTrigger} style={{ width: "auto", borderRadius: 5, padding: "var(--space-2) var(--space-4)", fontSize: "var(--text-xs)", fontWeight: 650 }} onClick={() => setOpen(false)}>Done</button>
           </div>
         </div>
       )}

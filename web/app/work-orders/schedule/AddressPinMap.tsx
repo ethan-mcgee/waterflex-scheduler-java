@@ -97,5 +97,5 @@ export default function AddressPinMap({ candidates, area, pin, onPlace, onAvaila
     } else markerRef.current.setLngLat([pin.lng, pin.lat]);
     map.easeTo({ center: [pin.lng, pin.lat] });
   }, [pin]);
-  return <div ref={element} aria-label="Service location map" style={{ width: "100%", height: 420, borderRadius: 8 }} />;
+  return <div ref={element} aria-label="Service location map" style={{ width: "100%", height: 336, borderRadius: 6 }} />;
 }

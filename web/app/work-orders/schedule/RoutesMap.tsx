@@ -34,7 +34,7 @@ function Legend() {
     <div className={styles.mapLegend} aria-label="Map legend">
       <strong>Legend</strong>
       <span className={styles.legendLine}><i style={{ background: "#c2185b" }} /><i style={{ background: "#5e35b1" }} /><i style={{ background: "#00897b" }} />Line &amp; number colour = technician</span>
-      <span className={styles.legendRow}><Warehouse size={14} aria-hidden />Depot<Home size={14} aria-hidden />Home</span>
+      <span className={styles.legendRow}><Warehouse size={11} aria-hidden />Depot<Home size={11} aria-hidden />Home</span>
       <small>Click a pin to see its time, customer and work order type</small>
     </div>
   );
@@ -49,7 +49,7 @@ function RouteCard({ tech, cards, typeBackground, open, onToggle }: {
     <section className={styles.routeCard} style={{ borderLeftColor: tech.color }} aria-label={`${tech.name}'s route`}>
       <button type="button" className={styles.routeHead} onClick={onToggle} aria-expanded={open}>
         <span><strong>{tech.name}</strong><small>{route.stops.length} {route.stops.length === 1 ? "stop" : "stops"}{span}{tech.shift === null ? " · off" : ""}</small></span>
-        {open ? <ChevronUp size={18} aria-hidden /> : <ChevronDown size={18} aria-hidden />}
+        {open ? <ChevronUp size={14} aria-hidden /> : <ChevronDown size={14} aria-hidden />}
       </button>
       {open && <ol className={styles.stops}>
         {route.stops.map((stop, index) => <li key={stop.appointmentId}>
@@ -112,14 +112,14 @@ export default function RoutesMap({ day, technicians, cards, waiting, view }: {
       {expanded ? <aside className={styles.routesPanel} aria-label="Routes">
         <div className={styles.routesTitle}>
           <h3>Routes <small>{technicians.length} {technicians.length === 1 ? "technician" : "technicians"} · {stopCount} stops</small></h3>
-          <button type="button" className={styles.iconButton} onClick={() => setExpanded(false)} aria-label="Collapse routes"><PanelLeftClose size={18} aria-hidden /></button>
+          <button type="button" className={styles.iconButton} onClick={() => setExpanded(false)} aria-label="Collapse routes"><PanelLeftClose size={14} aria-hidden /></button>
         </div>
         {technicians.map(tech => <RouteCard key={tech.id} tech={tech} cards={cards} typeBackground={typeBackground} open={openRoutes.has(tech.id)}
           onToggle={() => setOpenRoutes(current => { const next = new Set(current); if (!next.delete(tech.id)) next.add(tech.id); return next; })} />)}
         <UnassignedList waiting={waiting} metroId={day.metro.id} date={day.date} />
       </aside>
       : <aside className={styles.avatarRail} aria-label="Technicians">
-        <button type="button" className={styles.iconButton} onClick={() => setExpanded(true)} aria-label="Expand routes"><PanelLeftOpen size={18} aria-hidden /></button>
+        <button type="button" className={styles.iconButton} onClick={() => setExpanded(true)} aria-label="Expand routes"><PanelLeftOpen size={14} aria-hidden /></button>
         {technicians.map(tech => <button key={tech.id} type="button" className={styles.avatar} style={{ background: tech.color }}
           aria-pressed={focus === tech.id} title={`Bring ${tech.name}'s route forward`} onClick={() => setFocus(current => current === tech.id ? null : tech.id)}>
           {tech.initials}

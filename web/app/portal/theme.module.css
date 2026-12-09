@@ -47,8 +47,8 @@
   --wo-warning: #e65000;
 
   /* Shape and type */
-  --wo-radius-field: 4px;
-  --wo-radius-panel: 12px;
+  --wo-radius-field: 3px;
+  --wo-radius-panel: 10px;
   --wo-radius-pill: 999px;
   --wo-shadow-raised: 0 2px 6px rgba(12, 89, 179, 0.18);
   --wo-shadow-popover: 0 6px 24px rgba(24, 25, 25, 0.16);
@@ -58,7 +58,7 @@
   color: var(--wo-ink);
   background: var(--wo-canvas);
   font-family: var(--wo-font);
-  font-size: 14px;
+  font-size: var(--text-md);
   line-height: 1.35;
 }
 

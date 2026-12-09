@@ -32,13 +32,13 @@ export default function DayStepper({ metroId, view, date, timezone }: { metroId:
   return (
     <div className={styles.dayStepper}>
       <button type="button" className={styles.stepButton} aria-label="Previous day" title="Previous day"
-        onClick={() => go(addCalendarDays(target.current, -1))}><ChevronLeft size={20} aria-hidden /></button>
+        onClick={() => go(addCalendarDays(target.current, -1))}><ChevronLeft size={16} aria-hidden /></button>
       <h2 className={styles.dayTitle} data-schedule-date={date}>{dayHeading(date)}</h2>
       <button type="button" className={styles.stepButton} aria-label="Next day" title="Next day"
-        onClick={() => go(addCalendarDays(target.current, 1))}><ChevronRight size={20} aria-hidden /></button>
+        onClick={() => go(addCalendarDays(target.current, 1))}><ChevronRight size={16} aria-hidden /></button>
       {/* The browser's own date picker, opened from the calendar button; the field itself stays out of sight. */}
       <label className={styles.pickDate} title="Go to date">
-        <CalendarDays size={18} aria-hidden />
+        <CalendarDays size={14} aria-hidden />
         <span className={styles.srOnly}>Go to date</span>
         <input type="date" value={date}
           onClick={event => { try { event.currentTarget.showPicker(); } catch { /* Older browsers open it themselves. */ } }}

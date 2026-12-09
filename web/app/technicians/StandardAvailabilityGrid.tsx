@@ -33,7 +33,7 @@ export default function StandardAvailabilityGrid({ days, onToggle, onHours }: { 
           <span className={`${styles.dayCardPill} ${day.available ? "" : styles.dayCardPillOff}`}>
             {day.available ? `${formatMinute(day.startMin)}-${formatMinute(day.endMin)}` : "Off"}
           </span>
-          {day.available && onHours && <span style={{ display: "flex", flexDirection: "column", gap: 4, marginTop: 6 }}>
+          {day.available && onHours && <span style={{ display: "flex", flexDirection: "column", gap: "var(--space-2)", marginTop: "var(--space-2)" }}>
             <input aria-label={`${DAY_NAMES[day.dayOfWeek]} start`} type="time" value={fromMinutes(day.startMin)} onChange={event => { const value = toMinutes(event.target.value); if (value != null) onHours(day.dayOfWeek, "startMin", value); }} />
             <input aria-label={`${DAY_NAMES[day.dayOfWeek]} end`} type="time" value={fromMinutes(day.endMin)} onChange={event => { const value = toMinutes(event.target.value); if (value != null) onHours(day.dayOfWeek, "endMin", value); }} />
           </span>}

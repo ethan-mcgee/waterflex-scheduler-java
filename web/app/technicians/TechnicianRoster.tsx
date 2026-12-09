@@ -121,7 +121,7 @@ export default function TechnicianRoster({ technicians, services, metros, dealer
     <PageHeader crumbs={["Technicians", "Roster"]} title="Technicians" description="Manage technician profiles, standard availability, and qualifications." />
     <div className={styles.layout}><div className={`${ui.card} ${styles.roster}`}>
       <label className={styles.search} htmlFor="technician-search"><input id="technician-search" placeholder="Search technicians" value={search} onChange={event => setSearch(event.target.value)} /></label>
-      <button type="button" className={`${ui.button} ${ui.buttonBrand}`} style={{ width: "100%", marginBottom: 12 }} onClick={() => setShowAddForm(true)}>+ Add technician</button>
+      <button type="button" className={`${ui.button} ${ui.buttonBrand}`} style={{ width: "100%", marginBottom: "var(--space-5)" }} onClick={() => setShowAddForm(true)}>+ Add technician</button>
       <p className={ui.sectionLabel}>{filtered.length} technician{filtered.length === 1 ? "" : "s"}</p>
       <div className={styles.rosterList}>{filtered.map(item => {
         const override = item.overrides.find(entry => entry.date === today);
@@ -133,7 +133,7 @@ export default function TechnicianRoster({ technicians, services, metros, dealer
         </button>;
       })}</div></div>
       {tech ? <div className={`${ui.card} ${styles.detail}`}>
-        <div className={styles.detailHead}><div className={styles.detailId}><Avatar name={tech.name} color={profileFor(tech).color} size={52} /><div><h2>{tech.name}</h2>{!tech.active && <span className={styles.inactive}>Inactive technician</span>}</div></div>
+        <div className={styles.detailHead}><div className={styles.detailId}><Avatar name={tech.name} color={profileFor(tech).color} size={42} /><div><h2>{tech.name}</h2>{!tech.active && <span className={styles.inactive}>Inactive technician</span>}</div></div>
           <div className={styles.detailActions}>
             <span className={`${ui.pill} ${ui.pillBrand}`}>{tech.qualifications.filter(id => activeServiceIds.has(id)).length} of {services.length} active reason codes qualified</span>
             <button className={ui.button} type="button" onClick={() => { setModalError(""); setShowProfileModal(true); }}>Edit profile</button>
@@ -145,9 +145,9 @@ export default function TechnicianRoster({ technicians, services, metros, dealer
         {tech.depotAssignments.filter(item => item.effectiveDate > today).map(item => <p key={item.effectiveDate} className={styles.message}>
           Moves to {depots.find(depot => depot.id === item.depotId)?.name ?? "Unknown depot"} on {item.effectiveDate}.</p>)}
         <p className={ui.sectionLabel}>Profile</p>
-        <div style={{ padding: "12px 14px", background: "var(--surface-soft)", border: "1px solid var(--line)", borderRadius: 9, marginBottom: 20 }}>
-          <p style={{ margin: "0 0 4px", fontSize: 12.5, color: "var(--ink-soft)" }}>{profileFor(tech).email || "No email on file"} &middot; {profileFor(tech).phone || "No phone on file"}</p>
-          <p style={{ margin: 0, fontSize: 13, color: profileFor(tech).bio ? "var(--ink)" : "var(--quiet)", fontStyle: profileFor(tech).bio ? "normal" : "italic" }}>{profileFor(tech).bio || "No bio provided yet."}</p>
+        <div style={{ padding: "var(--space-5) var(--space-6)", background: "var(--surface-soft)", border: "1px solid var(--line)", borderRadius: 7, marginBottom: "var(--space-7)" }}>
+          <p style={{ margin: "0 0 var(--space-2)", fontSize: "var(--text-sm)", color: "var(--ink-soft)" }}>{profileFor(tech).email || "No email on file"} &middot; {profileFor(tech).phone || "No phone on file"}</p>
+          <p style={{ margin: 0, fontSize: "var(--text-sm)", color: profileFor(tech).bio ? "var(--ink)" : "var(--quiet)", fontStyle: profileFor(tech).bio ? "normal" : "italic" }}>{profileFor(tech).bio || "No bio provided yet."}</p>
         </div>
 
         <p className={ui.sectionLabel} title="A work order's first reason code decides which technicians are qualified for it.">Reason code qualifications</p><div className={`${styles.chipRow} ${styles.profileQualifications}`} data-profile-qualifications>{services.map(service => { const on = tech.qualifications.includes(service.id); return <button key={service.id} type="button" disabled={busy} aria-pressed={on} className={`${ui.chip} ${on ? ui.chipOn : ""}`} onClick={() => toggleQualification(service.id, !on)}>{on && <span aria-hidden="true">&#10003;</span>}{service.name}</button>; })}</div>

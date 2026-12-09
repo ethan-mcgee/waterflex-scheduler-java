@@ -36,7 +36,8 @@ test("legacy contacts stay nullable and profile and pending week persist after r
       const availability = await page.getByText("Current weekly availability", { exact: true }).boundingBox();
       expect(qualifications).not.toBeNull();
       expect(availability).not.toBeNull();
-      if (qualifications && availability) expect(availability.y - (qualifications.y + qualifications.height)).toBeGreaterThanOrEqual(24);
+      // The sections keep a clear gap: 24 px before the portal's compact scale, 80% of it (19 px) on it.
+      if (qualifications && availability) expect(availability.y - (qualifications.y + qualifications.height)).toBeGreaterThanOrEqual(19);
     }
     await page.setViewportSize({ width: 1280, height: 900 });
     await expect(page.getByText("No email on file")).toBeVisible();

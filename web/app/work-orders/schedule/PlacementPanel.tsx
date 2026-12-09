@@ -319,7 +319,7 @@ export default function PlacementPanel({ jobs, waitingCount, view, services, pla
         {placement === null && <button type="button" className={styles.foldButton} aria-expanded={open}
           aria-label={open ? "Collapse unassigned" : "Expand unassigned"} title={open ? "Collapse unassigned" : "Expand unassigned"}
           onClick={() => setUnfolded(!unfolded)}>
-          {open ? <ChevronsLeft size={18} aria-hidden /> : <ChevronsRight size={18} aria-hidden />}
+          {open ? <ChevronsLeft size={14} aria-hidden /> : <ChevronsRight size={14} aria-hidden />}
         </button>}
       </div>
       {open && <>

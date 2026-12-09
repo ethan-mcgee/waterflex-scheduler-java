@@ -13,7 +13,7 @@ function initials(name: string): string {
   return ((parts[0]?.[0] ?? "") + (parts.length > 1 ? parts[parts.length - 1]?.[0] ?? "" : "")).toUpperCase();
 }
 
-export default function Avatar({ name, size = 34, color }: { name: string; size?: number; color?: string }) {
+export default function Avatar({ name, size = 27, color }: { name: string; size?: number; color?: string }) {
   return (
     <span
       className={styles.avatar}
