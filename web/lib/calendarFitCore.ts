@@ -21,3 +21,35 @@ export function fittedHourPx(availablePx: number, hourSpan: number): number | nu
 export function minCardPx(hourPx: number): number {
   return Math.min(40, Math.round(hourPx * 0.625));
 }
+
+/** The visit card's chrome and line heights in px, which calendar.module.css draws its lines at. */
+export const CARD_CHROME_PX = 12;
+export const CARD_LINE_PX = 14;
+export const CARD_NAME_LINE_PX = 16;
+
+/** The description lines the agenda list's cards show, which have no height of their own. */
+export const AGENDA_DESCRIPTION_LINES = 2;
+
+/**
+ * What a visit card has room for. `single`: the time and the customer on one line. `stacked`: the time (with the place
+ * when `place`), the customer, then `thirdLine` when it fits (the account and reason codes, or in a shared lane the
+ * reason codes alone), then `descriptionLines` whole lines of description.
+ */
+export type CardLayout =
+  | { kind: "single" }
+  | { kind: "stacked"; place: boolean; thirdLine: "account" | "codes" | null; descriptionLines: number };
+
+/**
+ * The layout for a card whose visit is drawn `bodyPx` tall, in a lane of `lanes` (1 when it has the column to itself).
+ * `bodyPx` null is the agenda list, where a card is as tall as its lines.
+ */
+export function cardLayout(bodyPx: number | null, lanes: number): CardLayout {
+  if (bodyPx === null) return { kind: "stacked", place: true, thirdLine: "account", descriptionLines: AGENDA_DESCRIPTION_LINES };
+  if (!Number.isFinite(bodyPx) || !Number.isInteger(lanes) || lanes < 1) throw new Error(`A card cannot be laid out at ${bodyPx} px in ${lanes} lanes`);
+  const twoLines = CARD_CHROME_PX + CARD_LINE_PX + CARD_NAME_LINE_PX;
+  if (bodyPx < twoLines) return { kind: "single" };
+  const threeFit = bodyPx >= twoLines + CARD_LINE_PX;
+  if (lanes > 1) return { kind: "stacked", place: false, thirdLine: threeFit ? "codes" : null, descriptionLines: 0 };
+  const descriptionLines = threeFit ? Math.floor((bodyPx - twoLines - CARD_LINE_PX) / CARD_LINE_PX) : 0;
+  return { kind: "stacked", place: true, thirdLine: threeFit ? "account" : null, descriptionLines };
+}

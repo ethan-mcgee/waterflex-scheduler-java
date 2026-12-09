@@ -17,6 +17,8 @@ export interface ScheduleAppointment {
   technicianName: string;
   date: string;
   customerName: string;
+  /** The customer's WaterFlex account number; null for a customer taken in from a typed address, who has no account. */
+  accountNumber: string | null;
   serviceCode: string;
   serviceName: string;
   /** The color the visit is drawn in, from its service. */
@@ -27,6 +29,9 @@ export interface ScheduleAppointment {
   addressLine: string;
   /** City, state and ZIP, which the City / ZIP filter searches. */
   place: string;
+  /** The city and ZIP the card names on its first line. */
+  city: string;
+  postalCode: string;
   windowStart: string;
   windowEnd: string;
   plannedStart: string;

@@ -460,7 +460,7 @@ test.describe("placing and moving on the schedule", () => {
     await expect(south).toHaveAttribute("data-emphasis", "dimmed");
     await expect(south).toHaveCSS("opacity", "0.5");
     await expect(south).not.toHaveAttribute("data-retimed");
-    await expect(south).toContainText("1:15 PM - 2:00 PM");
+    await expect(south).toContainText("1:15 - 2:00 PM");
 
     // A window picks its place: North's old slot stays at full strength as the visit being moved, the rest stay dimmed,
     // and South stays booked, saying its new start.
@@ -474,7 +474,7 @@ test.describe("placing and moving on the schedule", () => {
     await expect(ghost).toHaveCSS("background-color", await north.evaluate(element => getComputedStyle(element).backgroundColor));
     await expect(ghost).toHaveCSS("border-top-color", edge);
     await expect(south).toHaveAttribute("data-retimed", "true");
-    await expect(south).toContainText("1:15 PM - 2:00 PM");
+    await expect(south).toContainText("1:15 - 2:00 PM");
     await expect(south).toContainText("11:00 AM if saved");
     // North's own place (before South, booked at 10:15 AM) is never a window, though 10:00 AM there keeps the window.
     await expect(place(page, fixture.first, undefined, fixture.south, utc(15))).toHaveCount(0);
@@ -775,18 +775,18 @@ test.describe("placing and moving on the schedule", () => {
     const sent = await mockPlacement(page, timed, { status: 200, body: { saved: true, appointmentId: fixture.job, kind: "NEW", undoId: "undo-1" } });
     await page.goto(`/work-orders/schedule?metroId=${fixture.metroId}&date=${DATE}`);
     const south = cell(page, fixture.first).locator(`[data-appointment-id="${fixture.south}"]`);
-    await expect(south).toContainText("1:15 PM - 2:00 PM");
+    await expect(south).toContainText("1:15 - 2:00 PM");
 
     await panel(page).locator(`[data-job-id="${fixture.job}"]`).click();
     await expect(panel(page).getByRole("radio", { name: "11:30 AM" })).toBeChecked();
     await expect(south).not.toHaveAttribute("data-retimed");
-    await expect(south).toContainText("1:15 PM - 2:00 PM");
+    await expect(south).toContainText("1:15 - 2:00 PM");
 
     // The 12:00 PM window picks the later start: South stays at its booked time and says the one it would get.
     await place(page, fixture.first, fixture.north, fixture.south, utc(17)).click();
     await expect(panel(page).getByRole("radio", { name: "12:00 PM" })).toBeChecked();
     await expect(south).toHaveAttribute("data-retimed", "true");
-    await expect(south).toContainText("1:15 PM - 2:00 PM");
+    await expect(south).toContainText("1:15 - 2:00 PM");
     await expect(south).toContainText("1:30 PM if saved");
     await expect(cell(page, fixture.first).locator(`[data-appointment-id="${fixture.north}"]`)).not.toHaveAttribute("data-retimed");
     expect(sent.previews).toHaveLength(1);
@@ -811,7 +811,7 @@ test.describe("placing and moving on the schedule", () => {
     await page.goto(`/work-orders/schedule?metroId=${fixture.metroId}&date=${DATE}`);
     const south = cell(page, fixture.first).locator(`[data-appointment-id="${fixture.south}"]`);
     const hand = page.locator("[data-hand-card]");
-    await expect(south).toContainText("1:15 PM - 2:00 PM");
+    await expect(south).toContainText("1:15 - 2:00 PM");
     await expect(south).toHaveCSS("opacity", "1");
 
     const source = await settledBox(page, panel(page).locator(`[data-job-id="${fixture.job}"]`));
@@ -824,14 +824,14 @@ test.describe("placing and moving on the schedule", () => {
     // The place under the pointer would push South later, but it stays where it is booked, dimmed, until the drop.
     await expect(south).toHaveCSS("opacity", "0.5");
     await expect(south).not.toHaveAttribute("data-retimed");
-    await expect(south).toContainText("1:15 PM - 2:00 PM");
+    await expect(south).toContainText("1:15 - 2:00 PM");
 
     await page.mouse.up();
     await expect(hand).toHaveCount(0);
     // The drop picks the place: the visits stay dimmed behind its preview, South at its booked time saying its new one.
     await expect(south).toHaveCSS("opacity", "0.5");
     await expect(south).toHaveAttribute("data-retimed", "true");
-    await expect(south).toContainText("1:15 PM - 2:00 PM");
+    await expect(south).toContainText("1:15 - 2:00 PM");
     await expect(south).toContainText("1:30 PM if saved");
   });
 
