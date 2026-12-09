@@ -864,7 +864,11 @@ test.describe("placing and moving on the schedule", () => {
   test("a recommended place clicked, then Enter, saves the move; the note names the customer and counts down five seconds", async ({ page }) => {
     const sent = await mockPlacement(page, movePreview(fixture), { status: 200, body: { saved: true, appointmentId: fixture.south, kind: "KEEPS_PROMISE", undoId: "undo-1" } });
     await page.goto(`/work-orders/schedule?metroId=${fixture.metroId}&date=${DATE}`);
-    await grid(page).locator(`[data-appointment-id="${fixture.south}"]`).click();
+    // Clicked only once the grid has fitted itself, which proves the page is hydrated: a click replayed by hydration
+    // loses its placement when the dev server's strict mode mounts the page a second time.
+    const south = card(page, fixture.first, fixture.south);
+    await settledBox(page, south);
+    await south.click();
     await place(page, fixture.second, undefined, undefined, utc(18)).click();
     await expect(panel(page).locator("[data-placement-state]")).toHaveAttribute("data-placement-state", "KEEPS_PROMISE");
     await expect(panel(page).locator("[data-placement-hint]")).toContainText("Enter saves the move.");
