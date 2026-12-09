@@ -1,5 +1,8 @@
 import type { StyleSpecification } from "maplibre-gl";
 
+/** The tiles' credit, shown by every map's "i" button. */
+export const MAP_CREDIT = "© OpenMapTiles © OpenStreetMap contributors";
+
 export const localMapStyle: StyleSpecification = {
   version: 8,
   sources: {
@@ -8,7 +11,7 @@ export const localMapStyle: StyleSpecification = {
       tiles: ["http://localhost:8083/omaha/{z}/{x}/{y}.mvt"],
       minzoom: 0,
       maxzoom: 14,
-      attribution: "© OpenMapTiles © OpenStreetMap contributors",
+      attribution: MAP_CREDIT,
     },
   },
   layers: [

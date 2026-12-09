@@ -11,6 +11,7 @@ import { depotMarkerElement, homeMarkerElement, stopMarkerElement } from "@/app/
 import { readMapCamera, writeMapCamera } from "@/app/dispatch/map/cameraMemory";
 import { mapCameraKey, storedMapCamera, type MapCamera, type MapPage } from "@/lib/mapCameraCore";
 import { initials } from "@/lib/workOrdersDayCore";
+import MapCredit from "@/app/dispatch/MapCredit";
 import styles from "@/app/dispatch/dispatch.module.css";
 
 export type MapView = "current" | "proposal" | "compare";
@@ -203,10 +204,11 @@ export default function DispatchMap({ technicians, appointments, timezone, metro
         } else {
           if (homes.has(`${endpoint.technicianId}|${at}`)) continue;
           homes.add(`${endpoint.technicianId}|${at}`);
-          // A home shows its technician's initials in their color; a click, Enter or Space opens their name.
+          // A home shows its technician's initials in their color; a click, Enter or Space opens their name in a pill.
+          // The pill has no close button, so focus stays on the home and the same key closes it again.
           const home = homeMarkerElement(initials(technician.name), technician.color, `${technician.name}'s home`, faded(technician.id));
           markers.push(new maplibregl.Marker({ element: home }).setLngLat([lng, lat]).addTo(map)
-            .setPopup(new maplibregl.Popup({ offset: 16 }).setText(technician.name)));
+            .setPopup(new maplibregl.Popup({ offset: 16, closeButton: false, className: styles.homePopup }).setText(technician.name)));
         }
       }
     }
@@ -216,6 +218,7 @@ export default function DispatchMap({ technicians, appointments, timezone, metro
   return <div ref={frame} className={styles.mapFrame}>
     <div ref={element} className={styles.mapCanvas} />
     {overlay}
+    <MapCredit />
     {notice && <div className={styles.mapNotice} role="status">{notice}</div>}
     {error && <div role="status" className={styles.mapError}>{error}</div>}
   </div>;

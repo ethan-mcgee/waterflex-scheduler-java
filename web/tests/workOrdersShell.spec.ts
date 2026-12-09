@@ -322,6 +322,9 @@ test.describe("the work orders section", () => {
     const map = page.locator("[data-work-orders-map]");
     await expect(map.locator("[data-stop-marker]")).toHaveCount(0);
     await expect(map.getByRole("img", { name: "Depot" })).toHaveCount(1);
+    // The tile credit starts closed.
+    await expect(map.getByRole("button", { name: "Map credits" })).toHaveAttribute("aria-expanded", "false");
+    await expect(map.getByText("© OpenMapTiles © OpenStreetMap contributors")).toHaveCSS("opacity", "0");
     const firstHome = map.getByRole("button", { name: "Wo First Tech's home" }), secondHome = map.getByRole("button", { name: "Wo Second Tech's home" });
     await expect(firstHome).toHaveCount(1);
     await expect(secondHome).toHaveCount(1);
@@ -333,13 +336,18 @@ test.describe("the work orders section", () => {
     await firstHome.focus();
     await page.keyboard.press("Enter");
     const popup = map.locator(".maplibregl-popup-content");
-    await expect(popup).toContainText("Wo First Tech");
-    await map.getByRole("button", { name: "Close popup" }).click();
+    await expect(popup).toHaveText("Wo First Tech");
+    await page.keyboard.press("Enter");
     await expect(popup).toHaveCount(0);
     await secondHome.focus();
     await page.keyboard.press("Space");
     await expect(popup).toContainText("Wo Second Tech");
-    await expect(map.getByLabel("Map legend")).toContainText("a home to see whose it is");
+    // The Schedule map has the same folded legend; opened, it lists its routes and places.
+    await map.getByRole("button", { name: "Legend", exact: true }).click();
+    const legend = map.getByRole("region", { name: "Map legend" });
+    await expect(legend.getByRole("list", { name: "Routes" })).toHaveText("Technician's route");
+    await expect(legend.getByRole("list", { name: "Places" })).toHaveText(/Home\s*Depot/);
+    await expect(legend).toContainText("Click a pin or home for details");
   });
 
   test("a visit pin on the map opens its details from the keyboard as well as by click", async ({ page }) => {

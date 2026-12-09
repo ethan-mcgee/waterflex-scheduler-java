@@ -3,7 +3,8 @@
 import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useMemo, useState } from "react";
-import { ChevronDown, ChevronUp, PanelLeftClose, PanelLeftOpen, Warehouse } from "lucide-react";
+import { ChevronDown, ChevronUp, PanelLeftClose, PanelLeftOpen } from "lucide-react";
+import MapLegend from "@/app/dispatch/MapLegend";
 import type { BoardAppointment, BoardTechnician } from "@/app/dispatch/types";
 import {
   workOrderLabel,
@@ -27,17 +28,6 @@ function boardAppointment(card: WorkOrderCard): BoardAppointment {
     plannedStart: card.plannedStart, plannedEnd: card.plannedEnd, customerName: card.customerName, serviceName: workOrderLabel(card.workOrder),
     addressLine: `${card.street}, ${card.place}`, lat: card.lat, lng: card.lng, durationMin: card.durationMin,
     geocodePrecision: card.geocodePrecision, pinConfirmedAt: card.pinConfirmedAt, jobStatus: card.jobStatus };
-}
-
-function Legend() {
-  return (
-    <div className={styles.mapLegend} aria-label="Map legend">
-      <strong>Legend</strong>
-      <span className={styles.legendLine}><i style={{ background: "#c2185b" }} /><i style={{ background: "#5e35b1" }} /><i style={{ background: "#00897b" }} />Line &amp; number colour = technician</span>
-      <span className={styles.legendRow}><Warehouse size={11} aria-hidden />Depot<span className={styles.legendHome} aria-hidden>AB</span>Home, in the technician&apos;s colour</span>
-      <small>Click a pin to see its time, customer and work order type, or a home to see whose it is</small>
-    </div>
-  );
 }
 
 function RouteCard({ tech, cards, typeBackground, open, onToggle }: {
@@ -128,7 +118,7 @@ export default function RoutesMap({ day, technicians, cards, waiting, view }: {
       </aside>}
       <div className={styles.mapArea}>
         <DispatchMap technicians={mapTechnicians} appointments={mapAppointments} timezone={day.metro.timezone} metroId={day.metro.id} date={day.date}
-          focusTechnicianId={focus} overlay={<Legend />} cameraMemory="schedule" />
+          focusTechnicianId={focus} overlay={<MapLegend currentRoute={false} homes depot changed={false} />} cameraMemory="schedule" />
       </div>
     </div>
   );

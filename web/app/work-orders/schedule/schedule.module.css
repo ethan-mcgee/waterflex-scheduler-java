@@ -412,54 +412,6 @@ div.routeHead {
   text-decoration: none;
 }
 
-.mapLegend {
-  position: absolute;
-  bottom: 10px;
-  left: 10px;
-  z-index: 2;
-  display: flex;
-  max-width: 240px;
-  flex-direction: column;
-  gap: var(--space-2);
-  padding: var(--space-4) var(--space-5);
-  border-radius: 6px;
-  background: var(--wo-surface);
-  box-shadow: var(--wo-shadow-popover);
-  font-size: var(--text-xs);
-}
-
-.mapLegend small {
-  color: var(--wo-ink-soft);
-}
-
-.legendLine,
-.legendRow {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-}
-
-/* A sample home: initials on a neutral circle, since each real one takes its technician's colour. */
-.legendHome {
-  display: inline-grid;
-  width: 13px;
-  height: 13px;
-  place-items: center;
-  border-radius: 50%;
-  background: #69766f;
-  color: #ffffff;
-  font-size: 6px;
-  font-weight: 700;
-  line-height: 1;
-}
-
-.legendLine i {
-  display: inline-block;
-  width: 10px;
-  height: 2px;
-  border-radius: 2px;
-}
-
 /* Dual view: calendar and map side by side */
 
 .dual {

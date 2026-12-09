@@ -10,6 +10,11 @@ test("each panel is remembered per view, so Dual keeps its own fold apart from M
   assert.equal(panelFoldKey("changes", "board"), "waterflex.dispatch.fold.changes");
 });
 
+test("the map legend has one fold for every map, so opening it on the schedule opens it on the dispatch board too", () => {
+  assert.equal(panelFoldKey("legend", "maps"), "waterflex.map.fold.legend");
+  assert.notEqual(panelFoldKey("legend", "maps"), panelFoldKey("legend", "map"));
+});
+
 test("only a stored open or folded counts; anything else is no choice, not a fold", () => {
   assert.equal(parsePanelFold("open"), "open");
   assert.equal(parsePanelFold("folded"), "folded");

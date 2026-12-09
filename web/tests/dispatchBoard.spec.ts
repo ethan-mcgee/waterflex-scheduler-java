@@ -102,12 +102,40 @@ test("the board optimizes, compares and commits a metro day on the map", async (
     await expect(page.getByText("$1,846", { exact: true })).toBeVisible();
     await expect(page.getByText("1h 00m", { exact: true })).toBeVisible();
     await expect(page.getByText("20 mi", { exact: true })).toBeVisible();
-    await expect(page.getByRole("list", { name: "Map legend" })).toContainText("Technician home");
-    await expect(page.getByRole("list", { name: "Map legend" })).toContainText("Depot");
+    // The legend sits on the map folded to a pill; opened, it lists what the map draws, and focus moves into it.
+    const legendPill = page.getByRole("button", { name: "Legend", exact: true });
+    await expect(legendPill).toHaveAttribute("aria-expanded", "false");
+    await expect(page.getByRole("region", { name: "Map legend" })).toHaveCount(0);
+    await legendPill.click();
+    const legend = page.getByRole("region", { name: "Map legend" });
+    await expect(legend.getByRole("list", { name: "Routes" })).toHaveText("Technician's route");
+    await expect(legend.getByRole("list", { name: "Places" })).toHaveText(/Home\s*Depot/);
+    await expect(legend.getByRole("button", { name: "Collapse legend" })).toBeFocused();
+    await expect(legend).toContainText("Click a pin or home for details");
+    await legend.getByRole("button", { name: "Collapse legend" }).click();
+    await expect(legendPill).toBeFocused();
+    await expect(legend).toHaveCount(0);
+    // A click anywhere on the open legend closes it too.
+    await legendPill.click();
+    await legend.getByText("Places").click();
+    await expect(legend).toHaveCount(0);
+    await expect(legendPill).toBeVisible();
     const markers = page.locator("[data-stop-marker]");
     await expect(markers).toHaveCount(2);
     await expect(markers.first()).toHaveCSS("border-top-color", "rgb(220, 38, 38)");
     await expect(page.getByRole("img", { name: "Depot" })).toHaveCount(1);
+    // The tile credit starts closed as an "i"; it opens on a click, and a click on the open credit closes it again.
+    const creditButton = page.getByRole("button", { name: "Map credits" });
+    const credit = page.getByText("© OpenMapTiles © OpenStreetMap contributors");
+    await expect(creditButton).toHaveAttribute("aria-expanded", "false");
+    await expect(credit).toHaveCSS("opacity", "0");
+    await creditButton.click();
+    await expect(creditButton).toHaveAttribute("aria-expanded", "true");
+    await expect(credit).toHaveCSS("opacity", "1");
+    await expect(creditButton).toHaveCSS("box-shadow", "none");
+    await credit.click();
+    await expect(creditButton).toHaveAttribute("aria-expanded", "false");
+    await expect(credit).toHaveCSS("opacity", "0");
     await expect(page.getByRole("button", { name: "Board First Tech's home" })).toHaveCount(1);
     // The second technician has no visit but works the day, so their route's anchor shows too.
     await expect(page.getByRole("button", { name: "Board Second Tech's home" })).toHaveCount(1);
@@ -117,16 +145,21 @@ test("the board optimizes, compares and commits a metro day on the map", async (
     await expect(firstHome).toHaveAttribute("data-home-marker", "BT");
     await expect(firstHome).toHaveCSS("background-color", "rgb(220, 38, 38)");
     await expect(secondHome).toHaveCSS("background-color", "rgb(5, 150, 105)");
+    // The name shows in a pill with no close button: a second click, or Enter again, closes it.
     const homePopup = page.locator(".maplibregl-popup");
     await firstHome.click();
     await expect(homePopup).toHaveCount(1);
-    await expect(homePopup.locator(".maplibregl-popup-content")).toContainText("Board First Tech");
-    await homePopup.getByRole("button", { name: "Close popup" }).click();
+    const pill = homePopup.locator(".maplibregl-popup-content");
+    await expect(pill).toHaveText("Board First Tech");
+    await expect(pill).toHaveCSS("border-top-left-radius", "999px");
+    await expect(homePopup.getByRole("button")).toHaveCount(0);
+    await firstHome.click();
     await expect(homePopup).toHaveCount(0);
     await secondHome.focus();
     await page.keyboard.press("Enter");
-    await expect(homePopup.locator(".maplibregl-popup-content")).toContainText("Board Second Tech");
-    await homePopup.getByRole("button", { name: "Close popup" }).click();
+    await expect(pill).toHaveText("Board Second Tech");
+    await expect(secondHome).toBeFocused();
+    await page.keyboard.press("Enter");
     await expect(homePopup).toHaveCount(0);
 
     await page.getByRole("button", { name: "Optimize routes" }).click();
@@ -136,6 +169,10 @@ test("the board optimizes, compares and commits a metro day on the map", async (
     await expect(page.getByRole("button", { name: "Compare" })).toHaveAttribute("aria-pressed", "true");
     await expect(page.getByRole("heading", { name: "Current vs. optimized" })).toBeVisible();
     await expect(page.getByRole("button", { name: "Board Second Tech's home" })).toHaveCount(1);
+    // Comparing, the legend adds the dashed current route and the changed stop.
+    await page.getByRole("button", { name: "Legend", exact: true }).click();
+    await expect(page.getByRole("region", { name: "Map legend" }).getByRole("list", { name: "Routes" })).toHaveText(/Technician's route\s*Current route\s*Changed stop/);
+    await page.getByRole("button", { name: "Collapse legend" }).click();
     // The changes sit beside the map, by technician: the visit moves into the second route and out of the first.
     const panel = page.getByRole("complementary", { name: "What changes" });
     const gaining = panel.getByRole("region", { name: "Board Second Tech's changes" });
@@ -338,8 +375,8 @@ test("a day with no visits still shows each working technician's home or depot, 
     await expect(page.getByRole("img", { name: "Depot" })).toHaveCount(1);
     await expect(page.getByRole("button", { name: "Board First Tech's home" })).toHaveCount(1);
     await expect(page.getByRole("button", { name: "Board Second Tech's home" })).toHaveCount(1);
-    await expect(page.getByRole("list", { name: "Map legend" })).toContainText("Technician home");
-    await expect(page.getByRole("list", { name: "Map legend" })).toContainText("Depot");
+    await page.getByRole("button", { name: "Legend", exact: true }).click();
+    await expect(page.getByRole("region", { name: "Map legend" }).getByRole("list", { name: "Places" })).toHaveText(/Home\s*Depot/);
 
     // With routes that leave from and return to the depot, the second technician's home is not a route anchor.
     second = { departure: "DEPOT", returnTo: "DEPOT" };
@@ -347,6 +384,14 @@ test("a day with no visits still shows each working technician's home or depot, 
     await expect(page.getByRole("img", { name: "Depot" })).toHaveCount(1);
     await expect(page.getByRole("button", { name: "Board First Tech's home" })).toHaveCount(1);
     await expect(page.getByRole("button", { name: "Board Second Tech's home" })).toHaveCount(0);
+    // The browser remembers the legend was left open, and then that it was folded again.
+    const legend = page.getByRole("region", { name: "Map legend" });
+    await expect(legend).toBeVisible();
+    await legend.getByRole("button", { name: "Collapse legend" }).click();
+    await page.reload();
+    await expect(page.getByRole("button", { name: "Board First Tech's home" })).toHaveCount(1);
+    await expect(page.getByRole("button", { name: "Legend", exact: true })).toHaveAttribute("aria-expanded", "false");
+    await expect(legend).toHaveCount(0);
   } finally { await fixture.cleanup(); }
 });
 

@@ -7,3 +7,4 @@ import * as maplibregl from "maplibre-gl";
 maplibregl.setWorkerUrl(`/maplibre/maplibre-gl-worker-${maplibregl.getVersion()}.mjs`);
 
 export { maplibregl };
+
