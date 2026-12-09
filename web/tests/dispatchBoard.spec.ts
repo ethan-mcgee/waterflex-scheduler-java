@@ -108,9 +108,26 @@ test("the board optimizes, compares and commits a metro day on the map", async (
     await expect(markers).toHaveCount(2);
     await expect(markers.first()).toHaveCSS("border-top-color", "rgb(220, 38, 38)");
     await expect(page.getByRole("img", { name: "Depot" })).toHaveCount(1);
-    await expect(page.getByRole("img", { name: "Board First Tech's home" })).toHaveCount(1);
+    await expect(page.getByRole("button", { name: "Board First Tech's home" })).toHaveCount(1);
     // The second technician has no visit but works the day, so their route's anchor shows too.
-    await expect(page.getByRole("img", { name: "Board Second Tech's home" })).toHaveCount(1);
+    await expect(page.getByRole("button", { name: "Board Second Tech's home" })).toHaveCount(1);
+    // Each home is its technician's initials in their color, and opens their name when clicked or chosen from the keyboard.
+    const firstHome = page.getByRole("button", { name: "Board First Tech's home" }), secondHome = page.getByRole("button", { name: "Board Second Tech's home" });
+    await expect(firstHome).toHaveText("BT");
+    await expect(firstHome).toHaveAttribute("data-home-marker", "BT");
+    await expect(firstHome).toHaveCSS("background-color", "rgb(220, 38, 38)");
+    await expect(secondHome).toHaveCSS("background-color", "rgb(5, 150, 105)");
+    const homePopup = page.locator(".maplibregl-popup");
+    await firstHome.click();
+    await expect(homePopup).toHaveCount(1);
+    await expect(homePopup.locator(".maplibregl-popup-content")).toContainText("Board First Tech");
+    await homePopup.getByRole("button", { name: "Close popup" }).click();
+    await expect(homePopup).toHaveCount(0);
+    await secondHome.focus();
+    await page.keyboard.press("Enter");
+    await expect(homePopup.locator(".maplibregl-popup-content")).toContainText("Board Second Tech");
+    await homePopup.getByRole("button", { name: "Close popup" }).click();
+    await expect(homePopup).toHaveCount(0);
 
     await page.getByRole("button", { name: "Optimize routes" }).click();
     await expect(page.getByRole("heading", { name: "Optimized plan ready to review" })).toBeVisible();
@@ -118,7 +135,7 @@ test("the board optimizes, compares and commits a metro day on the map", async (
     await expect(page.getByText("−$346", { exact: true })).toBeVisible();
     await expect(page.getByRole("button", { name: "Compare" })).toHaveAttribute("aria-pressed", "true");
     await expect(page.getByRole("heading", { name: "Current vs. optimized" })).toBeVisible();
-    await expect(page.getByRole("img", { name: "Board Second Tech's home" })).toHaveCount(1);
+    await expect(page.getByRole("button", { name: "Board Second Tech's home" })).toHaveCount(1);
     // The changes sit beside the map, by technician: the visit moves into the second route and out of the first.
     const panel = page.getByRole("complementary", { name: "What changes" });
     const gaining = panel.getByRole("region", { name: "Board Second Tech's changes" });
@@ -134,8 +151,12 @@ test("the board optimizes, compares and commits a metro day on the map", async (
     await highlight.click();
     await expect(highlight).toHaveAttribute("aria-pressed", "true");
     await expect(page.getByRole("button", { name: /Board North/ })).toHaveAttribute("data-dimmed", "");
+    // A home fades with its technician's route.
+    await expect(page.getByRole("button", { name: "Board First Tech's home" })).toHaveAttribute("data-dimmed", "");
+    await expect(page.getByRole("button", { name: "Board Second Tech's home" })).not.toHaveAttribute("data-dimmed");
     await highlight.click();
     await expect(page.getByRole("button", { name: /Board North/ })).not.toHaveAttribute("data-dimmed");
+    await expect(page.getByRole("button", { name: "Board First Tech's home" })).not.toHaveAttribute("data-dimmed");
 
     // Selecting a visit in the panel shows its place in the plan, as selecting its pin does.
     await gaining.getByRole("button", { name: /Board South/ }).click();
@@ -315,8 +336,8 @@ test("a day with no visits still shows each working technician's home or depot, 
     await expect(page.getByText("No visits are booked on this day.")).toBeVisible();
     await expect(page.locator("[data-stop-marker]")).toHaveCount(0);
     await expect(page.getByRole("img", { name: "Depot" })).toHaveCount(1);
-    await expect(page.getByRole("img", { name: "Board First Tech's home" })).toHaveCount(1);
-    await expect(page.getByRole("img", { name: "Board Second Tech's home" })).toHaveCount(1);
+    await expect(page.getByRole("button", { name: "Board First Tech's home" })).toHaveCount(1);
+    await expect(page.getByRole("button", { name: "Board Second Tech's home" })).toHaveCount(1);
     await expect(page.getByRole("list", { name: "Map legend" })).toContainText("Technician home");
     await expect(page.getByRole("list", { name: "Map legend" })).toContainText("Depot");
 
@@ -324,8 +345,24 @@ test("a day with no visits still shows each working technician's home or depot, 
     second = { departure: "DEPOT", returnTo: "DEPOT" };
     await page.reload();
     await expect(page.getByRole("img", { name: "Depot" })).toHaveCount(1);
-    await expect(page.getByRole("img", { name: "Board First Tech's home" })).toHaveCount(1);
-    await expect(page.getByRole("img", { name: "Board Second Tech's home" })).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "Board First Tech's home" })).toHaveCount(1);
+    await expect(page.getByRole("button", { name: "Board Second Tech's home" })).toHaveCount(0);
+  } finally { await fixture.cleanup(); }
+});
+
+test("a route anchor for a technician the board does not know is named, not drawn as a home with an invented name or color", async ({ page }) => {
+  const fixture = await seed();
+  try {
+    const empty = "2026-10-06";
+    const day = emptyDay(fixture, empty, { departure: "HOME", returnTo: "HOME" });
+    const ghost = { ...day.endpoints[0], technicianId: "ghost-technician" };
+    await page.route("http://localhost:8083/**", route => route.fulfill({ status: 404 }));
+    await page.route("**/api/dispatch/geometry?**", route => route.fulfill(json({ ...day, endpoints: [...day.endpoints, ghost] })));
+    await page.route(url => url.pathname === "/api/dispatch/proposals", route => route.fulfill(json({ proposals: [] })));
+    await page.goto(`/work-orders/optimize?metroId=${fixture.metroId}&date=${empty}`);
+    await expect(page.getByRole("status").filter({ hasText: "Unknown route technician ghost-technician." })).toBeVisible();
+    await expect(page.locator("[data-home-marker]")).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "Technician's home" })).toHaveCount(0);
   } finally { await fixture.cleanup(); }
 });
 

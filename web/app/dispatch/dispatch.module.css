@@ -325,15 +325,15 @@
 .legendDepot {
   width: 14px;
   height: 14px;
-  background: var(--nav);
   color: #ffffff;
   display: flex;
   align-items: center;
   justify-content: center;
 }
 
-.legendHome { border-radius: 50%; }
-.legendDepot { border-radius: 3px; }
+/* A sample home: initials on a neutral circle, since each real one takes its technician's color. */
+.legendHome { border-radius: 50%; background: #69766f; font-size: 6px; font-weight: 700; line-height: 1; }
+.legendDepot { border-radius: 3px; background: var(--nav); }
 
 .legendChanged {
   width: 11px;
@@ -437,7 +437,6 @@
 
 .homeMarker,
 .depotMarker {
-  background: var(--nav);
   color: #ffffff;
   display: flex;
   align-items: center;
@@ -445,8 +444,18 @@
   box-shadow: 0 0 0 3px #ffffff;
 }
 
-.homeMarker { width: 24px; height: 24px; border-radius: 50%; }
-.depotMarker { width: 27px; height: 27px; border-radius: 6px; }
+/* The technician's color is set inline. */
+.homeMarker {
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  font: 700 10px/1 "Aptos", "Segoe UI", sans-serif;
+  letter-spacing: 0.02em;
+  cursor: pointer;
+}
+
+.homeMarker:focus-visible { outline: 2px solid var(--ink); outline-offset: 3px; }
+.depotMarker { width: 27px; height: 27px; border-radius: 6px; background: var(--nav); }
 /* MapLibre writes an inline opacity on markers, so fading uses a filter. */
 .markerDimmed { filter: opacity(0.3); }
 

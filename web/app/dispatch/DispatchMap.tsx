@@ -10,6 +10,7 @@ import { syncRouteLayers } from "@/app/dispatch/map/routeLayers";
 import { depotMarkerElement, homeMarkerElement, stopMarkerElement } from "@/app/dispatch/map/markers";
 import { readMapCamera, writeMapCamera } from "@/app/dispatch/map/cameraMemory";
 import { mapCameraKey, storedMapCamera, type MapCamera, type MapPage } from "@/lib/mapCameraCore";
+import { initials } from "@/lib/workOrdersDayCore";
 import styles from "@/app/dispatch/dispatch.module.css";
 
 export type MapView = "current" | "proposal" | "compare";
@@ -114,9 +115,13 @@ export default function DispatchMap({ technicians, appointments, timezone, metro
 
   const colorByTech = useMemo(() => new Map(technicians.map(tech => [tech.id, tech.color])), [technicians]);
   const nameByTech = useMemo(() => new Map(technicians.map(tech => [tech.id, tech.name])), [technicians]);
-  // A route for a technician the board does not know is not drawn; the map says which one instead.
-  const unknownTechnician = useMemo(() => [current, proposal].flatMap(geometry => geometry?.features ?? [])
-    .find(feature => !colorByTech.has(feature.properties.technicianId))?.properties.technicianId ?? null, [current, proposal, colorByTech]);
+  const techById = useMemo(() => new Map(technicians.map(tech => [tech.id, tech])), [technicians]);
+  // A route or route anchor for a technician the board does not know is not drawn, rather than drawn under an invented
+  // name and color; the map says which technician instead.
+  const unknownTechnician = useMemo(() => [current, proposal].flatMap(geometry => [
+    ...(geometry?.features ?? []).map(feature => feature.properties.technicianId),
+    ...(geometry?.endpoints ?? []).map(endpoint => endpoint.technicianId),
+  ]).find(technicianId => !techById.has(technicianId)) ?? null, [current, proposal, techById]);
   const error = unknownTechnician !== null ? `Unknown route technician ${unknownTechnician}.` : fetchError;
 
   // Keep the camera once the user moves the map themselves (a drag, the wheel, the zoom buttons). A fit to the day is
@@ -177,14 +182,17 @@ export default function DispatchMap({ technicians, appointments, timezone, metro
       const select = callbacks.current.onSelectStop;
       const marker = new maplibregl.Marker({ element: stopMarkerElement(stop.sequence + 1, colorByTech.get(stop.technicianId) ?? "#69766f", label,
         { changed, dimmed: faded(stop.technicianId), onSelect: select ? () => callbacks.current.onSelectStop?.(stop.id, plan) : undefined }) }).setLngLat([stop.lng, stop.lat]);
-      if (!select) marker.setPopup(new maplibregl.Popup().setText(label));
+      // A popup is set after addTo, which detaches the key listener an earlier setPopup added (MapLibre 6.20).
       markers.push(marker.addTo(map));
+      if (!select) marker.setPopup(new maplibregl.Popup().setText(label));
     }
     // Route anchors follow the depot endpoint policy: every technician working the day shows where their route leaves
     // from and returns to, their home or the depot, even on a day with no visits.
     const depots = new Set<string>(), homes = new Set<string>();
     for (const endpoint of shown?.endpoints ?? []) {
-      const name = nameByTech.get(endpoint.technicianId) ?? "Technician";
+      const technician = techById.get(endpoint.technicianId);
+      // unknownTechnician stops the effect before any endpoint whose technician the board lacks.
+      if (technician === undefined) throw new Error(`Route anchor for unknown technician ${endpoint.technicianId}`);
       const anchors: Array<[string, number, number]> = [[endpoint.departure, endpoint.departureLng, endpoint.departureLat], [endpoint.returnTo, endpoint.returnLng, endpoint.returnLat]];
       for (const [anchor, lng, lat] of anchors) {
         const at = `${lng},${lat}`;
@@ -195,12 +203,15 @@ export default function DispatchMap({ technicians, appointments, timezone, metro
         } else {
           if (homes.has(`${endpoint.technicianId}|${at}`)) continue;
           homes.add(`${endpoint.technicianId}|${at}`);
-          markers.push(new maplibregl.Marker({ element: homeMarkerElement(`${name}'s home`, faded(endpoint.technicianId)) }).setLngLat([lng, lat]).addTo(map));
+          // A home shows its technician's initials in their color; a click, Enter or Space opens their name.
+          const home = homeMarkerElement(initials(technician.name), technician.color, `${technician.name}'s home`, faded(technician.id));
+          markers.push(new maplibregl.Marker({ element: home }).setLngLat([lng, lat]).addTo(map)
+            .setPopup(new maplibregl.Popup({ offset: 16 }).setText(technician.name)));
         }
       }
     }
     return () => markers.forEach(marker => marker.remove());
-  }, [map, loaded, unknownTechnician, current, proposal, view, focusTechnicianId, changedAppointmentIds, changedTechnicianIds, dimmed, appointments, timezone, colorByTech, nameByTech]);
+  }, [map, loaded, unknownTechnician, current, proposal, view, focusTechnicianId, changedAppointmentIds, changedTechnicianIds, dimmed, appointments, timezone, colorByTech, nameByTech, techById]);
 
   return <div ref={frame} className={styles.mapFrame}>
     <div ref={element} className={styles.mapCanvas} />

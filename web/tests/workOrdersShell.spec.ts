@@ -322,8 +322,41 @@ test.describe("the work orders section", () => {
     const map = page.locator("[data-work-orders-map]");
     await expect(map.locator("[data-stop-marker]")).toHaveCount(0);
     await expect(map.getByRole("img", { name: "Depot" })).toHaveCount(1);
-    await expect(map.getByRole("img", { name: "Wo First Tech's home" })).toHaveCount(1);
-    await expect(map.getByRole("img", { name: "Wo Second Tech's home" })).toHaveCount(1);
+    const firstHome = map.getByRole("button", { name: "Wo First Tech's home" }), secondHome = map.getByRole("button", { name: "Wo Second Tech's home" });
+    await expect(firstHome).toHaveCount(1);
+    await expect(secondHome).toHaveCount(1);
+    // Each home is its technician's initials in their color, and opens their name; the two share one address, so the
+    // covered one is opened from the keyboard.
+    await expect(firstHome).toHaveText("WT");
+    await expect(firstHome).toHaveCSS("background-color", "rgb(194, 24, 91)");
+    await expect(secondHome).toHaveCSS("background-color", "rgb(94, 53, 177)");
+    await firstHome.focus();
+    await page.keyboard.press("Enter");
+    const popup = map.locator(".maplibregl-popup-content");
+    await expect(popup).toContainText("Wo First Tech");
+    await map.getByRole("button", { name: "Close popup" }).click();
+    await expect(popup).toHaveCount(0);
+    await secondHome.focus();
+    await page.keyboard.press("Space");
+    await expect(popup).toContainText("Wo Second Tech");
+    await expect(map.getByLabel("Map legend")).toContainText("a home to see whose it is");
+  });
+
+  test("a visit pin on the map opens its details from the keyboard as well as by click", async ({ page }) => {
+    const depot = { lat: 41.25, lng: -95.93 }, home = { lat: 41.3, lng: -95.95 };
+    const endpoint = (technicianId: string) => ({ technicianId, departure: "DEPOT", returnTo: "HOME",
+      departureLat: depot.lat, departureLng: depot.lng, returnLat: home.lat, returnLng: home.lng });
+    await page.route("**/api/dispatch/geometry?**", route => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({
+      type: "FeatureCollection", routingIdentity: "shell-test", serviceDate: DATE, phase: "current", features: [],
+      stops: [{ id: fixture.visit, technicianId: fixture.first, sequence: 0, plannedStart: at(15, 15).toISOString(), lat: 41.27, lng: -95.9 }],
+      endpoints: [endpoint(fixture.first), endpoint(fixture.second)], skippedTechnicianDays: [], totals: { seconds: 0, meters: 0, costCents: 0 } }) }));
+    await page.goto(`/work-orders/schedule?metroId=${fixture.metroId}&date=${DATE}&view=map`);
+    const map = page.locator("[data-work-orders-map]");
+    const pin = map.locator("[data-stop-marker]");
+    await expect(pin).toHaveCount(1);
+    await pin.focus();
+    await page.keyboard.press("Enter");
+    await expect(map.locator(".maplibregl-popup-content")).toContainText("Wo First Tech, stop 1");
   });
 
   test("the map opens zoomed as the user left it, after leaving the schedule and on another day", async ({ page }) => {
