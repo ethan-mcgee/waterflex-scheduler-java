@@ -125,7 +125,7 @@ test.describe("a work order for a WaterFlex account", () => {
     await drawer.getByLabel("Reason code", { exact: true }).selectOption("UI_SALT");
     await expect(drawer.getByRole("button", { name: "Create and place" })).toBeDisabled();
     await drawer.getByRole("button", { name: "Request follow-up" }).click();
-    await expect(page.locator("[data-placement-saved]")).toContainText("Sent to follow-up: Ana Ruiz, Salt bridge waits in Unassigned");
+    await expect(page.locator("[data-placement-saved]")).toContainText("Ana Ruiz's work order has been sent to follow-up.");
 
     const job = required(await prisma.job.findFirst({ where: { customer: { accountId: fixture.unlocated } }, include: { address: true } }), "the follow-up job");
     expect(job).toMatchObject({ manualFollowUpStatus: "PENDING", manualFollowUpReason: "ACCOUNT_UNLOCATED", durationMin: 33, suggestedDurationMin: 33,

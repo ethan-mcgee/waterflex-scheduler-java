@@ -64,7 +64,7 @@ test.describe("the new work order form on the schedule", () => {
         await drawer.getByRole("button", { name: "Request follow-up" }).click();
         // The form closes; the work order waits on its call, so nothing is placed.
         await expect(page.getByRole("dialog")).toHaveCount(0);
-        await expect(page.locator("[data-placement-saved]")).toContainText("Sent to follow-up: Pin Test, Pin service waits in Unassigned and on the Follow-up page");
+        await expect(page.locator("[data-placement-saved]")).toContainText("Pin Test's work order has been sent to follow-up.");
         await expect(page.getByRole("complementary", { name: "Place a job" }).getByRole("heading", { name: "Pin Test, Pin service" })).toHaveCount(0);
       } finally { await prisma.serviceCatalog.delete({ where: { id: service.id } }); }
     });

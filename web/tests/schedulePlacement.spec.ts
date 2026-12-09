@@ -161,6 +161,11 @@ async function pointAt(page: Page, technicianId: string, localMinute: number, st
 }
 
 /** A real mouse drag from a card to a technician's timeline at a local minute of the day. */
+/** Takes the keyboard focus off whatever was clicked last, so a key goes to the page itself. */
+async function blur(page: Page) {
+  await page.evaluate(() => { const active = document.activeElement; if (active instanceof HTMLElement) active.blur(); });
+}
+
 async function dragTo(page: Page, from: ReturnType<Page["locator"]>, technicianId: string, localMinute: number) {
   const source = await settledBox(page, from);
   await page.mouse.move(source.x + source.width / 2, source.y + source.height / 2);
@@ -234,7 +239,7 @@ test.describe("placing and moving on the schedule", () => {
     expect(sent.previews).toHaveLength(1);
 
     await panel(page).getByRole("button", { name: "Save" }).click();
-    await expect(page.locator("[data-placement-saved]")).toContainText("is on the calendar");
+    await expect(page.locator("[data-placement-saved]")).toContainText("has been scheduled.");
     expect(placementSaveRequest.parse(sent.saves[0])).toEqual({ metroId: fixture.metroId, jobId: fixture.job, acknowledged: false, sameDayAcknowledged: false,
       spot: { technicianId: fixture.first, serviceDate: DATE, afterAppointmentId: fixture.north, beforeAppointmentId: fixture.south }, plannedStart: utc(17) });
   });
@@ -271,8 +276,14 @@ test.describe("placing and moving on the schedule", () => {
     await options.nth(1).click();
     await expect(warning.getByRole("checkbox")).not.toBeChecked();
     await warning.getByRole("checkbox").check();
+    // A place on today is saved by a click only, even with the word given.
+    await blur(page);
+    await page.keyboard.press("Enter");
+    await expect(save).toBeEnabled();
+    expect(sent.saves).toHaveLength(0);
     await save.click();
-    await expect(page.locator("[data-placement-saved]")).toContainText("is on the calendar");
+    await expect(page.locator("[data-placement-saved]")).toContainText("has been scheduled.");
+    expect(sent.saves).toHaveLength(1);
     expect(placementSaveRequest.parse(sent.saves[0])).toMatchObject({ jobId: fixture.job, sameDayAcknowledged: true, spot: { serviceDate: today } });
   });
 
@@ -296,7 +307,7 @@ test.describe("placing and moving on the schedule", () => {
     expect(sent.previews).toHaveLength(1);
 
     await recommended.nth(1).getByRole("button", { name: "Book" }).click();
-    await expect(page.locator("[data-placement-saved]")).toContainText("Booked: Place Waiting, Softener install, Tue, Oct 6, 2:00 PM to 4:00 PM.");
+    await expect(page.locator("[data-placement-saved]")).toContainText("Place Waiting's appointment has been booked for Tue, Oct 6.");
     await expect(page.locator(`[data-schedule-date="${next}"]`)).toBeVisible();
     await expect(panel(page).getByRole("heading", { name: "Place Waiting, Softener install" })).toHaveCount(0);
     expect(sent.books).toEqual([{ jobId: fixture.job, offerId: "offer-2" }]);
@@ -322,7 +333,7 @@ test.describe("placing and moving on the schedule", () => {
     await expect(recommended).toHaveCount(1);
     expect(sent.searches).toHaveLength(2);
     await panel(page).getByRole("button", { name: "Save" }).click();
-    await expect(page.locator("[data-placement-saved]")).toContainText("is on the calendar");
+    await expect(page.locator("[data-placement-saved]")).toContainText("has been scheduled.");
     await expect.poll(() => sent.releases).toHaveLength(2);
     expect(sent.books).toHaveLength(0);
   });
@@ -335,7 +346,7 @@ test.describe("placing and moving on the schedule", () => {
       .toContainText("The booking service found no time within the dealer's booking horizon. Place it yourself below.");
     await expect(panel(page).getByRole("list", { name: "Recommended times" })).toHaveCount(0);
     await panel(page).getByRole("button", { name: "Save" }).click();
-    await expect(page.locator("[data-placement-saved]")).toContainText("is on the calendar");
+    await expect(page.locator("[data-placement-saved]")).toContainText("has been scheduled.");
     // Nothing was held, so nothing is given back.
     expect(sent.releases).toHaveLength(0);
   });
@@ -846,8 +857,89 @@ test.describe("placing and moving on the schedule", () => {
     await expect(save).toBeDisabled();
     await violation.getByRole("checkbox").check();
     await save.click();
-    await expect(page.locator("[data-placement-saved]")).toContainText("changed promise was recorded");
+    await expect(page.locator("[data-placement-saved]")).toContainText("Place South's appointment has been moved. Notify the customer.");
     expect(placementSaveRequest.parse(sent.saves[0])).toMatchObject({ appointmentId: fixture.south, acknowledged: true, plannedStart: utc(20, 30) });
+  });
+
+  test("a recommended place clicked, then Enter, saves the move; the note names the customer and counts down five seconds", async ({ page }) => {
+    const sent = await mockPlacement(page, movePreview(fixture), { status: 200, body: { saved: true, appointmentId: fixture.south, kind: "KEEPS_PROMISE", undoId: "undo-1" } });
+    await page.goto(`/work-orders/schedule?metroId=${fixture.metroId}&date=${DATE}`);
+    await grid(page).locator(`[data-appointment-id="${fixture.south}"]`).click();
+    await place(page, fixture.second, undefined, undefined, utc(18)).click();
+    await expect(panel(page).locator("[data-placement-state]")).toHaveAttribute("data-placement-state", "KEEPS_PROMISE");
+    await expect(panel(page).locator("[data-placement-hint]")).toContainText("Enter saves the move.");
+    await page.keyboard.press("Enter");
+
+    const note = page.locator("[data-placement-saved]");
+    await expect(note).toContainText("Place South's appointment has been moved.");
+    await expect(note.getByRole("button", { name: "Undo" })).toBeVisible();
+    await expect(note.locator("[data-toast-timer]")).toBeVisible();
+    // The note is one line, never wrapped, and nothing of it is cut off.
+    const line = note.locator("p");
+    expect(await line.evaluate(element => ({ wraps: getComputedStyle(element).whiteSpace !== "nowrap", cut: element.scrollWidth > element.clientWidth })))
+      .toEqual({ wraps: false, cut: false });
+    expect(sent.saves).toHaveLength(1);
+    expect(placementSaveRequest.parse(sent.saves[0])).toMatchObject({ appointmentId: fixture.south, acknowledged: false, plannedStart: utc(18),
+      spot: { technicianId: fixture.second, serviceDate: DATE } });
+    // The note sits in the bottom right corner and goes by itself after five seconds.
+    const box = await note.boundingBox();
+    const viewport = page.viewportSize();
+    expect(box !== null && viewport !== null && box.x + box.width > viewport.width - 60 && box.y + box.height > viewport.height - 60).toBe(true);
+    await expect(note).toHaveCount(0, { timeout: 7_000 });
+  });
+
+  test("Enter saves a place picked by drag and drop too", async ({ page }) => {
+    const sent = await mockPlacement(page, movePreview(fixture), { status: 200, body: { saved: true, appointmentId: fixture.south, kind: "KEEPS_PROMISE", undoId: "undo-1" } });
+    await page.goto(`/work-orders/schedule?metroId=${fixture.metroId}&date=${DATE}`);
+    await dragTo(page, grid(page).locator(`[data-appointment-id="${fixture.south}"]`), fixture.second, 13 * 60 + 5);
+    await expect(panel(page).locator("[data-placement-state]")).toHaveAttribute("data-placement-state", "KEEPS_PROMISE");
+    await page.keyboard.press("Enter");
+    await expect(page.locator("[data-placement-saved]")).toContainText("Place South's appointment has been moved.");
+    expect(sent.saves).toHaveLength(1);
+  });
+
+  test("Enter never saves a move that changes the promise, even acknowledged; only Save does", async ({ page }) => {
+    const sent = await mockPlacement(page, movePreview(fixture), { status: 200, body: { saved: true, appointmentId: fixture.south, kind: "CHANGES_PROMISE", undoId: "undo-1" } });
+    await page.goto(`/work-orders/schedule?metroId=${fixture.metroId}&date=${DATE}`);
+    await dragTo(page, grid(page).locator(`[data-appointment-id="${fixture.south}"]`), fixture.second, 15 * 60 + 30);
+    const violation = panel(page).getByRole("alert").filter({ hasText: "Dealership policy violation" });
+    await expect(violation).toBeVisible();
+    await expect(panel(page).locator("[data-placement-hint]")).not.toContainText("Enter");
+    await page.keyboard.press("Enter");
+    await violation.getByRole("checkbox").check();
+    await blur(page);
+    await page.keyboard.press("Enter");
+    await expect(page.locator("[data-placement-saved]")).toHaveCount(0);
+    // Save is still the way, and it is the only save sent.
+    await panel(page).getByRole("button", { name: "Save" }).click();
+    await expect(page.locator("[data-placement-saved]")).toContainText("Place South's appointment has been moved. Notify the customer.");
+    expect(sent.saves).toHaveLength(1);
+  });
+
+  test("Enter does nothing on a place that cannot hold, or while the visit's details are open", async ({ page }) => {
+    const sent = await mockPlacement(page, movePreview(fixture), { status: 200, body: { saved: true, appointmentId: fixture.south, kind: "KEEPS_PROMISE", undoId: "undo-1" } });
+    await page.goto(`/work-orders/schedule?metroId=${fixture.metroId}&date=${DATE}`);
+    await dragTo(page, grid(page).locator(`[data-appointment-id="${fixture.south}"]`), fixture.first, 9 * 60);
+    await expect(panel(page).locator("[data-placement-state]")).toHaveAttribute("data-placement-state", "CANNOT_HOLD");
+    await blur(page);
+    await page.keyboard.press("Enter");
+    await expect(panel(page).getByRole("button", { name: "Save" })).toBeDisabled();
+
+    await place(page, fixture.second, undefined, undefined, utc(18)).click();
+    await expect(panel(page).locator("[data-placement-state]")).toHaveAttribute("data-placement-state", "KEEPS_PROMISE");
+    await panel(page).getByRole("button", { name: "Details" }).click();
+    await expect(page.getByRole("dialog")).toContainText("Appointment details");
+    await blur(page);
+    await page.keyboard.press("Enter");
+    await page.keyboard.press("Escape");
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    // Still being placed, so nothing was saved under the dialog.
+    await expect(panel(page).locator("[data-placement-state]")).toHaveAttribute("data-placement-state", "KEEPS_PROMISE");
+    expect(sent.saves).toHaveLength(0);
+    // With the details closed, the same place saves by Enter.
+    await page.keyboard.press("Enter");
+    await expect(page.locator("[data-placement-saved]")).toContainText("Place South's appointment has been moved.");
+    expect(sent.saves).toHaveLength(1);
   });
 
   test("a save the schedule overtook is explained, and the visit stays where it was", async ({ page }) => {
@@ -1143,7 +1235,7 @@ test.describe("following the schedule and undoing a save", () => {
     await saveMovesSouth(page);
     const banner = page.locator("[data-placement-saved]");
     await banner.getByRole("button", { name: "Undo" }).click();
-    await expect(banner).toContainText("is back where it was");
+    await expect(banner).toContainText("Place South's appointment has been moved back.");
     await expect(banner.getByRole("button", { name: "Undo" })).toHaveCount(0);
     await expect(cell(page, fixture.first).locator(`[data-appointment-id="${fixture.south}"]`)).toBeVisible();
     const south = await prisma.appointment.findUniqueOrThrow({ where: { id: fixture.south } });
@@ -1154,12 +1246,44 @@ test.describe("following the schedule and undoing a save", () => {
     await expect(page.locator("[data-schedule-updated]")).toHaveCount(0);
   });
 
+  test("Ctrl+Z undoes a saved move after its note has gone, once", async ({ page }) => {
+    await saveMovesSouth(page);
+    const undos: unknown[] = [];
+    page.on("request", request => { if (request.url().endsWith("/api/schedule/placement/undo")) undos.push(request.postDataJSON()); });
+    await expect(page.locator("[data-placement-saved]")).toHaveCount(0, { timeout: 7_000 });
+    await page.keyboard.press("Control+z");
+    await expect(page.locator("[data-placement-saved]")).toContainText("Place South's appointment has been moved back.");
+    await expect(page.locator("[data-placement-saved]").getByRole("button", { name: "Undo" })).toHaveCount(0);
+    await expect(cell(page, fixture.first).locator(`[data-appointment-id="${fixture.south}"]`)).toBeVisible();
+    const south = await prisma.appointment.findUniqueOrThrow({ where: { id: fixture.south } });
+    expect({ technicianId: south.technicianId, sequence: south.sequence }).toEqual({ technicianId: fixture.first, sequence: 1 });
+    expect((await prisma.placementUndo.findUniqueOrThrow({ where: { id: undoIds[0] } })).usedAt).not.toBeNull();
+    // Nothing is left to undo: a second press sends nothing.
+    await page.keyboard.press("Control+z");
+    await expect(page.locator("[data-placement-saved]")).toContainText("has been moved back");
+    expect(undos).toHaveLength(1);
+  });
+
+  test("Ctrl+Z in a text field is the field's own undo, not the schedule's", async ({ page }) => {
+    await saveMovesSouth(page);
+    const undos: unknown[] = [];
+    page.on("request", request => { if (request.url().endsWith("/api/schedule/placement/undo")) undos.push(request.postDataJSON()); });
+    await page.evaluate(() => { const field = document.createElement("input"); field.setAttribute("data-test-field", "true"); document.body.append(field); field.focus(); });
+    await page.keyboard.type("abc");
+    await page.keyboard.press("Control+z");
+    // An undo would be on its way at once; give it the time to show it was not sent.
+    await page.waitForTimeout(500);
+    await page.locator("[data-test-field]").evaluate(field => field.remove());
+    expect(undos).toHaveLength(0);
+    expect((await prisma.appointment.findUniqueOrThrow({ where: { id: fixture.south } })).technicianId).toBe(fixture.second);
+  });
+
   test("Undo is refused once anything on those days changed since the save, and nothing is overwritten", async ({ page }) => {
     await saveMovesSouth(page);
     // Another dispatcher shifts North on the first route after the save.
     await prisma.appointment.update({ where: { id: fixture.north }, data: { plannedStart: new Date(utc(15, 30)) } });
     await page.locator("[data-placement-saved]").getByRole("button", { name: "Undo" }).click();
-    await expect(page.locator("[data-placement-saved]").getByRole("alert")).toHaveText("The schedule changed since this was saved. Move it back by hand.");
+    await expect(page.locator("[data-placement-saved]").getByRole("alert")).toHaveText("Can't undo: the schedule changed. Move it back by hand.");
     expect((await prisma.appointment.findUniqueOrThrow({ where: { id: fixture.south } })).technicianId).toBe(fixture.second);
     expect((await prisma.placementUndo.findUniqueOrThrow({ where: { id: undoIds[0] } })).usedAt).toBeNull();
   });

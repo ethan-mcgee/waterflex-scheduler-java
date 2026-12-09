@@ -3,7 +3,7 @@
 import { type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 import { ChevronsLeft, ChevronsRight } from "lucide-react";
 import { todayInTz } from "@/lib/date";
-import { bestOptions, findGap, findStart, spotKey, verdict, type PlaceOption, type Spot, type Verdict } from "@/lib/placementRules";
+import { bestOptions, findGap, findStart, saveGate, spotKey, verdict, type PlaceOption, type Spot, type Verdict } from "@/lib/placementRules";
 import type { InsertionGap, InsertionStart } from "@/lib/insertionContract";
 import { workOrderLabel } from "@/lib/workOrdersDayCore";
 import styles from "./calendar.module.css";
@@ -218,8 +218,9 @@ function RecommendedTimes({ offers, now, timezone, onBook, onSearch }: {
       samePlace: decided?.kind === "KEEPS_PROMISE" && decided.samePlace };
   const starts: InsertionStart[] = found?.gap.starts ?? [];
   const legs = found === undefined ? null : legText(found.gap);
-  const savable = decided !== null && decided.kind !== "CANNOT_HOLD" && !(decided.kind === "KEEPS_PROMISE" && decided.samePlace)
-    && (decided.kind !== "CHANGES_PROMISE" || placement.acknowledged) && (!onToday || placement.sameDayAcknowledged) && !placement.saving;
+  // The same rule as the Enter key's, so the button and the key cannot disagree.
+  const { savable, byEnter } = saveGate({ verdict: decided, plannedStart: chosen?.plannedStart ?? null, onToday,
+    acknowledged: placement.acknowledged, sameDayAcknowledged: placement.sameDayAcknowledged, saving: placement.saving });
   const row = (option: PlaceOption, best: boolean, pick: boolean) => <OptionRow key={`${option.key}|${option.start.plannedStart}`} option={option}
     moving={moving} best={best} pick={pick} on={isChosen(option)} name={name} timezone={timezone} onChoose={onChoose} />;
   const compared = decided !== null && (decided.kind === "CHANGES_PROMISE" || (decided.kind === "KEEPS_PROMISE" && !decided.samePlace)) ? decided : null;
@@ -243,7 +244,9 @@ function RecommendedTimes({ offers, now, timezone, onBook, onSearch }: {
       {chosen === null ? <p className={styles.subtle}>Pick a row, or drag onto a technician.</p> : <div className={styles.choice}>
         {decided?.kind === "CANNOT_HOLD" && <p className={styles.placementProblem} role="alert">{decided.reason} It can be dropped here, but not saved.</p>}
         {legs !== null && <p className={styles.subtle}>{legs}</p>}
-        {moving && <p className={styles.subtle} data-placement-hint>Click its old slot to put it back. Esc cancels the move.</p>}
+        {moving && <p className={styles.subtle} data-placement-hint>
+          {byEnter ? "Enter saves the move. " : ""}Click its old slot to put it back. Esc cancels the move.</p>}
+        {!moving && byEnter && <p className={styles.subtle} data-placement-hint>Enter saves it here.</p>}
         {starts.length > 1 && <fieldset className={styles.startChips}>
           <legend>Start</legend>
           {starts.map(start => (
@@ -276,7 +279,8 @@ function RecommendedTimes({ offers, now, timezone, onBook, onSearch }: {
           <Comparison verdict={compared} />
         </details>}
         <div className={styles.panelActions}>
-          <button className={styles.primaryButton} type="button" disabled={!savable} onClick={onSave}>{placement.saving ? "Saving..." : "Save"}</button>
+          <button className={styles.primaryButton} type="button" disabled={!savable} onClick={onSave}
+            aria-keyshortcuts={byEnter ? "Enter" : undefined}>{placement.saving ? "Saving..." : "Save"}</button>
         </div>
         {placement.saveError !== null && <p className={styles.deleteError} role="alert">{placement.saveError}</p>}
       </div>}
@@ -333,7 +337,7 @@ export default function PlacementPanel({ jobs, waitingCount, view, services, pla
           <button className={styles.button} type="button" onClick={onNewWorkOrder}>New work order</button>
           <JobList jobs={jobs} waitingCount={waitingCount} active={placement?.subject.kind === "job" ? placement.subject.id : null}
             clickSuppressed={clickSuppressed} onPress={onPressJob}
-            onPlace={job => onPlaceJob({ kind: "job", id: job.id, label: `${job.customerName}, ${job.serviceName}` })} />
+            onPlace={job => onPlaceJob({ kind: "job", id: job.id, label: `${job.customerName}, ${job.serviceName}`, customerName: job.customerName })} />
         </section>
       </>}
     </aside>

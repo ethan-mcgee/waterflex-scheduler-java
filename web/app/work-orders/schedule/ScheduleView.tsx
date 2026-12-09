@@ -12,18 +12,21 @@ import styles from "./calendar.module.css";
 import type { MoveCheckResult } from "@/lib/contracts";
 import { moveCheckStart, recordMoveCheck, requestMoveCheck } from "@/lib/moveCheck";
 import { useAppointmentDrag, type DropCell, type Grip } from "./useAppointmentDrag";
-import { postJson, usePlacement, type DropResolver, type PlacementSubject } from "./usePlacement";
+import { usePlacement, type DropResolver, type PlacementSubject } from "./usePlacement";
 import { useScheduleVersion } from "./useScheduleVersion";
 import { useJobOffers, type JobOffer } from "./useJobOffers";
+import { useSaveNotice } from "./useSaveNotice";
+import SaveToast from "./SaveToast";
 import PlacementPanel, { addedDriveText, currentVerdict } from "./PlacementPanel";
-import { bestOptions, findGap, previewTimes, recommendation, relativeToBest, spotAt, spotKey, verdict, type Fit, type Spot } from "@/lib/placementRules";
+import { bestOptions, findGap, previewTimes, recommendation, relativeToBest, saveGate, spotAt, spotKey, verdict, type Fit, type Spot } from "@/lib/placementRules";
+import { enterConfirms, focusKind, undoPressed } from "@/lib/scheduleKeysCore";
 import type { InsertionGap } from "@/lib/insertionContract";
 import { attachedDrive, driveLabel, lunchSplit, ownDriveMinutes, previewDrives, type LunchSplit, type VisitDrive } from "@/lib/scheduleDrive";
 import { laneLayout, type LaneItem, type LanePlace } from "@/lib/scheduleLanes";
 import type { ServiceColor } from "@/lib/serviceColors";
 import { UNHELD_REASON_TEXT, type LunchOrder, type UnheldReason } from "@/lib/lunchBreak";
 import { useScheduleDrive, type DriveState } from "./useScheduleDrive";
-import { placementUndone, type PlacementPreview, type PlacementSaved } from "@/lib/contracts";
+import type { PlacementPreview, PlacementSaved } from "@/lib/contracts";
 import type { ScheduleAbsence, ScheduleAppointment, ScheduleJob, ScheduleService, ScheduleServiceLegend, ScheduleTechnician } from "./types";
 import { cardAccountLine, hasFilters, itemMatches, workOrderLabel, type CardFilters } from "@/lib/workOrdersDayCore";
 import WorkOrderPanel from "./WorkOrderPanel";
@@ -824,8 +827,6 @@ function AppointmentPanel({
   );
 }
 
-/** How long a save's Undo button stays, matching the portal's ten minutes. */
-const UNDO_SHOWN_MS = 10 * 60_000;
 /** A version change this soon after this page's own save or undo is its own, not someone else's. */
 const OWN_CHANGE_MS = 5_000;
 /** How long "The schedule was updated." stays on screen. */
@@ -932,39 +933,17 @@ export default function ScheduleView({
     return day !== undefined && day.member && day.available;
   }, [technicians]);
 
-  /** The last save or undo, as the banner says it. `undoId` is there while the save can still be undone. */
-  const [saved, setSaved] = useState<{ message: string; undoId: string | null; undone: string; undoing: boolean; error: string | null } | null>(null);
   /** When this page last changed the schedule itself, so its own change is not announced as someone else's. */
   const ownChange = useRef(Number.NEGATIVE_INFINITY);
+  /** The note in the corner after a save, and the undo it offers by its button and by Ctrl+Z. */
+  const notice = useSaveNotice(metroId, useCallback(() => { ownChange.current = performance.now(); router.refresh(); }, [router]));
   /** The booking service's recommended times for the waiting job being placed; booking one opens its day. */
   const { offers: jobOffers, now: offersNow, open: openOffers, search: searchOffers, book: bookOffer, release: releaseOffers } =
     useJobOffers();
   const onSaved = (result: PlacementSaved, subject: PlacementSubject) => {
-    const { undoId } = result;
     // Placed by hand: the times the booking service held for it are given back.
     if (subject.kind === "job") releaseOffers();
-    setSaved({ undoId, undoing: false, error: null,
-      message: result.kind === "NEW" ? `Saved: ${subject.label} is on the calendar.` : result.kind === "CHANGES_PROMISE"
-        ? `Saved: ${subject.label} moved, and the changed promise was recorded. Let the customer know.` : `Saved: ${subject.label} moved.`,
-      undone: result.kind === "NEW" ? `Undone: ${subject.label} is waiting for the calendar again.` : `Undone: ${subject.label} is back where it was.` });
-    // The portal refuses an undo after ten minutes, so the button goes then too.
-    setTimeout(() => setSaved(current => current !== null && current.undoId === undoId ? { ...current, undoId: null } : current), UNDO_SHOWN_MS);
-    ownChange.current = performance.now();
-    router.refresh();
-  };
-  /** Puts back what the last save replaced. The portal refuses if anything on those days changed since. */
-  const undo = () => {
-    if (saved === null || saved.undoId === null || saved.undoing) return;
-    const { undoId, undone } = saved;
-    setSaved({ ...saved, undoing: true, error: null });
-    postJson("/api/schedule/placement/undo", { metroId, undoId }, placementUndone)
-      .then(() => {
-        ownChange.current = performance.now();
-        setSaved(current => current === null || current.undoId !== undoId ? current : { ...current, message: undone, undoId: null, undoing: false });
-        router.refresh();
-      })
-      .catch((error: unknown) => setSaved(current => current === null || current.undoId !== undoId ? current
-        : { ...current, undoing: false, error: error instanceof Error ? error.message : "The save could not be undone. Try again." }));
+    notice.saved(result, subject);
   };
   const { placement, start: startPlacement, prefetch, settle, refresh: refreshPlacement, choose, unchoose, drop, acknowledge, acknowledgeSameDay, cancel: cancelPlacement,
     save } = usePlacement(metroId, monday, shown, onSaved);
@@ -974,7 +953,7 @@ export default function ScheduleView({
 
   /** Starts placing a waiting job: its places by hand, and the booking service's recommended times beside them. */
   const placeJob = (subject: Extract<PlacementSubject, { kind: "job" }>) => {
-    setSaved(null);
+    notice.dismiss();
     startPlacement(subject, recommendedPlace(today));
     openOffers(subject.id);
   };
@@ -982,11 +961,10 @@ export default function ScheduleView({
   /** A recommended time was booked: the placement closes, and the calendar opens the booked day with the visit on it. */
   const afterBooking = ({ jobId, offer }: { jobId: string; offer: JobOffer }) => {
     const job = jobs.find(item => item.id === jobId);
-    const label = job === undefined ? "The work order" : `${job.customerName}, ${job.serviceName}`;
+    const visit = job === undefined ? "The appointment" : `${job.customerName}'s appointment`;
     cancelPlacement();
     const day = localDate(offer.date).toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" });
-    setSaved({ message: `Booked: ${label}, ${day}, ${formatTime(offer.windowStart, timezone)} to ${formatTime(offer.windowEnd, timezone)}.`,
-      undoId: null, undone: "", undoing: false, error: null });
+    notice.announce(`${visit} has been booked for ${day}.`);
     if (offer.date !== date) goToDay(offer.date);
     else router.refresh();
   };
@@ -997,14 +975,15 @@ export default function ScheduleView({
     opened.current = true;
     const job = jobs.find(item => item.id === placeJobId);
     if (job?.located) {
-      startPlacement({ kind: "job", id: job.id, label: `${job.customerName}, ${job.serviceName}` }, recommendedPlace(today));
+      startPlacement({ kind: "job", id: job.id, label: `${job.customerName}, ${job.serviceName}`, customerName: job.customerName }, recommendedPlace(today));
       openOffers(job.id);
     }
   }, [jobs, openOffers, placeJobId, startPlacement, today]);
 
   const subjectOf = useCallback((item: DragItem): PlacementSubject => item.kind === "job"
-    ? { kind: "job", id: item.job.id, label: `${item.job.customerName}, ${item.job.serviceName}` }
-    : { kind: "appointment", id: item.appointment.id, label: `${item.appointment.customerName}, ${item.appointment.serviceName}` }, []);
+    ? { kind: "job", id: item.job.id, label: `${item.job.customerName}, ${item.job.serviceName}`, customerName: item.job.customerName }
+    : { kind: "appointment", id: item.appointment.id, label: `${item.appointment.customerName}, ${item.appointment.serviceName}`,
+      customerName: item.appointment.customerName }, []);
 
   /** Planned start minutes of the stops on screen, by appointment, for finding the gap under a drop. */
   const stopMinutes = useMemo(() => new Map(appointments.map(item => [item.id, minuteOfDay(item.plannedStart, timezone)])), [appointments, timezone]);
@@ -1037,7 +1016,7 @@ export default function ScheduleView({
   const { drag, press, clickSuppressed } = useAppointmentDrag<DragItem>({
     canDrop,
     onStart: item => {
-      setSaved(null);
+      notice.dismiss();
       startPlacement(subjectOf(item));
       if (item.kind === "job") openOffers(item.job.id);
       else releaseOffers();
@@ -1065,7 +1044,7 @@ export default function ScheduleView({
   // Another dispatcher, a booking or the overnight run changed the schedule: the page reloads its visits and asks the
   // open placement's places again. A drag or a save in progress is left alone; the next check finds the change again.
   const [updated, setUpdated] = useState(false);
-  const busy = drag !== null || (placement !== null && placement.status === "ready" && placement.saving) || (saved !== null && saved.undoing);
+  const busy = drag !== null || (placement !== null && placement.status === "ready" && placement.saving) || notice.undoing;
   useScheduleVersion(metroId, monday, version, () => {
     if (busy) return;
     router.refresh();
@@ -1290,6 +1269,37 @@ export default function ScheduleView({
     return () => window.removeEventListener("keydown", onKey);
   }, [cancelPlacement, escapes, releaseOffers]);
 
+  // Enter saves the place picked for the subject, but only one that breaks no policy: a changed promise or a place on
+  // today's route is saved by a click on Save after its box is ticked. Ctrl+Z (Cmd+Z) undoes the last save, after its
+  // note has gone too, while nothing else is being placed. Neither key is taken from a text field or a dialog.
+  // While a place is picked, Enter on the schedule is this shortcut's alone: one that may not save does nothing, rather
+  // than clicking the focused card or place again and letting go of the pick.
+  const enterHeld = placement !== null && placement.status === "ready" && placement.chosen !== null && drag === null
+    && selected === null && !creating;
+  const picked = placement !== null && placement.status === "ready" ? placement.chosen : null;
+  const enterSaves = enterHeld && placement !== null && placement.status === "ready" && picked !== null && saveGate({ verdict: chosenVerdict,
+    plannedStart: picked.plannedStart, onToday: picked.spot.serviceDate === today, acknowledged: placement.acknowledged,
+    sameDayAcknowledged: placement.sameDayAcknowledged, saving: placement.saving }).byEnter;
+  const undoesByKey = placement === null && drag === null && selected === null && !creating && notice.canUndo;
+  const { undo: undoLastSave } = notice;
+  useEffect(() => {
+    if (!enterHeld && !undoesByKey) return;
+    const onKey = (event: KeyboardEvent) => {
+      const active = document.activeElement;
+      const focus = focusKind(active instanceof HTMLElement ? active : null);
+      if (enterHeld && enterConfirms(event, focus)) {
+        // Taken before the focused place or card would be clicked again by the same key.
+        event.preventDefault();
+        if (enterSaves) save();
+      } else if (undoesByKey && undoPressed(event, focus)) {
+        event.preventDefault();
+        undoLastSave();
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [enterHeld, enterSaves, save, undoLastSave, undoesByKey]);
+
   /**
    * A click on a visit starts moving it: one request for every place it could go this week, the same one a drag makes,
    * so the best places are listed at once. Nothing moves until a place is picked; its details are a click away.
@@ -1301,9 +1311,10 @@ export default function ScheduleView({
       return;
     }
     if (holds(appointment.id)) return;
-    setSaved(null);
+    notice.dismiss();
     releaseOffers();
-    startPlacement({ kind: "appointment", id: appointment.id, label: `${appointment.customerName}, ${appointment.serviceName}` });
+    startPlacement({ kind: "appointment", id: appointment.id, label: `${appointment.customerName}, ${appointment.serviceName}`,
+      customerName: appointment.customerName });
   };
 
   /** What the drag label says about the place under the pointer: the technician, the start and how it compares. */
@@ -1342,12 +1353,6 @@ export default function ScheduleView({
     <div className={styles.wrap} data-dragging={drag !== null ? "true" : undefined}>
       {check !== null && <MoveCheckBanner check={check} onDismiss={() => { inFlight.current?.abort(); setCheck(null); }} />}
       {updated && <p className={styles.subtle} role="status" data-schedule-updated="true">The schedule was updated.</p>}
-      {saved !== null && <div className={`${styles.moveBanner} ${styles.moveFeasible}`} role="status" data-placement-saved="true">
-        <span>{saved.message}{saved.error !== null && <> <strong role="alert">{saved.error}</strong></>}</span>
-        {saved.undoId !== null && <button className={styles.button} type="button" disabled={saved.undoing} onClick={undo}>
-          {saved.undoing ? "Undoing..." : "Undo"}</button>}
-        <button className={styles.button} type="button" onClick={() => setSaved(null)}>Dismiss</button>
-      </div>}
       {technicians.length > 0 && <DriveNotice drive={drive} technicians={technicians} />}
 
       <div className={styles.scheduleBody}>
@@ -1405,15 +1410,15 @@ export default function ScheduleView({
       </div>
       </div>
       {technicians.length > 0 && legend}
+      <SaveToast toast={notice.toast} undoable={notice.toastUndoable} undoing={notice.undoing} onUndo={notice.undo} onClose={notice.dismiss} />
       {creating && <NewWorkOrderDrawer services={services} accountsAvailable={accountsAvailable} onClose={closeNew}
-        onCreated={({ jobId, label, followUp }) => {
+        onCreated={({ jobId, label, customerName, followUp }) => {
           closeNew();
           ownChange.current = performance.now();
           router.refresh();
           // Located, it is placed at once: recommended times and every place by hand. A follow-up waits on its call.
-          if (!followUp) { placeJob({ kind: "job", id: jobId, label }); return; }
-          setSaved({ message: `Sent to follow-up: ${label} waits in Unassigned and on the Follow-up page until it is located.`,
-            undoId: null, undone: "", undoing: false, error: null });
+          if (!followUp) { placeJob({ kind: "job", id: jobId, label, customerName }); return; }
+          notice.announce(`${customerName}'s work order has been sent to follow-up.`);
         }} />}
       {selected && (
         <AppointmentPanel

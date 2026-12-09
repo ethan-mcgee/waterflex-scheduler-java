@@ -6,8 +6,12 @@ import type { z } from "zod";
 import { errorMessage, placementPreview, placementSaved, type PlacementPreview, type PlacementSaved } from "@/lib/contracts";
 import { findGap, findStart, withTimedDays, type Spot } from "@/lib/placementRules";
 
-/** What is being placed: a job waiting for the calendar, or an appointment being moved. `label` names it on screen. */
-export type PlacementSubject = { kind: "job"; id: string; label: string } | { kind: "appointment"; id: string; label: string };
+/**
+ * What is being placed: a job waiting for the calendar, or an appointment being moved. `label` names it on screen;
+ * `customerName` names it in the note after a save.
+ */
+export type PlacementSubject = { kind: "job"; id: string; label: string; customerName: string }
+  | { kind: "appointment"; id: string; label: string; customerName: string };
 
 export type Chosen = { spot: Spot; plannedStart: string | null };
 
@@ -37,11 +41,16 @@ export type DropResolver = (preview: PlacementPreview) => Chosen | null;
 const subjectBody = (subject: PlacementSubject) => subject.kind === "job" ? { jobId: subject.id } : { appointmentId: subject.id };
 const keyOf = (subject: PlacementSubject, week: string, timed: readonly string[]) => `${subject.kind}:${subject.id}|${week}|${timed.join(",")}`;
 
-/** Posts JSON and checks the answer against its contract; a refusal throws with the portal's own message. */
+/** A refusal from the portal: its own message, and the HTTP status that says which refusal it was. */
+export class RequestError extends Error {
+  constructor(message: string, readonly status: number) { super(message); this.name = "RequestError"; }
+}
+
+/** Posts JSON and checks the answer against its contract; a refusal throws a `RequestError` with the portal's own message. */
 export async function postJson<T>(path: string, body: unknown, contract: z.ZodType<T>, signal?: AbortSignal): Promise<T> {
   const response = await fetch(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body), signal });
   const payload: unknown = await response.json().catch(() => undefined);
-  if (!response.ok) throw new Error(errorMessage(payload, `The request failed (${response.status}).`));
+  if (!response.ok) throw new RequestError(errorMessage(payload, `The request failed (${response.status}).`), response.status);
   const parsed = contract.safeParse(payload);
   if (!parsed.success) throw new Error("The portal sent an answer this page cannot read. Reload the page and try again.");
   return parsed.data;

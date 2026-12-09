@@ -76,7 +76,7 @@ export default function NewWorkOrderDrawer({ services, accountsAvailable, onClos
   accountsAvailable: boolean;
   onClose: () => void;
   /** The work order was taken in: to be placed now, or, with `followUp`, waiting on a call to locate it. */
-  onCreated: (created: { jobId: string; label: string; followUp: boolean }) => void;
+  onCreated: (created: { jobId: string; label: string; customerName: string; followUp: boolean }) => void;
 }) {
   const activeRequest = useRef<AbortController | null>(null);
   useAbortOnUnmount(useCallback(() => activeRequest.current?.abort(), []));
@@ -178,7 +178,8 @@ export default function NewWorkOrderDrawer({ services, accountsAvailable, onClos
       });
       const created = await readResponse(response, newWorkOrderResponse);
       if (current !== revision.current) return;
-      onCreated({ jobId: created.jobId, label: `${form.firstName.trim()} ${form.lastName.trim()}, ${first.name}`, followUp: created.followUp });
+      const customerName = `${form.firstName.trim()} ${form.lastName.trim()}`;
+      onCreated({ jobId: created.jobId, label: `${customerName}, ${first.name}`, customerName, followUp: created.followUp });
     } catch (failure) { if (current === revision.current) setError(errorMessage(failure, "The work order could not be created. Try again.")); }
     finally { if (current === revision.current) setSubmitting(false); }
   }

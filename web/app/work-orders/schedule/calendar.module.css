@@ -1648,3 +1648,108 @@
 .recommended .textButton {
   justify-self: start;
 }
+/* The note after a save, in the bottom right corner over everything on the page. */
+.toastRegion {
+  position: fixed;
+  right: var(--space-9);
+  bottom: var(--space-9);
+  z-index: 50;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  pointer-events: none;
+}
+
+.toast {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: var(--space-5);
+  /* One line, never wrapped: a long name is cut short with an ellipsis, and the whole note is in its title. */
+  max-width: calc(100vw - 2 * var(--space-9));
+  overflow: hidden;
+  padding: var(--space-6) var(--space-5) var(--space-6) var(--space-6);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface);
+  box-shadow: 0 6px 24px rgba(24, 25, 25, 0.16);
+  color: var(--ink);
+  font-size: var(--text-md);
+  pointer-events: auto;
+}
+
+.toastError {
+  border-color: var(--danger);
+  background: var(--danger-wash);
+}
+
+.toastMessage {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  overflow: hidden;
+  line-height: 1.4;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.toastUndo {
+  flex: none;
+  padding: var(--space-2) var(--space-4);
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--brand);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.toastUndo:hover:not(:disabled) {
+  background: var(--brand-wash);
+}
+
+.toastUndo:disabled {
+  color: var(--muted);
+  cursor: default;
+}
+
+.toastClose {
+  display: inline-flex;
+  flex: none;
+  padding: var(--space-2);
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.toastClose:hover {
+  background: var(--line-soft);
+  color: var(--ink);
+}
+
+/* The time left to click Undo: full when the note appears, empty when it goes. */
+.toastTimer {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  height: 3px;
+  background: var(--success);
+  transform-origin: left center;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .toastTimer {
+    animation-name: toastCountdown;
+    animation-timing-function: linear;
+    animation-fill-mode: forwards;
+  }
+}
+
+@keyframes toastCountdown {
+  from { transform: scaleX(1); }
+  to { transform: scaleX(0); }
+}
