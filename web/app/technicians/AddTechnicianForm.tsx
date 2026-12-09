@@ -81,11 +81,11 @@ export default function AddTechnicianForm({ services, metros, dealerships, depot
                 <input id="new-email" value={email} placeholder="Required" onChange={(event) => setEmail(event.target.value)} style={inputStyle} />
               </div>
             </div>
-            <div style={{ marginBottom: 14 }}>
+            <div style={{ marginBottom: "var(--space-6)" }}>
               <label className={ui.sectionLabel} htmlFor="new-phone">Phone <span className={styles.required}>*</span></label>
               <input id="new-phone" value={phone} placeholder="Required" onChange={(event) => setPhone(event.target.value)} style={inputStyle} />
             </div>
-            <div style={{ marginBottom: 18 }}>
+            <div style={{ marginBottom: "var(--space-7)" }}>
               <label className={ui.sectionLabel} htmlFor="new-bio">Short bio <span className={styles.optional}>(optional)</span></label>
               <textarea id="new-bio" value={bio} rows={5} placeholder="Optional" onChange={(event) => setBio(event.target.value)} style={{ ...inputStyle, width: "100%", resize: "vertical" }} />
             </div>
@@ -93,14 +93,14 @@ export default function AddTechnicianForm({ services, metros, dealerships, depot
             <label className={ui.sectionLabel}>Color</label>
             <ColorPicker value={color} onChange={setColor} />
 
-            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 8 }}>
+            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: "var(--space-3)" }}>
               <label className={ui.sectionLabel} style={{ margin: 0 }}>Standard availability</label>
-              <span style={{ fontSize: 11, color: "var(--quiet)" }}>Defaults to Mon-Fri, 8a-5p. Click to toggle.</span>
+              <span style={{ fontSize: "var(--text-xs)", color: "var(--quiet)" }}>Defaults to Mon-Fri, 8a-5p. Click to toggle.</span>
             </div>
             <StandardAvailabilityGrid days={days} onToggle={toggleDay} onHours={(dayOfWeek, field, value) => setDays(current => current.map(day => day.dayOfWeek === dayOfWeek ? { ...day, [field]: value } : day))} />
 
             <label className={ui.sectionLabel} title="A work order's first reason code decides which technicians are qualified for it.">Reason code qualifications</label>
-            <div className={styles.chipRow} style={{ marginBottom: 22 }}>
+            <div className={styles.chipRow} style={{ marginBottom: "var(--space-7)" }}>
               {services.map((service) => {
                 const on = quals.includes(service.id);
                 return (

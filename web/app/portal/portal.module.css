@@ -2,8 +2,8 @@
 
 .frame {
   display: grid;
-  grid-template-columns: 64px 160px minmax(0, 1fr);
-  grid-template-rows: 62px minmax(0, 1fr);
+  grid-template-columns: 52px 144px minmax(0, 1fr);
+  grid-template-rows: 50px minmax(0, 1fr);
   grid-template-areas:
     "rail top top"
     "rail sections content";
@@ -26,8 +26,8 @@
 
 .logo {
   display: grid;
-  width: 64px;
-  height: 62px;
+  width: 52px;
+  height: 50px;
   place-items: center;
   color: #ffffff;
   border-bottom: 1px solid rgba(255, 255, 255, 0.18);
@@ -37,16 +37,16 @@
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 8px;
-  padding: 14px 0;
+  gap: var(--space-3);
+  padding: var(--space-6) 0;
 }
 
 .railItem {
   display: grid;
-  width: 40px;
-  height: 40px;
+  width: 32px;
+  height: 32px;
   place-items: center;
-  border-radius: 6px;
+  border-radius: 5px;
   color: var(--wo-rail-icon);
 }
 
@@ -69,26 +69,26 @@
   grid-area: top;
   display: flex;
   align-items: center;
-  gap: 24px;
-  padding: 0 24px 0 16px;
+  gap: var(--space-8);
+  padding: 0 var(--space-8) 0 var(--space-6);
   background: var(--wo-surface);
   border-bottom: 1px solid var(--wo-line);
 }
 
 .product {
-  flex: 0 0 200px;
-  font-size: 20px;
+  flex: 0 0 160px;
+  font-size: var(--text-2xl);
   color: var(--wo-ink-soft);
 }
 
 .search {
   display: flex;
   flex: 1 1 auto;
-  max-width: 760px;
-  height: 40px;
+  max-width: 608px;
+  height: 32px;
   align-items: center;
-  gap: 8px;
-  padding: 0 16px 0 18px;
+  gap: var(--space-3);
+  padding: 0 var(--space-6) 0 var(--space-7);
   border: 1px solid var(--wo-line-soft);
   border-radius: var(--wo-radius-pill);
   color: var(--wo-ink-soft);
@@ -101,7 +101,7 @@
   outline: 0;
   background: transparent;
   color: var(--wo-ink);
-  font-size: 14px;
+  font-size: var(--text-md);
 }
 
 .search input::placeholder {
@@ -111,7 +111,7 @@
 .topActions {
   display: flex;
   align-items: center;
-  gap: 20px;
+  gap: var(--space-7);
   margin-left: auto;
 }
 
@@ -130,12 +130,12 @@
 .dealershipButton {
   display: flex;
   align-items: center;
-  gap: 6px;
-  padding: 6px 4px;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-2);
   border: 0;
   background: transparent;
   color: var(--wo-ink);
-  font-size: 14px;
+  font-size: var(--text-md);
   font-weight: 500;
   cursor: pointer;
 }
@@ -145,7 +145,7 @@
 }
 
 .dealershipName {
-  max-width: 150px;
+  max-width: 120px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -153,14 +153,14 @@
 
 .menu {
   position: absolute;
-  top: calc(100% + 6px);
+  top: calc(100% + 5px);
   right: 0;
   z-index: 30;
   display: flex;
-  min-width: 220px;
+  min-width: 176px;
   flex-direction: column;
-  padding: 6px 0;
-  border-radius: 8px;
+  padding: var(--space-2) 0;
+  border-radius: 6px;
   background: var(--wo-surface);
   box-shadow: var(--wo-shadow-popover);
 }
@@ -169,12 +169,12 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
-  padding: 10px 16px;
+  gap: var(--space-5);
+  padding: var(--space-4) var(--space-6);
   border: 0;
   background: transparent;
   color: var(--wo-ink);
-  font-size: 14px;
+  font-size: var(--text-md);
   text-align: left;
   text-decoration: none;
   cursor: pointer;
@@ -191,10 +191,10 @@
 
 .menuError {
   position: absolute;
-  top: calc(100% + 4px);
+  top: calc(100% + 3px);
   right: 0;
   color: var(--wo-danger);
-  font-size: 12px;
+  font-size: var(--text-xs);
   white-space: nowrap;
 }
 
@@ -204,17 +204,17 @@
   grid-area: sections;
   display: flex;
   flex-direction: column;
-  gap: 4px;
-  padding: 10px 14px;
+  gap: var(--space-2);
+  padding: var(--space-4) var(--space-6);
   background: var(--wo-surface);
   border-right: 1px solid var(--wo-line);
 }
 
 .sections a {
-  padding: 10px 15px;
-  border-radius: 8px;
+  padding: var(--space-4) var(--space-6);
+  border-radius: 6px;
   color: var(--wo-ink);
-  font-size: 16px;
+  font-size: var(--text-lg);
   text-decoration: none;
 }
 
@@ -232,7 +232,7 @@
 .content {
   grid-area: content;
   min-width: 0;
-  padding: 18px 28px 32px;
+  padding: var(--space-7) var(--space-9) var(--space-9);
 }
 
 /*
@@ -241,12 +241,12 @@
  */
 .frame:has([data-fit-screen]) {
   height: 100dvh;
-  min-height: 560px;
+  min-height: 448px;
 }
 
 .frame:has([data-fit-screen]) .content {
   display: flex;
   min-height: 0;
   flex-direction: column;
-  padding-bottom: 18px;
+  padding-bottom: var(--space-7);
 }

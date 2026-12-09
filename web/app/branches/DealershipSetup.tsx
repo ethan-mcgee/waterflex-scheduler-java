@@ -212,7 +212,7 @@ export default function DealershipSetup({ metros, depots, dealerships }: {
             {lookup === "loading" && <span className={styles.mapStatus}>Locating address&hellip;</span>}
             {lookup === "done" && (
               <span className={styles.mapStatus}>
-                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><path d="M5 12.5l4.5 4.5L19 7" /></svg>
+                <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><path d="M5 12.5l4.5 4.5L19 7" /></svg>
                 Located automatically from the address above
               </span>
             )}
@@ -223,7 +223,7 @@ export default function DealershipSetup({ metros, depots, dealerships }: {
               <>
                 <DepotPinMap lat={pin.lat} lng={pin.lng} onDrag={(lat, lng) => setPin({ lat, lng })} />
                 <span className={styles.mapHint}>
-                  <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><path d="M8 9l-4 4 4 4M16 9l4 4-4 4M14 4l-4 16" /></svg>
+                  <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><path d="M8 9l-4 4 4 4M16 9l4 4-4 4M14 4l-4 16" /></svg>
                   Drag pin to adjust
                 </span>
               </>
@@ -253,7 +253,7 @@ export default function DealershipSetup({ metros, depots, dealerships }: {
         <div className={styles.listHead}>
           <h2 className={styles.listTitle}>Existing dealerships &amp; depots</h2>
           <label className={styles.search}>
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#8c9892" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><circle cx="10.5" cy="10.5" r="6" /><path d="M20 20l-4.8-4.8" /></svg>
+            <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="#8c9892" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><circle cx="10.5" cy="10.5" r="6" /><path d="M20 20l-4.8-4.8" /></svg>
             <input placeholder="Search dealerships" value={search} onChange={event => setSearch(event.target.value)} />
           </label>
         </div>
@@ -271,7 +271,7 @@ export default function DealershipSetup({ metros, depots, dealerships }: {
         {filteredDealerships.map(item => (
           <div key={item.id}>
             <div className={styles.dealershipGroup}>
-              <Avatar name={item.name} size={30} />
+              <Avatar name={item.name} size={24} />
               <span className={styles.dealershipGroupName}>{item.name}</span>
               <button type="button" className={styles.editButton} onClick={() => { setEditingDealershipId(item.id); setDealershipDraft(item.name); setError(null); }}>Edit dealership</button>
             </div>
@@ -408,14 +408,14 @@ function DepotRow({ depot, metroName, editing, busy, error, onToggleEdit, onEdit
       {depot.upcomingPolicy && <p className={styles.upcomingNote}>Scheduled {depot.upcomingPolicy.effectiveDate}: {depot.upcomingPolicy.departure} departure, {depot.upcomingPolicy.returnTo} return</p>}
       {editing && (
         <div className={styles.policyPanel}>
-          <p className={ui.sectionLabel} style={{ marginBottom: 12 }}>Current policy from {depot.policyEffectiveDate}: {depot.departure} departure, {depot.returnTo} return</p>
+          <p className={ui.sectionLabel} style={{ marginBottom: "var(--space-5)" }}>Current policy from {depot.policyEffectiveDate}: {depot.departure} departure, {depot.returnTo} return</p>
           {depot.upcomingPolicy && <p className={ui.sectionLabel}>Scheduled for {depot.upcomingPolicy.effectiveDate}: {depot.upcomingPolicy.departure} departure, {depot.upcomingPolicy.returnTo} return. Saving replaces this scheduled policy.</p>}
           <div className={styles.policyRow}>
             <div className={styles.anchorGroup}>
               <AnchorToggle label="Departure" value={departure} onChange={setDeparture} />
               <AnchorToggle label="Return" value={returnTo} onChange={setReturnTo} />
             </div>
-            <div style={{ display: "flex", gap: 10 }}>
+            <div style={{ display: "flex", gap: "var(--space-4)" }}>
               <button type="button" className={ui.button} onClick={onToggleEdit}>Cancel</button>
               <button type="button" className={`${ui.button} ${ui.buttonBrand}`}
                 disabled={busy || (departure === (depot.upcomingPolicy?.departure ?? depot.departure) && returnTo === (depot.upcomingPolicy?.returnTo ?? depot.returnTo))}
@@ -425,7 +425,7 @@ function DepotRow({ depot, metroName, editing, busy, error, onToggleEdit, onEdit
             </div>
           </div>
           <div className={styles.cutoffNote}>
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><path d="M12 9v4M12 16.5h.01" /><path d="M10.3 4.5L2.9 18a2 2 0 0 0 1.7 3h14.8a2 2 0 0 0 1.7-3L13.7 4.5a2 2 0 0 0-3.4 0z" /></svg>
+            <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><path d="M12 9v4M12 16.5h.01" /><path d="M10.3 4.5L2.9 18a2 2 0 0 0 1.7 3h14.8a2 2 0 0 0 1.7-3L13.7 4.5a2 2 0 0 0-3.4 0z" /></svg>
             <span>{depot.upcomingPolicy ? `This edit replaces the policy on ${depot.upcomingPolicy.effectiveDate}.` : "New policy takes effect today before 6:00 AM CT, or tomorrow after the cutoff."} Booked days on or after that date are replanned.</span>
           </div>
           {error && <p role="alert" className={styles.errorMessage}>{error}</p>}

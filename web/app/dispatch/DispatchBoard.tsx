@@ -59,12 +59,12 @@ function DateStepper({ metroId, date }: { metroId: string; date: string }) {
   const go = (next: string) => { if (next) router.push(`/work-orders/optimize?metroId=${encodeURIComponent(metroId)}&date=${next}`); };
   return <div className={styles.stepper}>
     <button type="button" aria-label="Previous day" onClick={() => go(shiftDate(date, -1))}>
-      <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="m15 18-6-6 6-6" /></svg>
+      <svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="m15 18-6-6 6-6" /></svg>
     </button>
     <label className={styles.stepperDate}><span className={styles.visuallyHidden}>Dispatch date</span><span aria-hidden="true">{shortDate(date)}</span>
       <input type="date" value={date} onChange={event => go(event.target.value)} /></label>
     <button type="button" aria-label="Next day" onClick={() => go(shiftDate(date, 1))}>
-      <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="m9 18 6-6-6-6" /></svg>
+      <svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="m9 18 6-6-6-6" /></svg>
     </button>
   </div>;
 }

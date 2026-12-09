@@ -47,7 +47,7 @@ export default function StopDetail({ appointment, placement, timezone, onClose }
         <span className={styles.inkSoft}>{appointment.serviceName} · {appointment.durationMin} min</span>
       </div>
       <button type="button" aria-label="Close stop details" className={styles.iconButton} onClick={onClose}>
-        <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M18 6 6 18M6 6l12 12" /></svg>
+        <svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M18 6 6 18M6 6l12 12" /></svg>
       </button>
     </div>
     <div className={styles.windowBox}>

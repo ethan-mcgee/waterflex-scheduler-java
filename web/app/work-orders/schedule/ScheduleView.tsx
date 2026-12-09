@@ -7,7 +7,7 @@ import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, use
 import { MapPin, TriangleAlert, Utensils } from "lucide-react";
 import { useAbortOnUnmount } from "@/app/portal/useAbortOnUnmount";
 import { formatTimeRange, todayInTz } from "@/lib/date";
-import { cardLayout, DEFAULT_HOUR_PX, fittedHourPx, minCardPx } from "@/lib/calendarFitCore";
+import { CARD_INSET_PX, cardLayout, DEFAULT_HOUR_PX, fittedHourPx, minCardPx } from "@/lib/calendarFitCore";
 import styles from "./calendar.module.css";
 import type { MoveCheckResult } from "@/lib/contracts";
 import { moveCheckStart, recordMoveCheck, requestMoveCheck } from "@/lib/moveCheck";
@@ -188,7 +188,7 @@ function AppointmentCard({
           <span className={styles.visitLine}>
             <span className={styles.visitTime}>{time}</span>
             {layout.place && <span className={styles.visitPlace} data-card-place>
-              <MapPin size={11} aria-hidden />
+              <MapPin size={10} aria-hidden />
               <span className={styles.visitCity}>{appointment.city}</span>
               <span className={styles.visitZip}>{appointment.postalCode}</span>
             </span>}
@@ -296,7 +296,7 @@ function TimelineCell({
     if (drive === undefined) {
       const visibleStart = Math.max(plannedStart, timelineStart);
       const visibleEnd = Math.min(plannedEnd, timelineEnd);
-      timelineStyle = { top: px(visibleStart) + 3, height: Math.max(minCardPx(hourPx), px(visibleEnd) - px(visibleStart) - 6) };
+      timelineStyle = { top: px(visibleStart) + CARD_INSET_PX, height: Math.max(minCardPx(hourPx), px(visibleEnd) - px(visibleStart) - 2 * CARD_INSET_PX) };
       bodyPx = timelineStyle.height;
     } else {
       // The block runs from the drive in through the visit to the end of the drive out, each when the lunch order draws
@@ -327,15 +327,15 @@ function TimelineCell({
   });
   // The places this technician-day could take, each over the time the subject would take there.
   const windowBoxes = (overlay?.windows ?? []).map(window => {
-    const top = px(Math.max(window.startMinute, timelineStart)) + 3;
-    const height = Math.max(minCardPx(hourPx), px(Math.min(window.startMinute + window.durationMinutes, timelineEnd)) - top - 3);
+    const top = px(Math.max(window.startMinute, timelineStart)) + CARD_INSET_PX;
+    const height = Math.max(minCardPx(hourPx), px(Math.min(window.startMinute + window.durationMinutes, timelineEnd)) - top - CARD_INSET_PX);
     return { window, top, height };
   });
   // The preview's extent: with its road legs it is drawn like a booked visit, from the drive in to the end of the drive on.
   const ghost = overlay?.ghost ?? null;
   const ghostBox = ghost === null ? null : ghost.bands === null
-    ? { top: px(Math.max(ghost.startMinute, timelineStart)) + 3,
-      bottom: px(Math.max(ghost.startMinute, timelineStart)) + 3 + Math.max(minCardPx(hourPx), (ghost.durationMinutes / 60) * hourPx - 6) }
+    ? { top: px(Math.max(ghost.startMinute, timelineStart)) + CARD_INSET_PX,
+      bottom: px(Math.max(ghost.startMinute, timelineStart)) + CARD_INSET_PX + Math.max(minCardPx(hourPx), (ghost.durationMinutes / 60) * hourPx - 2 * CARD_INSET_PX) }
     : { top: px(Math.max(ghost.startMinute - (ghost.bands.before?.minutes ?? 0), timelineStart)),
       bottom: px(Math.min(ghost.startMinute + ghost.durationMinutes + (ghost.bands.after?.minutes ?? 0), timelineEnd)) };
   // While places are shown, what overlaps shares the column in lanes, calendar style; otherwise every shape is full width.
@@ -397,7 +397,7 @@ function TimelineCell({
         style={{ top: px(lunchStart), height: ((lunchEnd - lunchStart) / 60) * hourPx }}
         aria-label={`${technician.name} lunch ${formatMinuteOfDay(lunchStart)} to ${formatMinuteOfDay(lunchEnd)}`}>
         <span className={styles.cardTime}>
-          <Utensils size={14} strokeWidth={2.25} aria-hidden="true" />
+          <Utensils size={11} strokeWidth={2.25} aria-hidden="true" />
           <span data-lunch-time>{formatMinuteOfDay(lunchStart)} - {formatMinuteOfDay(lunchEnd)}</span>
         </span>
         <span className={styles.cardCustomer}>Lunch</span>
@@ -407,7 +407,7 @@ function TimelineCell({
         style={{ top: px(unheldStart), height: ((unheldEnd - unheldStart) / 60) * hourPx }}
         aria-label={`${technician.name}: ${UNHELD_REASON_TEXT[unheld.reason]} between ${formatMinuteOfDay(unheldStart)} and ${formatMinuteOfDay(unheldEnd)}`}>
         <span className={styles.unheldLabel}>
-          <TriangleAlert size={14} strokeWidth={2.25} aria-hidden="true" />
+          <TriangleAlert size={11} strokeWidth={2.25} aria-hidden="true" />
           {UNHELD_REASON_TEXT[unheld.reason]}
         </span>
       </div>}
@@ -617,7 +617,7 @@ function DayGrid({
   onEmptyClick: () => void;
 }) {
   const hours = Array.from({ length: Math.max(1, (timelineEnd - timelineStart) / 60) }, (_, index) => timelineStart + index * 60);
-  const columns: CSSProperties = { gridTemplateColumns: `72px repeat(${Math.max(1, technicians.length)}, minmax(170px, 1fr))` };
+  const columns: CSSProperties = { gridTemplateColumns: `58px repeat(${Math.max(1, technicians.length)}, minmax(136px, 1fr))` };
   // The hour height that fits the whole day in the space the page gives the grid, measured before paint and on resize.
   const [hourPx, setHourPx] = useState(DEFAULT_HOUR_PX);
   // False until the grid has measured itself, which happens only in the browser once hydrated: until then the server's
@@ -668,7 +668,7 @@ function DayGrid({
               {/* Beside the name, which keeps every head the same height; the band in the column marks where. */}
               {unheld !== null && <span className={styles.techUnheld} data-technician-unheld={unheld.reason} role="img"
                 aria-label={UNHELD_REASON_TEXT[unheld.reason]} title={UNHELD_REASON_TEXT[unheld.reason]}>
-                <TriangleAlert size={14} strokeWidth={2.5} aria-hidden="true" /></span>}
+                <TriangleAlert size={11} strokeWidth={2.5} aria-hidden="true" /></span>}
             </span>
             <span className={styles.techShift}>{status.label}{status.working ? `, ${entries.length} ${entries.length === 1 ? "visit" : "visits"}` : ""}</span>
             <span className={styles.techLine}>

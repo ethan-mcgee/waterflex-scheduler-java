@@ -39,7 +39,7 @@ export default function TimePicker({ value, onChange, label, allowEndOfDay = fal
   function choose(minutes: number) { onChange(minutes); setText(formatTime12(minutes)); setOpen(false); }
 
   return (
-    <div ref={wrap} className={styles.pickerWrap} style={{ width: 118 }}>
+    <div ref={wrap} className={styles.pickerWrap} style={{ width: 94 }}>
       <div className={styles.pickerInput}>
         <input
           aria-label={label}
@@ -59,7 +59,7 @@ export default function TimePicker({ value, onChange, label, allowEndOfDay = fal
           }}
         />
         <button type="button" className={styles.pickerIcon} aria-hidden="true" tabIndex={-1} onClick={() => setOpen(current => !current)}>
-          <Clock size={14} aria-hidden="true" />
+          <Clock size={11} aria-hidden="true" />
         </button>
       </div>
       {open && (

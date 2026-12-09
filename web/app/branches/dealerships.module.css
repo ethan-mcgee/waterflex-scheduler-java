@@ -3,33 +3,33 @@
 }
 
 .card {
-  padding: 18px 24px;
-  margin-bottom: 18px;
+  padding: var(--space-7) var(--space-8);
+  margin-bottom: var(--space-7);
 }
 
 .stepHead {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: var(--space-4);
   flex: 0 0 auto;
 }
 
 .stepBadge {
-  width: 24px;
-  height: 24px;
+  width: 19px;
+  height: 19px;
   flex: 0 0 auto;
   border-radius: 999px;
   background: var(--brand-wash);
   color: var(--brand);
   display: grid;
   place-items: center;
-  font-size: 12px;
+  font-size: var(--text-xs);
   font-weight: 700;
 }
 
 .stepTitle {
   margin: 0;
-  font-size: 15px;
+  font-size: var(--text-lg);
   font-weight: 700;
   white-space: nowrap;
 }
@@ -37,57 +37,57 @@
 .dealershipRow {
   display: flex;
   align-items: center;
-  gap: 20px;
+  gap: var(--space-7);
 }
 
 .nameInput {
   flex: 1 1 auto;
-  max-width: 360px;
+  max-width: 288px;
 }
 
 .depotCard {
-  padding: 20px 24px;
+  padding: var(--space-7) var(--space-8);
 }
 
 .depotCardHead {
   display: flex;
   align-items: center;
-  gap: 10px;
-  margin-bottom: 14px;
+  gap: var(--space-4);
+  margin-bottom: var(--space-6);
 }
 
 .fieldGrid3 {
   display: grid;
   grid-template-columns: 1fr 0.8fr 1.3fr;
-  gap: 12px;
-  margin-bottom: 12px;
+  gap: var(--space-5);
+  margin-bottom: var(--space-5);
 }
 
 .fieldGrid4 {
   display: grid;
   grid-template-columns: 1.6fr 1fr 0.5fr 0.6fr;
-  gap: 12px;
-  margin-bottom: 14px;
+  gap: var(--space-5);
+  margin-bottom: var(--space-6);
 }
 
 .field {
   display: flex;
   flex-direction: column;
-  gap: 5px;
+  gap: var(--space-2);
 }
 
 .field label {
-  font-size: 13px;
+  font-size: var(--text-sm);
   font-weight: 500;
   color: var(--ink-soft);
 }
 
 .textInput {
   border: 1px solid var(--line-strong);
-  border-radius: 8px;
-  padding: 8px 10px;
+  border-radius: 6px;
+  padding: var(--space-3) var(--space-4);
   font: inherit;
-  font-size: 13px;
+  font-size: var(--text-sm);
   background: var(--surface-soft);
   color: var(--ink);
   box-sizing: border-box;
@@ -98,21 +98,21 @@
 }
 
 .mapSection {
-  margin-bottom: 14px;
+  margin-bottom: var(--space-6);
 }
 
 .mapSectionHead {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  margin-bottom: 8px;
+  margin-bottom: var(--space-3);
 }
 
 .mapStatus {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  font-size: 11.5px;
+  gap: var(--space-2);
+  font-size: var(--text-xs);
   color: var(--muted);
   font-weight: 600;
 }
@@ -123,8 +123,8 @@
 
 .mapBoxWrap {
   position: relative;
-  height: 190px;
-  border-radius: 10px;
+  height: 152px;
+  border-radius: 8px;
   overflow: hidden;
   border: 1px solid var(--line);
 }
@@ -136,24 +136,24 @@
   height: 100%;
   background: var(--surface-soft);
   color: var(--muted);
-  font-size: 12.5px;
+  font-size: var(--text-sm);
   text-align: center;
-  padding: 0 24px;
+  padding: 0 var(--space-8);
 }
 
 .mapHint {
   position: absolute;
-  top: 10px;
-  left: 10px;
+  top: 8px;
+  left: 8px;
   z-index: 5;
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  padding: 5px 10px;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-4);
   border-radius: 999px;
   background: rgba(255, 255, 255, 0.92);
   border: 1px solid var(--line);
-  font-size: 11px;
+  font-size: var(--text-xs);
   font-weight: 650;
   color: var(--ink-soft);
   pointer-events: none;
@@ -163,21 +163,21 @@
   display: flex;
   align-items: flex-end;
   justify-content: space-between;
-  gap: 14px;
+  gap: var(--space-6);
   flex-wrap: wrap;
 }
 
 .anchorGroup {
   display: flex;
-  gap: 20px;
+  gap: var(--space-7);
   flex-wrap: wrap;
 }
 
 .toggleLabel {
-  font-size: 10.5px;
+  font-size: var(--text-2xs);
   font-weight: 650;
   color: var(--muted);
-  margin: 0 0 6px;
+  margin: 0 0 var(--space-2);
 }
 
 .toggleGroup {
@@ -193,10 +193,10 @@
   border: 0;
   background: transparent;
   font: inherit;
-  font-size: 14px;
+  font-size: var(--text-md);
   font-weight: 500;
   color: var(--ink-soft);
-  padding: 7px 16px;
+  padding: var(--space-3) var(--space-6);
   border-radius: 0;
   cursor: pointer;
 }
@@ -208,25 +208,25 @@
 }
 
 .savedMessage {
-  margin-top: 12px;
-  padding: 10px 12px;
+  margin-top: var(--space-5);
+  padding: var(--space-4) var(--space-5);
   background: var(--success-wash);
-  border-radius: 8px;
-  font-size: 12px;
+  border-radius: 6px;
+  font-size: var(--text-xs);
   font-weight: 600;
   color: var(--success);
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-3);
   width: fit-content;
 }
 
 .errorMessage {
-  margin-top: 12px;
-  padding: 10px 12px;
+  margin-top: var(--space-5);
+  padding: var(--space-4) var(--space-5);
   background: var(--danger-wash);
-  border-radius: 8px;
-  font-size: 12px;
+  border-radius: 6px;
+  font-size: var(--text-xs);
   font-weight: 600;
   color: var(--danger);
   width: fit-content;
@@ -236,31 +236,31 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 18px 20px 14px;
+  padding: var(--space-7) var(--space-7) var(--space-6);
 }
 
 .listTitle {
   margin: 0;
-  font-size: 15px;
+  font-size: var(--text-lg);
   font-weight: 700;
 }
 
 .search {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-3);
   background: var(--surface-soft);
   border: 1px solid var(--line);
-  border-radius: 8px;
-  padding: 7px 10px;
-  width: 220px;
+  border-radius: 6px;
+  padding: var(--space-3) var(--space-4);
+  width: 176px;
 }
 
 .search input {
   border: 0;
   background: transparent;
   font: inherit;
-  font-size: 12.5px;
+  font-size: var(--text-sm);
   color: var(--ink);
   width: 100%;
   outline: none;
@@ -269,12 +269,12 @@
 .columnHeader {
   display: flex;
   align-items: center;
-  padding: 0 20px 10px 58px;
+  padding: 0 var(--space-7) var(--space-4) var(--space-12);
   border-bottom: 1px solid var(--line);
 }
 
 .colLabel {
-  font-size: 10.5px;
+  font-size: var(--text-2xs);
   font-weight: 700;
   letter-spacing: 0.05em;
   text-transform: uppercase;
@@ -282,7 +282,7 @@
 }
 
 .colName {
-  width: 280px;
+  width: 224px;
 }
 
 .colMetro {
@@ -309,37 +309,37 @@
 .dealershipGroup {
   display: flex;
   align-items: center;
-  gap: 10px;
-  padding: 13px 20px;
+  gap: var(--space-4);
+  padding: var(--space-5) var(--space-7);
   background: var(--surface-soft);
   border-bottom: 1px solid var(--line);
 }
 
 .dealershipGroupName {
   font-weight: 700;
-  font-size: 13.5px;
+  font-size: var(--text-sm);
 }
 
 .depotRow {
-    padding: 13px 20px 13px 58px;
+    padding: var(--space-5) var(--space-7) var(--space-5) var(--space-12);
   border-bottom: 1px solid var(--line);
 }
 
 .depotRowExpanded {
-    padding: 13px 20px 16px 58px;
+    padding: var(--space-5) var(--space-7) var(--space-6) var(--space-12);
   background: #fbfcfb;
   border-bottom: 1px solid var(--line);
 }
 
 .depotName {
     box-sizing: border-box;
-    padding-left: 28px;
-  font-size: 13px;
+    padding-left: var(--space-9);
+  font-size: var(--text-sm);
   font-weight: 650;
 }
 
 .depotDetail {
-  font-size: 12.5px;
+  font-size: var(--text-sm);
   color: var(--ink-soft);
 }
 
@@ -350,9 +350,9 @@
   background: var(--surface);
   color: var(--brand);
   font: inherit;
-  font-size: 13px;
+  font-size: var(--text-sm);
   font-weight: 600;
-  padding: 6px 14px;
+  padding: var(--space-2) var(--space-6);
   border-radius: 999px;
   cursor: pointer;
 }
@@ -364,54 +364,54 @@
 }
 
 .policyPanel {
-  margin-top: 12px;
+  margin-top: var(--space-5);
   background: var(--surface);
   border: 1px solid var(--line);
-  border-radius: 10px;
-  padding: 14px 16px;
+  border-radius: 8px;
+  padding: var(--space-6) var(--space-6);
 }
 
 .upcomingNote {
-  margin: 7px 0 0;
+  margin: var(--space-3) 0 0;
   color: var(--muted);
-  font-size: 11.5px;
+  font-size: var(--text-xs);
 }
 
 .cutoffNote {
   display: flex;
   align-items: center;
-  gap: 8px;
-  margin-top: 12px;
-  padding: 9px 12px;
+  gap: var(--space-3);
+  margin-top: var(--space-5);
+  padding: var(--space-4) var(--space-5);
   background: var(--warning-wash);
-  border-radius: 8px;
-  font-size: 11.5px;
+  border-radius: 6px;
+  font-size: var(--text-xs);
   color: var(--warning);
   font-weight: 600;
 }
 
 .empty {
-  padding: 22px 20px;
+  padding: var(--space-7) var(--space-7);
   color: var(--muted);
-  font-size: 13px;
+  font-size: var(--text-sm);
 }
 
 .nextSteps {
-  font-size: 12px;
+  font-size: var(--text-xs);
   color: var(--muted);
-  margin: 12px 0 0;
+  margin: var(--space-5) 0 0;
   line-height: 1.5;
 }
 
 .listCard { overflow-x: auto; }
 
-@media (max-width: 700px) {
-  .card, .depotCard { padding: 16px; }
-  .dealershipRow { flex-wrap: wrap; gap: 10px; }
-  .nameInput { min-width: 180px; }
+@media (max-width: 560px) {
+  .card, .depotCard { padding: var(--space-6); }
+  .dealershipRow { flex-wrap: wrap; gap: var(--space-4); }
+  .nameInput { min-width: 144px; }
   .fieldGrid3, .fieldGrid4 { grid-template-columns: minmax(0, 1fr); }
-  .mapSectionHead { align-items: flex-start; flex-direction: column; gap: 5px; }
-  .listHead { flex-wrap: wrap; gap: 10px; }
-  .search { width: min(100%, 280px); }
-  .columnHeader, .dealershipGroup, .depotRow, .depotRowExpanded { min-width: 720px; }
+  .mapSectionHead { align-items: flex-start; flex-direction: column; gap: var(--space-2); }
+  .listHead { flex-wrap: wrap; gap: var(--space-4); }
+  .search { width: min(100%, 224px); }
+  .columnHeader, .dealershipGroup, .depotRow, .depotRowExpanded { min-width: 576px; }
 }

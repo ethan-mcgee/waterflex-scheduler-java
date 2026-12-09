@@ -2,17 +2,17 @@
 
 .panel {
   overflow-x: auto;
-  padding: 6px 0;
+  padding: var(--space-2) 0;
 }
 
 .table {
   width: 100%;
   border-collapse: collapse;
-  font-size: 14px;
+  font-size: var(--text-md);
 }
 
 .table th {
-  padding: 12px 16px;
+  padding: var(--space-5) var(--space-6);
   border-bottom: 1px solid var(--line);
   color: var(--ink-soft);
   font-weight: 500;
@@ -21,7 +21,7 @@
 }
 
 .table td {
-  padding: 12px 16px;
+  padding: var(--space-5) var(--space-6);
   border-bottom: 1px solid var(--line-soft);
   vertical-align: top;
 }
@@ -32,18 +32,18 @@
 
 .table td small {
   display: block;
-  margin-top: 2px;
+  margin-top: var(--space-1);
   color: var(--muted);
-  font-size: 12px;
+  font-size: var(--text-xs);
 }
 
 .status {
   display: inline-block;
-  padding: 3px 10px;
+  padding: var(--space-1) var(--space-4);
   border-radius: 999px;
   background: var(--warning-wash);
   color: var(--warning);
-  font-size: 12px;
+  font-size: var(--text-xs);
   font-weight: 600;
 }
 
@@ -56,11 +56,11 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-3);
 }
 
 .error {
   margin: 0;
   color: var(--danger);
-  font-size: 13px;
+  font-size: var(--text-sm);
 }

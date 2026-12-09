@@ -59,7 +59,7 @@ export default function TechnicianProfileModal({ initial, homeAddress, currentDa
         <p className={styles.modalSubtitle}>Update contact details, home address and the color shown on the dispatch board and schedule.</p>
 
         <div className={styles.profileHead}>
-          <Avatar name={name || initial.name} color={color} size={48} />
+          <Avatar name={name || initial.name} color={color} size={38} />
           <div style={{ flex: 1 }}>
             <label className={ui.sectionLabel} htmlFor="profile-name">Name <span className={styles.required}>*</span></label>
             <input id="profile-name" value={name} onChange={(event) => setName(event.target.value)} style={inputStyle} />
@@ -75,7 +75,7 @@ export default function TechnicianProfileModal({ initial, homeAddress, currentDa
             <label className={ui.sectionLabel} htmlFor="profile-phone">Phone</label>
             <input id="profile-phone" type="tel" value={phone} placeholder="Not provided" aria-invalid={invalidPhone || undefined}
               onChange={(event) => setPhone(formatPhone(event.target.value))} style={inputStyle} />
-            {invalidPhone && <p role="alert" className={styles.errorText} style={{ margin: "6px 0 0" }}>Enter a phone number with at least 7 digits.</p>}
+            {invalidPhone && <p role="alert" className={styles.errorText} style={{ margin: "var(--space-2) 0 0" }}>Enter a phone number with at least 7 digits.</p>}
           </div>
         </div>
 

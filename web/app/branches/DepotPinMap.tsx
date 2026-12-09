@@ -71,7 +71,7 @@ export default function DepotPinMap({ lat, lng, onDrag, requireInteractive = fal
 
   return <div style={{ width: "100%", height: "100%" }}>
     {mapAvailable ? <div ref={element} style={{ width: "100%", height: "100%" }} /> :
-      <div role="status" style={{ padding: 24, textAlign: "center" }}>
+      <div role="status" style={{ padding: "var(--space-8)", textAlign: "center" }}>
         {metadataLoaded ? requireInteractive ? "Map tiles are unavailable at this address. Home pin placement is blocked until the map is available." : "Map tiles are unavailable at this address. You can still confirm the located pin." : "Checking map coverage..."}
         <br />Pin: {lat.toFixed(6)}, {lng.toFixed(6)}
       </div>}

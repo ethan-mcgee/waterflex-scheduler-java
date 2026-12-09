@@ -52,12 +52,12 @@ export default function DealershipMenu({ clients, activeClientId }: { clients: C
       <button type="button" className={styles.dealershipButton} aria-haspopup="menu" aria-expanded={open} aria-controls={menuId}
         disabled={pending} onClick={() => setOpen(value => !value)} data-dealership-menu>
         <span className={styles.dealershipName}>{active.name}</span>
-        <ChevronDown size={16} aria-hidden />
+        <ChevronDown size={13} aria-hidden />
       </button>
       {open && <div className={styles.menu} id={menuId} role="menu" aria-label="Dealership">
         {clients.map(client => <button key={client.id} type="button" role="menuitemradio" aria-checked={client.id === activeClientId}
           className={styles.menuItem} onClick={() => void choose(client.id)}>
-          <span>{client.name}</span>{client.id === activeClientId && <Check size={16} aria-hidden />}
+          <span>{client.name}</span>{client.id === activeClientId && <Check size={13} aria-hidden />}
         </button>)}
       </div>}
       {error && <span className={styles.menuError} role="alert">{error}</span>}

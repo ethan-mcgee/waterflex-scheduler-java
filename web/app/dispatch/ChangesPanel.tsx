@@ -47,7 +47,7 @@ function RouteChanges({ group, technician, nameOf, byId, timezone, open, onToggl
         aria-label={`Highlight ${name}'s route`} title={focused ? "Show every route" : `Highlight ${name}'s route on the map`}>{initials(name)}</button>
       <button type="button" className={styles.changeToggle} onClick={onToggle} aria-expanded={open}>
         <span><strong>{name}</strong><small>{summary(group.entries)}</small></span>
-        {open ? <ChevronUp size={18} aria-hidden /> : <ChevronDown size={18} aria-hidden />}
+        {open ? <ChevronUp size={14} aria-hidden /> : <ChevronDown size={14} aria-hidden />}
       </button>
     </div>
     {open && <ol className={styles.changeVisits}>
@@ -106,7 +106,7 @@ export default function ChangesPanel({ proposal, appointments, technicians, time
 
   if (!expanded) return <aside className={styles.changesRail} aria-label="Technicians with changes">
     <button type="button" className={styles.railButton} onClick={() => setExpanded(true)} aria-label="Expand changes" title="Show what changes">
-      <PanelLeftOpen size={18} aria-hidden /></button>
+      <PanelLeftOpen size={14} aria-hidden /></button>
     {groups.map(group => {
       const name = nameOf(group.technicianId);
       return <button key={group.technicianId} type="button" className={styles.railAvatar} style={{ background: techById.get(group.technicianId)?.color ?? UNKNOWN_COLOR }}
@@ -121,7 +121,7 @@ export default function ChangesPanel({ proposal, appointments, technicians, time
     <div className={styles.changesTitle}>
       <h2 id="changes-heading">What changes</h2>
       <button type="button" className={styles.railButton} onClick={() => setExpanded(false)} aria-label="Collapse changes" title="Fold to technicians">
-        <PanelLeftClose size={18} aria-hidden /></button>
+        <PanelLeftClose size={14} aria-hidden /></button>
     </div>
     <p className={styles.caption}>{plural(proposal.changes.length, "visit")} on {plural(groups.length, "route")}. Select a visit to see its place on the map,
       or a technician to highlight their route.</p>

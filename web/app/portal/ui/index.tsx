@@ -26,7 +26,7 @@ export function SegmentedToggle({ items, selected, label }: { items: readonly To
   return (
     <nav className={styles.toggle} aria-label={label}>
       {items.map(({ key, label: text, icon: Icon, href }) => <Link key={key} href={href} className={key === selected ? styles.toggleSelected : undefined}
-        aria-current={key === selected ? "page" : undefined}><Icon size={17} aria-hidden />{text}</Link>)}
+        aria-current={key === selected ? "page" : undefined}><Icon size={14} aria-hidden />{text}</Link>)}
     </nav>
   );
 }
@@ -36,7 +36,7 @@ export function Chip({ children, onRemove, removeLabel }: { children: ReactNode;
   return (
     <span className={styles.chip}>
       {children}
-      {onRemove && <button type="button" onClick={onRemove} aria-label={removeLabel}><CircleX size={15} aria-hidden /></button>}
+      {onRemove && <button type="button" onClick={onRemove} aria-label={removeLabel}><CircleX size={12} aria-hidden /></button>}
     </span>
   );
 }
@@ -54,7 +54,7 @@ export type WorkOrderStatus = "SCHEDULED" | "COMPLETED";
 
 export const STATUS_LABEL: Readonly<Record<WorkOrderStatus, string>> = { SCHEDULED: "Scheduled", COMPLETED: "Completed" };
 
-export function StatusIcon({ status, size = 16 }: { status: WorkOrderStatus; size?: number }) {
+export function StatusIcon({ status, size = 13 }: { status: WorkOrderStatus; size?: number }) {
   const label = STATUS_LABEL[status];
   if (status === "COMPLETED") return <span className={`${styles.status} ${styles.statusCompleted}`} role="img" aria-label={label} title={label}>
     <CircleCheck size={size} aria-hidden />
@@ -86,7 +86,7 @@ export function PageHeader({ crumbs, title, description, actions }: {
 export function FilterBar({ children, onClear, canClear }: { children: ReactNode; onClear?: () => void; canClear: boolean }) {
   return (
     <div className={styles.filterBar} role="group" aria-label="Filters">
-      <span className={styles.filterLead}><ListFilter size={18} aria-hidden />Filters</span>
+      <span className={styles.filterLead}><ListFilter size={14} aria-hidden />Filters</span>
       {children}
       <button type="button" className={styles.clearFilters} onClick={onClear} disabled={!canClear}>Clear filters</button>
     </div>
@@ -101,7 +101,7 @@ export function Panel({ children, className, label }: { children: ReactNode; cla
 export function EmptyState({ icon: Icon, title, children, actions }: { icon: LucideIcon; title: string; children?: ReactNode; actions?: ReactNode }) {
   return (
     <div className={styles.empty} role="status">
-      <Icon size={32} aria-hidden />
+      <Icon size={26} aria-hidden />
       <h2>{title}</h2>
       {children && <p>{children}</p>}
       {actions && <div className={styles.emptyActions}>{actions}</div>}
@@ -111,5 +111,5 @@ export function EmptyState({ icon: Icon, title, children, actions }: { icon: Luc
 
 /** A small close button for popovers and drawers. */
 export function CloseButton({ onClick, label }: { onClick: () => void; label: string }) {
-  return <button type="button" className={styles.close} onClick={onClick} aria-label={label}><X size={20} aria-hidden /></button>;
+  return <button type="button" className={styles.close} onClick={onClick} aria-label={label}><X size={16} aria-hidden /></button>;
 }

@@ -33,7 +33,7 @@ export default function PortalShell({ clients, activeClientId, showBookingTests,
     <div className={`${theme.theme} ${styles.frame}`} data-portal-frame data-section={active.key}>
       <nav className={styles.rail} aria-label="Sections">
         <Link className={styles.logo} href="/work-orders/schedule" aria-label="WaterFlex home">
-          <Droplets size={30} aria-hidden />
+          <Droplets size={24} aria-hidden />
         </Link>
         <div className={styles.railItems}>
           {sections.map(section => {
@@ -42,7 +42,7 @@ export default function PortalShell({ clients, activeClientId, showBookingTests,
             // The name comes from hidden text, not aria-label, so a section name never answers a page's label lookup.
             return <Link key={section.key} href={sectionHome(section)} className={`${styles.railItem} ${selected ? styles.railActive : ""}`}
               title={section.label} aria-current={selected ? "true" : undefined}>
-              <Icon size={22} aria-hidden />
+              <Icon size={18} aria-hidden />
               <span className="sr-only">{section.label}</span>
             </Link>;
           })}
@@ -55,15 +55,15 @@ export default function PortalShell({ clients, activeClientId, showBookingTests,
           <span className="sr-only">Search work orders</span>
           <input type="search" placeholder="Search work orders by date, type or assigned technician" readOnly aria-disabled="true"
             title="Search is not available yet" />
-          <Search size={20} aria-hidden />
+          <Search size={16} aria-hidden />
         </label>}
         <div className={styles.topActions}>
           <DealershipMenu clients={clients} activeClientId={activeClientId} />
           <span className={styles.topIcon} role="img" aria-label="Notifications (not available yet)" title="Notifications are not available yet">
-            <Bell size={20} aria-hidden />
+            <Bell size={16} aria-hidden />
           </span>
           <span className={styles.topIcon} role="img" aria-label="Account (not available yet)" title="Accounts are not available yet">
-            <UserRound size={20} aria-hidden />
+            <UserRound size={16} aria-hidden />
           </span>
         </div>
       </header>

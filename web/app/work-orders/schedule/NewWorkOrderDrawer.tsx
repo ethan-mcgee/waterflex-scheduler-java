@@ -237,7 +237,7 @@ export default function NewWorkOrderDrawer({ services, accountsAvailable, onClos
         <div className={styles.field}>
           <label className={styles.label} htmlFor={`${fieldId}-line1`}>Address</label>
           <input id={`${fieldId}-line1`} className={styles.input} required placeholder="Street address" autoComplete="off" value={form.line1}
-            onChange={event => updateField("line1", event.target.value)} style={{ marginBottom: "0.5rem" }} />
+            onChange={event => updateField("line1", event.target.value)} style={{ marginBottom: "var(--space-3)" }} />
           <input className={styles.input} placeholder="Apt, suite, etc. (optional)" aria-label="Apt, suite, etc." autoComplete="off" value={form.line2}
             onChange={event => updateField("line2", event.target.value)} />
         </div>

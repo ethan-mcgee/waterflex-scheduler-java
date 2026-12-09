@@ -3,23 +3,23 @@
 .card {
   background: var(--surface);
   border: 0;
-  border-radius: 12px;
+  border-radius: 10px;
   box-shadow: var(--panel-shadow);
 }
 
 .button {
   display: inline-flex;
-  min-height: 36px;
+  min-height: 29px;
   align-items: center;
   justify-content: center;
-  gap: 6px;
+  gap: var(--space-2);
   border: 1px solid var(--brand-soft);
   background: var(--surface);
   color: var(--brand);
   font: inherit;
-  font-size: 14px;
+  font-size: var(--text-md);
   font-weight: 600;
-  padding: 0 18px;
+  padding: 0 var(--space-7);
   border-radius: 999px;
   cursor: pointer;
 }
@@ -49,8 +49,8 @@
   border: 1px solid var(--line);
   background: var(--surface);
   border-radius: 50%;
-  width: 30px;
-  height: 30px;
+  width: 24px;
+  height: 24px;
   display: grid;
   place-items: center;
   color: var(--muted);
@@ -58,23 +58,23 @@
 }
 
 .sectionLabel {
-  font-size: 14px;
+  font-size: var(--text-md);
   font-weight: 600;
   color: var(--ink);
-  margin: 0 0 10px;
+  margin: 0 0 var(--space-4);
 }
 
 .chip {
-  font-size: 13px;
+  font-size: var(--text-sm);
   font-weight: 500;
-  padding: 6px 13px;
+  padding: var(--space-2) var(--space-5);
   border-radius: 999px;
   border: 1px solid var(--line-strong);
   color: var(--muted);
   cursor: pointer;
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--space-2);
   background: var(--surface);
 }
 
@@ -85,9 +85,9 @@
 }
 
 .pill {
-  font-size: 12px;
+  font-size: var(--text-xs);
   font-weight: 600;
-  padding: 4px 10px;
+  padding: var(--space-2) var(--space-4);
   border-radius: 999px;
   display: inline-block;
 }

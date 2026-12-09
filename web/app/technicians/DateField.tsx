@@ -59,10 +59,10 @@ export default function DateField({ id, value, onChange, min, today }: {
           aria-invalid={error ? true : undefined} aria-describedby={error ? `${id}-error` : undefined}
           onChange={(event) => onChange(maskUsDate(event.target.value))} />
         <button type="button" className={styles.pickerIcon} aria-label="Open calendar" aria-expanded={open} onClick={toggle}>
-          <CalendarDays size={16} aria-hidden="true" />
+          <CalendarDays size={13} aria-hidden="true" />
         </button>
       </div>
-      {error && <p id={`${id}-error`} role="alert" style={{ margin: "6px 0 0", fontSize: 11.5, color: "var(--danger)" }}>{error}</p>}
+      {error && <p id={`${id}-error`} role="alert" style={{ margin: "var(--space-2) 0 0", fontSize: "var(--text-xs)", color: "var(--danger)" }}>{error}</p>}
       {open && (
         <div className={styles.calendarPopover} role="dialog" aria-label="Choose a date">
           <div className={styles.calendarHead}>
