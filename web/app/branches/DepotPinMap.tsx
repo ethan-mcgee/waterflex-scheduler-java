@@ -3,6 +3,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { maplibregl } from "@/lib/maplibre";
 import MapControls from "@/app/dispatch/map/MapControls";
+import MapCredit from "@/app/dispatch/MapCredit";
 import { z } from "zod";
 import { localMapStyle } from "@/lib/localMapStyle";
 
@@ -45,7 +46,9 @@ export default function DepotPinMap({ lat, lng, onDrag, requireInteractive = fal
 
   useEffect(() => {
     if (!element.current || !mapAvailable) return;
-    const map = new maplibregl.Map({ container: element.current, style: localMapStyle, center: [initialPosition.current.lng, initialPosition.current.lat], zoom: 15 });
+    const map = new maplibregl.Map({ container: element.current, style: localMapStyle, center: [initialPosition.current.lng, initialPosition.current.lat], zoom: 15,
+      // The frame draws the tile credit as the portal's folding "i", closed at the start like every other map.
+      attributionControl: false });
     map.on("load", () => availableRef.current?.(true));
     map.on("error", () => availableRef.current?.(false));
     const marker = new maplibregl.Marker({ color: "#1558a6", draggable: true }).setLngLat([initialPosition.current.lng, initialPosition.current.lat]).addTo(map);
@@ -79,6 +82,6 @@ export default function DepotPinMap({ lat, lng, onDrag, requireInteractive = fal
         {metadataLoaded ? requireInteractive ? "Map tiles are unavailable at this address. Home pin placement is blocked until the map is available." : "Map tiles are unavailable at this address. You can still confirm the located pin." : "Checking map coverage..."}
         <br />Pin: {lat.toFixed(6)}, {lng.toFixed(6)}
       </div>}
-    {mapAvailable && <MapControls map={shownMap} size="compact" />}
+    {mapAvailable && <><MapControls map={shownMap} size="compact" /><MapCredit /></>}
   </div>;
 }
