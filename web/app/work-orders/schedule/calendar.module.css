@@ -935,15 +935,12 @@
   border-radius: 0 0 4px 4px;
 }
 
-/* Centred on its band and allowed past it, so a short drive is still labeled. The car says the minutes are driving. */
+/* Centred on its band and allowed past it, so a short drive is still labeled. */
 .driveLabel {
   position: absolute;
   top: 50%;
   right: 3px;
   z-index: 1;
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-1);
   padding: 0 var(--space-2);
   border-radius: 2px;
   background: rgba(255, 255, 255, 0.92);

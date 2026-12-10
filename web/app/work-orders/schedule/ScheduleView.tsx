@@ -4,7 +4,7 @@ import Link from "next/link";
 import { errorMessage } from "@/lib/contracts";
 import { useRouter } from "next/navigation";
 import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent } from "react";
-import { Car, MapPin, TriangleAlert, Utensils } from "lucide-react";
+import { MapPin, TriangleAlert, Utensils } from "lucide-react";
 import { useAbortOnUnmount } from "@/app/portal/useAbortOnUnmount";
 import { formatTimeRange, todayInTz } from "@/lib/date";
 import { CARD_INSET_PX, cardLayout, DEFAULT_HOUR_PX, fittedHourPx, minCardPx } from "@/lib/calendarFitCore";
@@ -158,7 +158,7 @@ function AppointmentCard({
   // The band shows the minutes; where the drive goes is in its title, so the day stays quiet until it is pointed at.
   const band = (part: DriveBand, edge: "before" | "after") => (
     <span className={styles.driveBand} style={{ height: part.px }} data-drive={edge} data-drive-minutes={part.minutes} title={part.label}>
-      <span className={styles.driveLabel} style={{ color: colors.text }}><Car size={11} aria-hidden />{part.minutes} min</span>
+      <span className={styles.driveLabel} style={{ color: colors.text }}>{part.minutes} min</span>
     </span>
   );
   // With its drive, the block is drawn from the service color: the visit solid, the drive the same color, lighter.
@@ -424,7 +424,7 @@ function TimelineCell({
           {detached !== null && <span className={styles.detachedDrive} data-drive={detached.edge} data-drive-detached={appointment.id}
             data-drive-minutes={detached.band.minutes} title={detached.band.label}
             style={{ "--svc": colors.color, top: detached.top, height: detached.band.px } as CSSProperties & Record<"--svc", string>}>
-            <span className={styles.driveLabel} style={{ color: colors.text }}><Car size={11} aria-hidden />{detached.band.minutes} min</span>
+            <span className={styles.driveLabel} style={{ color: colors.text }}>{detached.band.minutes} min</span>
           </span>}
           <AppointmentCard
             appointment={appointment}
