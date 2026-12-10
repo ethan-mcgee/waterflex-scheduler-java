@@ -75,13 +75,36 @@
   font-weight: 600;
 }
 
+/*
+ * Each hour's label sits on its hour's line, with a short tick joining the two across the axis's edge. The first and
+ * last lines are the timeline's edges, so their labels sit just inside them. Line height and inset are kept in step
+ * with HOUR_LABEL_PX and EDGE_INSET_PX in lib/timeAxisCore.ts, which decide when the time tag covers a label.
+ */
 .timeLabel {
   position: absolute;
-  right: 7px;
+  right: 11px;
   color: var(--muted);
   font-size: var(--text-xs);
   font-weight: 600;
+  line-height: 14px;
+  white-space: nowrap;
   transform: translateY(-50%);
+}
+
+.timeLabel[data-placement="below"] {
+  transform: translateY(2px);
+}
+
+.timeLabel[data-placement="above"] {
+  transform: translateY(calc(-100% - 2px));
+}
+
+.hourTick {
+  position: absolute;
+  right: 0;
+  width: 7px;
+  height: 1px;
+  background: var(--line-strong);
 }
 
 .cell {

@@ -9,6 +9,7 @@ import { useAbortOnUnmount } from "@/app/portal/useAbortOnUnmount";
 import { formatTimeRange, todayInTz } from "@/lib/date";
 import { CARD_INSET_PX, cardLayout, DEFAULT_HOUR_PX, fittedHourPx, minCardPx } from "@/lib/calendarFitCore";
 import { msToNextMinute, nowMark } from "@/lib/nowLineCore";
+import { hourMarks } from "@/lib/timeAxisCore";
 import styles from "./calendar.module.css";
 import type { MoveCheckResult } from "@/lib/contracts";
 import { moveCheckStart, recordMoveCheck, requestMoveCheck } from "@/lib/moveCheck";
@@ -651,6 +652,8 @@ function DayGrid({
   const minute = useMinute();
   const now = minute === null ? null : nowMark(date, timezone, timelineStart, timelineEnd, new Date(minute * 60_000));
   const nowTop = now === null ? null : ((now.minute - timelineStart) / 60) * hourPx;
+  // Each hour's label sits on its line, as the visits' times do, and gives way where the time tag would cover it.
+  const marks = hourMarks(timelineStart, timelineStart + hours.length * 60, hourPx, nowTop);
   useLayoutEffect(() => {
     const grid = gridRef.current, corner = cornerRef.current;
     if (grid === null || corner === null) return;
@@ -708,10 +711,13 @@ function DayGrid({
         );
       })}
       <div className={styles.timeAxis} style={{ height: hours.length * hourPx }} aria-hidden="true">
-        {hours.map((hour, index) => (
-          <span className={styles.timeLabel} style={{ top: index * hourPx + hourPx / 2 }} key={hour}>
-            {formatMinuteOfDay(hour)}
-          </span>
+        {marks.map((mark) => (
+          <Fragment key={mark.minute}>
+            {mark.tick && <span className={styles.hourTick} style={{ top: mark.top }} data-hour-tick={mark.minute} />}
+            <span className={styles.timeLabel} style={{ top: mark.top }} data-hour-label={mark.minute} data-placement={mark.placement}>
+              {formatMinuteOfDay(mark.minute)}
+            </span>
+          </Fragment>
         ))}
         {now !== null && nowTop !== null && <span className={styles.nowTag} style={{ top: nowTop }} data-now-tag={now.minute}>{now.label}</span>}
       </div>
