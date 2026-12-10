@@ -118,7 +118,7 @@ export default function RoutesMap({ day, technicians, cards, waiting, view }: {
       </aside>}
       <div className={styles.mapArea}>
         <DispatchMap technicians={mapTechnicians} appointments={mapAppointments} timezone={day.metro.timezone} metroId={day.metro.id} date={day.date}
-          focusTechnicianId={focus} overlay={<MapLegend currentRoute={false} homes depot changed={false} />} cameraMemory="schedule" />
+          focusTechnicianId={focus} overlay={<MapLegend currentRoute={false} homes depot changed={false} />} />
       </div>
     </div>
   );

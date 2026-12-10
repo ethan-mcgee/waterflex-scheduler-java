@@ -1,8 +1,9 @@
 "use client";
 
-import { useEffect, useLayoutEffect, useRef } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { maplibregl } from "@/lib/maplibre";
 import MapCredit from "@/app/dispatch/MapCredit";
+import MapControls from "@/app/dispatch/map/MapControls";
 import { z } from "zod";
 import { bookingLocationResponse } from "@/lib/contracts";
 import { localMapStyle } from "@/lib/localMapStyle";
@@ -20,6 +21,8 @@ export default function AddressPinMap({ candidates, area, pin, onPlace, onAvaila
   const element = useRef<HTMLDivElement>(null);
   const mapRef = useRef<maplibregl.Map | null>(null);
   const markerRef = useRef<maplibregl.Marker | null>(null);
+  // The map once made, for its zoom buttons; the handlers below keep using the ref.
+  const [shownMap, setShownMap] = useState<maplibregl.Map | null>(null);
   const callbacks = useRef({ onPlace, onAvailableChange });
   const pinRef = useRef(pin);
   // The map's handlers read the latest callbacks and pin; refresh them after each commit, never during render.
@@ -37,6 +40,7 @@ export default function AddressPinMap({ candidates, area, pin, onPlace, onAvaila
         map = new maplibregl.Map({ container: element.current, style: localMapStyle,
           bounds: [[area.bounds.west, area.bounds.south], [area.bounds.east, area.bounds.north]], fitBoundsOptions: { padding: 20 }, attributionControl: false });
         mapRef.current = map;
+        setShownMap(map);
         let failed = false;
         map.on("error", () => { failed = true; callbacks.current.onAvailableChange(false); });
         map.on("idle", () => {
@@ -46,7 +50,6 @@ export default function AddressPinMap({ candidates, area, pin, onPlace, onAvaila
           callbacks.current.onAvailableChange(inside && map.areTilesLoaded());
         });
         map.on("movestart", () => callbacks.current.onAvailableChange(false));
-        map.addControl(new maplibregl.NavigationControl());
         map.on("click", event => callbacks.current.onPlace({ lat: event.lngLat.lat, lng: event.lngLat.lng }));
         map.on("load", () => {
           if (!map) return;
@@ -82,7 +85,7 @@ export default function AddressPinMap({ candidates, area, pin, onPlace, onAvaila
       });
     }
     void initialize();
-    return () => { controller.abort(); markerRef.current?.remove(); markerRef.current = null; map?.remove(); mapRef.current = null; };
+    return () => { controller.abort(); markerRef.current?.remove(); markerRef.current = null; map?.remove(); mapRef.current = null; setShownMap(null); };
   }, [area, candidates]);
 
   useEffect(() => {
@@ -100,6 +103,7 @@ export default function AddressPinMap({ candidates, area, pin, onPlace, onAvaila
   }, [pin]);
   return <div style={{ position: "relative" }}>
     <div ref={element} aria-label="Service location map" style={{ width: "100%", height: 336, borderRadius: 6 }} />
+    <MapControls map={shownMap} size="compact" />
     <MapCredit />
   </div>;
 }

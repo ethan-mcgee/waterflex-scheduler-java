@@ -255,7 +255,7 @@ export default function DispatchBoard({ metroId, metroName, timezone, date, sear
               {switchable && <MapViewSwitch view={view} onChange={next => { chooseView(next); setSelected(null); }} />}
               <MapLegend currentRoute={shownView === "compare"} homes={legend.homes} depot={legend.depot} changed={shownView !== "current" && changedStops.size > 0} />
             </>}
-            onSelectStop={onSelectStop} onCurrentGeometry={onCurrentGeometry} onProposalGeometry={onProposalGeometry} cameraMemory="dispatch" />
+            onSelectStop={onSelectStop} onCurrentGeometry={onCurrentGeometry} onProposalGeometry={onProposalGeometry} />
         </div>
         {placement !== null && selectedAppointment !== undefined &&
           <StopDetail appointment={selectedAppointment} placement={placement} timezone={timezone} onClose={() => setSelected(null)} />}

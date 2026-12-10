@@ -411,7 +411,7 @@ test("a route anchor for a technician the board does not know is named, not draw
   } finally { await fixture.cleanup(); }
 });
 
-test("the board's map opens zoomed as the dispatcher left it after leaving the board", async ({ page }) => {
+test("the board's map opens framed as the fit button frames the day, and again after the dispatcher zoomed it and came back", async ({ page }) => {
   const fixture = await seed();
   try {
     const empty = "2026-10-06";
@@ -421,22 +421,64 @@ test("the board's map opens zoomed as the dispatcher left it after leaving the b
     await page.goto(`/work-orders/optimize?metroId=${fixture.metroId}&date=${empty}`);
     await expect(page.getByRole("img", { name: "Depot" })).toHaveCount(1);
     const camera = page.locator("[data-map-zoom]");
-    const fitted = Number(await camera.getAttribute("data-map-zoom"));
-    // Scrolling the wheel over the map zooms it out; the camera is kept once the zoom settles.
+    const settled = async () => { const at = await camera.getAttribute("data-map-zoom"); await page.waitForTimeout(300); return at !== null && at === await camera.getAttribute("data-map-zoom") ? Number(at) : null; };
+    const near = (target: number) => async () => { const at = await settled(); return at === null ? Infinity : Math.abs(at - target); };
+    await expect.poll(settled).not.toBeNull();
+    const opened = await settled();
+    if (opened === null) throw new Error("The map does not say its zoom");
+    // The fit button has nothing to change: the map already opened where it would put it.
+    await page.getByRole("button", { name: "Fit map to the day" }).click();
+    await expect.poll(near(opened)).toBeLessThan(0.01);
+
+    // Scrolling the wheel over the map zooms it out, and it stays there while the dispatcher is on the board.
     const box = await page.locator("canvas.maplibregl-canvas").boundingBox();
     if (box === null) throw new Error("The map canvas is not on screen");
     await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
     await page.mouse.wheel(0, 600);
-    await expect.poll(() => page.evaluate(key => window.sessionStorage.getItem(key), `waterflex.map.camera.dispatch.${fixture.metroId}`)).not.toBeNull();
-    await expect.poll(async () => { const at = await camera.getAttribute("data-map-zoom"); await page.waitForTimeout(300); return at === await camera.getAttribute("data-map-zoom"); }).toBe(true);
-    const zoomed = await camera.getAttribute("data-map-zoom");
-    if (zoomed === null) throw new Error("The map does not say its zoom");
-    expect(Number(zoomed)).toBeLessThan(fitted);
+    await expect.poll(async () => (await settled()) ?? Infinity).toBeLessThan(opened - 0.5);
 
+    // Coming back, the map opens on the day again rather than where it was left.
     await page.goto("/work-orders");
-    await page.goto(`/work-orders/optimize?metroId=${fixture.metroId}`);
+    await page.goto(`/work-orders/optimize?metroId=${fixture.metroId}&date=${empty}`);
     await expect(page.getByRole("img", { name: "Depot" })).toHaveCount(1);
-    await expect(camera).toHaveAttribute("data-map-zoom", zoomed);
+    await expect.poll(near(opened)).toBeLessThan(0.01);
+  } finally { await fixture.cleanup(); }
+});
+
+test("the map's own zoom buttons zoom it, and fit to the day brings back the day", async ({ page }) => {
+  const fixture = await seed();
+  try {
+    const empty = "2026-10-06";
+    await page.route("http://localhost:8083/**", route => route.fulfill({ status: 404 }));
+    await page.route("**/api/dispatch/geometry?**", route => route.fulfill(json(emptyDay(fixture, empty, { departure: "HOME", returnTo: "HOME" }))));
+    await page.route(url => url.pathname === "/api/dispatch/proposals", route => route.fulfill(json({ proposals: [] })));
+    await page.goto(`/work-orders/optimize?metroId=${fixture.metroId}&date=${empty}`);
+    await expect(page.getByRole("img", { name: "Depot" })).toHaveCount(1);
+    // MapLibre's own buttons and compass are gone; the map's buttons stack above the credit's "i".
+    await expect(page.locator(".maplibregl-ctrl-zoom-in, .maplibregl-ctrl-compass")).toHaveCount(0);
+    const zoomIn = page.getByRole("group", { name: "Zoom" }).getByRole("button", { name: "Zoom in" });
+    const fit = page.getByRole("button", { name: "Fit map to the day" });
+    await expect(fit).toHaveAttribute("aria-disabled", "false");
+    const [fitBox, creditBox] = await Promise.all([fit.boundingBox(), page.getByRole("button", { name: "Map credits" }).boundingBox()]);
+    if (fitBox === null || creditBox === null) throw new Error("The map's buttons are not on screen");
+    expect(fitBox.y + fitBox.height).toBeLessThan(creditBox.y);
+    expect(Math.abs((fitBox.x + fitBox.width / 2) - (creditBox.x + creditBox.width / 2))).toBeLessThan(1);
+
+    const camera = page.locator("[data-map-zoom]");
+    const settled = async () => { const at = await camera.getAttribute("data-map-zoom"); await page.waitForTimeout(300); return at === await camera.getAttribute("data-map-zoom") ? at : null; };
+    const fitted = Number(await camera.getAttribute("data-map-zoom"));
+    await zoomIn.click();
+    await zoomIn.click();
+    await expect.poll(async () => Number(await settled())).toBeGreaterThan(fitted + 1.5);
+    // Tabbing reaches the next button, whose keyboard ring is drawn inside the round button.
+    const zoomOut = page.getByRole("group", { name: "Zoom" }).getByRole("button", { name: "Zoom out" });
+    await zoomIn.focus();
+    await page.keyboard.press("Tab");
+    await expect(zoomOut).toBeFocused();
+    await expect(zoomOut).toHaveCSS("box-shadow", "rgb(24, 25, 25) 0px 0px 0px 2px inset");
+
+    await fit.click();
+    await expect.poll(async () => { const at = await settled(); return at === null ? Infinity : Math.abs(Number(at) - fitted); }).toBeLessThan(0.01);
   } finally { await fixture.cleanup(); }
 });
 
