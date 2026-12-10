@@ -8,7 +8,7 @@ import { MapPin, TriangleAlert, Utensils } from "lucide-react";
 import { useAbortOnUnmount } from "@/app/portal/useAbortOnUnmount";
 import { formatTimeRange, todayInTz } from "@/lib/date";
 import { CARD_INSET_PX, cardLayout, DEFAULT_HOUR_PX, fittedHourPx, minCardPx } from "@/lib/calendarFitCore";
-import { msToNextMinute, nowMark } from "@/lib/nowLineCore";
+import { msToNextMinute, nowMinute } from "@/lib/nowLineCore";
 import { hourMarks } from "@/lib/timeAxisCore";
 import styles from "./calendar.module.css";
 import type { MoveCheckResult } from "@/lib/contracts";
@@ -650,10 +650,10 @@ function DayGrid({
   const hourSpan = (timelineEnd - timelineStart) / 60;
   // The current time, drawn only when the day on screen is the metro's today and the time is within its hours.
   const minute = useMinute();
-  const now = minute === null ? null : nowMark(date, timezone, timelineStart, timelineEnd, new Date(minute * 60_000));
-  const nowTop = now === null ? null : ((now.minute - timelineStart) / 60) * hourPx;
-  // Each hour's label sits on its line, as the visits' times do, and gives way where the time tag would cover it.
-  const marks = hourMarks(timelineStart, timelineStart + hours.length * 60, hourPx, nowTop);
+  const now = minute === null ? null : nowMinute(date, timezone, timelineStart, timelineEnd, new Date(minute * 60_000));
+  const nowTop = now === null ? null : ((now - timelineStart) / 60) * hourPx;
+  // Each hour's label sits on its line, as the visits' times do.
+  const marks = hourMarks(timelineStart, timelineStart + hours.length * 60, hourPx);
   useLayoutEffect(() => {
     const grid = gridRef.current, corner = cornerRef.current;
     if (grid === null || corner === null) return;
@@ -719,7 +719,7 @@ function DayGrid({
             </span>
           </Fragment>
         ))}
-        {now !== null && nowTop !== null && <span className={styles.nowTag} style={{ top: nowTop }} data-now-tag={now.minute}>{now.label}</span>}
+        {now !== null && nowTop !== null && <span className={styles.nowDot} style={{ top: nowTop }} data-now-dot={now} />}
       </div>
       {technicians.map((technician) => (
         <TimelineCell

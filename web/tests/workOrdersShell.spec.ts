@@ -219,7 +219,7 @@ test.describe("the work orders section", () => {
     }
   });
 
-  test("today's calendar draws a line at the current time with the time on a tag, and moves it each minute", async ({ page }) => {
+  test("today's calendar draws a line at the current time from a dot on the time axis, and moves it each minute", async ({ page }) => {
     const box = async (locator: Locator) => {
       const found = await locator.boundingBox();
       if (found === null) throw new Error("Expected the element on screen");
@@ -230,38 +230,42 @@ test.describe("the work orders section", () => {
     await page.goto(`/work-orders/schedule?metroId=${fixture.metroId}&date=${DATE}`);
     await expect(calendar(page)).toHaveAttribute("data-hour-fitted", "true");
     const line = calendar(page).locator("[data-now-line]");
-    const tag = calendar(page).locator("[data-now-tag]");
-    await expect(tag).toHaveText("10:10 AM");
+    const dot = calendar(page).locator("[data-now-dot]");
+    await expect(dot).toHaveAttribute("data-now-dot", "610");
     await expect(line).toBeVisible();
 
-    // The line sits ten minutes past the 10 AM line (an hour above the 11 AM label, which is on its line) and meets its
-    // tag at the axis. The 10 AM label, which the tag would cover, gives way to it.
+    // The line sits ten minutes past the 10 AM line, an hour above the 11 AM label, which is on its line. Every hour
+    // label still shows: nothing on the axis covers one.
     const hour = Number(await calendar(page).getAttribute("data-hour-px"));
     const label = await box(calendar(page).locator('[data-hour-label="660"]'));
     const drawn = await box(line);
     expect(Math.abs(drawn.y - (label.y + label.height / 2 - hour + (hour * 10) / 60))).toBeLessThan(2);
-    await expect(calendar(page).locator('[data-hour-label="600"]')).toHaveCount(0);
-    expect(Math.abs(drawn.y - ((await box(tag)).y + (await box(tag)).height / 2))).toBeLessThan(1.5);
-    // It runs across the technicians' columns, from the first to the grid's edge.
+    await expect(calendar(page).locator('[data-hour-label="600"]')).toBeVisible();
+    // It runs across the technicians' columns, from the first to the grid's edge, starting from the dot, which is
+    // centred on it and on the axis's edge.
     const column = await box(calendar(page).locator(`[data-technician-column="${fixture.first}"]`));
     expect(Math.abs(drawn.x - column.x)).toBeLessThan(1.5);
     expect(drawn.height).toBeLessThanOrEqual(1.5);
+    const marker = await box(dot);
+    expect(Math.abs(marker.y + marker.height / 2 - (drawn.y + drawn.height / 2))).toBeLessThan(1.5);
+    expect(Math.abs(marker.x + marker.width / 2 - column.x)).toBeLessThan(1.5);
+    expect(marker.width).toBe(10);
 
-    // Five minutes on, the line and its tag have moved with the clock.
+    // Five minutes on, the line and its dot have moved with the clock.
     await page.clock.fastForward("05:00");
-    await expect(tag).toHaveText("10:15 AM");
+    await expect(dot).toHaveAttribute("data-now-dot", "615");
     const moved = await box(line);
     expect(Math.abs(moved.y - drawn.y - (hour * 5) / 60)).toBeLessThan(1.5);
 
     // Another day has no current time to show.
     await page.getByRole("button", { name: "Next day" }).click();
     await expect(page.getByRole("heading", { name: "Thursday, 10/08/26" })).toBeVisible();
-    await expect(calendar(page).locator("[data-now-tag]")).toHaveCount(0);
+    await expect(calendar(page).locator("[data-now-dot]")).toHaveCount(0);
     await expect(calendar(page).locator("[data-now-line]")).toHaveCount(0);
 
     // Dual View's calendar draws it too.
     await page.goto(`/work-orders/schedule?metroId=${fixture.metroId}&view=dual&date=${DATE}`);
-    await expect(calendar(page).locator("[data-now-tag]")).toHaveText("10:15 AM");
+    await expect(calendar(page).locator("[data-now-dot]")).toHaveAttribute("data-now-dot", "615");
     await expect(calendar(page).locator("[data-now-line]")).toBeVisible();
   });
 

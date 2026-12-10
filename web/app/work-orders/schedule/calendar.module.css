@@ -77,8 +77,7 @@
 
 /*
  * Each hour's label sits on its hour's line, with a short tick joining the two across the axis's edge. The first and
- * last lines are the timeline's edges, so their labels sit just inside them. Line height and inset are kept in step
- * with HOUR_LABEL_PX and EDGE_INSET_PX in lib/timeAxisCore.ts, which decide when the time tag covers a label.
+ * last lines are the timeline's edges, so their labels sit just inside them.
  */
 .timeLabel {
   position: absolute;
@@ -559,7 +558,7 @@
 
 /*
  * The current time, on today only: a thin line across the technicians' columns, over the visits and under the column
- * heads and time axis that stay in view, and its time on a tag at the axis's edge, where the line starts.
+ * heads and time axis that stay in view, starting from a dot on the axis's edge.
  */
 .nowLine {
   position: absolute;
@@ -574,18 +573,14 @@
   transform: translateY(-0.5px);
 }
 
-.nowTag {
+/* Centred on the axis's 1px right border, so it straddles the edge where the line starts. */
+.nowDot {
   position: absolute;
-  right: 0;
-  padding: 1px var(--space-3);
-  border-radius: var(--wo-radius-pill) 0 0 var(--wo-radius-pill);
-  background: var(--danger);
-  color: #ffffff;
-  font-size: var(--text-2xs);
-  font-variant-numeric: tabular-nums;
-  font-weight: 700;
-  line-height: 14px;
-  white-space: nowrap;
+  right: -5.5px;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--wo-now);
   transform: translateY(-50%);
 }
 
