@@ -94,11 +94,15 @@
   background: var(--surface-soft);
 }
 
+/*
+ * The shift is plain white, so the drive bands' light service tint shows where each drive starts and ends; the cell's
+ * soft grey outside the shift still marks the hours the technician is off.
+ */
 .shiftBand {
   position: absolute;
   right: 0;
   left: 0;
-  background: var(--success-wash);
+  background: var(--surface);
 }
 
 .absenceBand {
