@@ -3,11 +3,13 @@
 import Link from "next/link";
 import { errorMessage } from "@/lib/contracts";
 import { useRouter } from "next/navigation";
-import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent } from "react";
+import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type PointerEvent as ReactPointerEvent } from "react";
 import { MapPin, TriangleAlert, Utensils } from "lucide-react";
 import { useAbortOnUnmount } from "@/app/portal/useAbortOnUnmount";
 import { formatTimeRange, todayInTz } from "@/lib/date";
 import { CARD_INSET_PX, cardLayout, DEFAULT_HOUR_PX, fittedHourPx, minCardPx } from "@/lib/calendarFitCore";
+import { msToNextMinute, nowMinute } from "@/lib/nowLineCore";
+import { hourMarks } from "@/lib/timeAxisCore";
 import styles from "./calendar.module.css";
 import type { MoveCheckResult } from "@/lib/contracts";
 import { moveCheckStart, recordMoveCheck, requestMoveCheck } from "@/lib/moveCheck";
@@ -27,7 +29,7 @@ import type { ServiceColor } from "@/lib/serviceColors";
 import { UNHELD_REASON_TEXT, type LunchOrder, type UnheldReason } from "@/lib/lunchBreak";
 import { useScheduleDrive, type DriveState } from "./useScheduleDrive";
 import type { PlacementPreview, PlacementSaved } from "@/lib/contracts";
-import type { ScheduleAbsence, ScheduleAppointment, ScheduleJob, ScheduleService, ScheduleServiceLegend, ScheduleTechnician } from "./types";
+import type { ScheduleAbsence, ScheduleAppointment, ScheduleJob, ScheduleService, ScheduleTechnician } from "./types";
 import { cardAccountLine, hasFilters, itemMatches, workOrderLabel, type CardFilters } from "@/lib/workOrdersDayCore";
 import WorkOrderPanel from "./WorkOrderPanel";
 import NewWorkOrderDrawer from "./NewWorkOrderDrawer";
@@ -387,6 +389,7 @@ function TimelineCell({
           style={{ top: index * hourPx }}
           aria-hidden="true"
           key={index}
+          data-hour-line={timelineStart + index * 60}
         />
       ))}
       {absences.map((absence) => <div key={`${absence.date}-${absence.startMin}`} className={styles.absenceBand}
@@ -580,6 +583,23 @@ function columnStatus(technician: ScheduleTechnician, date: string): { label: st
  * One day with a column per technician and one time axis down the left, so appointments at the same time line up
  * across technicians. A technician who is off keeps a muted column, so columns do not shift from day to day.
  */
+/**
+ * The clock in whole minutes, for the current time line: it ticks at each minute's start and when the tab is shown
+ * again (a hidden tab's timers run late). The server has no today to draw, so the line appears once hydrated.
+ */
+function subscribeMinute(onTick: () => void): () => void {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const schedule = () => { timer = setTimeout(() => { onTick(); schedule(); }, msToNextMinute(new Date())); };
+  const shown = () => { if (document.visibilityState === "visible") onTick(); };
+  schedule();
+  document.addEventListener("visibilitychange", shown);
+  return () => { clearTimeout(timer); document.removeEventListener("visibilitychange", shown); };
+}
+
+function useMinute(): number | null {
+  return useSyncExternalStore(subscribeMinute, () => Math.floor(Date.now() / 60_000), () => null);
+}
+
 function DayGrid({
   date,
   technicians,
@@ -629,6 +649,12 @@ function DayGrid({
   const gridRef = useRef<HTMLDivElement>(null);
   const cornerRef = useRef<HTMLDivElement>(null);
   const hourSpan = (timelineEnd - timelineStart) / 60;
+  // The current time, drawn only when the day on screen is the metro's today and the time is within its hours.
+  const minute = useMinute();
+  const now = minute === null ? null : nowMinute(date, timezone, timelineStart, timelineEnd, new Date(minute * 60_000));
+  const nowTop = now === null ? null : ((now - timelineStart) / 60) * hourPx;
+  // Each hour's label sits on its line, as the visits' times do.
+  const marks = hourMarks(timelineStart, timelineStart + hours.length * 60, hourPx);
   useLayoutEffect(() => {
     const grid = gridRef.current, corner = cornerRef.current;
     if (grid === null || corner === null) return;
@@ -686,11 +712,15 @@ function DayGrid({
         );
       })}
       <div className={styles.timeAxis} style={{ height: hours.length * hourPx }} aria-hidden="true">
-        {hours.map((hour, index) => (
-          <span className={styles.timeLabel} style={{ top: index * hourPx + hourPx / 2 }} key={hour}>
-            {formatMinuteOfDay(hour)}
-          </span>
+        {marks.map((mark) => (
+          <Fragment key={mark.minute}>
+            {mark.tick && <span className={styles.hourTick} style={{ top: mark.top }} data-hour-tick={mark.minute} />}
+            <span className={styles.timeLabel} style={{ top: mark.top }} data-hour-label={mark.minute} data-placement={mark.placement}>
+              {formatMinuteOfDay(mark.minute)}
+            </span>
+          </Fragment>
         ))}
+        {now !== null && nowTop !== null && <span className={styles.nowDot} style={{ top: nowTop }} data-now-dot={now} />}
       </div>
       {technicians.map((technician) => (
         <TimelineCell
@@ -713,6 +743,7 @@ function DayGrid({
           hourPx={hourPx}
         />
       ))}
+      {nowTop !== null && <div className={styles.nowLine} style={{ top: nowTop }} aria-hidden="true" data-now-line />}
     </div>
   );
 }
@@ -842,7 +873,6 @@ export default function ScheduleView({
   absences,
   jobs,
   services,
-  serviceLegend,
   placeJobId,
   startNew,
   accountsAvailable,
@@ -863,8 +893,6 @@ export default function ScheduleView({
   /** Jobs waiting for the calendar, and the services a new job can be for. */
   jobs: ScheduleJob[];
   services: ScheduleService[];
-  /** The services on screen and their colors. */
-  serviceLegend: ScheduleServiceLegend[];
   /** A job to start placing when the page opens, from a "Place on calendar" link. */
   placeJobId: string | null;
   /** Opens the new work order form when the page opens, from a `?new=1` link. */
@@ -1325,30 +1353,6 @@ export default function ScheduleView({
     router.push(scheduleHref({ metroId, view: compact ? "dual" : "day", date: nextDate }));
   }
 
-  /** The reason code colors, under the grid as the design has them. */
-  const legend = (
-    <div className={styles.legend} aria-label="Schedule legend" data-schedule-legend>
-      <span className={styles.legendGroup}>
-        <b>Color = reason code</b>
-        {serviceLegend.length === 0
-          ? <span><i className={styles.scheduledSwatch} />Scheduled visit</span>
-          : serviceLegend.map(item => <span key={item.code}>
-            <i className={styles.serviceSwatch} style={{ background: item.color.tint, borderColor: item.color.border, borderLeftColor: item.color.color }} />
-            {item.name}
-          </span>)}
-      </span>
-      <span className={styles.legendGroup}>
-        <b>Shading</b>
-        <span><i className={styles.openSwatch} />Open shift time</span>
-        <span><i className={styles.driveSwatch} />Drive</span>
-        <span><i className={styles.lunchSwatch} />Lunch</span>
-        <span><i className={styles.unheldSwatch} />No room for lunch</span>
-        <span><i className={styles.absenceSwatch} />Time off</span>
-        <span><i className={styles.closedSwatch} />Off shift</span>
-      </span>
-    </div>
-  );
-
   return (
     <div className={styles.wrap} data-dragging={drag !== null ? "true" : undefined}>
       {check !== null && <MoveCheckBanner check={check} onDismiss={() => { inFlight.current?.abort(); setCheck(null); }} />}
@@ -1409,7 +1413,6 @@ export default function ScheduleView({
       )}
       </div>
       </div>
-      {technicians.length > 0 && legend}
       <SaveToast toast={notice.toast} undoable={notice.toastUndoable} undoing={notice.undoing} onUndo={notice.undo} onClose={notice.dismiss} />
       {creating && <NewWorkOrderDrawer services={services} accountsAvailable={accountsAvailable} onClose={closeNew}
         onCreated={({ jobId, label, customerName, followUp }) => {

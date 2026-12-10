@@ -63,8 +63,5 @@ export interface ScheduleJob {
   followUp: string | null;
 }
 
-/** A service on screen and the color it is drawn in, for the legend. */
-export interface ScheduleServiceLegend { code: string; name: string; color: ServiceColor }
-
 /** A reason code the new-job form and the work order editor offer, with the minutes that suggest a time. */
 export interface ScheduleService { code: string; name: string; estDurationMin: number; bufferPct: number }

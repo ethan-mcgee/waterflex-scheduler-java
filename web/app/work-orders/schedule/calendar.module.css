@@ -9,7 +9,7 @@
   --column-head-height: 70px;
   /* How far the other visits step back while one is selected, placed or dragged. */
   --dim-opacity: 0.5;
-  /* The calendar fills the height the schedule page gives it: notices and the legend keep theirs, the body takes the rest. */
+  /* The calendar fills the height the schedule page gives it: notices keep theirs, the body takes the rest. */
   display: flex;
   min-width: 0;
   min-height: 0;
@@ -54,60 +54,6 @@
   border-color: var(--brand);
 }
 
-/* The legend under the grid, as the design has it: groups that wrap as the width runs out. */
-.legend {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-3) var(--space-9);
-  margin-top: var(--space-5);
-  padding: var(--space-4) var(--space-2) 0;
-  border-top: 1px solid var(--wo-line-soft);
-  color: var(--wo-ink-soft);
-  font-size: var(--text-xs);
-}
-
-.legendGroup {
-  display: inline-flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-2) var(--space-6);
-}
-
-.legendGroup b {
-  color: var(--wo-ink);
-  font-weight: 600;
-}
-
-.legend span span {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-2);
-  white-space: nowrap;
-}
-
-.legend i {
-  width: 11px;
-  height: 11px;
-  flex: 0 0 auto;
-  border: 1px solid var(--line-strong);
-  border-radius: 2px;
-}
-
-.openSwatch,
-.shiftBand {
-  background: var(--success-wash);
-}
-
-.scheduledSwatch {
-  background: var(--brand-highlight);
-  border-color: var(--brand-soft) !important;
-}
-
-.closedSwatch {
-  background: var(--surface-soft);
-}
-
 .cell {
   border-right: 1px solid var(--line);
   border-bottom: 1px solid var(--line);
@@ -129,13 +75,35 @@
   font-weight: 600;
 }
 
+/*
+ * Each hour's label sits on its hour's line, with a short tick joining the two across the axis's edge. The first and
+ * last lines are the timeline's edges, so their labels sit just inside them.
+ */
 .timeLabel {
   position: absolute;
-  right: 7px;
+  right: 11px;
   color: var(--muted);
   font-size: var(--text-xs);
   font-weight: 600;
+  line-height: 14px;
+  white-space: nowrap;
   transform: translateY(-50%);
+}
+
+.timeLabel[data-placement="below"] {
+  transform: translateY(2px);
+}
+
+.timeLabel[data-placement="above"] {
+  transform: translateY(calc(-100% - 2px));
+}
+
+.hourTick {
+  position: absolute;
+  right: 0;
+  width: 7px;
+  height: 1px;
+  background: var(--line-strong);
 }
 
 .cell {
@@ -148,10 +116,15 @@
   background: var(--surface-soft);
 }
 
+/*
+ * The shift is plain white, so the drive bands' light service tint shows where each drive starts and ends; the cell's
+ * soft grey outside the shift still marks the hours the technician is off.
+ */
 .shiftBand {
   position: absolute;
   right: 0;
   left: 0;
+  background: var(--surface);
 }
 
 .absenceBand {
@@ -199,12 +172,6 @@
   color: var(--lunch);
 }
 
-.lunchSwatch {
-  background: color-mix(in srgb, #64748b 16%, var(--surface));
-  border-color: color-mix(in srgb, #64748b 40%, var(--surface)) !important;
-  border-left: 3px solid #64748b !important;
-}
-
 /*
  * A technician-day that does not hold at its planned starts, most often a lunch rule that leaves its lunch no room:
  * the lunch window, tinted and fully outlined in the warning colour, under the visits so they stay readable.
@@ -238,11 +205,6 @@
   color: var(--warning);
 }
 
-.unheldSwatch {
-  background: var(--warning-wash);
-  border: 1px dashed var(--warning) !important;
-}
-
 /* The drive taken after (or before) a lunch, drawn at its own time apart from the visit it belongs to. */
 .detachedDrive {
   position: absolute;
@@ -261,16 +223,6 @@
   background: transparent;
   font-weight: 600;
   font-variant-numeric: tabular-nums;
-}
-
-.absenceSwatch {
-  display: inline-block;
-  width: 11px;
-  height: 11px;
-  margin-right: var(--space-2);
-  vertical-align: middle;
-  background: var(--warning-wash);
-  border: 1px solid var(--warning);
 }
 
 .hourLine {
@@ -563,6 +515,7 @@
  * down inside itself only on a screen too short for readable hours, with the column heads and the time axis kept in view.
  */
 .dayGrid {
+  position: relative;
   display: grid;
   min-height: 0;
   flex: 1 1 0;
@@ -601,6 +554,37 @@
   z-index: 5;
   border-right: 1px solid var(--line);
   background: var(--surface-soft);
+}
+
+/*
+ * The current time, on today only: a thin line across the technicians' columns, over the visits and under the column
+ * heads and time axis that stay in view, starting from a dot on the axis's edge.
+ */
+.nowLine {
+  position: absolute;
+  right: 0;
+  left: 0;
+  z-index: 4;
+  grid-row: 2;
+  grid-column: 2 / -1;
+  height: 1px;
+  background: var(--wo-now);
+  pointer-events: none;
+  transform: translateY(-0.5px);
+}
+
+/*
+ * On the axis, just left of where the line starts: its right side covers the axis's 1px border and meets the line, so
+ * it stays clear of the first technician's column.
+ */
+.nowDot {
+  position: absolute;
+  right: -1px;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--wo-now);
+  transform: translateY(-50%);
 }
 
 /* Too narrow for columns (a phone, or a very small window): the day reads as a list. */
@@ -1040,16 +1024,6 @@
 
 .techUnheld svg {
   flex: 0 0 auto;
-}
-
-.legend i.serviceSwatch {
-  border-left-width: 3px;
-}
-
-.legend i.driveSwatch {
-  border-color: var(--brand-soft);
-  border-left: 3px solid var(--brand);
-  background: linear-gradient(var(--brand-highlight) 0 55%, rgba(37, 99, 235, 0.3) 55%);
 }
 
 .driveNotice {

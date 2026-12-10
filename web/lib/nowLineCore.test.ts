@@ -1,0 +1,37 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { minuteInTz, msToNextMinute, nowMinute } from "./nowLineCore";
+
+const CHICAGO = "America/Chicago";
+// 3:10 PM UTC on a Wednesday in October is 10:10 AM in Chicago (UTC-5 in daylight time).
+const AT = new Date("2026-10-07T15:10:00.000Z");
+
+test("on the metro's today, the line sits at the metro's local time", () => {
+  assert.equal(nowMinute("2026-10-07", CHICAGO, 8 * 60, 17 * 60, AT), 10 * 60 + 10);
+});
+
+test("another day on screen draws no line, though it is the same day elsewhere", () => {
+  assert.equal(nowMinute("2026-10-08", CHICAGO, 8 * 60, 17 * 60, AT), null);
+  // 11:30 PM in Chicago is already the next day in UTC; the metro's own date decides.
+  const lateEvening = new Date("2026-10-08T04:30:00.000Z");
+  assert.equal(nowMinute("2026-10-08", CHICAGO, 0, 24 * 60, lateEvening), null);
+  assert.equal(nowMinute("2026-10-07", CHICAGO, 0, 24 * 60, lateEvening), 23 * 60 + 30);
+});
+
+test("before or after the hours the calendar shows, there is no line; at either edge there is", () => {
+  assert.equal(nowMinute("2026-10-07", CHICAGO, 11 * 60, 17 * 60, AT), null);
+  assert.equal(nowMinute("2026-10-07", CHICAGO, 6 * 60, 10 * 60, AT), null);
+  assert.equal(nowMinute("2026-10-07", CHICAGO, 10 * 60 + 10, 17 * 60, AT), 610);
+  assert.equal(nowMinute("2026-10-07", CHICAGO, 6 * 60, 10 * 60 + 10, AT), 610);
+});
+
+test("local minutes follow the time zone, daylight saving included", () => {
+  assert.equal(minuteInTz(AT, CHICAGO), 610);
+  assert.equal(minuteInTz(new Date("2026-12-10T18:26:00.000Z"), CHICAGO), 12 * 60 + 26);
+  assert.equal(minuteInTz(AT, "UTC"), 15 * 60 + 10);
+});
+
+test("the line next moves at the start of the next minute", () => {
+  assert.equal(msToNextMinute(new Date("2026-10-07T15:10:00.000Z")), 60_000);
+  assert.equal(msToNextMinute(new Date("2026-10-07T15:10:59.250Z")), 750);
+});

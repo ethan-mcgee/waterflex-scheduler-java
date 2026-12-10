@@ -89,7 +89,8 @@
 }
 
 .field select,
-.field input {
+.field input,
+.field .swatchButton {
   width: 100%;
   height: 100%;
   padding: 0 var(--space-9) 0 var(--space-6);
@@ -106,7 +107,8 @@
   padding-right: var(--space-6);
 }
 
-.field select {
+.field select,
+.field .swatchButton {
   cursor: pointer;
   background-image: linear-gradient(45deg, transparent 50%, var(--wo-ink-soft) 50%), linear-gradient(135deg, var(--wo-ink-soft) 50%, transparent 50%);
   background-position: calc(100% - 14px) 52%, calc(100% - 10px) 52%;
@@ -125,6 +127,74 @@
 
 .field.disabled select {
   cursor: not-allowed;
+}
+
+/* The swatch select (SwatchSelectField): the field's button reads as a select, its list opens under it. */
+.field .swatchButton {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: var(--space-3);
+  font-family: inherit;
+  text-align: left;
+}
+
+.swatchValue {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.swatch,
+.swatchNone {
+  width: 10px;
+  height: 10px;
+  flex: 0 0 auto;
+  border-radius: 50%;
+}
+
+.swatchNone {
+  visibility: hidden;
+}
+
+.swatchList {
+  position: absolute;
+  top: calc(100% + var(--space-2));
+  left: -1px;
+  z-index: 40;
+  min-width: calc(100% + 2px);
+  max-height: 320px;
+  margin: 0;
+  padding: var(--space-2) 0;
+  overflow-y: auto;
+  list-style: none;
+  border-radius: var(--wo-radius-field);
+  background: var(--wo-surface);
+  box-shadow: var(--wo-shadow-popover);
+}
+
+.swatchList[hidden] {
+  display: none;
+}
+
+.swatchList li {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  padding: var(--space-3) var(--space-6);
+  color: var(--wo-ink);
+  font-size: var(--text-lg);
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.swatchList li[data-active] {
+  background: var(--wo-primary-wash);
+}
+
+.swatchList li[aria-selected="true"] {
+  color: var(--wo-primary);
+  font-weight: 600;
 }
 
 /* Segmented view toggle */

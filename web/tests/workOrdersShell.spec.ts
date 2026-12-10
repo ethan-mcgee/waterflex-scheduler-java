@@ -52,6 +52,21 @@ async function seed(): Promise<Fixture> {
 const frame = (page: Page) => page.locator("[data-portal-frame]");
 const calendar = (page: Page) => page.locator('[data-schedule-view="day"]');
 const unassigned = (page: Page) => page.getByRole("complementary", { name: "Place a job" });
+const reasonFilter = (page: Page) => page.getByRole("combobox", { name: "Reason code", exact: true });
+/** Picks a reason code from the filter, which is a listbox rather than a native select so its options can show colors. */
+async function pickReason(page: Page, name: string) {
+  await reasonFilter(page).click();
+  await page.getByRole("option", { name, exact: true }).click();
+}
+/** A CSS color as the browser computes it, so a hex and an rgb() can be compared. */
+const computedColor = (page: Page, color: string) => page.evaluate(value => {
+  const probe = document.createElement("i");
+  probe.style.color = value;
+  document.body.append(probe);
+  const computed = getComputedStyle(probe).color;
+  probe.remove();
+  return computed;
+}, color);
 
 test.describe("the work orders section", () => {
   let fixture: Fixture;
@@ -98,14 +113,15 @@ test.describe("the work orders section", () => {
     await expect(visit).toContainText("Wo Customer");
     await expect(visit).toHaveAttribute("title", "Wo Customer, Wo softener service");
     await expect(visit).toContainText("10:15 - 11:00 AM");
-    // The card names the city and ZIP, and no longer carries the status clock; the legend has no status group to explain it.
+    // The card names the city and ZIP, and no longer carries the status clock.
     await expect(visit.locator("[data-card-place]")).toHaveText("Omaha68102");
     await expect(visit.getByRole("img", { name: "Scheduled" })).toHaveCount(0);
-    await expect(page.locator("[data-schedule-legend]")).not.toContainText("Work order status");
+    // The calendar draws no legend: each card names its reason code, and the Reason code filter shows the colors.
+    await expect(page.getByLabel("Schedule legend")).toHaveCount(0);
     await expect(unassigned(page).locator(`[data-waiting-order="${fixture.waitingJob}"]`)).toContainText("Wo repair call +1 more, 60 min");
     await expect(unassigned(page)).toContainText("Unassigned 1");
 
-    await expect(page.getByLabel("Reason code", { exact: true })).toBeEnabled();
+    await expect(reasonFilter(page)).toBeEnabled();
     await expect(page.getByLabel("Branch", { exact: true })).toBeDisabled();
   });
 
@@ -120,11 +136,12 @@ test.describe("the work orders section", () => {
     await expect(waiting).toBeVisible();
 
     await page.getByRole("button", { name: "Clear filters" }).click();
-    await page.getByLabel("Reason code", { exact: true }).selectOption({ label: "Wo repair call" });
+    await pickReason(page, "Wo repair call");
+    await expect(reasonFilter(page)).toHaveText("Wo repair call");
     await expect(visit).toHaveCount(0);
     await expect(waiting).toBeVisible();
     // A work order matches on any of its reason codes: the waiting one's second code is the visit's first.
-    await page.getByLabel("Reason code", { exact: true }).selectOption({ label: "Wo softener service" });
+    await pickReason(page, "Wo softener service");
     await expect(visit).toBeVisible();
     await expect(waiting).toBeVisible();
 
@@ -144,6 +161,156 @@ test.describe("the work orders section", () => {
     await expect(waiting).toHaveCount(0);
     // The count is of everything waiting, not of what the filters show.
     await expect(unassigned(page)).toContainText("Unassigned 1");
+  });
+
+  test("the Reason code filter shows the colors the calendar draws, answers a select's keys, and shows none on the map", async ({ page }) => {
+    await page.goto(`/work-orders/schedule?metroId=${fixture.metroId}&date=${DATE}`);
+    const visit = calendar(page).locator(`[data-appointment-id="${fixture.visit}"]`);
+    await expect(visit).toBeVisible();
+    const list = page.getByRole("listbox", { name: "Reason code", exact: true });
+    const swatchOf = (name: string) => list.getByRole("option", { name, exact: true }).locator("span[aria-hidden]");
+
+    // The visit is drawn in its first reason code's color, and that code's option shows the same color.
+    const cardColor = await visit.evaluate(element => element instanceof HTMLElement
+      ? element.style.getPropertyValue("--svc") || element.style.borderLeftColor : "");
+    expect(cardColor).not.toBe("");
+    await reasonFilter(page).click();
+    await expect(list).toBeVisible();
+    await expect(swatchOf("Wo softener service")).toBeVisible();
+    expect(await swatchOf("Wo softener service").evaluate(element => getComputedStyle(element).backgroundColor)).toBe(await computedColor(page, cardColor));
+    // All colors nothing, so it has no swatch.
+    await expect(swatchOf("All")).toBeHidden();
+
+    // Escape closes the list without choosing; the arrows and Enter choose, as a native select's keys do.
+    await reasonFilter(page).press("Escape");
+    await expect(list).toBeHidden();
+    await expect(reasonFilter(page)).toHaveText("");
+    await reasonFilter(page).press("ArrowDown");
+    await expect(reasonFilter(page)).toHaveAttribute("aria-expanded", "true");
+    await reasonFilter(page).press("ArrowDown");
+    await reasonFilter(page).press("Enter");
+    await expect(list).toBeHidden();
+    await expect(reasonFilter(page)).toHaveText("Wo repair call");
+    await expect(visit).toHaveCount(0);
+    // A press anywhere else closes the list and keeps the choice.
+    await reasonFilter(page).click();
+    await expect(list).toBeVisible();
+    await page.locator(`h2[data-schedule-date="${DATE}"]`).click();
+    await expect(list).toBeHidden();
+    await expect(reasonFilter(page)).toHaveText("Wo repair call");
+
+    // The map is not colored by reason code, so there the options carry no swatch.
+    await page.goto(`/work-orders/schedule?metroId=${fixture.metroId}&date=${DATE}&view=map`);
+    await reasonFilter(page).click();
+    await expect(list.getByRole("option", { name: "Wo softener service", exact: true })).toBeVisible();
+    await expect(swatchOf("Wo softener service")).toBeHidden();
+  });
+
+  test("in Dual View the calendar runs as far down as the map, with no legend under it", async ({ page }) => {
+    for (const [width, height] of [[1280, 720], [1920, 1080]] as const) {
+      await page.setViewportSize({ width, height });
+      await page.goto(`/work-orders/schedule?metroId=${fixture.metroId}&view=dual&date=${DATE}`);
+      const grid = await calendar(page).boundingBox();
+      const map = await page.locator("[data-work-orders-map]").boundingBox();
+      if (grid === null || map === null) throw new Error("Expected the calendar and the map on screen");
+      await expect(page.getByLabel("Schedule legend")).toHaveCount(0);
+      // The grid sits inside the calendar's 1px frame, whose bottom is the map's.
+      expect(Math.abs(grid.y + grid.height + 1 - (map.y + map.height))).toBeLessThan(2);
+    }
+  });
+
+  test("today's calendar draws a line at the current time from a dot on the time axis, and moves it each minute", async ({ page }) => {
+    const box = async (locator: Locator) => {
+      const found = await locator.boundingBox();
+      if (found === null) throw new Error("Expected the element on screen");
+      return found;
+    };
+    // 10:10 AM in the metro (America/Chicago, five hours behind UTC in October), on the fixture's day.
+    await page.clock.install({ time: new Date(`${DATE}T15:10:00.000Z`) });
+    await page.goto(`/work-orders/schedule?metroId=${fixture.metroId}&date=${DATE}`);
+    await expect(calendar(page)).toHaveAttribute("data-hour-fitted", "true");
+    const line = calendar(page).locator("[data-now-line]");
+    const dot = calendar(page).locator("[data-now-dot]");
+    await expect(dot).toHaveAttribute("data-now-dot", "610");
+    await expect(line).toBeVisible();
+
+    // The line sits ten minutes past the 10 AM line the columns draw (it is centred on its 1px, so half a pixel above
+    // the minute's top). Every hour label still shows: nothing on the axis covers one.
+    const hour = Number(await calendar(page).getAttribute("data-hour-px"));
+    const ten = await box(calendar(page).locator('[data-hour-line="600"]').first());
+    const drawn = await box(line);
+    expect(Math.abs(drawn.y - (ten.y + (hour * 10) / 60))).toBeLessThan(1);
+    await expect(calendar(page).locator('[data-hour-label="600"]')).toBeVisible();
+    // It runs across the technicians' columns, from the first to the grid's edge, starting from the dot, which is
+    // centred on it and sits on the axis, ending where the first column begins.
+    const column = await box(calendar(page).locator(`[data-technician-column="${fixture.first}"]`));
+    expect(Math.abs(drawn.x - column.x)).toBeLessThan(1.5);
+    expect(drawn.height).toBeLessThanOrEqual(1.5);
+    const marker = await box(dot);
+    expect(Math.abs(marker.y + marker.height / 2 - (drawn.y + drawn.height / 2))).toBeLessThan(1.5);
+    expect(Math.abs(marker.x + marker.width - column.x)).toBeLessThan(1.5);
+    expect(marker.width).toBe(10);
+
+    // Five minutes on, the line and its dot have moved with the clock.
+    await page.clock.fastForward("05:00");
+    await expect(dot).toHaveAttribute("data-now-dot", "615");
+    const moved = await box(line);
+    expect(Math.abs(moved.y - drawn.y - (hour * 5) / 60)).toBeLessThan(1.5);
+
+    // Another day has no current time to show.
+    await page.getByRole("button", { name: "Next day" }).click();
+    await expect(page.getByRole("heading", { name: "Thursday, 10/08/26" })).toBeVisible();
+    await expect(calendar(page).locator("[data-now-dot]")).toHaveCount(0);
+    await expect(calendar(page).locator("[data-now-line]")).toHaveCount(0);
+
+    // Dual View's calendar draws it too.
+    await page.goto(`/work-orders/schedule?metroId=${fixture.metroId}&view=dual&date=${DATE}`);
+    await expect(calendar(page).locator("[data-now-dot]")).toHaveAttribute("data-now-dot", "615");
+    await expect(calendar(page).locator("[data-now-line]")).toBeVisible();
+  });
+
+  test("each hour's label sits on its hour's line, joined to it by a tick, the first and last just inside the edges", async ({ page }) => {
+    await page.goto(`/work-orders/schedule?metroId=${fixture.metroId}&date=${DATE}`);
+    await expect(calendar(page)).toHaveAttribute("data-hour-fitted", "true");
+    const box = async (locator: Locator) => {
+      const found = await locator.boundingBox();
+      if (found === null) throw new Error("Expected the element on screen");
+      return found;
+    };
+    // Measured against the hour lines the technicians' columns draw, not a stand-in such as the column heads' bottom
+    // edge, which can sit a pixel or two off the timeline's top where fonts differ.
+    const lineAt = async (minute: number) => (await box(calendar(page).locator(`[data-hour-line="${minute}"]`).first())).y;
+    const labels = calendar(page).locator("[data-hour-label]");
+    const count = await labels.count();
+    expect(count).toBeGreaterThanOrEqual(3);
+    const read = async (index: number) => {
+      const label = labels.nth(index);
+      const minute = Number(await label.getAttribute("data-hour-label"));
+      return { box: await box(label), placement: await label.getAttribute("data-placement"), line: await lineAt(minute) };
+    };
+
+    const first = await read(0);
+    expect(first.placement).toBe("below");
+    expect(Math.abs(first.box.y - (first.line + 2))).toBeLessThan(1);
+    const last = await read(count - 1);
+    expect(last.placement).toBe("above");
+    expect(Math.abs(last.box.y + last.box.height - (last.line - 2))).toBeLessThan(1);
+    for (let index = 1; index < count - 1; index += 1) {
+      const between = await read(index);
+      expect(between.placement).toBe("line");
+      expect(Math.abs(between.box.y + between.box.height / 2 - between.line)).toBeLessThan(1);
+    }
+
+    // One tick for each line between the edges, on the line it marks, ending at the first column's left edge.
+    const head = await box(calendar(page).locator(`[data-technician-column="${fixture.first}"]`));
+    const ticks = calendar(page).locator("[data-hour-tick]");
+    await expect(ticks).toHaveCount(count - 2);
+    for (let index = 0; index < count - 2; index += 1) {
+      const tick = await box(ticks.nth(index));
+      const minute = Number(await ticks.nth(index).getAttribute("data-hour-tick"));
+      expect(Math.abs(tick.y - await lineAt(minute))).toBeLessThan(1);
+      expect(Math.abs(tick.x + tick.width - head.x)).toBeLessThan(2);
+    }
   });
 
   test("technicians can be hidden and shown again, and Unassigned folds away", async ({ page }) => {
@@ -269,10 +436,9 @@ test.describe("the work orders section", () => {
       const column = await box(calendar(page).locator(`[data-technician-column="${fixture.first}"]`));
       expect(Math.abs(head.y - column.y)).toBeLessThan(1);
       expect(Math.abs(head.height - column.height)).toBeLessThan(1);
-      // The grid fills the board to the legend's edge rather than stopping at a fixed width.
+      // The grid fills the board to the head row's edge rather than stopping at a fixed width.
       const grid = await box(calendar(page));
-      const legend = await box(page.getByLabel("Schedule legend"));
-      expect(Math.abs(grid.x + grid.width - (legend.x + legend.width))).toBeLessThan(2);
+      expect(Math.abs(grid.x + grid.width - (picker.x + picker.width))).toBeLessThan(2);
 
       // Folded, the strip runs the calendar's height and its count sits clear of the name.
       await page.getByRole("button", { name: "Collapse unassigned" }).click();

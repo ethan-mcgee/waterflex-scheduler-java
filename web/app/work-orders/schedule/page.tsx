@@ -32,7 +32,8 @@ export default async function WorkOrdersSchedulePage({ searchParams: query }: {
   const clientId = (await activeClient()).id;
   const metros = await clientMetros(clientId);
   const metro = searchParams.metroId ? metros.find(item => item.id === searchParams.metroId) : metros[0];
-  const header = (actions?: ReactNode) => <PageHeader crumbs={["Work Orders", "Schedule"]} title="Work Orders Schedule" actions={actions} />;
+  const header = (actions?: ReactNode) => <PageHeader crumbs={["Work Orders", "Schedule"]} title="Work Orders Schedule" actions={actions}
+    className={styles.pageHead} />;
   if (metro === undefined) {
     return <>
       {header()}
