@@ -241,7 +241,6 @@ export default function DispatchBoard({ metroId, metroName, timezone, date, sear
     <section aria-labelledby="map-heading" className={`${styles.card} ${styles.mapCard}`}>
       <div className={styles.cardHeader}>
         <div className={styles.titleRow}><h2 id="map-heading">{title}</h2>{caption && <span className={styles.caption}>{caption}</span>}</div>
-        <MapLegend currentRoute={shownView === "compare"} homes={legend.homes} depot={legend.depot} changed={shownView !== "current" && changedStops.size > 0} />
       </div>
       {proposalNotice && <p role="status" className={styles.bannerQuiet}>{proposalNotice}</p>}
       <div className={styles.mapLayout}>
@@ -252,7 +251,10 @@ export default function DispatchBoard({ metroId, metroName, timezone, date, sear
           <DispatchMap technicians={technicians} appointments={appointments} timezone={timezone} metroId={metroId} date={date} revision={revision}
             proposalId={mappedProposalId} view={shownView} focusTechnicianId={focus} changedAppointmentIds={changedStops} changedTechnicianIds={changedRoutes}
             dimmed={phase.kind === "running"} notice={phase.kind === "running" ? "Showing the current plan while the optimizer searches" : null}
-            overlay={switchable ? <MapViewSwitch view={view} onChange={next => { chooseView(next); setSelected(null); }} /> : null}
+            overlay={<>
+              {switchable && <MapViewSwitch view={view} onChange={next => { chooseView(next); setSelected(null); }} />}
+              <MapLegend currentRoute={shownView === "compare"} homes={legend.homes} depot={legend.depot} changed={shownView !== "current" && changedStops.size > 0} />
+            </>}
             onSelectStop={onSelectStop} onCurrentGeometry={onCurrentGeometry} onProposalGeometry={onProposalGeometry} cameraMemory="dispatch" />
         </div>
         {placement !== null && selectedAppointment !== undefined &&

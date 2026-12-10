@@ -19,7 +19,9 @@ export function useMapInstance(container: RefObject<HTMLDivElement | null>, cent
     if (element === null) return;
     const left = initialCamera.current;
     const created = new maplibregl.Map({ container: element, style: localMapStyle,
-      center: left === null ? initialCenter.current : [left.lng, left.lat], zoom: left === null ? 10 : left.zoom });
+      center: left === null ? initialCenter.current : [left.lng, left.lat], zoom: left === null ? 10 : left.zoom,
+      // The map's frame draws the tile credit itself, as MapCredit.
+      attributionControl: false });
     created.addControl(new maplibregl.NavigationControl(), "top-right");
     created.on("load", () => setLoaded(true));
     setMap(created);

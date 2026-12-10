@@ -1,17 +1,21 @@
-/** The foldable side panels: the schedule map's Routes panel, the calendar's Unassigned column and the dispatch board's changes. */
-export type FoldPanel = "routes" | "unassigned" | "changes";
+/**
+ * The foldable panels: the schedule map's Routes panel, the calendar's Unassigned column, the dispatch board's changes
+ * and the map legend.
+ */
+export type FoldPanel = "routes" | "unassigned" | "changes" | "legend";
 
 /**
- * The views a fold is remembered for, each on its own: the schedule's (Dual starts both panels folded for room) and the
- * dispatch board.
+ * The views a fold is remembered for, each on its own: the schedule's (Dual starts both panels folded for room), the
+ * dispatch board, and every map at once, for a choice that should follow the user from one map to the next.
  */
-export type FoldView = "day" | "map" | "dual" | "board";
+export type FoldView = "day" | "map" | "dual" | "board" | "maps";
 
 /** A panel's remembered state. */
 export type PanelFold = "open" | "folded";
 
 /** The browser storage key a panel's fold is remembered under, for one view. */
 export function panelFoldKey(panel: FoldPanel, view: FoldView): string {
+  if (view === "maps") return `waterflex.map.fold.${panel}`;
   return view === "board" ? `waterflex.dispatch.fold.${panel}` : `waterflex.schedule.fold.${panel}.${view}`;
 }
 

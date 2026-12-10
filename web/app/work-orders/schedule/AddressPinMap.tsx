@@ -2,6 +2,7 @@
 
 import { useEffect, useLayoutEffect, useRef } from "react";
 import { maplibregl } from "@/lib/maplibre";
+import MapCredit from "@/app/dispatch/MapCredit";
 import { z } from "zod";
 import { bookingLocationResponse } from "@/lib/contracts";
 import { localMapStyle } from "@/lib/localMapStyle";
@@ -34,7 +35,7 @@ export default function AddressPinMap({ candidates, area, pin, onPlace, onAvaila
         const metadata = tileMetadata.parse(await res.json());
         if (controller.signal.aborted || !element.current) return;
         map = new maplibregl.Map({ container: element.current, style: localMapStyle,
-          bounds: [[area.bounds.west, area.bounds.south], [area.bounds.east, area.bounds.north]], fitBoundsOptions: { padding: 20 } });
+          bounds: [[area.bounds.west, area.bounds.south], [area.bounds.east, area.bounds.north]], fitBoundsOptions: { padding: 20 }, attributionControl: false });
         mapRef.current = map;
         let failed = false;
         map.on("error", () => { failed = true; callbacks.current.onAvailableChange(false); });
@@ -97,5 +98,8 @@ export default function AddressPinMap({ candidates, area, pin, onPlace, onAvaila
     } else markerRef.current.setLngLat([pin.lng, pin.lat]);
     map.easeTo({ center: [pin.lng, pin.lat] });
   }, [pin]);
-  return <div ref={element} aria-label="Service location map" style={{ width: "100%", height: 336, borderRadius: 6 }} />;
+  return <div style={{ position: "relative" }}>
+    <div ref={element} aria-label="Service location map" style={{ width: "100%", height: 336, borderRadius: 6 }} />
+    <MapCredit />
+  </div>;
 }

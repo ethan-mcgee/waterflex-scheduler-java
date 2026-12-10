@@ -8,15 +8,12 @@ import type { BoardAppointment, BoardTechnician } from "@/app/dispatch/types";
 import { clock } from "@/app/dispatch/format";
 import { changeKind, changesByTechnician, type RouteChange } from "@/lib/planDiff";
 import { usePanelFold } from "@/app/work-orders/schedule/usePanelFold";
+import { initials } from "@/lib/workOrdersDayCore";
 
 type Change = ApiProposal["changes"][number];
 type Group = { technicianId: string; entries: Array<RouteChange<Change>> };
 
 const UNKNOWN_COLOR = "#69766f";
-
-function initials(name: string): string {
-  return name.split(/\s+/).filter(Boolean).slice(0, 2).map(part => part[0]?.toUpperCase() ?? "").join("");
-}
 
 function plural(count: number, word: string): string {
   return `${count} ${word}${count === 1 ? "" : "s"}`;

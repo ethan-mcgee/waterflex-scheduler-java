@@ -412,40 +412,6 @@ div.routeHead {
   text-decoration: none;
 }
 
-.mapLegend {
-  position: absolute;
-  bottom: 10px;
-  left: 10px;
-  z-index: 2;
-  display: flex;
-  max-width: 240px;
-  flex-direction: column;
-  gap: var(--space-2);
-  padding: var(--space-4) var(--space-5);
-  border-radius: 6px;
-  background: var(--wo-surface);
-  box-shadow: var(--wo-shadow-popover);
-  font-size: var(--text-xs);
-}
-
-.mapLegend small {
-  color: var(--wo-ink-soft);
-}
-
-.legendLine,
-.legendRow {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-}
-
-.legendLine i {
-  display: inline-block;
-  width: 10px;
-  height: 2px;
-  border-radius: 2px;
-}
-
 /* Dual view: calendar and map side by side */
 
 .dual {
