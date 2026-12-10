@@ -493,6 +493,7 @@
  * down inside itself only on a screen too short for readable hours, with the column heads and the time axis kept in view.
  */
 .dayGrid {
+  position: relative;
   display: grid;
   min-height: 0;
   flex: 1 1 0;
@@ -531,6 +532,38 @@
   z-index: 5;
   border-right: 1px solid var(--line);
   background: var(--surface-soft);
+}
+
+/*
+ * The current time, on today only: a thin line across the technicians' columns, over the visits and under the column
+ * heads and time axis that stay in view, and its time on a tag at the axis's edge, where the line starts.
+ */
+.nowLine {
+  position: absolute;
+  right: 0;
+  left: 0;
+  z-index: 4;
+  grid-row: 2;
+  grid-column: 2 / -1;
+  height: 1px;
+  background: var(--wo-now);
+  pointer-events: none;
+  transform: translateY(-0.5px);
+}
+
+.nowTag {
+  position: absolute;
+  right: 0;
+  padding: 1px var(--space-3);
+  border-radius: var(--wo-radius-pill) 0 0 var(--wo-radius-pill);
+  background: var(--danger);
+  color: #ffffff;
+  font-size: var(--text-2xs);
+  font-variant-numeric: tabular-nums;
+  font-weight: 700;
+  line-height: 14px;
+  white-space: nowrap;
+  transform: translateY(-50%);
 }
 
 /* Too narrow for columns (a phone, or a very small window): the day reads as a list. */

@@ -3,11 +3,12 @@
 import Link from "next/link";
 import { errorMessage } from "@/lib/contracts";
 import { useRouter } from "next/navigation";
-import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent } from "react";
+import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type PointerEvent as ReactPointerEvent } from "react";
 import { MapPin, TriangleAlert, Utensils } from "lucide-react";
 import { useAbortOnUnmount } from "@/app/portal/useAbortOnUnmount";
 import { formatTimeRange, todayInTz } from "@/lib/date";
 import { CARD_INSET_PX, cardLayout, DEFAULT_HOUR_PX, fittedHourPx, minCardPx } from "@/lib/calendarFitCore";
+import { msToNextMinute, nowMark } from "@/lib/nowLineCore";
 import styles from "./calendar.module.css";
 import type { MoveCheckResult } from "@/lib/contracts";
 import { moveCheckStart, recordMoveCheck, requestMoveCheck } from "@/lib/moveCheck";
@@ -580,6 +581,23 @@ function columnStatus(technician: ScheduleTechnician, date: string): { label: st
  * One day with a column per technician and one time axis down the left, so appointments at the same time line up
  * across technicians. A technician who is off keeps a muted column, so columns do not shift from day to day.
  */
+/**
+ * The clock in whole minutes, for the current time line: it ticks at each minute's start and when the tab is shown
+ * again (a hidden tab's timers run late). The server has no today to draw, so the line appears once hydrated.
+ */
+function subscribeMinute(onTick: () => void): () => void {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const schedule = () => { timer = setTimeout(() => { onTick(); schedule(); }, msToNextMinute(new Date())); };
+  const shown = () => { if (document.visibilityState === "visible") onTick(); };
+  schedule();
+  document.addEventListener("visibilitychange", shown);
+  return () => { clearTimeout(timer); document.removeEventListener("visibilitychange", shown); };
+}
+
+function useMinute(): number | null {
+  return useSyncExternalStore(subscribeMinute, () => Math.floor(Date.now() / 60_000), () => null);
+}
+
 function DayGrid({
   date,
   technicians,
@@ -629,6 +647,10 @@ function DayGrid({
   const gridRef = useRef<HTMLDivElement>(null);
   const cornerRef = useRef<HTMLDivElement>(null);
   const hourSpan = (timelineEnd - timelineStart) / 60;
+  // The current time, drawn only when the day on screen is the metro's today and the time is within its hours.
+  const minute = useMinute();
+  const now = minute === null ? null : nowMark(date, timezone, timelineStart, timelineEnd, new Date(minute * 60_000));
+  const nowTop = now === null ? null : ((now.minute - timelineStart) / 60) * hourPx;
   useLayoutEffect(() => {
     const grid = gridRef.current, corner = cornerRef.current;
     if (grid === null || corner === null) return;
@@ -691,6 +713,7 @@ function DayGrid({
             {formatMinuteOfDay(hour)}
           </span>
         ))}
+        {now !== null && nowTop !== null && <span className={styles.nowTag} style={{ top: nowTop }} data-now-tag={now.minute}>{now.label}</span>}
       </div>
       {technicians.map((technician) => (
         <TimelineCell
@@ -713,6 +736,7 @@ function DayGrid({
           hourPx={hourPx}
         />
       ))}
+      {nowTop !== null && <div className={styles.nowLine} style={{ top: nowTop }} aria-hidden="true" data-now-line />}
     </div>
   );
 }
