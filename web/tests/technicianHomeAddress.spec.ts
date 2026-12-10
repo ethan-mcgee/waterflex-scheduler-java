@@ -52,6 +52,17 @@ test("a confirmed street pin is cleared by an address edit", async ({ page }) =>
     await page.getByLabel("state", { exact: true }).fill("NE");
     await page.getByLabel("Postal code").fill("68133");
     await expect(page.getByRole("button", { name: "Confirm home pin" })).toBeEnabled();
+    // The pin map's tile credit is the portal's "i", closed at the start, not MapLibre's own credit.
+    const creditButton = page.getByRole("button", { name: "Map credits" });
+    const credit = page.getByText("© OpenMapTiles © OpenStreetMap contributors");
+    await expect(page.locator(".maplibregl-ctrl-attrib")).toHaveCount(0);
+    await expect(creditButton).toHaveAttribute("aria-expanded", "false");
+    await expect(credit).toHaveCSS("opacity", "0");
+    await creditButton.click();
+    await expect(credit).toHaveCSS("opacity", "1");
+    await credit.click();
+    await expect(creditButton).toHaveAttribute("aria-expanded", "false");
+    await expect(credit).toHaveCSS("opacity", "0");
     await page.getByRole("button", { name: "Confirm home pin" }).click();
     await expect(page.getByText("Home pin confirmed")).toBeVisible();
     await page.getByLabel("Street address").fill("2126 Crest Ridge Dr");

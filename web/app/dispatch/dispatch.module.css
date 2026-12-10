@@ -484,6 +484,56 @@
   transition: opacity calc(var(--open-ms) - var(--fade-ms)) ease var(--fade-ms), transform var(--open-ms) var(--ease);
 }
 
+/*
+ * The zoom and fit buttons: white pills in the lower right, on the legend's and credit's drop shadow. They stack 10px
+ * above the credit's "i" and share its center line, 22px in from the edge (its 10px inset plus half its 24px width), so
+ * the column stays lined up at either size. Pin maps use the compact size.
+ */
+.mapControls {
+  --control: 34px;
+  position: absolute;
+  right: calc(22px - var(--control) / 2);
+  bottom: 44px;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  filter: drop-shadow(0 4px 10px rgba(24, 25, 25, 0.16));
+}
+
+.mapControlsCompact { --control: 28px; bottom: 42px; }
+
+.zoomPill {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  border-radius: calc(var(--control) / 2);
+  background: #ffffff;
+}
+
+.zoomDivider { width: 16px; height: 1px; background: var(--line); }
+.mapControlsCompact .zoomDivider { width: 12px; }
+
+.mapControl {
+  display: grid;
+  place-items: center;
+  width: var(--control);
+  height: var(--control);
+  padding: 0;
+  border: 0;
+  border-radius: calc(var(--control) / 2);
+  background: #ffffff;
+  color: var(--ink);
+  cursor: pointer;
+}
+
+/* No hover change: the buttons stay white under the cursor and only tint while pressed. */
+.mapControl:active:not([aria-disabled="true"]) { background: var(--brand-highlight); }
+/* Drawn inside, like the credit's ring, so it follows the round button and reads on any map color. */
+.mapControl:focus-visible { outline: none; box-shadow: inset 0 0 0 2px var(--ink); }
+.mapControl[aria-disabled="true"] { color: var(--line-strong); cursor: default; }
+
 .legendHome,
 .legendDepot {
   width: 14px;

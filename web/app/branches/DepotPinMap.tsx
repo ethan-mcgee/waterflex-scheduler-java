@@ -2,6 +2,8 @@
 
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { maplibregl } from "@/lib/maplibre";
+import MapControls from "@/app/dispatch/map/MapControls";
+import MapCredit from "@/app/dispatch/MapCredit";
 import { z } from "zod";
 import { localMapStyle } from "@/lib/localMapStyle";
 
@@ -20,6 +22,8 @@ export default function DepotPinMap({ lat, lng, onDrag, requireInteractive = fal
   const element = useRef<HTMLDivElement>(null);
   const mapRef = useRef<maplibregl.Map | null>(null);
   const markerRef = useRef<maplibregl.Marker | null>(null);
+  // The map once made, for its zoom buttons; the handlers below keep using the ref.
+  const [shownMap, setShownMap] = useState<maplibregl.Map | null>(null);
   const initialPosition = useRef({ lat, lng });
   const [bounds, setBounds] = useState<[number, number, number, number] | null>(null);
   const [metadataLoaded, setMetadataLoaded] = useState(false);
@@ -42,10 +46,11 @@ export default function DepotPinMap({ lat, lng, onDrag, requireInteractive = fal
 
   useEffect(() => {
     if (!element.current || !mapAvailable) return;
-    const map = new maplibregl.Map({ container: element.current, style: localMapStyle, center: [initialPosition.current.lng, initialPosition.current.lat], zoom: 15 });
+    const map = new maplibregl.Map({ container: element.current, style: localMapStyle, center: [initialPosition.current.lng, initialPosition.current.lat], zoom: 15,
+      // The frame draws the tile credit as the portal's folding "i", closed at the start like every other map.
+      attributionControl: false });
     map.on("load", () => availableRef.current?.(true));
     map.on("error", () => availableRef.current?.(false));
-    map.addControl(new maplibregl.NavigationControl(), "top-right");
     const marker = new maplibregl.Marker({ color: "#1558a6", draggable: true }).setLngLat([initialPosition.current.lng, initialPosition.current.lat]).addTo(map);
     marker.on("dragend", () => {
       const position = marker.getLngLat();
@@ -53,7 +58,9 @@ export default function DepotPinMap({ lat, lng, onDrag, requireInteractive = fal
     });
     mapRef.current = map;
     markerRef.current = marker;
+    setShownMap(map);
     return () => {
+      setShownMap(null);
       availableRef.current?.(false);
       marker.remove();
       map.remove();
@@ -69,11 +76,12 @@ export default function DepotPinMap({ lat, lng, onDrag, requireInteractive = fal
     map.easeTo({ center: [lng, lat] });
   }, [lat, lng]);
 
-  return <div style={{ width: "100%", height: "100%" }}>
+  return <div style={{ position: "relative", width: "100%", height: "100%" }}>
     {mapAvailable ? <div ref={element} style={{ width: "100%", height: "100%" }} /> :
       <div role="status" style={{ padding: "var(--space-8)", textAlign: "center" }}>
         {metadataLoaded ? requireInteractive ? "Map tiles are unavailable at this address. Home pin placement is blocked until the map is available." : "Map tiles are unavailable at this address. You can still confirm the located pin." : "Checking map coverage..."}
         <br />Pin: {lat.toFixed(6)}, {lng.toFixed(6)}
       </div>}
+    {mapAvailable && <><MapControls map={shownMap} size="compact" /><MapCredit /></>}
   </div>;
 }

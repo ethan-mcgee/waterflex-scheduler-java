@@ -44,6 +44,15 @@ test.describe("the new work order form on the schedule", () => {
         await expect(map.locator("canvas")).toBeVisible();
         if (!hasMatch) await expect(confirm).toBeDisabled();
         else await expect(confirm).toBeEnabled();
+        // The pin map has the compact zoom buttons and no fit to the day; zooming does not place a pin.
+        await expect(drawer.getByRole("button", { name: "Fit map to the day" })).toHaveCount(0);
+        const zoomIn = drawer.getByRole("group", { name: "Zoom" }).getByRole("button", { name: "Zoom in" });
+        await expect(zoomIn).toHaveCSS("width", "28px");
+        // Its tile credit starts closed as the portal's "i".
+        await expect(drawer.getByRole("button", { name: "Map credits" })).toHaveAttribute("aria-expanded", "false");
+        await expect(drawer.locator(".maplibregl-ctrl-attrib")).toHaveCount(0);
+        await zoomIn.click();
+        if (!hasMatch) await expect(confirm).toBeDisabled();
         await map.click({ position: { x: 150, y: 200 } });
         await expect(confirm).toBeEnabled();
         expect(created).toBe(0);
