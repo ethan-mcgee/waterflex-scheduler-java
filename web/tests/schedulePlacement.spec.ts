@@ -1038,8 +1038,6 @@ test.describe("placing and moving on the schedule", () => {
     await expect(band.locator("[data-lunch-time]")).toHaveText("11:40 AM - 12:40 PM");
     await expect(band).toContainText("Lunch");
     await expect(band).not.toContainText("Unpaid");
-    await expect(page.locator("[data-schedule-legend]")).toContainText("Lunch");
-    await expect(page.locator("[data-schedule-legend]")).not.toContainText("Unpaid");
     await expect(cell(page, fixture.second).locator("[data-lunch-technician]")).toHaveCount(0);
     // The band sits at 11:40 AM on the timeline that starts at 8 AM, an hour tall.
     const box = await settledBox(page, band), timeline = await settledBox(page, cell(page, fixture.first));
@@ -1086,7 +1084,6 @@ test.describe("placing and moving on the schedule", () => {
     await expect(cell(page, fixture.second).locator("[data-unheld-technician]")).toHaveCount(0);
     // The visits stay above the band and can still be opened.
     await expect(cell(page, fixture.first).locator(`[data-appointment-id="${fixture.north}"]`)).toBeVisible();
-    await expect(page.locator("[data-schedule-legend]").getByText("No room for lunch")).toBeVisible();
   });
 
   test("the drive beside a lunch is drawn on the side the client's lunch order puts it", async ({ page }) => {

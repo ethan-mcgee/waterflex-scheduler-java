@@ -65,11 +65,11 @@ export function StatusIcon({ status, size = 13 }: { status: WorkOrderStatus; siz
 }
 
 /** Breadcrumb, title, an optional one-line description and actions at the top of every page. */
-export function PageHeader({ crumbs, title, description, actions }: {
-  crumbs: readonly string[]; title: string; description?: ReactNode; actions?: ReactNode;
+export function PageHeader({ crumbs, title, description, actions, className }: {
+  crumbs: readonly string[]; title: string; description?: ReactNode; actions?: ReactNode; className?: string;
 }) {
   return (
-    <div className={styles.pageHeader}>
+    <div className={`${styles.pageHeader} ${className ?? ""}`}>
       <div>
         <nav className={styles.crumbs} aria-label="Breadcrumb">
           <ol>{crumbs.map((crumb, index) => <li key={`${index}-${crumb}`} aria-current={index === crumbs.length - 1 ? "page" : undefined}>{crumb}</li>)}</ol>
@@ -83,9 +83,9 @@ export function PageHeader({ crumbs, title, description, actions }: {
 }
 
 /** The row of filters under the page header, with Clear filters at the end. */
-export function FilterBar({ children, onClear, canClear }: { children: ReactNode; onClear?: () => void; canClear: boolean }) {
+export function FilterBar({ children, onClear, canClear, className }: { children: ReactNode; onClear?: () => void; canClear: boolean; className?: string }) {
   return (
-    <div className={styles.filterBar} role="group" aria-label="Filters">
+    <div className={`${styles.filterBar} ${className ?? ""}`} role="group" aria-label="Filters">
       <span className={styles.filterLead}><ListFilter size={14} aria-hidden />Filters</span>
       {children}
       <button type="button" className={styles.clearFilters} onClick={onClear} disabled={!canClear}>Clear filters</button>

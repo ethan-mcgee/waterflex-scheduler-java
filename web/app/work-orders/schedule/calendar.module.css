@@ -9,7 +9,7 @@
   --column-head-height: 70px;
   /* How far the other visits step back while one is selected, placed or dragged. */
   --dim-opacity: 0.5;
-  /* The calendar fills the height the schedule page gives it: notices and the legend keep theirs, the body takes the rest. */
+  /* The calendar fills the height the schedule page gives it: notices keep theirs, the body takes the rest. */
   display: flex;
   min-width: 0;
   min-height: 0;
@@ -52,60 +52,6 @@
 
 .button:hover {
   border-color: var(--brand);
-}
-
-/* The legend under the grid, as the design has it: groups that wrap as the width runs out. */
-.legend {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-3) var(--space-9);
-  margin-top: var(--space-5);
-  padding: var(--space-4) var(--space-2) 0;
-  border-top: 1px solid var(--wo-line-soft);
-  color: var(--wo-ink-soft);
-  font-size: var(--text-xs);
-}
-
-.legendGroup {
-  display: inline-flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-2) var(--space-6);
-}
-
-.legendGroup b {
-  color: var(--wo-ink);
-  font-weight: 600;
-}
-
-.legend span span {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-2);
-  white-space: nowrap;
-}
-
-.legend i {
-  width: 11px;
-  height: 11px;
-  flex: 0 0 auto;
-  border: 1px solid var(--line-strong);
-  border-radius: 2px;
-}
-
-.openSwatch,
-.shiftBand {
-  background: var(--success-wash);
-}
-
-.scheduledSwatch {
-  background: var(--brand-highlight);
-  border-color: var(--brand-soft) !important;
-}
-
-.closedSwatch {
-  background: var(--surface-soft);
 }
 
 .cell {
@@ -152,6 +98,7 @@
   position: absolute;
   right: 0;
   left: 0;
+  background: var(--success-wash);
 }
 
 .absenceBand {
@@ -199,12 +146,6 @@
   color: var(--lunch);
 }
 
-.lunchSwatch {
-  background: color-mix(in srgb, #64748b 16%, var(--surface));
-  border-color: color-mix(in srgb, #64748b 40%, var(--surface)) !important;
-  border-left: 3px solid #64748b !important;
-}
-
 /*
  * A technician-day that does not hold at its planned starts, most often a lunch rule that leaves its lunch no room:
  * the lunch window, tinted and fully outlined in the warning colour, under the visits so they stay readable.
@@ -238,11 +179,6 @@
   color: var(--warning);
 }
 
-.unheldSwatch {
-  background: var(--warning-wash);
-  border: 1px dashed var(--warning) !important;
-}
-
 /* The drive taken after (or before) a lunch, drawn at its own time apart from the visit it belongs to. */
 .detachedDrive {
   position: absolute;
@@ -261,16 +197,6 @@
   background: transparent;
   font-weight: 600;
   font-variant-numeric: tabular-nums;
-}
-
-.absenceSwatch {
-  display: inline-block;
-  width: 11px;
-  height: 11px;
-  margin-right: var(--space-2);
-  vertical-align: middle;
-  background: var(--warning-wash);
-  border: 1px solid var(--warning);
 }
 
 .hourLine {
@@ -1009,12 +935,15 @@
   border-radius: 0 0 4px 4px;
 }
 
-/* Centred on its band and allowed past it, so a short drive is still labeled. */
+/* Centred on its band and allowed past it, so a short drive is still labeled. The car says the minutes are driving. */
 .driveLabel {
   position: absolute;
   top: 50%;
   right: 3px;
   z-index: 1;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
   padding: 0 var(--space-2);
   border-radius: 2px;
   background: rgba(255, 255, 255, 0.92);
@@ -1040,16 +969,6 @@
 
 .techUnheld svg {
   flex: 0 0 auto;
-}
-
-.legend i.serviceSwatch {
-  border-left-width: 3px;
-}
-
-.legend i.driveSwatch {
-  border-color: var(--brand-soft);
-  border-left: 3px solid var(--brand);
-  background: linear-gradient(var(--brand-highlight) 0 55%, rgba(37, 99, 235, 0.3) 55%);
 }
 
 .driveNotice {

@@ -5,7 +5,7 @@ import { resolveWeeklyDay, validateVersions } from "@/lib/technicianAvailability
 import { colorOf, serviceColors } from "@/lib/serviceColors";
 import { placeLine, workOrderStatus } from "@/lib/workOrdersDayCore";
 import { WORK_ORDER_INCLUDE, workOrderFields } from "@/lib/workOrderFields";
-import type { ScheduleAbsence, ScheduleAppointment, ScheduleJob, ScheduleService, ScheduleServiceLegend, ScheduleTechnician } from "./types";
+import type { ScheduleAbsence, ScheduleAppointment, ScheduleJob, ScheduleService, ScheduleTechnician } from "./types";
 
 export interface CalendarMetro { id: string; name: string; timezone: string }
 
@@ -19,7 +19,6 @@ export interface CalendarData {
   services: ScheduleService[];
   /** Whether the client has WaterFlex accounts, so the new work order form can find a customer by one. */
   accountsAvailable: boolean;
-  serviceLegend: ScheduleServiceLegend[];
   version: string;
 }
 
@@ -106,13 +105,6 @@ export async function loadCalendar(clientId: string, metro: CalendarMetro, date:
     };
   });
 
-  // The legend names the services on screen this week: booked visits and jobs waiting for the calendar.
-  const legendCodes = new Map<string, string>();
-  for (const appointment of appointments) legendCodes.set(appointment.job.service.code, appointment.job.service.name);
-  for (const job of pendingJobs) legendCodes.set(job.service.code, job.service.name);
-  const serviceLegend: ScheduleServiceLegend[] = [...legendCodes.entries()].sort(([, a], [, b]) => a.localeCompare(b))
-    .map(([code, name]) => ({ code, name, color: colorOf(colors, code) }));
-
   const calendarTechnicians: ScheduleTechnician[] = metroTechnicians.map(technician => {
     const versions = validateVersions(technician.availabilityVersions.map(version => ({ effectiveDate: version.effectiveDate, days: version.days })));
     const days = Object.fromEntries(weekDates(monday).map(day => {
@@ -127,5 +119,5 @@ export async function loadCalendar(clientId: string, metro: CalendarMetro, date:
       shiftStartMin: technician.shiftStartMin, shiftEndMin: technician.shiftEndMin, days };
   });
 
-  return { monday, technicians: calendarTechnicians, appointments: scheduleAppointments, absences, jobs, services, accountsAvailable: accountCount > 0, serviceLegend, version };
+  return { monday, technicians: calendarTechnicians, appointments: scheduleAppointments, absences, jobs, services, accountsAvailable: accountCount > 0, version };
 }

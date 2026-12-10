@@ -15,12 +15,23 @@
 .fitPage > .board {
   flex: 1 1 0;
   min-height: 0;
+  /* Two class names, so the board's own top wins over the shared panel's padding whichever stylesheet loads last. */
+  padding-top: var(--space-4);
+}
+
+/*
+ * The schedule gives its rows to the calendar: the gaps under the page header and the filters are tighter than on other
+ * pages. They are set here, on the schedule's own page, because the header and filter bar rules are shared.
+ */
+.fitPage > .pageHead,
+.fitPage > .filters {
+  margin-bottom: var(--space-4);
 }
 
 .board {
   display: flex;
   flex-direction: column;
-  padding: var(--space-7) var(--space-6) var(--space-6);
+  padding: var(--space-4) var(--space-6) var(--space-6);
 }
 
 /* The chosen view fills the board under its head; anything taller scrolls inside its own part. */
@@ -42,7 +53,7 @@
   align-items: flex-end;
   justify-content: space-between;
   gap: var(--space-5) var(--space-8);
-  margin-bottom: var(--space-6);
+  margin-bottom: var(--space-4);
 }
 
 .dayStepper {
@@ -437,7 +448,7 @@ div.routeHead {
   display: flex;
   flex-wrap: wrap;
   gap: var(--space-2);
-  margin: calc(var(--space-3) * -1) 0 var(--space-6);
+  margin: calc(var(--space-2) * -1) 0 var(--space-4);
 }
 
 .metros a {
