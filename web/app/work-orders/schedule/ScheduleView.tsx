@@ -389,6 +389,7 @@ function TimelineCell({
           style={{ top: index * hourPx }}
           aria-hidden="true"
           key={index}
+          data-hour-line={timelineStart + index * 60}
         />
       ))}
       {absences.map((absence) => <div key={`${absence.date}-${absence.startMin}`} className={styles.absenceBand}

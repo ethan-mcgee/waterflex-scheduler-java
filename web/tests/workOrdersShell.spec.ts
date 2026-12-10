@@ -234,12 +234,12 @@ test.describe("the work orders section", () => {
     await expect(dot).toHaveAttribute("data-now-dot", "610");
     await expect(line).toBeVisible();
 
-    // The line sits ten minutes past the 10 AM line, an hour above the 11 AM label, which is on its line. Every hour
-    // label still shows: nothing on the axis covers one.
+    // The line sits ten minutes past the 10 AM line the columns draw (it is centred on its 1px, so half a pixel above
+    // the minute's top). Every hour label still shows: nothing on the axis covers one.
     const hour = Number(await calendar(page).getAttribute("data-hour-px"));
-    const label = await box(calendar(page).locator('[data-hour-label="660"]'));
+    const ten = await box(calendar(page).locator('[data-hour-line="600"]').first());
     const drawn = await box(line);
-    expect(Math.abs(drawn.y - (label.y + label.height / 2 - hour + (hour * 10) / 60))).toBeLessThan(2);
+    expect(Math.abs(drawn.y - (ten.y + (hour * 10) / 60))).toBeLessThan(1);
     await expect(calendar(page).locator('[data-hour-label="600"]')).toBeVisible();
     // It runs across the technicians' columns, from the first to the grid's edge, starting from the dot, which is
     // centred on it and sits on the axis, ending where the first column begins.
@@ -272,41 +272,43 @@ test.describe("the work orders section", () => {
   test("each hour's label sits on its hour's line, joined to it by a tick, the first and last just inside the edges", async ({ page }) => {
     await page.goto(`/work-orders/schedule?metroId=${fixture.metroId}&date=${DATE}`);
     await expect(calendar(page)).toHaveAttribute("data-hour-fitted", "true");
-    const hour = Number(await calendar(page).getAttribute("data-hour-px"));
-    const head = await calendar(page).locator(`[data-technician-column="${fixture.first}"]`).boundingBox();
-    if (head === null) throw new Error("Expected the column head on screen");
-    const timelineTop = head.y + head.height;
+    const box = async (locator: Locator) => {
+      const found = await locator.boundingBox();
+      if (found === null) throw new Error("Expected the element on screen");
+      return found;
+    };
+    // Measured against the hour lines the technicians' columns draw, not a stand-in such as the column heads' bottom
+    // edge, which can sit a pixel or two off the timeline's top where fonts differ.
+    const lineAt = async (minute: number) => (await box(calendar(page).locator(`[data-hour-line="${minute}"]`).first())).y;
     const labels = calendar(page).locator("[data-hour-label]");
     const count = await labels.count();
     expect(count).toBeGreaterThanOrEqual(3);
-    const start = Number(await labels.first().getAttribute("data-hour-label"));
     const read = async (index: number) => {
       const label = labels.nth(index);
-      const found = await label.boundingBox();
-      if (found === null) throw new Error("Expected the hour label on screen");
       const minute = Number(await label.getAttribute("data-hour-label"));
-      return { box: found, placement: await label.getAttribute("data-placement"), line: timelineTop + ((minute - start) / 60) * hour };
+      return { box: await box(label), placement: await label.getAttribute("data-placement"), line: await lineAt(minute) };
     };
 
     const first = await read(0);
     expect(first.placement).toBe("below");
-    expect(Math.abs(first.box.y - (first.line + 2))).toBeLessThan(2);
+    expect(Math.abs(first.box.y - (first.line + 2))).toBeLessThan(1);
     const last = await read(count - 1);
     expect(last.placement).toBe("above");
-    expect(Math.abs(last.box.y + last.box.height - (last.line - 2))).toBeLessThan(2);
+    expect(Math.abs(last.box.y + last.box.height - (last.line - 2))).toBeLessThan(1);
     for (let index = 1; index < count - 1; index += 1) {
       const between = await read(index);
       expect(between.placement).toBe("line");
-      expect(Math.abs(between.box.y + between.box.height / 2 - between.line)).toBeLessThan(2);
+      expect(Math.abs(between.box.y + between.box.height / 2 - between.line)).toBeLessThan(1);
     }
-    // One tick for each line between the edges, on the line it marks, at the axis's edge.
+
+    // One tick for each line between the edges, on the line it marks, ending at the first column's left edge.
+    const head = await box(calendar(page).locator(`[data-technician-column="${fixture.first}"]`));
     const ticks = calendar(page).locator("[data-hour-tick]");
     await expect(ticks).toHaveCount(count - 2);
     for (let index = 0; index < count - 2; index += 1) {
-      const tick = await ticks.nth(index).boundingBox();
-      if (tick === null) throw new Error("Expected the hour tick on screen");
+      const tick = await box(ticks.nth(index));
       const minute = Number(await ticks.nth(index).getAttribute("data-hour-tick"));
-      expect(Math.abs(tick.y - (timelineTop + ((minute - start) / 60) * hour))).toBeLessThan(1.5);
+      expect(Math.abs(tick.y - await lineAt(minute))).toBeLessThan(1);
       expect(Math.abs(tick.x + tick.width - head.x)).toBeLessThan(2);
     }
   });
