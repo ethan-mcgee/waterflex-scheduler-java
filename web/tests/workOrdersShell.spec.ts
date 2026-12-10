@@ -242,13 +242,13 @@ test.describe("the work orders section", () => {
     expect(Math.abs(drawn.y - (label.y + label.height / 2 - hour + (hour * 10) / 60))).toBeLessThan(2);
     await expect(calendar(page).locator('[data-hour-label="600"]')).toBeVisible();
     // It runs across the technicians' columns, from the first to the grid's edge, starting from the dot, which is
-    // centred on it and on the axis's edge.
+    // centred on it and sits on the axis, ending where the first column begins.
     const column = await box(calendar(page).locator(`[data-technician-column="${fixture.first}"]`));
     expect(Math.abs(drawn.x - column.x)).toBeLessThan(1.5);
     expect(drawn.height).toBeLessThanOrEqual(1.5);
     const marker = await box(dot);
     expect(Math.abs(marker.y + marker.height / 2 - (drawn.y + drawn.height / 2))).toBeLessThan(1.5);
-    expect(Math.abs(marker.x + marker.width / 2 - column.x)).toBeLessThan(1.5);
+    expect(Math.abs(marker.x + marker.width - column.x)).toBeLessThan(1.5);
     expect(marker.width).toBe(10);
 
     // Five minutes on, the line and its dot have moved with the clock.

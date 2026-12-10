@@ -573,10 +573,13 @@
   transform: translateY(-0.5px);
 }
 
-/* Centred on the axis's 1px right border, so it straddles the edge where the line starts. */
+/*
+ * On the axis, just left of where the line starts: its right side covers the axis's 1px border and meets the line, so
+ * it stays clear of the first technician's column.
+ */
 .nowDot {
   position: absolute;
-  right: -5.5px;
+  right: -1px;
   width: 10px;
   height: 10px;
   border-radius: 50%;
