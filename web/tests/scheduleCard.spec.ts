@@ -15,7 +15,9 @@ type Fixture = { metroId: string; withAccount: string; withoutAccount: string; s
 
 /**
  * One technician with three visits on DATE: 9:00 to 12:00 for a customer with a WaterFlex account and a customer
- * request, 1:00 to 4:00 PM for a customer taken in from a typed address with no request, and a 30 minute visit after.
+ * request, 1:00 to 4:00 PM for a customer taken in from a typed address with no request, and a 15 minute visit after.
+ * At the tallest hour the calendar fits (MAX_HOUR_PX, 128 px) a 15 minute visit is 32 px, short of the 35 px two lines
+ * need, so it is a one line card on any screen and font, with or without its drive times.
  */
 async function seed(): Promise<Fixture> {
   const metro = await prisma.metro.create({ data: { name: "Card metro", timezone: "America/Chicago" } });
@@ -38,12 +40,12 @@ async function seed(): Promise<Fixture> {
   const luisHome = await address(luis.id, "Bellevue", "68005");
   const job = (customerId: string, addressId: string, durationMin: number, customerRequest: string | null) => prisma.job.create({ data: { customerId, addressId,
     serviceId: service.id, durationMin, status: "SCHEDULED", customerRequest } });
-  const jobs = [await job(hannah.id, hannahHome.id, 180, REQUEST), await job(luis.id, luisHome.id, 180, null), await job(luis.id, luisHome.id, 30, null)];
+  const jobs = [await job(hannah.id, hannahHome.id, 180, REQUEST), await job(luis.id, luisHome.id, 180, null), await job(luis.id, luisHome.id, 15, null)];
   const visit = (jobId: string, sequence: number, start: Date, end: Date) => prisma.appointment.create({ data: { jobId, technicianId: technician.id,
     serviceDate: new Date(`${DATE}T00:00:00Z`), windowStart: start, windowEnd: end, plannedStart: start, plannedEnd: end, sequence } });
   const [first, second, third] = jobs.map(item => item.id);
   if (first === undefined || second === undefined || third === undefined) throw new Error("The card fixture made fewer than three jobs");
-  const visits = [await visit(first, 0, at(14), at(17)), await visit(second, 1, at(18), at(21)), await visit(third, 2, at(21, 15), at(21, 45))];
+  const visits = [await visit(first, 0, at(14), at(17)), await visit(second, 1, at(18), at(21)), await visit(third, 2, at(21, 15), at(21, 30))];
   const [withAccount, withoutAccount, short] = visits.map(item => item.id);
   if (withAccount === undefined || withoutAccount === undefined || short === undefined) throw new Error("The card fixture made fewer than three visits");
   return { metroId: metro.id, withAccount, withoutAccount, short, cleanup: async () => {
@@ -87,8 +89,9 @@ test.describe("the schedule's visit card", () => {
   });
 
   test("a short visit puts its time and customer on one line", async ({ page }) => {
+    await expect(page.locator('[data-schedule-view="day"]')).toHaveAttribute("data-hour-fitted", "true");
     const visit = card(page, fixture.short);
-    await expect(visit).toContainText("4:15 - 4:45 PM");
+    await expect(visit).toContainText("4:15 - 4:30 PM");
     await expect(visit).toContainText("Luis Card");
     await expect(visit.locator("[data-card-place]")).toHaveCount(0);
     await expect(visit.locator("[data-card-meta]")).toHaveCount(0);
