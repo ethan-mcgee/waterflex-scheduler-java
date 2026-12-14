@@ -232,24 +232,28 @@ test.describe("placing and moving on the schedule", () => {
       spot: { technicianId: fixture.first, serviceDate: DATE, afterAppointmentId: fixture.north, beforeAppointmentId: fixture.south }, plannedStart: utc(17) });
   });
 
-  test("the job being placed leads the column, above its recommended times and work order, and is dragged from there", async ({ page }) => {
+  test("the job being placed has the column to itself, its card above its recommended times, and is dragged from there", async ({ page }) => {
     await mockPlacement(page, jobPreview(fixture), { status: 200, body: { saved: true, appointmentId: fixture.job, kind: "NEW", undoId: "undo-top" } });
     await page.goto(`/work-orders/schedule?metroId=${fixture.metroId}&date=${DATE}`);
     const list = panel(page).getByRole("list", { name: "Unscheduled jobs" });
     const newWorkOrder = panel(page).getByRole("button", { name: "New work order" });
     await expect(list.locator(`[data-job-id="${fixture.job}"]`)).toBeVisible();
+    await expect(list.locator(`[data-job-id="${fixture.unlocated}"]`)).toBeVisible();
     await expect(panel(page).locator("[data-placing-job]")).toHaveCount(0);
     await expect(newWorkOrder).toBeVisible();
     await list.locator(`[data-job-id="${fixture.job}"]`).click();
-    // The column is the job's while it is placed: no New work order button.
-    await expect(newWorkOrder).toHaveCount(0);
 
-    // Its one card moves out of the list to the top, ahead of everything the placement shows.
+    // Its card moves to the top, ahead of everything the placement shows, and the column shows that job alone:
+    // no other waiting job, no New work order button, and no message where the list was.
     const top = panel(page).locator(`[data-placing-job="${fixture.job}"]`);
     await expect(top.locator(`[data-job-id="${fixture.job}"]`)).toBeVisible();
-    await expect(panel(page).locator(`[data-job-id="${fixture.job}"]`)).toHaveCount(1);
-    await expect(list.locator(`[data-job-id="${fixture.job}"]`)).toHaveCount(0);
-    await expect(list.locator(`[data-job-id="${fixture.unlocated}"]`)).toBeVisible();
+    await expect(panel(page).locator("[data-job-id]")).toHaveCount(1);
+    await expect(panel(page).locator("[data-unassigned-column]")).toHaveCount(0);
+    await expect(newWorkOrder).toHaveCount(0);
+    await expect(panel(page)).not.toContainText("No other jobs");
+    // Nothing follows the recommended times or the card, so neither ends in a rule.
+    await expect(panel(page).locator("[data-recommended-times]")).toHaveCSS("border-bottom-width", "0px");
+    await expect(panel(page).locator("[data-placement-state]")).toHaveCSS("border-bottom-width", "0px");
     const card = await settledBox(page, top);
     const below = [panel(page).getByRole("button", { name: "Edit work order" }), panel(page).locator("[data-recommended-times]")];
     for (const item of below) expect((await settledBox(page, item)).y).toBeGreaterThan(card.y + card.height - 1);
@@ -262,11 +266,14 @@ test.describe("placing and moving on the schedule", () => {
     await dragTo(page, top.locator(`[data-job-id="${fixture.job}"]`), fixture.second, 9 * 60);
     await expect(panel(page).locator("[data-placement-choice]")).toContainText("Place Second Tech, Mon, Oct 5, 9:00 AM to 11:00 AM");
     await expect(panel(page).getByRole("button", { name: "Save" })).toBeEnabled();
+    // The place dropped on now follows the recommended times, so they are ruled off from it.
+    await expect(panel(page).locator("[data-recommended-times]")).toHaveCSS("border-bottom-width", "1px");
 
-    // Cancel puts it back in the list, and the New work order button with it.
+    // Cancel brings back the list, the job in it, and the New work order button.
     await panel(page).getByRole("button", { name: "Cancel" }).click();
     await expect(panel(page).locator("[data-placing-job]")).toHaveCount(0);
     await expect(list.locator(`[data-job-id="${fixture.job}"]`)).toBeVisible();
+    await expect(list.locator(`[data-job-id="${fixture.unlocated}"]`)).toBeVisible();
     await expect(newWorkOrder).toBeVisible();
   });
 

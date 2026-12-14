@@ -58,13 +58,10 @@ function JobCard({ job, active, onPlace, onPress, clickSuppressed }: JobCardActi
   );
 }
 
-/**
- * The jobs waiting for the calendar, but for the one being placed, whose card leads the column: each can be dragged
- * onto a route or clicked to place it. `othersWaiting` counts the waiting jobs besides that one, filtered or not.
- */
-function JobList({ jobs, othersWaiting, placing, ...actions }: JobCardActions & { jobs: ScheduleJob[]; othersWaiting: number; placing: boolean }) {
+/** The jobs waiting for the calendar: each can be dragged onto a route or clicked to place it. */
+function JobList({ jobs, waitingCount, ...actions }: JobCardActions & { jobs: ScheduleJob[]; waitingCount: number }) {
   if (jobs.length === 0) return <p className={styles.subtle}>
-    {othersWaiting > 0 ? "No waiting jobs match these filters." : placing ? "No other jobs are waiting to be scheduled." : "No jobs are waiting to be scheduled."}
+    {waitingCount === 0 ? "No jobs are waiting to be scheduled." : "No waiting jobs match these filters."}
   </p>;
   return (
     <ul className={styles.jobList} aria-label="Unscheduled jobs">
@@ -322,10 +319,10 @@ function PlacementCard({ placement, technicians, timezone, recommended, workOrde
 }
 
 /**
- * The calendar's Unassigned column: a job being placed, its card and the button that edits its work order, the place
- * being chosen, the New work order button
- * (not while a job is placed), and the jobs waiting for the calendar, each of which can be dragged onto a route. It
- * folds to a narrow strip while nothing is being placed.
+ * The calendar's Unassigned column. While a job is placed it shows that job alone: its card, the button that edits its
+ * work order, and the place being chosen. Otherwise it shows a moved visit's places, if one is being moved, then the New
+ * work order button and the jobs waiting for the calendar, each of which can be dragged onto a route. It folds to a
+ * narrow strip while nothing is being placed.
  */
 export default function PlacementPanel({ jobs, waitingCount, view, services, placement, technicians, timezone, onPlaceJob, onPressJob,
   clickSuppressed, onNewWorkOrder, onChoose, onAcknowledge, onAcknowledgeSameDay, onSave, onCancel, onDetails, placingJob, onWorkOrderSaved,
@@ -353,8 +350,9 @@ export default function PlacementPanel({ jobs, waitingCount, view, services, pla
   const open = unfolded || placement !== null;
   const actions: JobCardActions = { clickSuppressed, onPress: onPressJob,
     onPlace: job => onPlaceJob({ kind: "job", id: job.id, label: `${job.customerName}, ${job.serviceName}`, customerName: job.customerName }) };
-  // The job being placed leads the column, above its recommended times, so it is always in reach to drag.
-  const rest = placingJob === null ? jobs : jobs.filter(job => job.id !== placingJob.id);
+  // A job being placed has the column to itself: its card leads, above its recommended times, so it is always in
+  // reach to drag, and the other waiting jobs and the New work order button come back once it is placed or cancelled.
+  const placingAJob = placement?.subject.kind === "job";
   const workOrderForm = placingJob === null ? null : (close: () => void) => <WorkOrderForm jobId={placingJob.id} workOrder={placingJob.workOrder}
     codeOptions={services} onCancel={close} onSaved={() => { close(); onWorkOrderSaved(); }} />;
   return (
@@ -375,11 +373,10 @@ export default function PlacementPanel({ jobs, waitingCount, view, services, pla
             ? <RecommendedTimes offers={offers} now={offersNow} timezone={timezone} onBook={onBookOffer} onSearch={() => onSearchOffers(offers.jobId)} /> : null}
           workOrderForm={placement.subject.kind === "job" ? workOrderForm : null}
           onChoose={onChoose} onAcknowledge={onAcknowledge} onAcknowledgeSameDay={onAcknowledgeSameDay} onSave={onSave} onCancel={onCancel} onDetails={onDetails} />}
-        <section data-unassigned-column>
-          {/* Placing a job keeps the column to that job: a new work order waits until it is placed or cancelled. */}
-          {placingJob === null && <button className={styles.button} type="button" onClick={onNewWorkOrder}>New work order</button>}
-          <JobList jobs={rest} othersWaiting={waitingCount - (placingJob === null ? 0 : 1)} placing={placingJob !== null} {...actions} />
-        </section>
+        {!placingAJob && <section data-unassigned-column>
+          <button className={styles.button} type="button" onClick={onNewWorkOrder}>New work order</button>
+          <JobList jobs={jobs} waitingCount={waitingCount} {...actions} />
+        </section>}
       </>}
     </aside>
   );
