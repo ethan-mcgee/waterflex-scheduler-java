@@ -1,11 +1,13 @@
 "use client";
 
 import { useState, type ReactNode } from "react";
+import { errorMessage, readResponse, success } from "@/lib/contracts";
 import Avatar from "../components/Avatar";
 import ui from "../components/ui.module.css";
 import { formatPhone, formatStoredPhone, isValidPhone } from "@/lib/phone";
 import ColorPicker from "./ColorPicker";
 import HomeAddressFields from "./HomeAddressFields";
+import PhotoEditor from "./PhotoEditor";
 import { inputStyle } from "./inputStyle";
 import StandardAvailabilityRows from "./StandardAvailabilityRows";
 import type { StandardDay } from "./StandardAvailabilityGrid";
@@ -22,8 +24,13 @@ export interface ProfileDraft {
 
 export type ProfileSave = ProfileDraft & { home: HomeAddressPayload | null };
 
-export default function TechnicianProfileModal({ initial, homeAddress, currentDays, pending, onClose, onSave, onSaveAvailability, busy, error, depotMove }: {
+export default function TechnicianProfileModal({ initial, technicianId, photoUrl, onPhotoChanged, homeAddress, currentDays, pending, onClose, onSave, onSaveAvailability, busy, error, depotMove }: {
   initial: ProfileDraft;
+  technicianId: string;
+  /** The saved photo's address, or null when the technician has none. */
+  photoUrl: string | null;
+  /** Called once a photo is saved or removed, which happens at once rather than with "Save changes". */
+  onPhotoChanged: () => void;
   homeAddress: HomeAddress | null;
   currentDays: StandardDay[];
   pending: { effectiveDate: string; days: StandardDay[] } | null;
@@ -41,6 +48,21 @@ export default function TechnicianProfileModal({ initial, homeAddress, currentDa
   const [color, setColor] = useState(initial.color);
   const [days, setDays] = useState<StandardDay[]>(pending?.days ?? currentDays);
   const home = useHomeAddressLookup(homeAddress);
+  const [photo, setPhoto] = useState(photoUrl);
+  const [editingPhoto, setEditingPhoto] = useState(false);
+  const [photoBusy, setPhotoBusy] = useState(false);
+  const [photoError, setPhotoError] = useState("");
+
+  async function removePhoto() {
+    setPhotoBusy(true); setPhotoError("");
+    try {
+      const response = await fetch(`/api/technicians/${encodeURIComponent(technicianId)}/photo`, { method: "DELETE" });
+      if (!response.ok) await readResponse(response, success);
+      setPhoto(null); onPhotoChanged();
+    } catch (reason) {
+      setPhotoError(errorMessage(reason, "The photo could not be removed."));
+    } finally { setPhotoBusy(false); }
+  }
 
   const invalid = !name.trim();
   const invalidPhone = phone.trim().length > 0 && !isValidPhone(phone);
@@ -56,15 +78,22 @@ export default function TechnicianProfileModal({ initial, homeAddress, currentDa
     <div className={styles.modalBackdrop} role="presentation" onMouseDown={onClose}>
       <div className={styles.modal} role="dialog" aria-modal="true" aria-labelledby="profile-modal-title" onMouseDown={(event) => event.stopPropagation()}>
         <h2 id="profile-modal-title" className={styles.modalTitle}>Edit profile</h2>
-        <p className={styles.modalSubtitle}>Update contact details, home address and the color shown on the dispatch board and schedule.</p>
+        <p className={styles.modalSubtitle}>Update the photo, contact details, home address and the color shown on the dispatch board and schedule.</p>
 
         <div className={styles.profileHead}>
-          <Avatar name={name || initial.name} color={color} size={38} />
+          <Avatar name={name || initial.name} color={color} photoUrl={photo} size={56} />
           <div style={{ flex: 1 }}>
             <label className={ui.sectionLabel} htmlFor="profile-name">Name <span className={styles.required}>*</span></label>
             <input id="profile-name" value={name} onChange={(event) => setName(event.target.value)} style={inputStyle} />
+            <div className={styles.photoButtons}>
+              <button type="button" className={ui.button} disabled={photoBusy} onClick={() => { setPhotoError(""); setEditingPhoto(true); }}>{photo === null ? "Add photo" : "Change photo"}</button>
+              {photo !== null && <button type="button" className={ui.button} disabled={photoBusy} onClick={() => void removePhoto()}>Remove photo</button>}
+            </div>
           </div>
         </div>
+        {photoError && <p role="alert" className={styles.errorText}>{photoError}</p>}
+        {editingPhoto && <PhotoEditor technicianId={technicianId} name={name.trim() || initial.name} onClose={() => setEditingPhoto(false)}
+          onSaved={url => { setPhoto(url); setEditingPhoto(false); onPhotoChanged(); }} />}
 
         <div className={styles.fieldGrid}>
           <div>

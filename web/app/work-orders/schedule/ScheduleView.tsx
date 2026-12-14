@@ -11,6 +11,7 @@ import { CARD_INSET_PX, cardLayout, dayFillsSpace, DEFAULT_HOUR_PX, fittedHourPx
 import { msToNextMinute, nowMinute } from "@/lib/nowLineCore";
 import { hourMarks } from "@/lib/timeAxisCore";
 import styles from "./calendar.module.css";
+import AvatarPhoto from "@/app/components/AvatarPhoto";
 import type { MoveCheckResult } from "@/lib/contracts";
 import { moveCheckStart, recordMoveCheck, requestMoveCheck } from "@/lib/moveCheck";
 import { useAppointmentDrag, type DropCell, type Grip } from "./useAppointmentDrag";
@@ -30,7 +31,7 @@ import { UNHELD_REASON_TEXT, type LunchOrder, type UnheldReason } from "@/lib/lu
 import { useScheduleDrive, type DriveState } from "./useScheduleDrive";
 import type { PlacementPreview, PlacementSaved } from "@/lib/contracts";
 import type { ScheduleAbsence, ScheduleAppointment, ScheduleJob, ScheduleService, ScheduleTechnician } from "./types";
-import { cardAccountLine, hasFilters, itemMatches, workOrderLabel, type CardFilters } from "@/lib/workOrdersDayCore";
+import { cardAccountLine, hasFilters, initials, itemMatches, workOrderLabel, type CardFilters } from "@/lib/workOrdersDayCore";
 import WorkOrderPanel from "./WorkOrderPanel";
 import NewWorkOrderDrawer from "./NewWorkOrderDrawer";
 import { scheduleHref } from "./scheduleHref";
@@ -578,11 +579,6 @@ interface Hover {
 /** What a drag carries: an appointment to move, or a job waiting for the calendar. */
 type DragItem = { kind: "appointment"; appointment: ScheduleAppointment } | { kind: "job"; job: ScheduleJob };
 
-/** A technician's initials for the column header. */
-function initials(name: string): string {
-  return name.split(/\s+/).filter(part => part.length > 0).slice(0, 2).map(part => part.charAt(0).toUpperCase()).join("");
-}
-
 /**
  * Whether a technician works this day in this metro, which the column header shows by its shade alone: the column says
  * why not ("Assigned to another metro", or "No service").
@@ -705,7 +701,10 @@ function DayGrid({
           <div className={`${styles.dayColumnHeader} ${last ? styles.lastColumn : ""} ${worksOn(technician, date) ? "" : styles.closedDayHeader}`}
             style={{ borderTopColor: technician.color }} key={`${technician.id}-header`} data-technician-column={technician.id}>
             <span className={styles.techWho}>
-              <span className={styles.techAvatar} aria-hidden="true">{initials(technician.name)}</span>
+              {/* In the technician's color, as on the map, so a column and a route read as the same person; a photo is ringed in it. */}
+              <span className={styles.techAvatar} aria-hidden="true" data-technician-avatar
+                style={{ background: technician.color, ...(technician.photoUrl === null ? {} : { boxShadow: `0 0 0 1.5px ${technician.color}` }) }}>
+                <AvatarPhoto src={technician.photoUrl} fallback={initials(technician.name)} /></span>
               {/* Cut short in a narrow column, so the whole name shows on hover. */}
               <span className={styles.techName} title={technician.name}>{technician.name}</span>
               {/* Beside the name, which keeps every head the same height; the band in the column marks where. */}

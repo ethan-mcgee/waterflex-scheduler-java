@@ -9,6 +9,7 @@ import { clock } from "@/app/dispatch/format";
 import { changeKind, changesByTechnician, type RouteChange } from "@/lib/planDiff";
 import { usePanelFold } from "@/app/work-orders/schedule/usePanelFold";
 import { initials } from "@/lib/workOrdersDayCore";
+import AvatarPhoto from "@/app/components/AvatarPhoto";
 
 type Change = ApiProposal["changes"][number];
 type Group = { technicianId: string; entries: Array<RouteChange<Change>> };
@@ -41,7 +42,8 @@ function RouteChanges({ group, technician, nameOf, byId, timezone, open, onToggl
   return <section className={styles.changeRoute} style={{ borderLeftColor: color }} aria-label={`${name}'s changes`}>
     <div className={styles.changeRouteHead}>
       <button type="button" className={styles.changeFocus} style={{ borderColor: color }} aria-pressed={focused} onClick={onFocus}
-        aria-label={`Highlight ${name}'s route`} title={focused ? "Show every route" : `Highlight ${name}'s route on the map`}>{initials(name)}</button>
+        aria-label={`Highlight ${name}'s route`} title={focused ? "Show every route" : `Highlight ${name}'s route on the map`}>
+        <AvatarPhoto src={technician?.photoUrl ?? null} fallback={initials(name)} /></button>
       <button type="button" className={styles.changeToggle} onClick={onToggle} aria-expanded={open}>
         <span><strong>{name}</strong><small>{summary(group.entries)}</small></span>
         {open ? <ChevronUp size={14} aria-hidden /> : <ChevronDown size={14} aria-hidden />}
@@ -105,11 +107,12 @@ export default function ChangesPanel({ proposal, appointments, technicians, time
     <button type="button" className={styles.railButton} onClick={() => setExpanded(true)} aria-label="Expand changes" title="Show what changes">
       <PanelLeftOpen size={14} aria-hidden /></button>
     {groups.map(group => {
-      const name = nameOf(group.technicianId);
-      return <button key={group.technicianId} type="button" className={styles.railAvatar} style={{ background: techById.get(group.technicianId)?.color ?? UNKNOWN_COLOR }}
+      const name = nameOf(group.technicianId), technician = techById.get(group.technicianId);
+      const color = technician?.color ?? UNKNOWN_COLOR, photo = technician?.photoUrl ?? null;
+      return <button key={group.technicianId} type="button" className={styles.railAvatar} style={{ background: color, ...(photo === null ? {} : { borderColor: color }) }}
         aria-pressed={focusTechnicianId === group.technicianId} aria-label={`Highlight ${name}'s route, ${plural(group.entries.length, "change")}`}
         title={`Bring ${name}'s route forward`} onClick={() => toggleFocus(group.technicianId)}>
-        {initials(name)}<b aria-hidden>{group.entries.length}</b>
+        <AvatarPhoto src={photo} fallback={initials(name)} /><b aria-hidden>{group.entries.length}</b>
       </button>;
     })}
   </aside>;

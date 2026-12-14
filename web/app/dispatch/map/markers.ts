@@ -28,17 +28,34 @@ export function stopMarkerElement(stopNumber: number, color: string, label: stri
 }
 
 /**
- * A technician's home: their initials on a circle in their color. MapLibre's popup makes it focusable and opens the
+ * A technician's home: their initials on a circle in their color, or their photo ringed in it. MapLibre's popup makes it focusable and opens the
  * technician's name on a click, Enter or Space, so it is a span with a button role rather than a button, whose own
  * Enter click would close the popup it had just opened.
  */
-export function homeMarkerElement(initials: string, color: string, label: string, dimmed: boolean): HTMLElement {
+export function homeMarkerElement(initials: string, color: string, label: string, dimmed: boolean, photoUrl: string | null = null): HTMLElement {
   const element = document.createElement("span");
-  element.className = className(styles.homeMarker, dimmed && styles.markerDimmed);
+  element.className = className(styles.homeMarker, dimmed && styles.markerDimmed, photoUrl !== null && styles.homeMarkerPhoto);
   element.dataset.homeMarker = initials;
   if (dimmed) element.dataset.dimmed = "";
   element.style.background = color;
   element.textContent = initials;
+  if (photoUrl !== null) {
+    // The photo is the marker's background, so the label and popup stay as they are; a photo that fails to load leaves the initials.
+    element.dataset.homePhoto = "";
+    // Inline, after the color: the background shorthand above resets size and position, which a class could not undo.
+    element.style.backgroundImage = `url(${JSON.stringify(photoUrl)})`;
+    element.style.backgroundSize = "cover";
+    element.style.backgroundPosition = "center";
+    element.style.boxShadow = `0 0 0 2px ${color}, 0 0 0 4px #ffffff`;
+    const probe = new Image();
+    probe.addEventListener("error", () => {
+      element.className = className(styles.homeMarker, dimmed && styles.markerDimmed);
+      delete element.dataset.homePhoto;
+      element.style.backgroundImage = "";
+      element.style.boxShadow = "";
+    });
+    probe.src = photoUrl;
+  }
   element.setAttribute("role", "button");
   element.setAttribute("aria-label", label);
   element.title = label;

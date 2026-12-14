@@ -205,10 +205,23 @@ model Technician {
   timeOffRequests      TimeOffRequest[]
   depotAssignments     TechnicianDepotAssignment[]
   reservations         Reservation[]
+  photo                TechnicianPhoto?
 
   @@index([active])
   @@index([clientId], map: "technician_client")
   @@map("technician")
+}
+
+/// A technician's profile photo, cropped to a square in the browser. Its own table, so a technician query never loads
+/// the image bytes unless it asks for them.
+model TechnicianPhoto {
+  technicianId String     @id
+  technician   Technician @relation(fields: [technicianId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+  contentType  String // image/jpeg
+  bytes        Bytes
+  updatedAt    DateTime   @updatedAt
+
+  @@map("technician_photo")
 }
 
 model TechnicianDepotAssignment {

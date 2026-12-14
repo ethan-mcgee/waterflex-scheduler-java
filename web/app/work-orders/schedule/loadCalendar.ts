@@ -1,4 +1,5 @@
 import { prisma } from "@/lib/prisma";
+import { photoUrl } from "@/lib/technicianPhotoCore";
 import { scheduleVersion } from "@/lib/scheduleVersion";
 import { addCalendarDays, mondayOfWeek, weekDates } from "@/lib/date";
 import { resolveWeeklyDay, validateVersions } from "@/lib/technicianAvailability";
@@ -37,7 +38,7 @@ export async function loadCalendar(clientId: string, metro: CalendarMetro, date:
   const technicians = await prisma.technician.findMany({
     where: { clientId, active: true },
     orderBy: { name: "asc" },
-    include: { availabilityVersions: { include: { days: true }, orderBy: { effectiveDate: "asc" } },
+    include: { photo: { select: { updatedAt: true } }, availabilityVersions: { include: { days: true }, orderBy: { effectiveDate: "asc" } },
       depotAssignments: { where: { effectiveDate: { lt: weekEnd } }, include: { depot: { select: { metroId: true } } }, orderBy: { effectiveDate: "asc" } },
       shiftOverrides: { where: { serviceDate: { gte: weekStart, lt: weekEnd } } } },
   });
@@ -115,7 +116,7 @@ export async function loadCalendar(clientId: string, metro: CalendarMetro, date:
       return [day, override ? { member, available: override.available, shiftStartMin: override.shiftStartMin, shiftEndMin: override.shiftEndMin }
         : { member, available: standard.available, shiftStartMin: standard.shiftStartMin, shiftEndMin: standard.shiftEndMin }];
     }));
-    return { id: technician.id, name: technician.name, color: technician.color,
+    return { id: technician.id, name: technician.name, color: technician.color, photoUrl: photoUrl(technician.id, technician.photo?.updatedAt ?? null),
       shiftStartMin: technician.shiftStartMin, shiftEndMin: technician.shiftEndMin, days };
   });
 

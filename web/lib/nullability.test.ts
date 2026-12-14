@@ -10,7 +10,8 @@ import { POST as absence } from "../app/api/time-off/route";
 import { POST as availability } from "../app/api/dispatch/availability/route";
 import { POST as qualification } from "../app/api/dispatch/qualification/route";
 import { GET as connectionStatus } from "../app/api/clients/connection/route";
-import { availabilityRequest, readResponse, offersResponse, testInput, testAttempt, timeOffRequest, depotSetup, createTechnicianRequest, technicianDepotAssignment, travelBreakdown, solverAnalysis } from "./contracts";
+import { availabilityRequest, readResponse, offersResponse, testInput, testAttempt, timeOffRequest, depotSetup, createTechnicianRequest, technicianDepotAssignment, travelBreakdown, solverAnalysis, technicianPhotoResponse } from "./contracts";
+import { photoUrl } from "./technicianPhotoCore";
 import { addCalendarDays, mondayOfWeek, todayInTz } from "./date";
 import { searchAddress } from "./geocode";
 import { parseTimeOffReport, timeOffIntervalView, additionalRepairOvertime, repairOvertimeMinutes } from "./timeOffView";
@@ -222,4 +223,11 @@ test("repair approval sums increases by day without cancelling them against anot
     { service_date: "2026-10-03", start_min: 480, end_min: 1020, status: "NO_SHIFT" },
   ] });
   assert.equal(additionalRepairOvertime(report), 30);
+});
+
+test("a technician without a photo has no photo address, never an empty one, and a saved photo must answer with one", () => {
+  assert.equal(photoUrl("tech", null), null, "No photo must stay null so the initials show, not become an empty image address");
+  for (const value of [{}, { photoUrl: null }, { photoUrl: "" }, { photoUrl: "/api/technicians/tech/photo" }])
+    assert.equal(technicianPhotoResponse.safeParse(value).success, false, JSON.stringify(value));
+  assert.equal(technicianPhotoResponse.safeParse({ photoUrl: "/api/technicians/tech/photo?v=1" }).success, true);
 });

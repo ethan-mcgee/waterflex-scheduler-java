@@ -280,6 +280,8 @@ export const technicianProfileRequest = technicianProfileFields.extend({ address
   if (supplied !== 0 && supplied !== 3)
     context.addIssue({ code: "custom", message: "Address, confirmed pin and manual confirmation must be supplied together" });
 });
+// A saved photo's versioned address, which the editor shows at once in place of the old one.
+export const technicianPhotoResponse = z.object({ photoUrl: z.string().regex(/^\/api\/technicians\/[^/]+\/photo\?v=\d+$/) }).strict();
 export const createTechnicianRequest = technicianProfileFields.extend({ depotId: text,
   email: z.email(), phone: technicianPhone,
   address: homeAddress,

@@ -787,3 +787,90 @@
   .depotMoveForm { grid-template-columns: 1fr; }
   .availRow { flex-wrap: wrap; gap: var(--space-4); padding: var(--space-4) var(--space-5); }
 }
+
+/* The photo editor opens over the Edit profile dialog. */
+.photoBackdrop {
+  z-index: 50;
+}
+
+.photoModal {
+  max-width: 420px;
+}
+
+.photoSources {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: var(--space-4);
+  margin-bottom: var(--space-6);
+}
+
+.photoCamera {
+  display: grid;
+  gap: var(--space-5);
+}
+
+/* Mirrored, as a selfie camera is; the capture is mirrored to match. */
+.photoVideo {
+  width: 100%;
+  border-radius: 8px;
+  background: var(--ink);
+  transform: scaleX(-1);
+}
+
+/* The photo under a round window: drag it to move it, the wheel or the slider to zoom. */
+.cropFrame {
+  position: relative;
+  margin: 0 auto var(--space-5);
+  overflow: hidden;
+  border-radius: 8px;
+  background: var(--surface-soft);
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+}
+
+.cropFrame:active {
+  cursor: grabbing;
+}
+
+.cropFrame:focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: 3px;
+}
+
+.cropCanvas {
+  display: block;
+}
+
+/* Everything outside the circle is dimmed, so what will be kept is plain to see. */
+.cropMask {
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  box-shadow: 0 0 0 999px rgba(24, 33, 30, 0.55);
+  outline: 2px solid rgba(255, 255, 255, 0.85);
+  pointer-events: none;
+}
+
+.cropZoom {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  margin: 0 auto var(--space-6);
+  max-width: 280px;
+  font-size: var(--text-sm);
+  color: var(--ink-soft);
+}
+
+.cropZoom input {
+  flex: 1;
+  accent-color: var(--brand);
+}
+
+.photoButtons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+  margin-top: var(--space-3);
+}

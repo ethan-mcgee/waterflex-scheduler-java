@@ -3,6 +3,7 @@ import { activeClient } from "@/lib/activeClient";
 import { todayInTz } from "@/lib/date";
 import TechnicianRoster from "./TechnicianRoster";
 import { validateVersions } from "@/lib/technicianAvailability";
+import { photoUrl } from "@/lib/technicianPhotoCore";
 
 export const dynamic = "force-dynamic";
 
@@ -10,7 +11,7 @@ export default async function TechniciansPage() {
   const clientId = (await activeClient()).id;
   const today = todayInTz("America/Chicago");
   const [technicians, services, metros, dealerships, depots] = await Promise.all([
-    prisma.technician.findMany({ where: { clientId }, include: { qualifications: true, depotAssignments: { include: { depot: true }, orderBy: { effectiveDate: "asc" } }, availabilityVersions: { include: { days: true }, orderBy: { effectiveDate: "asc" } }, shiftOverrides: {
+    prisma.technician.findMany({ where: { clientId }, include: { photo: { select: { updatedAt: true } }, qualifications: true, depotAssignments: { include: { depot: true }, orderBy: { effectiveDate: "asc" } }, availabilityVersions: { include: { days: true }, orderBy: { effectiveDate: "asc" } }, shiftOverrides: {
       where: { serviceDate: { gte: new Date(`${today}T00:00:00Z`) } }, orderBy: { serviceDate: "asc" }, take: 101,
     } }, orderBy: { name: "asc" } }),
     prisma.serviceCatalog.findMany({ where: { active: true }, orderBy: { sortOrder: "asc" } }),
@@ -24,7 +25,7 @@ export default async function TechniciansPage() {
       id: tech.id, name: tech.name, active: tech.active,
       depotAssignments: tech.depotAssignments.map(item => ({ effectiveDate: item.effectiveDate.toISOString().slice(0, 10),
         depotId: item.depotId, dealershipId: item.depot.dealershipId, metroId: item.depot.metroId })),
-      email: tech.email, phone: tech.phone, bio: tech.bio, color: tech.color,
+      email: tech.email, phone: tech.phone, bio: tech.bio, color: tech.color, photoUrl: photoUrl(tech.id, tech.photo?.updatedAt ?? null),
       homeAddress: tech.homeAddressLine1 != null && tech.homeAddressCity != null && tech.homeAddressState != null && tech.homeAddressPostalCode != null
         ? { line1: tech.homeAddressLine1, city: tech.homeAddressCity, state: tech.homeAddressState, postalCode: tech.homeAddressPostalCode } : null,
       availabilityVersions: versions.map(version => {

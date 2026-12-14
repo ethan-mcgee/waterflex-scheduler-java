@@ -1169,14 +1169,15 @@
   white-space: nowrap;
 }
 .techAvatar {
+  position: relative;
   display: grid;
   flex: none;
   place-items: center;
   width: 20px;
   height: 20px;
   border-radius: 50%;
-  background: var(--brand-highlight);
-  color: var(--brand-dark);
+  /* The technician's color is set inline, as on the map's avatars. */
+  color: #ffffff;
   font-size: var(--text-2xs);
   font-weight: 800;
 }
