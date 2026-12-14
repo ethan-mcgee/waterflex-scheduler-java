@@ -5,8 +5,9 @@
 export type FoldPanel = "routes" | "unassigned" | "changes" | "legend";
 
 /**
- * The views a fold is remembered for, each on its own: the schedule's (Dual starts both panels folded for room), the
- * dispatch board, and every map at once, for a choice that should follow the user from one map to the next.
+ * The views a fold is remembered for, each on its own: the schedule's (Dual starts the Unassigned column folded for
+ * room, and its map has no Routes panel), the dispatch board, and every map at once, for a choice that should follow
+ * the user from one map to the next.
  */
 export type FoldView = "day" | "map" | "dual" | "board" | "maps";
 

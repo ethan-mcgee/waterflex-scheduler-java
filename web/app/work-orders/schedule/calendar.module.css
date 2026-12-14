@@ -6,7 +6,7 @@
  */
 .wrap {
   /* Unassigned and every technician share one head height, so the columns start on one line. */
-  --column-head-height: 70px;
+  --column-head-height: 36px;
   /* How far the other visits step back while one is selected, placed or dragged. */
   --dim-opacity: 0.5;
   /* The calendar fills the height the schedule page gives it: notices keep theirs, the body takes the rest. */
@@ -54,25 +54,26 @@
   border-color: var(--brand);
 }
 
+/* No bottom border: a day that fills the grid ends on the frame's edge, and one that stops short draws .dayEnd. */
 .cell {
   border-right: 1px solid var(--line);
-  border-bottom: 1px solid var(--line);
+}
+
+/*
+ * The right-most technician's column ends on the frame's right edge, so it draws no line of its own there: its line and
+ * the frame's would sit side by side and read as one line twice as thick.
+ */
+.cell.lastColumn,
+.dayColumnHeader.lastColumn {
+  border-right: 0;
 }
 
 .closedDayHeader {
   background: var(--line);
 }
 
-.techName,
-.techShift {
+.techName {
   display: block;
-}
-
-.techShift {
-  margin-top: var(--space-1);
-  color: var(--muted);
-  font-size: var(--text-2xs);
-  font-weight: 600;
 }
 
 /*
@@ -231,6 +232,16 @@
   left: 0;
   border-top: 1px solid var(--line-soft);
   z-index: 1;
+}
+
+/* The day's last line, when its hours are held to the tallest readable and it stops short of the frame's edge. */
+.dayEnd {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  z-index: 1;
+  border-bottom: 1px solid var(--line);
 }
 
 .closedCell {
@@ -511,14 +522,18 @@
 
 /*
  * The day: one column per technician on one shared time axis, so the same time lines up across technicians. It fills
- * the space it is given, its hours sized so the whole day fits; it scrolls sideways when the technicians need more, and
- * down inside itself only on a screen too short for readable hours, with the column heads and the time axis kept in view.
+ * the space it is given: its hours sized so the whole day fits, and its columns sharing the width so every technician
+ * fits. It scrolls down inside itself only on a screen too short for readable hours, with the column heads and the time
+ * axis kept in view.
  */
 .dayGrid {
   position: relative;
   display: grid;
   min-height: 0;
   flex: 1 1 0;
+  /* The rows sit at the top rather than sharing out the grid's spare height, so the day starts on the column heads'
+     bottom border; its hours are sized to fill the rest, ending on the frame's edge. */
+  align-content: start;
   overflow: auto;
   background: var(--surface);
   overscroll-behavior: contain;
@@ -540,8 +555,6 @@
 .dayCorner {
   left: 0;
   z-index: 7;
-  color: var(--ink-soft);
-  font-size: var(--text-xs);
 }
 
 .dayColumnHeader {
@@ -1009,13 +1022,6 @@
   transform: translateY(-50%);
 }
 
-.techDrive {
-  display: block;
-  color: var(--ink);
-  font-size: var(--text-2xs);
-  font-weight: 700;
-}
-
 .techUnheld {
   display: inline-flex;
   flex: 0 0 auto;
@@ -1141,22 +1147,15 @@
 .dayCorner {
   background: var(--surface);
 }
+/* One line: the technician's avatar and name, centred in the head, so the calendar below gets the height. */
 .dayColumnHeader {
   display: flex;
   flex-direction: column;
-  gap: var(--space-1);
+  justify-content: center;
   overflow: hidden;
-  padding: var(--space-4) var(--space-4) var(--space-3);
+  padding: 0 var(--space-4);
   border-top-width: 3px;
   background: var(--surface);
-}
-/* The drive and its change share one line, kept even before drive times arrive, so the heads never change height. */
-.techLine {
-  display: flex;
-  min-height: 12px;
-  flex-wrap: wrap;
-  gap: 0 var(--space-3);
-  white-space: nowrap;
 }
 .techWho {
   display: flex;
@@ -1180,34 +1179,6 @@
   color: var(--brand-dark);
   font-size: var(--text-2xs);
   font-weight: 800;
-}
-.dayColumnHeader .techShift {
-  margin-top: 0;
-}
-.techDelta {
-  display: block;
-  color: var(--brand);
-  font-size: var(--text-2xs);
-  font-weight: 700;
-}
-.loadBar {
-  display: flex;
-  height: 3px;
-  flex: 0 0 auto;
-  margin-top: auto;
-  border-radius: 2px;
-  background: var(--line);
-  overflow: hidden;
-}
-.loadBar i {
-  display: block;
-  height: 100%;
-}
-.loadVisits {
-  background: var(--brand);
-}
-.loadDrive {
-  background: var(--brand-soft);
 }
 
 /* The place being chosen: a short header, the best options as one list, and the chosen one's details. */

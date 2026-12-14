@@ -7,7 +7,7 @@ import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, use
 import { MapPin, TriangleAlert, Utensils } from "lucide-react";
 import { useAbortOnUnmount } from "@/app/portal/useAbortOnUnmount";
 import { formatTimeRange, todayInTz } from "@/lib/date";
-import { CARD_INSET_PX, cardLayout, DEFAULT_HOUR_PX, fittedHourPx, minCardPx } from "@/lib/calendarFitCore";
+import { CARD_INSET_PX, cardLayout, dayFillsSpace, DEFAULT_HOUR_PX, fittedHourPx, minCardPx } from "@/lib/calendarFitCore";
 import { msToNextMinute, nowMinute } from "@/lib/nowLineCore";
 import { hourMarks } from "@/lib/timeAxisCore";
 import styles from "./calendar.module.css";
@@ -23,7 +23,7 @@ import PlacementPanel, { addedDriveText, currentVerdict } from "./PlacementPanel
 import { bestOptions, findGap, previewTimes, recommendation, relativeToBest, saveGate, spotAt, spotKey, verdict, type Fit, type Spot } from "@/lib/placementRules";
 import { enterConfirms, focusKind, undoPressed } from "@/lib/scheduleKeysCore";
 import type { InsertionGap } from "@/lib/insertionContract";
-import { attachedDrive, driveLabel, lunchSplit, ownDriveMinutes, previewDrives, type LunchSplit, type VisitDrive } from "@/lib/scheduleDrive";
+import { attachedDrive, driveLabel, lunchSplit, previewDrives, type LunchSplit, type VisitDrive } from "@/lib/scheduleDrive";
 import { laneLayout, type LaneItem, type LanePlace } from "@/lib/scheduleLanes";
 import type { ServiceColor } from "@/lib/serviceColors";
 import { UNHELD_REASON_TEXT, type LunchOrder, type UnheldReason } from "@/lib/lunchBreak";
@@ -231,6 +231,8 @@ function TimelineCell({
   lunch,
   unheld,
   hourPx,
+  drawsEnd,
+  last,
 }: {
   day: string;
   technician: ScheduleTechnician;
@@ -264,6 +266,13 @@ function TimelineCell({
   unheld?: { reason: UnheldReason; window: { start: string; end: string } | null } | null;
   /** The height of an hour, sized by the day grid so the whole day fits its space. */
   hourPx: number;
+  /**
+   * Whether the day stops short of the grid's bottom (its hours held to the tallest readable), so it draws its own last
+   * line. A day that fills the grid ends on the frame's edge, which is that line.
+   */
+  drawsEnd: boolean;
+  /** Whether this is the right-most column, whose right edge is the frame's, so it draws no line of its own there. */
+  last: boolean;
 }) {
   const daily = scheduleDay(technician, day);
   const lunchStart = lunch ? minuteOfDay(lunch.start, timezone) : null, lunchEnd = lunch ? minuteOfDay(lunch.end, timezone) : null;
@@ -366,7 +375,7 @@ function TimelineCell({
 
   return (
     <div
-      className={`${styles.cell} ${closed ? styles.closedCell : ""} ${dropState === "valid" ? styles.dropTarget : ""} ${dropState === "over" ? styles.dropOver : ""}`}
+      className={`${styles.cell} ${last ? styles.lastColumn : ""} ${closed ? styles.closedCell : ""} ${dropState === "valid" ? styles.dropTarget : ""} ${dropState === "over" ? styles.dropOver : ""}`}
       style={{ height: timelineHeight }}
       data-drop-technician={technician.id}
       data-drop-date={day}
@@ -383,15 +392,18 @@ function TimelineCell({
           )}`}
         />
       )}
-      {Array.from({ length: hourCount + 1 }, (_, index) => (
+      {/* The hours between the edges: the first hour's line is the column heads' bottom border, and the last is the
+          frame's bottom edge, or the end drawn below when the day stops short of it. */}
+      {Array.from({ length: Math.max(0, hourCount - 1) }, (_, index) => (
         <span
           className={styles.hourLine}
-          style={{ top: index * hourPx }}
+          style={{ top: (index + 1) * hourPx }}
           aria-hidden="true"
           key={index}
-          data-hour-line={timelineStart + index * 60}
+          data-hour-line={timelineStart + (index + 1) * 60}
         />
       ))}
+      {drawsEnd && <span className={styles.dayEnd} aria-hidden="true" data-day-end={timelineEnd} />}
       {absences.map((absence) => <div key={`${absence.date}-${absence.startMin}`} className={styles.absenceBand}
         style={{ top: ((absence.startMin - timelineStart) / 60) * hourPx,
           height: ((absence.endMin - absence.startMin) / 60) * hourPx }}
@@ -571,12 +583,13 @@ function initials(name: string): string {
   return name.split(/\s+/).filter(part => part.length > 0).slice(0, 2).map(part => part.charAt(0).toUpperCase()).join("");
 }
 
-/** What a technician's column header says about the day: the shift, or why there is none. */
-function columnStatus(technician: ScheduleTechnician, date: string): { label: string; working: boolean } {
+/**
+ * Whether a technician works this day in this metro, which the column header shows by its shade alone: the column says
+ * why not ("Assigned to another metro", or "No service").
+ */
+function worksOn(technician: ScheduleTechnician, date: string): boolean {
   const day = scheduleDay(technician, date);
-  if (!day.member) return { label: "Assigned to another metro", working: false };
-  if (!day.available || day.shiftStartMin == null || day.shiftEndMin == null) return { label: "Off", working: false };
-  return { label: `${formatMinuteOfDay(day.shiftStartMin)} to ${formatMinuteOfDay(day.shiftEndMin)}`, working: true };
+  return day.member && day.available && day.shiftStartMin != null && day.shiftEndMin != null;
 }
 
 /**
@@ -615,7 +628,6 @@ function DayGrid({
   drive,
   visitDrives,
   ifSaved,
-  previewMinutes,
   onEmptyClick,
 }: {
   date: string;
@@ -634,18 +646,21 @@ function DayGrid({
   visitDrives: Map<string, VisitDrive> | undefined;
   /** The start the picked place would give each visit it moves, shown on the card at its booked time. */
   ifSaved: ReadonlyMap<string, string>;
-  /** Each technician's driving with the previewed place, when every leg of it is known. */
-  previewMinutes: ReadonlyMap<string, number> | null;
   /** A click on a technician's timeline that lands on no visit, place, preview or control. */
   onEmptyClick: () => void;
 }) {
   const hours = Array.from({ length: Math.max(1, (timelineEnd - timelineStart) / 60) }, (_, index) => timelineStart + index * 60);
-  const columns: CSSProperties = { gridTemplateColumns: `58px repeat(${Math.max(1, technicians.length)}, minmax(136px, 1fr))` };
+  // Every technician's column fits the width, sharing it evenly, so none is cut off at the edge; narrow cards drop
+  // their city and pin and cut their lines short (calendar.module.css).
+  const columns: CSSProperties = { gridTemplateColumns: `58px repeat(${Math.max(1, technicians.length)}, minmax(0, 1fr))` };
   // The hour height that fits the whole day in the space the page gives the grid, measured before paint and on resize.
   const [hourPx, setHourPx] = useState(DEFAULT_HOUR_PX);
   // False until the grid has measured itself, which happens only in the browser once hydrated: until then the server's
   // layout at the default hour shows, its visits are not yet where they will settle, and pressing them does nothing.
   const [fitted, setFitted] = useState(false);
+  // Whether the day reaches the grid's bottom, ending on the frame's edge; until measured, and when its hours are held
+  // to the tallest readable, it stops short and draws its own end.
+  const [fills, setFills] = useState(false);
   const gridRef = useRef<HTMLDivElement>(null);
   const cornerRef = useRef<HTMLDivElement>(null);
   const hourSpan = (timelineEnd - timelineStart) / 60;
@@ -659,8 +674,12 @@ function DayGrid({
     const grid = gridRef.current, corner = cornerRef.current;
     if (grid === null || corner === null) return;
     const fit = () => {
-      const fitted = fittedHourPx(grid.clientHeight - corner.offsetHeight, hourSpan);
-      if (fitted !== null) { setHourPx(fitted); setFitted(true); }
+      // Measured to the fraction of a pixel, since the day is sized to end on the grid's bottom edge: the grid's height
+      // less a sideways scrollbar (offsetHeight and clientHeight round alike, so their difference is the bar's), less
+      // the column heads.
+      const available = grid.getBoundingClientRect().height - (grid.offsetHeight - grid.clientHeight) - corner.getBoundingClientRect().height;
+      const fitted = fittedHourPx(available, hourSpan);
+      if (fitted !== null) { setHourPx(fitted); setFills(dayFillsSpace(available, hourSpan, fitted)); setFitted(true); }
     };
     fit();
     const observer = new ResizeObserver(fit);
@@ -676,38 +695,24 @@ function DayGrid({
         if (target.closest("button, a, input, select, textarea, label, [data-placement-ghost], [data-hover-ghost]") !== null) return;
         onEmptyClick();
       }}>
-      <div ref={cornerRef} className={styles.dayCorner}>Time</div>
-      {technicians.map((technician) => {
-        const status = columnStatus(technician, date);
-        const entries = byCell.get(`${technician.id}:${date}`) ?? [];
-        const minutes = drive.status === "ready" ? drive.minutes.get(technician.id) : undefined;
+      {/* The corner over the time axis is left blank: the hour labels say what the axis is. */}
+      <div ref={cornerRef} className={styles.dayCorner} aria-hidden="true" data-day-corner />
+      {technicians.map((technician, index) => {
         // A day that does not hold at its planned starts is named in the header too, which visits never cover.
         const unheld = drive.status === "ready" ? drive.drive.technicians.find(item => item.technicianId === technician.id)?.unheld ?? null : null;
-        const previewed = previewMinutes?.get(technician.id);
-        const change = minutes === undefined || previewed === undefined ? 0 : previewed - minutes;
-        const daily = scheduleDay(technician, date);
-        const shift = status.working && daily.shiftStartMin != null && daily.shiftEndMin != null ? daily.shiftEndMin - daily.shiftStartMin : 0;
-        const visitMinutes = entries.reduce((total, item) => total + (Date.parse(item.plannedEnd) - Date.parse(item.plannedStart)) / 60000, 0);
+        const last = index === technicians.length - 1;
         return (
-          <div className={`${styles.dayColumnHeader} ${status.working ? "" : styles.closedDayHeader}`}
+          <div className={`${styles.dayColumnHeader} ${last ? styles.lastColumn : ""} ${worksOn(technician, date) ? "" : styles.closedDayHeader}`}
             style={{ borderTopColor: technician.color }} key={`${technician.id}-header`} data-technician-column={technician.id}>
             <span className={styles.techWho}>
               <span className={styles.techAvatar} aria-hidden="true">{initials(technician.name)}</span>
-              <span className={styles.techName}>{technician.name}</span>
+              {/* Cut short in a narrow column, so the whole name shows on hover. */}
+              <span className={styles.techName} title={technician.name}>{technician.name}</span>
               {/* Beside the name, which keeps every head the same height; the band in the column marks where. */}
               {unheld !== null && <span className={styles.techUnheld} data-technician-unheld={unheld.reason} role="img"
                 aria-label={UNHELD_REASON_TEXT[unheld.reason]} title={UNHELD_REASON_TEXT[unheld.reason]}>
                 <TriangleAlert size={11} strokeWidth={2.5} aria-hidden="true" /></span>}
             </span>
-            <span className={styles.techShift}>{status.label}{status.working ? `, ${entries.length} ${entries.length === 1 ? "visit" : "visits"}` : ""}</span>
-            <span className={styles.techLine}>
-              {minutes !== undefined && <span className={styles.techDrive} data-technician-drive={minutes}>{minutes} min driving</span>}
-              {change !== 0 && <span className={styles.techDelta} data-technician-drive-change={change}>{change > 0 ? "+" : ""}{change} min with this place</span>}
-            </span>
-            {shift > 0 && <span className={styles.loadBar} title="Share of the shift on visits and on driving">
-              <i className={styles.loadVisits} style={{ width: `${Math.min(100, (visitMinutes / shift) * 100)}%` }} />
-              {minutes !== undefined && <i className={styles.loadDrive} style={{ width: `${Math.min(100, (minutes / shift) * 100)}%` }} />}
-            </span>}
           </div>
         );
       })}
@@ -722,7 +727,7 @@ function DayGrid({
         ))}
         {now !== null && nowTop !== null && <span className={styles.nowDot} style={{ top: nowTop }} data-now-dot={now} />}
       </div>
-      {technicians.map((technician) => (
+      {technicians.map((technician, index) => (
         <TimelineCell
           key={`${technician.id}:${date}`}
           day={date}
@@ -741,6 +746,8 @@ function DayGrid({
           lunch={drive.status === "ready" ? drive.drive.technicians.find(item => item.technicianId === technician.id)?.lunch : undefined}
           unheld={drive.status === "ready" ? drive.drive.technicians.find(item => item.technicianId === technician.id)?.unheld : undefined}
           hourPx={hourPx}
+          drawsEnd={!fills}
+          last={index === technicians.length - 1}
         />
       ))}
       {nowTop !== null && <div className={styles.nowLine} style={{ top: nowTop }} aria-hidden="true" data-now-line />}
@@ -1175,30 +1182,6 @@ export default function ScheduleView({
   const drawnByCell = drawn(byCell);
 
   /**
-   * Each technician's driving for the day with the previewed place, for the change shown in the column header. A
-   * technician with a leg the preview cannot give has no total, so no change is shown rather than a partial one.
-   */
-  const previewMinutes = drivePreview === null || previewSpot === null || placement === null ? null : (() => {
-    const totals = new Map<string, number>();
-    for (const technician of technicians) {
-      let total = 0, whole = true;
-      for (const item of byCell.get(`${technician.id}:${date}`) ?? []) {
-        if (item.id === placement.subject.id) continue;
-        const legs = drivePreview.visits.get(item.id);
-        if (legs === undefined) whole = false;
-        else total += ownDriveMinutes(legs);
-      }
-      if (previewSpot.technicianId === technician.id && previewSpot.serviceDate === date) {
-        const placed = drivePreview.placed;
-        if (placed === null) whole = false;
-        else total += ownDriveMinutes(placed);
-      }
-      if (whole) totals.set(technician.id, total);
-    }
-    return totals;
-  })();
-
-  /**
    * The preview's own drive: in the day view, as the drive preview has it; otherwise straight from the gap's legs.
    * Null when the gap has no road route, so nothing is drawn that the answer does not give.
    */
@@ -1380,7 +1363,7 @@ export default function ScheduleView({
       ) : (
         <>
           <DayGrid date={date} technicians={visibleTechnicians} byCell={drawnByCell} absences={absences} timelineStart={timelineStart}
-            timelineEnd={timelineEnd} timezone={timezone} onSelect={openAppointment} drag={cardDrag} dropState={dropState} overlay={overlay} drive={drive} visitDrives={shownDrives} ifSaved={ifSaved} previewMinutes={previewMinutes} onEmptyClick={emptyClick} />
+            timelineEnd={timelineEnd} timezone={timezone} onSelect={openAppointment} drag={cardDrag} dropState={dropState} overlay={overlay} drive={drive} visitDrives={shownDrives} ifSaved={ifSaved} onEmptyClick={emptyClick} />
           <div className={styles.agenda} aria-label="Daily schedule agenda">
             {shown.map((day) => {
               const entries = visibleTechnicians.flatMap(

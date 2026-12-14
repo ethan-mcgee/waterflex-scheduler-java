@@ -11,14 +11,19 @@ const DATE = "2026-10-07"; // a Wednesday
 
 type Fixture = { metroId: string; cleanup: () => Promise<void> };
 
-/** A metro with three technicians on 8:00 to 17:00 shifts and one visit, so the calendar has a full day to fit. */
+/**
+ * A metro with six technicians on 8:00 to 17:00 shifts and one visit, so the calendar has a full day to fit, and more
+ * columns than fit a laptop's calendar at a fixed column width, so every column has to share the width.
+ */
 async function seed(): Promise<Fixture> {
   const metro = await prisma.metro.create({ data: { name: "Fit metro", timezone: "America/Chicago" } });
   const dealership = await prisma.dealership.create({ data: { clientId: DEFAULT_CLIENT_ID, name: "Fit dealership" } });
   const depot = await prisma.depot.create({ data: { metroId: metro.id, dealershipId: dealership.id, name: "Fit depot", lat: 41.25, lng: -95.93,
     endpointPolicies: { create: { effectiveDate: new Date("1900-01-01T00:00:00Z"), departure: "DEPOT", returnTo: "HOME" } } } });
-  const technicians = await Promise.all(["Fit First Tech", "Fit Second Tech", "Fit Third Tech"].map((name, index) => prisma.technician.create({ data: {
-    clientId: DEFAULT_CLIENT_ID, name, color: ["#c2185b", "#5e35b1", "#00897b"][index] ?? "#c2185b",
+  const names = ["Fit First Tech", "Fit Second Tech", "Fit Third Tech", "Fit Fourth Tech", "Fit Fifth Tech", "Fit Sixth Tech"];
+  const colors = ["#c2185b", "#5e35b1", "#00897b", "#ef6c00", "#1565c0", "#6d4c41"];
+  const technicians = await Promise.all(names.map((name, index) => prisma.technician.create({ data: {
+    clientId: DEFAULT_CLIENT_ID, name, color: colors[index] ?? "#c2185b",
     homeLat: 41.3, homeLng: -95.95, shiftStartMin: 480, shiftEndMin: 1020, availabilityVersions: initialAvailability(480, 1020),
     depotAssignments: { create: { depotId: depot.id, effectiveDate: new Date("1900-01-01T00:00:00Z") } } } })));
   const first = technicians[0];
@@ -50,12 +55,27 @@ const pageOverflow = (page: Page) => page.evaluate(() => {
   return { down: root.scrollHeight - window.innerHeight, across: root.scrollWidth - window.innerWidth };
 });
 
-/** How far the day grid scrolls down inside itself, and the hour height it chose. */
+/**
+ * How far the day grid scrolls down and sideways inside itself, the hour height it chose, and how many technicians'
+ * column heads end past its right edge.
+ */
 const gridFit = (page: Page) => page.locator('[data-schedule-view="day"]').evaluate(grid => {
   if (!(grid instanceof HTMLElement)) throw new Error("Expected the day grid");
   const hourPx = Number(grid.dataset.hourPx);
   if (!Number.isFinite(hourPx)) throw new Error("The day grid gives no hour height");
-  return { overflow: grid.scrollHeight - grid.clientHeight, hourPx };
+  const right = grid.getBoundingClientRect().right;
+  const heads = [...grid.querySelectorAll("[data-technician-column]")];
+  // The right-most column's head and timeline: their right borders, and how far their right edge sits from the frame's
+  // inside edge, where the frame draws the calendar's right line.
+  const frame = grid.parentElement?.closest("[class*=scheduleBody]");
+  if (!(frame instanceof HTMLElement)) throw new Error("Expected the calendar's frame");
+  const frameInside = frame.getBoundingClientRect().right - parseFloat(getComputedStyle(frame).borderRightWidth);
+  const lastHead = heads.at(-1), lastCell = [...grid.querySelectorAll("[data-drop-technician]")].at(-1);
+  if (lastHead === undefined || lastCell === undefined) throw new Error("Expected the last technician's column");
+  const edge = (element: Element) => ({ border: getComputedStyle(element).borderRightWidth,
+    fromFrame: Math.round(Math.abs(frameInside - element.getBoundingClientRect().right)) });
+  return { overflow: grid.scrollHeight - grid.clientHeight, across: grid.scrollWidth - grid.clientWidth, hourPx, heads: heads.length,
+    cut: heads.filter(head => head.getBoundingClientRect().right > right + 0.5).length, lastEdge: [edge(lastHead), edge(lastCell)] };
 });
 
 const SIZES = [[1280, 720], [1366, 768], [1440, 900], [1920, 1080], [2560, 1440]] as const;
@@ -81,6 +101,11 @@ test.describe("the schedule fits the window", () => {
           // The whole day shows without scrolling the grid, unless the hours would be too short to read.
           const fit = await gridFit(page);
           if (fit.hourPx > MIN_HOUR_PX) expect(fit.overflow, `${view} grid at ${width}x${height}`).toBeLessThanOrEqual(0);
+          // Every technician's column fits the width: the grid never scrolls sideways and no column is cut off at its edge.
+          expect(fit.heads, `${view} columns at ${width}x${height}`).toBe(6);
+          expect({ across: fit.across, cut: fit.cut }, `${view} grid at ${width}x${height}`).toEqual({ across: 0, cut: 0 });
+          // The last column ends on the frame and leaves the calendar's right line to it, so the two never double up.
+          expect(fit.lastEdge, `${view} last column at ${width}x${height}`).toEqual([{ border: "0px", fromFrame: 0 }, { border: "0px", fromFrame: 0 }]);
         }
       }
     });
