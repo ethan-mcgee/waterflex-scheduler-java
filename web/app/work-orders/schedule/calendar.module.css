@@ -340,7 +340,6 @@
 }
 
 .visitInlineCustomer,
-.visitCity,
 .visitCustomer,
 .visitMeta {
   overflow: hidden;
@@ -353,7 +352,7 @@
   font-weight: 700;
 }
 
-/* The city gives way first; the ZIP always shows whole. */
+/* The card names the visit's ZIP alone, always whole. */
 .visitPlace {
   display: flex;
   align-items: center;
@@ -367,22 +366,11 @@
   flex: none;
 }
 
-.visitCity {
-  min-width: 0;
-}
-
 .visitZip {
   flex: none;
-  margin-left: var(--space-1);
 }
 
-/* A narrow card names the ZIP alone rather than a city cut to a letter, and a narrower one drops the pin too. */
-@container (max-width: 200px) {
-  .visitCity {
-    display: none;
-  }
-}
-
+/* A narrow card drops the pin and keeps the ZIP. */
 @container (max-width: 170px) {
   .visitPlace svg {
     display: none;
