@@ -94,27 +94,36 @@ test.describe("the work order panel", () => {
     expect((await prisma.job.findUnique({ where: { id: fixture.visitJob } }))?.durationMin).toBe(50);
   });
 
-  test("a waiting job's codes and time can be changed while it is placed, and a job taken in before codes says so", async ({ page }) => {
-    // No scheduler answers here; the job stays open in the column with its work order beside it.
+  test("a waiting job's codes and time can be changed while it is placed, from the Edit work order button at the top", async ({ page }) => {
+    // No scheduler answers here; the job stays open in the column with its Edit work order button.
     await page.route("**/api/schedule/placement", route => route.fulfill({ status: 503, json: { error: "Scheduling is not connected." } }));
     await page.goto(`/work-orders/schedule?metroId=${fixture.metroId}&date=${DATE}`);
     await panel(page).locator(`[data-job-id="${fixture.waitingJob}"]`).click();
-    const workOrder = panel(page).locator(`[data-work-order="${fixture.waitingJob}"]`);
-    await expect(workOrder).toContainText("40 min (taken in before reason codes)");
-    await expect(workOrder.locator("dt", { hasText: "Call first" }).locator("+ dd")).toHaveText("Not recorded");
-
-    await workOrder.getByRole("button", { name: "Edit work order" }).click();
+    // The column shows no work order summary while the job is placed: the form opens from the button.
+    await expect(panel(page).locator("[data-work-order]")).toHaveCount(0);
+    const edit = panel(page).getByRole("button", { name: "Edit work order" });
     const form = panel(page).getByRole("form", { name: "Edit work order" });
+    await expect(form).toHaveCount(0);
+
+    // Cancel closes the form unsaved.
+    await edit.click();
+    await expect(edit).toHaveAttribute("aria-expanded", "true");
+    await form.getByRole("button", { name: "Cancel" }).click();
+    await expect(form).toHaveCount(0);
+    // The placement is still open: only the form closed.
+    await expect(edit).toHaveAttribute("aria-expanded", "false");
+
+    await edit.click();
     // A job taken in before reason codes offers its code's suggestion, not its old time.
     await expect(form.getByLabel("Time allotted (minutes)")).toHaveValue("30");
+    await expect(form.getByLabel("Call first")).toHaveValue("");
     await form.getByRole("button", { name: "Add another reason code" }).click();
     await form.getByLabel("Reason code 2").selectOption("UI_PANEL_LEAK");
     await expect(form.getByLabel("Time allotted (minutes)")).toHaveValue("80");
     await form.getByLabel("Time allotted (minutes)").fill("90");
     await form.getByRole("button", { name: "Save work order" }).click();
 
-    await expect(workOrder).toContainText("90 min, set by the dispatcher (suggested 80 min)");
-    await expect(workOrder).toContainText("Panel leak (UI_PANEL_LEAK)");
+    await expect(form).toHaveCount(0);
     await expect(panel(page).locator(`[data-job-id="${fixture.waitingJob}"]`)).toContainText("Panel salt bridge +1 more, 90 min");
     const job = required(await prisma.job.findUnique({ where: { id: fixture.waitingJob }, include: { reasonCodes: true } }), "the waiting job");
     expect(job).toMatchObject({ serviceId: fixture.salt, durationMin: 90, suggestedDurationMin: 80, durationOverridden: true, callFirst: null });

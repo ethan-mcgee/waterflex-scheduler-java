@@ -30,7 +30,7 @@ export async function openNewWorkOrder(page: Page, metroId: string) {
 }
 
 /**
- * Answers what "Create and place" starts once a job is taken in: its places by hand and the booking service's
+ * Answers what "Create and place" starts once a job is taken in: the places a drag can land and the booking service's
  * recommended times. No scheduler answers in the browser tests, so both say so; the bodies sent are kept.
  */
 export async function noScheduler(page: Page) {

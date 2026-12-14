@@ -786,6 +786,12 @@
   border-bottom: 1px solid var(--line);
 }
 
+/* A job being placed has the column to itself, so its card ends the column without a rule. */
+.placementCard:last-child {
+  padding-bottom: 0;
+  border-bottom: 0;
+}
+
 .jobList {
   margin: var(--space-3) 0 0;
   padding: 0;
@@ -1538,6 +1544,13 @@
   margin-bottom: var(--space-5);
   padding-bottom: var(--space-5);
   border-bottom: 1px solid var(--line-soft);
+}
+
+/* With nothing after it (no place dropped yet), the recommended times end the card without a rule. */
+.recommended:last-child {
+  margin-bottom: 0;
+  padding-bottom: 0;
+  border-bottom: 0;
 }
 
 .recommended .optionsTitle {

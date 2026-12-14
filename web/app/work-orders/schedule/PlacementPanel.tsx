@@ -1,13 +1,13 @@
 "use client";
 
-import { type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
+import { useState, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 import { ChevronsLeft, ChevronsRight } from "lucide-react";
 import { todayInTz } from "@/lib/date";
 import { bestOptions, findGap, findStart, saveGate, spotKey, verdict, type PlaceOption, type Spot, type Verdict } from "@/lib/placementRules";
 import type { InsertionGap, InsertionStart } from "@/lib/insertionContract";
 import { workOrderLabel } from "@/lib/workOrdersDayCore";
 import styles from "./calendar.module.css";
-import WorkOrderPanel from "./WorkOrderPanel";
+import { WorkOrderForm } from "./WorkOrderPanel";
 import type { PlacementState, PlacementSubject } from "./usePlacement";
 import type { JobOffers } from "./useJobOffers";
 import { usePanelFold } from "./usePanelFold";
@@ -39,29 +39,33 @@ function legText(gap: InsertionGap): string | null {
   return `${gap.toJob.bufferedMinutes} min there and ${gap.fromJob.bufferedMinutes} min on${replaced} (${(gap.addedMeters / METERS_PER_MILE).toFixed(1)} miles added)`;
 }
 
-/** The jobs waiting for the calendar: each can be dragged onto a route or placed from the best fits. */
-function JobList({ jobs, waitingCount, active, onPlace, onPress, clickSuppressed }: {
-  jobs: ScheduleJob[]; waitingCount: number; active: string | null; onPlace: (job: ScheduleJob) => void;
-  onPress: (job: ScheduleJob, event: ReactPointerEvent) => void; clickSuppressed: () => boolean;
-}) {
+interface JobCardActions {
+  onPlace: (job: ScheduleJob) => void; onPress: (job: ScheduleJob, event: ReactPointerEvent) => void; clickSuppressed: () => boolean;
+}
+
+/** One waiting job's card: pressed, it is dragged onto a route; clicked, it is placed. */
+function JobCard({ job, active, onPlace, onPress, clickSuppressed }: JobCardActions & { job: ScheduleJob; active: boolean }) {
+  return (
+    <button type="button" className={`${styles.jobCard} ${active ? styles.jobCardActive : ""}`} data-job-id={job.id} data-waiting-order={job.id}
+      style={{ borderLeftColor: job.serviceColor.color }} disabled={!job.located} onPointerDown={job.located ? event => onPress(job, event) : undefined}
+      onClick={() => { if (!clickSuppressed()) onPlace(job); }}>
+      <span className={styles.cardCustomer}>{job.customerName}</span>
+      <span className={styles.cardService}>{workOrderLabel(job.workOrder)}, {job.durationMin} min</span>
+      <span className={styles.subtle}>{job.addressLine}</span>
+      {!job.located && <span className={styles.subtle}>Needs its pin confirmed before it can be placed.</span>}
+      {job.followUp !== null && <span className={styles.subtle}>Follow-up: {job.followUp.toLowerCase()}</span>}
+    </button>
+  );
+}
+
+/** The jobs waiting for the calendar: each can be dragged onto a route or clicked to place it. */
+function JobList({ jobs, waitingCount, ...actions }: JobCardActions & { jobs: ScheduleJob[]; waitingCount: number }) {
   if (jobs.length === 0) return <p className={styles.subtle}>
     {waitingCount === 0 ? "No jobs are waiting to be scheduled." : "No waiting jobs match these filters."}
   </p>;
   return (
     <ul className={styles.jobList} aria-label="Unscheduled jobs">
-      {jobs.map(job => (
-        <li key={job.id}>
-          <button type="button" className={`${styles.jobCard} ${active === job.id ? styles.jobCardActive : ""}`} data-job-id={job.id} data-waiting-order={job.id}
-            style={{ borderLeftColor: job.serviceColor.color }} disabled={!job.located} onPointerDown={job.located ? event => onPress(job, event) : undefined}
-            onClick={() => { if (!clickSuppressed()) onPlace(job); }}>
-            <span className={styles.cardCustomer}>{job.customerName}</span>
-            <span className={styles.cardService}>{workOrderLabel(job.workOrder)}, {job.durationMin} min</span>
-            <span className={styles.subtle}>{job.addressLine}</span>
-            {!job.located && <span className={styles.subtle}>Needs its pin confirmed before it can be placed.</span>}
-            {job.followUp !== null && <span className={styles.subtle}>Follow-up: {job.followUp.toLowerCase()}</span>}
-          </button>
-        </li>
-      ))}
+      {jobs.map(job => <li key={job.id}><JobCard job={job} active={false} {...actions} /></li>)}
     </ul>
   );
 }
@@ -133,8 +137,8 @@ function heldFor(expiresAt: string, now: number): string {
 
 /**
  * The booking service's recommended times for a waiting job: the same search the booking page runs, under the dealer's
- * solver settings and from tomorrow on, each time held for a few minutes. Booking one writes the appointment; the
- * by-hand places below stay open the whole time.
+ * solver settings and from tomorrow on, each time held for a few minutes. Booking one writes the appointment; dragging
+ * the job onto a technician stays open the whole time, for today and for a search that finds nothing.
  */
 function RecommendedTimes({ offers, now, timezone, onBook, onSearch }: {
   offers: JobOffers; now: number; timezone: string; onBook: (offerId: string) => void; onSearch: () => void;
@@ -149,7 +153,7 @@ function RecommendedTimes({ offers, now, timezone, onBook, onSearch }: {
     const busy = offers.booking !== null;
     return <>
       {offers.offers.length === 0
-        ? <p role="status" className={styles.subtle}>{offers.message ?? "The booking service found no time. Place it yourself below, or search again."}</p>
+        ? <p role="status" className={styles.subtle}>{offers.message ?? "The booking service found no time. Drag the job onto a technician, or search again."}</p>
         : <ul className={styles.offerList} aria-label="Recommended times">
           {offers.offers.map(item => {
             const left = Date.parse(item.expiresAt) - now;
@@ -172,32 +176,54 @@ function RecommendedTimes({ offers, now, timezone, onBook, onSearch }: {
   </section>;
 }
 
-/** The place being chosen: the best options to offer, the chosen one's details, and Save. */function PlacementCard({ placement, technicians, timezone, recommended, onChoose, onAcknowledge, onAcknowledgeSameDay, onSave, onCancel, onDetails }: {
+/**
+ * The place being chosen and Save. A move lists its best places to pick from; a waiting job offers the booking
+ * service's recommended times instead, and is placed by hand only by dragging it onto a technician.
+ */
+function PlacementCard({ placement, technicians, timezone, recommended, workOrderForm, onChoose, onAcknowledge, onAcknowledgeSameDay, onSave, onCancel,
+  onDetails }: {
   placement: PlacementState; technicians: ScheduleTechnician[]; timezone: string;
-  /** A waiting job's recommended times from the booking service, shown above the places to choose by hand. */
+  /** A waiting job's recommended times from the booking service, shown above the place it is dragged to. */
   recommended: ReactNode;
+  /**
+   * A waiting job's work order form, given the way to close it. Its Edit work order button stands in place of the title
+   * the job's card above already gives. Null for a move, and for a new job the calendar has not loaded yet.
+   */
+  workOrderForm: ((close: () => void) => ReactNode) | null;
   onChoose: (spot: Spot, plannedStart: string | null) => void; onAcknowledge: (value: boolean) => void; onAcknowledgeSameDay: (value: boolean) => void;
   onSave: () => void; onCancel: () => void;
   onDetails: (() => void) | null;
 }) {
+  const [editing, setEditing] = useState(false);
   const moving = placement.subject.kind === "appointment";
-  const header = (
+  const header = (<>
     <div className={styles.placeHeader}>
-      <div className={styles.placeTitle}>
-        <span className={styles.placeEyebrow}>{moving ? "Moving" : "Placing"}</span>
+      {moving ? <div className={styles.placeTitle}>
+        <span className={styles.placeEyebrow}>Moving</span>
         <h2>{placement.subject.label}</h2>
-      </div>
+      </div> : <>
+        {/* The job's card above names it; the heading stays for screen readers. */}
+        <h2 className={styles.srOnly}>Placing {placement.subject.label}</h2>
+        <div className={styles.placeHeaderActions}>
+          {workOrderForm !== null && <button className={styles.button} type="button" aria-expanded={editing} disabled={editing}
+            onClick={() => setEditing(true)}>Edit work order</button>}
+        </div>
+      </>}
       <div className={styles.placeHeaderActions}>
         {onDetails !== null && <button className={styles.button} type="button" onClick={onDetails}>Details</button>}
         <button className={styles.button} type="button" onClick={onCancel}>Cancel</button>
       </div>
     </div>
-  );
-  const title = <h3 className={styles.optionsTitle}>{moving ? "Best places" : "Or place it yourself"}</h3>;
+    {editing && workOrderForm !== null && workOrderForm(() => setEditing(false))}
+  </>);
+  const title = moving ? <h3 className={styles.optionsTitle}>Best places</h3> : null;
+  // A waiting job's card waits on the booking service's own search; the places a drag can land on load behind it.
   if (placement.status === "loading") return (
     <section className={styles.placementCard} aria-busy="true">{header}{recommended}{title}
-      <p role="status" className={styles.subtle}>Finding the best times this week...</p>
-      <ul className={styles.optionList} aria-hidden="true">{[0, 1, 2, 3].map(index => <li key={index} className={styles.optionSkeleton} />)}</ul>
+      {moving && <>
+        <p role="status" className={styles.subtle}>Finding the best times this week...</p>
+        <ul className={styles.optionList} aria-hidden="true">{[0, 1, 2, 3].map(index => <li key={index} className={styles.optionSkeleton} />)}</ul>
+      </>}
     </section>
   );
   if (placement.status === "error") return <section className={styles.placementCard}>{header}{recommended}{title}<p role="alert">{placement.message}</p></section>;
@@ -205,15 +231,15 @@ function RecommendedTimes({ offers, now, timezone, onBook, onSearch }: {
   const decided = currentVerdict(placement);
   // Today's route is already out: its places come after every later day's, and saving one needs the dispatcher's word.
   const today = todayInTz(timezone);
-  const options = bestOptions(preview.answer, preview.original, 4, today);
+  const options = moving ? bestOptions(preview.answer, preview.original, 4, today) : [];
   const onToday = chosen !== null && chosen.spot.serviceDate === today;
   const name = (id: string) => technicians.find(item => item.id === id)?.name ?? id;
   const found = chosen === null ? undefined : findGap(preview.answer, chosen.spot);
   const chosenStart = chosen === null || chosen.plannedStart === null || found === undefined ? undefined : findStart(found.gap, chosen.plannedStart);
   const isChosen = (option: PlaceOption) => chosen !== null && chosen.plannedStart !== null && option.key === spotKey(chosen.spot)
     && Date.parse(option.start.plannedStart) === Date.parse(chosen.plannedStart);
-  // A place picked on the calendar that is not among the options is listed above them, so the choice is always in view.
-  const extra: PlaceOption | null = chosen === null || found === undefined || chosenStart === undefined || found.gap.addedBufferedMinutes === undefined
+  // A place picked on the calendar that is not among a move's options is listed above them, so the choice is always in view.
+  const extra: PlaceOption | null = !moving || chosen === null || found === undefined || chosenStart === undefined || found.gap.addedBufferedMinutes === undefined
     || options.some(isChosen) ? null : { spot: chosen.spot, key: spotKey(chosen.spot), start: chosenStart, addedBufferedMinutes: found.gap.addedBufferedMinutes,
       samePlace: decided?.kind === "KEEPS_PROMISE" && decided.samePlace };
   const starts: InsertionStart[] = found?.gap.starts ?? [];
@@ -233,15 +259,19 @@ function RecommendedTimes({ offers, now, timezone, onBook, onSearch }: {
         This day&apos;s visits show their booked times: {placement.timingError}</p>}
       {recommended}
       {title}
-      {options.length === 0 && extra === null
+      {moving && (options.length === 0 && extra === null
         ? <p className={styles.subtle}>Nothing fits this week without breaking an arrival window, a shift or the paid limit. Try another week.</p>
         : <ul className={styles.optionList} aria-label="Places to choose">
           {extra !== null && row(extra, false, true)}
           {options.map((option, index) => row(option, index === 0, false))}
-        </ul>}
+        </ul>)}
       {moving && options.length > 0 && options.every(option => option.start.keepsWindow === false)
         && <p className={styles.subtle}>No place this week keeps the promised window.</p>}
-      {chosen === null ? <p className={styles.subtle}>Pick a row, or drag onto a technician.</p> : <div className={styles.choice}>
+      {chosen === null ? moving && <p className={styles.subtle}>Pick a row, or drag onto a technician.</p>
+        : <div className={styles.choice}>
+        {!moving && found !== undefined && <p className={styles.placePromise} data-placement-choice>
+          {name(chosen.spot.technicianId)}, {formatDate(chosen.spot.serviceDate)}
+          {chosenStart === undefined ? "" : `, ${windowText(chosenStart.window, timezone)}`}, {addedDriveText(found.gap)}</p>}
         {decided?.kind === "CANNOT_HOLD" && <p className={styles.placementProblem} role="alert">{decided.reason} It can be dropped here, but not saved.</p>}
         {legs !== null && <p className={styles.subtle}>{legs}</p>}
         {moving && <p className={styles.subtle} data-placement-hint>
@@ -289,8 +319,10 @@ function RecommendedTimes({ offers, now, timezone, onBook, onSearch }: {
 }
 
 /**
- * The calendar's Unassigned column: the place being chosen, the New work order button, and the jobs waiting for the calendar, each
- * of which can be dragged onto a route. It folds to a narrow strip while nothing is being placed.
+ * The calendar's Unassigned column. While a job is placed it shows that job alone: its card, the button that edits its
+ * work order, and the place being chosen. Otherwise it shows a moved visit's places, if one is being moved, then the New
+ * work order button and the jobs waiting for the calendar, each of which can be dragged onto a route. It folds to a
+ * narrow strip while nothing is being placed.
  */
 export default function PlacementPanel({ jobs, waitingCount, view, services, placement, technicians, timezone, onPlaceJob, onPressJob,
   clickSuppressed, onNewWorkOrder, onChoose, onAcknowledge, onAcknowledgeSameDay, onSave, onCancel, onDetails, placingJob, onWorkOrderSaved,
@@ -316,6 +348,13 @@ export default function PlacementPanel({ jobs, waitingCount, view, services, pla
   const [unfolded, setUnfolded] = usePanelFold("unassigned", view, view === "day");
   // Something being placed always keeps the column open, so its places and Save stay in reach.
   const open = unfolded || placement !== null;
+  const actions: JobCardActions = { clickSuppressed, onPress: onPressJob,
+    onPlace: job => onPlaceJob({ kind: "job", id: job.id, label: `${job.customerName}, ${job.serviceName}`, customerName: job.customerName }) };
+  // A job being placed has the column to itself: its card leads, above its recommended times, so it is always in
+  // reach to drag, and the other waiting jobs and the New work order button come back once it is placed or cancelled.
+  const placingAJob = placement?.subject.kind === "job";
+  const workOrderForm = placingJob === null ? null : (close: () => void) => <WorkOrderForm jobId={placingJob.id} workOrder={placingJob.workOrder}
+    codeOptions={services} onCancel={close} onSaved={() => { close(); onWorkOrderSaved(); }} />;
   return (
     <aside className={`${styles.placementPanel} ${open ? "" : styles.placementFolded}`} aria-label="Place a job">
       <div className={styles.unassignedHead} data-unassigned-head>
@@ -327,18 +366,17 @@ export default function PlacementPanel({ jobs, waitingCount, view, services, pla
         </button>}
       </div>
       {open && <>
-        {placement !== null && <PlacementCard placement={placement} technicians={technicians} timezone={timezone}
+        {placingJob !== null && <div data-placing-job={placingJob.id}><JobCard job={placingJob} active {...actions} /></div>}
+        {/* Keyed by what is placed, so its work order form opens closed for each placement. */}
+        {placement !== null && <PlacementCard key={`${placement.subject.kind}:${placement.subject.id}`} placement={placement} technicians={technicians} timezone={timezone}
           recommended={placement.subject.kind === "job" && offers !== null && offers.jobId === placement.subject.id
             ? <RecommendedTimes offers={offers} now={offersNow} timezone={timezone} onBook={onBookOffer} onSearch={() => onSearchOffers(offers.jobId)} /> : null}
+          workOrderForm={placement.subject.kind === "job" ? workOrderForm : null}
           onChoose={onChoose} onAcknowledge={onAcknowledge} onAcknowledgeSameDay={onAcknowledgeSameDay} onSave={onSave} onCancel={onCancel} onDetails={onDetails} />}
-        {placingJob !== null && <WorkOrderPanel key={placingJob.id} jobId={placingJob.id} workOrder={placingJob.workOrder} codeOptions={services}
-          onSaved={onWorkOrderSaved} />}
-        <section data-unassigned-column>
+        {!placingAJob && <section data-unassigned-column>
           <button className={styles.button} type="button" onClick={onNewWorkOrder}>New work order</button>
-          <JobList jobs={jobs} waitingCount={waitingCount} active={placement?.subject.kind === "job" ? placement.subject.id : null}
-            clickSuppressed={clickSuppressed} onPress={onPressJob}
-            onPlace={job => onPlaceJob({ kind: "job", id: job.id, label: `${job.customerName}, ${job.serviceName}`, customerName: job.customerName })} />
-        </section>
+          <JobList jobs={jobs} waitingCount={waitingCount} {...actions} />
+        </section>}
       </>}
     </aside>
   );

@@ -68,8 +68,8 @@ function workOrderDetails(form: FormState, allotted: { minutes: number; overridd
 /**
  * The new work order form, on the schedule: the customer (a WaterFlex account, or a typed address whose pin is
  * confirmed on a map), up to three reason codes, the time allotted and the work order's details. "Create and place"
- * takes the work order in and hands it to the calendar, which asks the booking service for recommended times and shows
- * every place to choose by hand. "Request follow-up" takes it in without a location. One submission makes one job.
+ * takes the work order in and hands it to the calendar, which asks the booking service for recommended times and lets
+ * the job be dragged onto a technician. "Request follow-up" takes it in without a location. One submission makes one job.
  */
 export default function NewWorkOrderDrawer({ services, accountsAvailable, onClose, onCreated }: {
   services: ReasonCodeOption[];

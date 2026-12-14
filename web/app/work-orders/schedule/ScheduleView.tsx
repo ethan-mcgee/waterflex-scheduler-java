@@ -15,7 +15,7 @@ import AvatarPhoto from "@/app/components/AvatarPhoto";
 import type { MoveCheckResult } from "@/lib/contracts";
 import { moveCheckStart, recordMoveCheck, requestMoveCheck } from "@/lib/moveCheck";
 import { useAppointmentDrag, type DropCell, type Grip } from "./useAppointmentDrag";
-import { usePlacement, type DropResolver, type PlacementSubject } from "./usePlacement";
+import { usePlacement, type PlacementSubject } from "./usePlacement";
 import { useScheduleVersion } from "./useScheduleVersion";
 import { useJobOffers, type JobOffer } from "./useJobOffers";
 import { useSaveNotice } from "./useSaveNotice";
@@ -554,15 +554,6 @@ function gapLabel(gap: InsertionGap, key: string, best: Fit | null): string {
   return best === null ? addedDriveText(gap) : relativeToBest(gap.addedBufferedMinutes, best);
 }
 
-/**
- * A selected job opens on the recommended place, so the common case is select, then Save. Today's route is already out,
- * so a place on `today` is recommended only when no later day fits.
- */
-const recommendedPlace = (today: string): DropResolver => preview => {
-  const fit = recommendation(preview.answer, preview.original, today);
-  return fit === null ? null : { spot: fit.spot, plannedStart: fit.firstStart.plannedStart };
-};
-
 /** The drive drawn on a preview: in (only when it is first of its stretch) and on, each with its label. */
 interface GhostBands { before: { minutes: number; label: string } | null; after: { minutes: number; label: string } | null }
 
@@ -984,10 +975,13 @@ export default function ScheduleView({
   // The metro's today: its places rank after every later day's, and saving one there needs the dispatcher's word.
   const today = todayInTz(timezone);
 
-  /** Starts placing a waiting job: its places by hand, and the booking service's recommended times beside them. */
+  /**
+   * Starts placing a waiting job: the booking service's recommended times, and the places a drag onto a technician can
+   * land, with nothing chosen until a time is booked or the job is dropped.
+   */
   const placeJob = (subject: Extract<PlacementSubject, { kind: "job" }>) => {
     notice.dismiss();
-    startPlacement(subject, recommendedPlace(today));
+    startPlacement(subject);
     openOffers(subject.id);
   };
 
@@ -1008,10 +1002,10 @@ export default function ScheduleView({
     opened.current = true;
     const job = jobs.find(item => item.id === placeJobId);
     if (job?.located) {
-      startPlacement({ kind: "job", id: job.id, label: `${job.customerName}, ${job.serviceName}`, customerName: job.customerName }, recommendedPlace(today));
+      startPlacement({ kind: "job", id: job.id, label: `${job.customerName}, ${job.serviceName}`, customerName: job.customerName });
       openOffers(job.id);
     }
-  }, [jobs, openOffers, placeJobId, startPlacement, today]);
+  }, [jobs, openOffers, placeJobId, startPlacement]);
 
   const subjectOf = useCallback((item: DragItem): PlacementSubject => item.kind === "job"
     ? { kind: "job", id: item.job.id, label: `${item.job.customerName}, ${item.job.serviceName}`, customerName: item.job.customerName }
@@ -1400,7 +1394,7 @@ export default function ScheduleView({
           closeNew();
           ownChange.current = performance.now();
           router.refresh();
-          // Located, it is placed at once: recommended times and every place by hand. A follow-up waits on its call.
+          // Located, it is placed at once: recommended times, and a drag onto a technician. A follow-up waits on its call.
           if (!followUp) { placeJob({ kind: "job", id: jobId, label, customerName }); return; }
           notice.announce(`${customerName}'s work order has been sent to follow-up.`);
         }} />}

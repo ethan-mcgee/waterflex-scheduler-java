@@ -125,7 +125,7 @@ export function usePlacement(metroId: string, monday: string, shown: readonly st
 
   /**
    * Starts placing a subject, unless it is the one already being placed for this week. `then` picks a place from the
-   * answer as soon as it arrives, the way a drop made early does: a clicked job opens on its recommended place.
+   * answer as soon as it arrives, the way a drop made early does.
    */
   const start = useCallback((subject: PlacementSubject, then?: DropResolver) => {
     if (placing(subject)) return;

@@ -182,60 +182,48 @@ test.describe("placing and moving on the schedule", () => {
   });
   test.afterEach(async () => { await fixture.cleanup(); });
 
-  test("a waiting job is placed from one preview: every gap shows its drive, and the chosen start is saved", async ({ page }) => {
+  test("a waiting job is placed from one preview: every gap shows its drive on the grid, and the chosen start is saved", async ({ page }) => {
     const sent = await mockPlacement(page, jobPreview(fixture), { status: 200, body: { saved: true, appointmentId: fixture.job, kind: "NEW", undoId: "undo-1" } });
     await page.goto(`/work-orders/schedule?metroId=${fixture.metroId}&date=${DATE}`);
     await expect(panel(page).locator(`[data-job-id="${fixture.unlocated}"]`)).toBeDisabled();
     await expect(panel(page).locator(`[data-job-id="${fixture.unlocated}"]`)).toContainText("Needs its pin confirmed");
     await panel(page).locator(`[data-job-id="${fixture.job}"]`).click();
 
-    // The job opens on the recommended place, which its preview stands in; the other best places are windows on the grid,
-    // each said against the recommendation.
-    await expect(grid(page).locator('[data-placement-ghost="NEW"]')).toBeVisible();
-    await expect(place(page, fixture.first, fixture.north, fixture.south, utc(16, 30))).toHaveCount(0);
+    // Nothing is chosen for it: the booking service's recommended times lead, and the places a drag can land are
+    // windows on the grid, each said against the best of them. The panel lists no places of its own.
+    const best = place(page, fixture.first, fixture.north, fixture.south, utc(16, 30));
+    await expect(best).toHaveText("11:30 AM Best, +6 min drive");
+    await expect(best).toHaveAttribute("data-place-best", "true");
     await expect(place(page, fixture.first, fixture.north, fixture.south, utc(17))).toHaveText("12:00 PM Same as best");
     await expect(place(page, fixture.first, fixture.south, undefined, utc(19, 30))).toHaveText("2:30 PM +6 min vs best");
     await expect(place(page, fixture.second, undefined, undefined, utc(14))).toHaveText("9:00 AM +24 min vs best");
     // A place where no start fits gets no window; dropping there still says why.
     await expect(grid(page).locator(`[data-place-window^="${fixture.first}|${DATE}|start|${fixture.north}|"]`)).toHaveCount(0);
-    await expect(grid(page).locator("[data-place-window]")).toHaveCount(3);
-    // The four best arrival windows to offer, the recommendation first, each with its added driving.
-    const options = panel(page).getByRole("list", { name: "Places to choose" }).getByRole("button");
-    await expect(options).toHaveCount(4);
-    await expect(options.nth(0)).toContainText("11:00 AM to 1:00 PM");
-    await expect(options.nth(0)).toContainText("Mon, Oct 5, Place First Tech, from 11:30 AM");
-    await expect(options.nth(0)).toHaveAttribute("data-option-best", "true");
-    await expect(options.nth(0)).toContainText("+6 min");
-    await expect(options.nth(1)).toContainText("12:00 PM to 2:00 PM");
-    await expect(options.nth(2)).toContainText("2:00 PM to 4:00 PM");
-    await expect(options.nth(2)).toContainText("+12 min");
-    await expect(options.nth(3)).toContainText("9:00 AM to 11:00 AM");
-    await expect(options.nth(3)).toContainText("Place Second Tech");
-    await expect(options.nth(3)).toContainText("+30 min");
+    await expect(grid(page).locator("[data-place-window]")).toHaveCount(4);
+    await expect(grid(page).locator("[data-placement-ghost]")).toHaveCount(0);
+    await expect(panel(page).getByRole("list", { name: "Places to choose" })).toHaveCount(0);
+    await expect(panel(page)).not.toContainText("Or place it yourself");
+    await expect(panel(page)).not.toContainText("Or drag the job");
+    await expect(panel(page).getByRole("button", { name: "Save" })).toHaveCount(0);
     expect(sent.previews).toHaveLength(1);
     expect(placementPreviewRequest.parse(sent.previews[0])).toEqual({ metroId: fixture.metroId, monday: DATE, jobId: fixture.job,
       timedDates: [DATE], withRestOfWeek: true });
 
     // Hovering and choosing are worked out on the page: no further preview is asked for.
-    // The selected job opens on the recommended place, ready to save.
-    await expect(options.nth(0)).toHaveAttribute("aria-pressed", "true");
-    await expect(panel(page).getByRole("radio", { name: "11:30 AM" })).toBeChecked();
-    await expect(panel(page).locator("[data-placement-state]")).toHaveAttribute("data-placement-state", "NEW");
-    // Another option, a start chip and a place on the calendar all choose the same way, and the list follows.
-    await options.nth(1).click();
-    await expect(options.nth(1)).toHaveAttribute("aria-pressed", "true");
+    // A place on the calendar chooses it, and the panel names it with its window and drive.
+    await place(page, fixture.first, fixture.north, fixture.south, utc(17)).click();
     await expect(panel(page).getByRole("radio", { name: "12:00 PM" })).toBeChecked();
+    await expect(panel(page).locator("[data-placement-state]")).toHaveAttribute("data-placement-state", "NEW");
+    await expect(panel(page).locator("[data-placement-choice]")).toHaveText("Place First Tech, Mon, Oct 5, 12:00 PM to 2:00 PM, +6 min drive");
     await expect(grid(page).locator('[data-placement-ghost="NEW"]')).toBeVisible();
     await expect(grid(page).locator('[data-placement-ghost="NEW"]')).toContainText("6 min there");
-    // The place left is a window again, the best one marked.
-    await expect(place(page, fixture.first, fixture.north, fixture.south, utc(16, 30))).toHaveText("11:30 AM Best, +6 min drive");
-    await expect(place(page, fixture.first, fixture.north, fixture.south, utc(16, 30))).toHaveAttribute("data-place-best", "true");
     await place(page, fixture.first, fixture.south, undefined, utc(19, 30)).click();
-    await expect(options.nth(2)).toHaveAttribute("aria-pressed", "true");
+    await expect(panel(page).locator("[data-placement-choice]")).toHaveText("Place First Tech, Mon, Oct 5, 2:00 PM to 4:00 PM, +12 min drive");
     await expect(panel(page).getByRole("radio", { name: "11:30 AM" })).toHaveCount(0);
-    await options.nth(0).click();
+    // The best place again, then the start chip.
+    await best.click();
     await panel(page).getByRole("radio", { name: "12:00 PM" }).check();
-    await expect(options.nth(1)).toHaveAttribute("aria-pressed", "true");
+    await expect(panel(page).locator("[data-placement-choice]")).toHaveText("Place First Tech, Mon, Oct 5, 12:00 PM to 2:00 PM, +6 min drive");
     expect(sent.previews).toHaveLength(1);
 
     await panel(page).getByRole("button", { name: "Save" }).click();
@@ -244,36 +232,79 @@ test.describe("placing and moving on the schedule", () => {
       spot: { technicianId: fixture.first, serviceDate: DATE, afterAppointmentId: fixture.north, beforeAppointmentId: fixture.south }, plannedStart: utc(17) });
   });
 
+  test("the job being placed has the column to itself, its card above its recommended times, and is dragged from there", async ({ page }) => {
+    await mockPlacement(page, jobPreview(fixture), { status: 200, body: { saved: true, appointmentId: fixture.job, kind: "NEW", undoId: "undo-top" } });
+    await page.goto(`/work-orders/schedule?metroId=${fixture.metroId}&date=${DATE}`);
+    const list = panel(page).getByRole("list", { name: "Unscheduled jobs" });
+    const newWorkOrder = panel(page).getByRole("button", { name: "New work order" });
+    await expect(list.locator(`[data-job-id="${fixture.job}"]`)).toBeVisible();
+    await expect(list.locator(`[data-job-id="${fixture.unlocated}"]`)).toBeVisible();
+    await expect(panel(page).locator("[data-placing-job]")).toHaveCount(0);
+    await expect(newWorkOrder).toBeVisible();
+    await list.locator(`[data-job-id="${fixture.job}"]`).click();
+
+    // Its card moves to the top, ahead of everything the placement shows, and the column shows that job alone:
+    // no other waiting job, no New work order button, and no message where the list was.
+    const top = panel(page).locator(`[data-placing-job="${fixture.job}"]`);
+    await expect(top.locator(`[data-job-id="${fixture.job}"]`)).toBeVisible();
+    await expect(panel(page).locator("[data-job-id]")).toHaveCount(1);
+    await expect(panel(page).locator("[data-unassigned-column]")).toHaveCount(0);
+    await expect(newWorkOrder).toHaveCount(0);
+    await expect(panel(page)).not.toContainText("No other jobs");
+    // Nothing follows the recommended times or the card, so neither ends in a rule.
+    await expect(panel(page).locator("[data-recommended-times]")).toHaveCSS("border-bottom-width", "0px");
+    await expect(panel(page).locator("[data-placement-state]")).toHaveCSS("border-bottom-width", "0px");
+    const card = await settledBox(page, top);
+    const below = [panel(page).getByRole("button", { name: "Edit work order" }), panel(page).locator("[data-recommended-times]")];
+    for (const item of below) expect((await settledBox(page, item)).y).toBeGreaterThan(card.y + card.height - 1);
+    // The card names the job, so the placement shows no title of its own and no work order summary, only the button that edits it.
+    await expect(panel(page).getByText("Placing", { exact: true })).toHaveCount(0);
+    await expect(panel(page).locator("[data-work-order]")).toHaveCount(0);
+    await expect(panel(page).getByRole("heading", { name: "Placing Place Waiting, Softener install" })).toHaveCount(1);
+
+    // A drag from the top card places it.
+    await dragTo(page, top.locator(`[data-job-id="${fixture.job}"]`), fixture.second, 9 * 60);
+    await expect(panel(page).locator("[data-placement-choice]")).toContainText("Place Second Tech, Mon, Oct 5, 9:00 AM to 11:00 AM");
+    await expect(panel(page).getByRole("button", { name: "Save" })).toBeEnabled();
+    // The place dropped on now follows the recommended times, so they are ruled off from it.
+    await expect(panel(page).locator("[data-recommended-times]")).toHaveCSS("border-bottom-width", "1px");
+
+    // Cancel brings back the list, the job in it, and the New work order button.
+    await panel(page).getByRole("button", { name: "Cancel" }).click();
+    await expect(panel(page).locator("[data-placing-job]")).toHaveCount(0);
+    await expect(list.locator(`[data-job-id="${fixture.job}"]`)).toBeVisible();
+    await expect(list.locator(`[data-job-id="${fixture.unlocated}"]`)).toBeVisible();
+    await expect(newWorkOrder).toBeVisible();
+  });
+
   test("a place on today ranks after later days, warns that the route is out, and Save waits for the dispatcher's word", async ({ page }) => {
     const today = todayInTz("America/Chicago"), tomorrow = addCalendarDays(today, 1);
     const on = (date: string, hour: number) => `${date}T${String(hour).padStart(2, "0")}:00:00.000Z`;
     const startOn = (date: string, hour: number) => ({ plannedStart: on(date, hour), window: { start: on(date, hour), end: on(date, hour + 2) }, timed: totals(30, 9000) });
-    const free = (date: string, added: number, hour: number) => ({ technicianId: fixture.second, serviceDate: date, holdsAsGiven: true, qualified: true,
-      asGiven: totals(0, 0), gaps: [gap(undefined, undefined, added, [startOn(date, hour)], false)] });
-    // Today's place is the cheaper one; it still comes after tomorrow's, which is what a click opens on.
+    const free = (date: string, added: number, hours: number[]) => ({ technicianId: fixture.second, serviceDate: date, holdsAsGiven: true, qualified: true,
+      asGiven: totals(0, 0), gaps: [gap(undefined, undefined, added, hours.map(hour => startOn(date, hour)), false)] });
+    // Today's place is the cheaper one; it still ranks after tomorrow's, the best of the week.
     const preview = placementPreview.parse({ original: null, job: { id: fixture.job, durationMinutes: 60 }, answer: { routingIdentity: "omaha",
-      skippedTechnicianDays: [], technicianDays: [free(today, 5, 21), free(tomorrow, 20, 15)] } });
+      skippedTechnicianDays: [], technicianDays: [free(today, 5, [20, 21]), free(tomorrow, 20, [15])] } });
     const sent = await mockPlacement(page, preview, { status: 200, body: { saved: true, appointmentId: fixture.job, kind: "NEW", undoId: "undo-today" } });
     await page.goto(`/work-orders/schedule?metroId=${fixture.metroId}&date=${today}`);
     await panel(page).locator(`[data-job-id="${fixture.job}"]`).click();
 
-    const options = panel(page).getByRole("list", { name: "Places to choose" }).getByRole("button");
-    await expect(options).toHaveCount(2);
-    await expect(options.nth(0)).toHaveAttribute("data-option-best", "true");
-    await expect(options.nth(0)).toHaveAttribute("aria-pressed", "true");
-    await expect(options.nth(0)).toContainText("+20 min");
+    const earlier = place(page, fixture.second, undefined, undefined, on(today, 20), today);
+    const later = place(page, fixture.second, undefined, undefined, on(today, 21), today);
+    await expect(earlier).toContainText("15 min less than best");
+    await expect(earlier).not.toHaveAttribute("data-place-best");
     await expect(panel(page).locator("[data-same-day-warning]")).toHaveCount(0);
 
-    await options.nth(1).click();
+    await earlier.click();
     const warning = panel(page).locator("[data-same-day-warning]");
     await expect(warning).toContainText("This is today. The route is already out: contact the technician before saving.");
     const save = panel(page).getByRole("button", { name: "Save" });
     await expect(save).toBeDisabled();
     await warning.getByRole("checkbox").check();
     await expect(save).toBeEnabled();
-    // Choosing another place takes the word back: it was given for today's place only.
-    await options.nth(0).click();
-    await options.nth(1).click();
+    // Choosing another place takes the word back: it was given for that place only.
+    await later.click();
     await expect(warning.getByRole("checkbox")).not.toBeChecked();
     await warning.getByRole("checkbox").check();
     // A place on today is saved by a click only, even with the word given.
@@ -287,7 +318,7 @@ test.describe("placing and moving on the schedule", () => {
     expect(placementSaveRequest.parse(sent.saves[0])).toMatchObject({ jobId: fixture.job, sameDayAcknowledged: true, spot: { serviceDate: today } });
   });
 
-  test("a waiting job opens with the booking service's recommended times beside the places by hand; booking one opens its day", async ({ page }) => {
+  test("a waiting job opens on the booking service's recommended times, with no place listed or chosen by hand; booking one opens its day", async ({ page }) => {
     const next = addCalendarDays(DATE, 1), held = new Date(Date.now() + 300_000).toISOString();
     const at = (hour: number) => `${next}T${String(hour).padStart(2, "0")}:00:00.000Z`;
     const sent = await mockPlacement(page, jobPreview(fixture), { status: 200, body: {} }, { status: 200, body: { jobId: fixture.job,
@@ -297,12 +328,14 @@ test.describe("placing and moving on the schedule", () => {
     await page.goto(`/work-orders/schedule?metroId=${fixture.metroId}&date=${DATE}`);
     await panel(page).locator(`[data-job-id="${fixture.job}"]`).click();
 
-    // Both answers are asked for at once: the booking search under the dealer's settings, and every place by hand.
+    // Both answers are asked for at once: the booking search under the dealer's settings, and the places a drag can land.
     const recommended = panel(page).getByRole("list", { name: "Recommended times" }).getByRole("listitem");
     await expect(recommended).toHaveCount(2);
     await expect(recommended.nth(0)).toContainText("10:00 AM to 12:00 PM");
     await expect(recommended.nth(0)).toContainText("Tue, Oct 6, held for 4:");
-    await expect(panel(page).getByRole("list", { name: "Places to choose" }).getByRole("button")).toHaveCount(4);
+    await expect(grid(page).locator("[data-place-window]")).toHaveCount(4);
+    await expect(panel(page).getByRole("list", { name: "Places to choose" })).toHaveCount(0);
+    await expect(grid(page).locator("[data-placement-ghost]")).toHaveCount(0);
     expect(sent.searches).toEqual([{ jobId: fixture.job }]);
     expect(sent.previews).toHaveLength(1);
 
@@ -332,19 +365,22 @@ test.describe("placing and moving on the schedule", () => {
     await panel(page).locator(`[data-job-id="${fixture.job}"]`).click();
     await expect(recommended).toHaveCount(1);
     expect(sent.searches).toHaveLength(2);
+    await place(page, fixture.first, fixture.north, fixture.south, utc(16, 30)).click();
     await panel(page).getByRole("button", { name: "Save" }).click();
     await expect(page.locator("[data-placement-saved]")).toContainText("has been scheduled.");
     await expect.poll(() => sent.releases).toHaveLength(2);
     expect(sent.books).toHaveLength(0);
   });
 
-  test("a booking search that finds nothing says so, and the job is still placed by hand", async ({ page }) => {
+  test("a booking search that finds nothing says so, and the job is still placed by dragging it onto a technician", async ({ page }) => {
     const sent = await mockPlacement(page, jobPreview(fixture), { status: 200, body: { saved: true, appointmentId: fixture.job, kind: "NEW", undoId: "undo-3" } });
     await page.goto(`/work-orders/schedule?metroId=${fixture.metroId}&date=${DATE}`);
     await panel(page).locator(`[data-job-id="${fixture.job}"]`).click();
     await expect(panel(page).locator('[data-recommended-times="ready"]'))
-      .toContainText("The booking service found no time within the dealer's booking horizon. Place it yourself below.");
+      .toContainText("The booking service found no time within the dealer's booking horizon. Drag the job onto a technician.");
     await expect(panel(page).getByRole("list", { name: "Recommended times" })).toHaveCount(0);
+    await dragTo(page, panel(page).locator(`[data-job-id="${fixture.job}"]`), fixture.second, 9 * 60);
+    await expect(panel(page).locator("[data-placement-choice]")).toContainText("Place Second Tech, Mon, Oct 5, 9:00 AM to 11:00 AM");
     await panel(page).getByRole("button", { name: "Save" }).click();
     await expect(page.locator("[data-placement-saved]")).toContainText("has been scheduled.");
     // Nothing was held, so nothing is given back.
@@ -358,7 +394,8 @@ test.describe("placing and moving on the schedule", () => {
     await panel(page).locator(`[data-job-id="${fixture.job}"]`).click();
     const section = panel(page).locator('[data-recommended-times="failed"]');
     await expect(section).toContainText("Online booking is not connected for this client.");
-    await expect(panel(page).getByRole("list", { name: "Places to choose" }).getByRole("button")).toHaveCount(4);
+    // The job can still be dragged: its places are on the grid.
+    await expect(grid(page).locator("[data-place-window]")).toHaveCount(4);
     await section.getByRole("button", { name: "Search again" }).click();
     await expect.poll(() => sent.searches).toHaveLength(2);
   });
@@ -368,9 +405,11 @@ test.describe("placing and moving on the schedule", () => {
     // link starts is asked in a mount effect, so a cleanup that cancelled requests on that rehearsal left it loading.
     const sent = await mockPlacement(page, jobPreview(fixture), { status: 200, body: {} });
     await page.goto(`/work-orders/schedule?metroId=${fixture.metroId}&date=${DATE}&placeJob=${fixture.job}`);
-    await expect(panel(page).getByRole("radio", { name: "11:30 AM" })).toBeChecked();
-    await expect(panel(page).getByRole("list", { name: "Places to choose" }).getByRole("button")).toHaveCount(4);
+    await expect(panel(page).getByRole("heading", { name: "Place Waiting, Softener install" })).toBeVisible();
+    await expect(grid(page).locator("[data-place-window]")).toHaveCount(4);
+    await expect(grid(page).locator("[data-placement-ghost]")).toHaveCount(0);
     expect(sent.previews).toHaveLength(1);
+    expect(sent.searches).toEqual([{ jobId: fixture.job }]);
   });
 
   test("clicking a visit asks once for every place it could go and lists the best ones, moving nothing until one is picked", async ({ page }) => {
@@ -626,7 +665,7 @@ test.describe("placing and moving on the schedule", () => {
     await mockPlacement(page, backToBack, { status: 200, body: { saved: true, appointmentId: fixture.job, kind: "NEW", undoId: "undo-1" } });
     await page.goto(`/work-orders/schedule?metroId=${fixture.metroId}&date=${DATE}`);
     await panel(page).locator(`[data-job-id="${fixture.job}"]`).click();
-    await expect(cell(page, fixture.second).locator('[data-placement-ghost="NEW"]')).toBeVisible();
+    await expect(place(page, fixture.second, undefined, undefined, utc(14))).toHaveAttribute("data-place-best", "true");
     const windows = [utc(19, 30), utc(20), utc(20, 30)].map(at => place(page, fixture.first, fixture.south, undefined, at));
     for (const window of windows) await expect(window).toBeVisible();
     const lanes = await Promise.all(windows.map(async window => `${await window.getAttribute("data-lane")}/${await window.getAttribute("data-lanes")}`));
@@ -787,9 +826,14 @@ test.describe("placing and moving on the schedule", () => {
     await expect(south).toContainText("1:15 - 2:00 PM");
 
     await panel(page).locator(`[data-job-id="${fixture.job}"]`).click();
-    await expect(panel(page).getByRole("radio", { name: "11:30 AM" })).toBeChecked();
+    await expect(place(page, fixture.first, fixture.north, fixture.south, utc(16, 30))).toBeVisible();
     await expect(south).not.toHaveAttribute("data-retimed");
     await expect(south).toContainText("1:15 - 2:00 PM");
+
+    // The 11:30 AM window keeps South at its booked time, so it says nothing new.
+    await place(page, fixture.first, fixture.north, fixture.south, utc(16, 30)).click();
+    await expect(panel(page).getByRole("radio", { name: "11:30 AM" })).toBeChecked();
+    await expect(south).not.toHaveAttribute("data-retimed");
 
     // The 12:00 PM window picks the later start: South stays at its booked time and says the one it would get.
     await place(page, fixture.first, fixture.north, fixture.south, utc(17)).click();
@@ -972,6 +1016,8 @@ test.describe("placing and moving on the schedule", () => {
     await form.getByRole("button", { name: "Confirm pin, create and place" }).click();
     await expect(page.getByRole("dialog")).toHaveCount(0);
     await expect(panel(page).getByRole("heading", { name: "Fresh Customer, Softener install" })).toBeVisible();
+    // Its card leads the column once the calendar has it, ready to drag.
+    await expect(panel(page).locator(`[data-placing-job="${fixture.job}"] [data-job-id="${fixture.job}"]`)).toBeVisible();
     await expect(place(page, fixture.first, fixture.north, fixture.south, utc(17))).toHaveText("12:00 PM Same as best");
     expect(created).toHaveLength(1);
     expect(created[0]).toMatchObject({ firstName: "Fresh", serviceCode: "UI_PLACE_TEST", line1: "2 Elm St", confirmedPin: { manuallyConfirmed: true } });
@@ -1304,6 +1350,7 @@ test.describe("following the schedule and undoing a save", () => {
     });
     await page.goto(`/work-orders/schedule?metroId=${fixture.metroId}&date=${DATE}`);
     await panel(page).locator(`[data-job-id="${fixture.job}"]`).click();
+    await place(page, fixture.first, fixture.north, fixture.south, utc(16, 30)).click();
     await expect(panel(page).getByRole("radio", { name: "11:30 AM" })).toBeChecked();
 
     await prisma.appointment.update({ where: { id: fixture.north }, data: { plannedEnd: new Date(utc(16, 30)) } });
