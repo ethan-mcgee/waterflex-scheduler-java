@@ -23,7 +23,7 @@ import PlacementPanel, { addedDriveText, currentVerdict } from "./PlacementPanel
 import { bestOptions, findGap, previewTimes, recommendation, relativeToBest, saveGate, spotAt, spotKey, verdict, type Fit, type Spot } from "@/lib/placementRules";
 import { enterConfirms, focusKind, undoPressed } from "@/lib/scheduleKeysCore";
 import type { InsertionGap } from "@/lib/insertionContract";
-import { attachedDrive, driveLabel, lunchSplit, ownDriveMinutes, previewDrives, type LunchSplit, type VisitDrive } from "@/lib/scheduleDrive";
+import { attachedDrive, driveLabel, lunchSplit, previewDrives, type LunchSplit, type VisitDrive } from "@/lib/scheduleDrive";
 import { laneLayout, type LaneItem, type LanePlace } from "@/lib/scheduleLanes";
 import type { ServiceColor } from "@/lib/serviceColors";
 import { UNHELD_REASON_TEXT, type LunchOrder, type UnheldReason } from "@/lib/lunchBreak";
@@ -580,12 +580,13 @@ function initials(name: string): string {
   return name.split(/\s+/).filter(part => part.length > 0).slice(0, 2).map(part => part.charAt(0).toUpperCase()).join("");
 }
 
-/** What a technician's column header says about the day: the shift, or why there is none. */
-function columnStatus(technician: ScheduleTechnician, date: string): { label: string; working: boolean } {
+/**
+ * Whether a technician works this day in this metro, which the column header shows by its shade alone: the column says
+ * why not ("Assigned to another metro", or "No service").
+ */
+function worksOn(technician: ScheduleTechnician, date: string): boolean {
   const day = scheduleDay(technician, date);
-  if (!day.member) return { label: "Assigned to another metro", working: false };
-  if (!day.available || day.shiftStartMin == null || day.shiftEndMin == null) return { label: "Off", working: false };
-  return { label: `${formatMinuteOfDay(day.shiftStartMin)} to ${formatMinuteOfDay(day.shiftEndMin)}`, working: true };
+  return day.member && day.available && day.shiftStartMin != null && day.shiftEndMin != null;
 }
 
 /**
@@ -624,7 +625,6 @@ function DayGrid({
   drive,
   visitDrives,
   ifSaved,
-  previewMinutes,
   onEmptyClick,
 }: {
   date: string;
@@ -643,8 +643,6 @@ function DayGrid({
   visitDrives: Map<string, VisitDrive> | undefined;
   /** The start the picked place would give each visit it moves, shown on the card at its booked time. */
   ifSaved: ReadonlyMap<string, string>;
-  /** Each technician's driving with the previewed place, when every leg of it is known. */
-  previewMinutes: ReadonlyMap<string, number> | null;
   /** A click on a technician's timeline that lands on no visit, place, preview or control. */
   onEmptyClick: () => void;
 }) {
@@ -692,20 +690,13 @@ function DayGrid({
         if (target.closest("button, a, input, select, textarea, label, [data-placement-ghost], [data-hover-ghost]") !== null) return;
         onEmptyClick();
       }}>
-      <div ref={cornerRef} className={styles.dayCorner}>Time</div>
+      {/* The corner over the time axis is left blank: the hour labels say what the axis is. */}
+      <div ref={cornerRef} className={styles.dayCorner} aria-hidden="true" data-day-corner />
       {technicians.map((technician) => {
-        const status = columnStatus(technician, date);
-        const entries = byCell.get(`${technician.id}:${date}`) ?? [];
-        const minutes = drive.status === "ready" ? drive.minutes.get(technician.id) : undefined;
         // A day that does not hold at its planned starts is named in the header too, which visits never cover.
         const unheld = drive.status === "ready" ? drive.drive.technicians.find(item => item.technicianId === technician.id)?.unheld ?? null : null;
-        const previewed = previewMinutes?.get(technician.id);
-        const change = minutes === undefined || previewed === undefined ? 0 : previewed - minutes;
-        const daily = scheduleDay(technician, date);
-        const shift = status.working && daily.shiftStartMin != null && daily.shiftEndMin != null ? daily.shiftEndMin - daily.shiftStartMin : 0;
-        const visitMinutes = entries.reduce((total, item) => total + (Date.parse(item.plannedEnd) - Date.parse(item.plannedStart)) / 60000, 0);
         return (
-          <div className={`${styles.dayColumnHeader} ${status.working ? "" : styles.closedDayHeader}`}
+          <div className={`${styles.dayColumnHeader} ${worksOn(technician, date) ? "" : styles.closedDayHeader}`}
             style={{ borderTopColor: technician.color }} key={`${technician.id}-header`} data-technician-column={technician.id}>
             <span className={styles.techWho}>
               <span className={styles.techAvatar} aria-hidden="true">{initials(technician.name)}</span>
@@ -715,15 +706,6 @@ function DayGrid({
                 aria-label={UNHELD_REASON_TEXT[unheld.reason]} title={UNHELD_REASON_TEXT[unheld.reason]}>
                 <TriangleAlert size={11} strokeWidth={2.5} aria-hidden="true" /></span>}
             </span>
-            <span className={styles.techShift}>{status.label}{status.working ? `, ${entries.length} ${entries.length === 1 ? "visit" : "visits"}` : ""}</span>
-            <span className={styles.techLine}>
-              {minutes !== undefined && <span className={styles.techDrive} data-technician-drive={minutes}>{minutes} min driving</span>}
-              {change !== 0 && <span className={styles.techDelta} data-technician-drive-change={change}>{change > 0 ? "+" : ""}{change} min with this place</span>}
-            </span>
-            {shift > 0 && <span className={styles.loadBar} title="Share of the shift on visits and on driving">
-              <i className={styles.loadVisits} style={{ width: `${Math.min(100, (visitMinutes / shift) * 100)}%` }} />
-              {minutes !== undefined && <i className={styles.loadDrive} style={{ width: `${Math.min(100, (minutes / shift) * 100)}%` }} />}
-            </span>}
           </div>
         );
       })}
@@ -1192,30 +1174,6 @@ export default function ScheduleView({
   const drawnByCell = drawn(byCell);
 
   /**
-   * Each technician's driving for the day with the previewed place, for the change shown in the column header. A
-   * technician with a leg the preview cannot give has no total, so no change is shown rather than a partial one.
-   */
-  const previewMinutes = drivePreview === null || previewSpot === null || placement === null ? null : (() => {
-    const totals = new Map<string, number>();
-    for (const technician of technicians) {
-      let total = 0, whole = true;
-      for (const item of byCell.get(`${technician.id}:${date}`) ?? []) {
-        if (item.id === placement.subject.id) continue;
-        const legs = drivePreview.visits.get(item.id);
-        if (legs === undefined) whole = false;
-        else total += ownDriveMinutes(legs);
-      }
-      if (previewSpot.technicianId === technician.id && previewSpot.serviceDate === date) {
-        const placed = drivePreview.placed;
-        if (placed === null) whole = false;
-        else total += ownDriveMinutes(placed);
-      }
-      if (whole) totals.set(technician.id, total);
-    }
-    return totals;
-  })();
-
-  /**
    * The preview's own drive: in the day view, as the drive preview has it; otherwise straight from the gap's legs.
    * Null when the gap has no road route, so nothing is drawn that the answer does not give.
    */
@@ -1397,7 +1355,7 @@ export default function ScheduleView({
       ) : (
         <>
           <DayGrid date={date} technicians={visibleTechnicians} byCell={drawnByCell} absences={absences} timelineStart={timelineStart}
-            timelineEnd={timelineEnd} timezone={timezone} onSelect={openAppointment} drag={cardDrag} dropState={dropState} overlay={overlay} drive={drive} visitDrives={shownDrives} ifSaved={ifSaved} previewMinutes={previewMinutes} onEmptyClick={emptyClick} />
+            timelineEnd={timelineEnd} timezone={timezone} onSelect={openAppointment} drag={cardDrag} dropState={dropState} overlay={overlay} drive={drive} visitDrives={shownDrives} ifSaved={ifSaved} onEmptyClick={emptyClick} />
           <div className={styles.agenda} aria-label="Daily schedule agenda">
             {shown.map((day) => {
               const entries = visibleTechnicians.flatMap(

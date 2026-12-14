@@ -558,7 +558,7 @@ test.describe("placing and moving on the schedule", () => {
     await expect(ghost).toBeVisible();
     await panel(page).locator(`[data-job-id="${fixture.job}"]`).click();
     await expect(heading("South")).toBeVisible();
-    await grid(page).getByText("Time", { exact: true }).click();
+    await grid(page).locator("[data-day-corner]").click();
     await expect(ghost).toBeVisible();
 
     // The old slot puts it back: selected where it is, the window offered again, nothing held.
@@ -573,7 +573,7 @@ test.describe("placing and moving on the schedule", () => {
     // Now another visit is picked up at a click, and a click anywhere on the calendar, the time column too, lets go.
     await north.click();
     await expect(heading("North")).toBeVisible();
-    await grid(page).getByText("Time", { exact: true }).click();
+    await grid(page).locator("[data-day-corner]").click();
     await expect(panel(page)).not.toContainText("Moving");
     await expect(grid(page).locator("[data-place-window]")).toHaveCount(0);
   });
@@ -742,8 +742,6 @@ test.describe("placing and moving on the schedule", () => {
     // Nothing on the grid moves until Save: North keeps its booked leg, and South's old place keeps its own.
     await expect(northAfter).toHaveAttribute("title", "12 min to next stop");
     await expect(cell(page, fixture.first).locator(`[data-appointment-id="${fixture.south}"] [data-drive="after"]`)).toHaveAttribute("title", "15 min to home");
-    // The first route's header says what the move does to its driving: 17 + 12 + 15 becomes 17 + 8.
-    await expect(grid(page).locator(`[data-technician-column="${fixture.first}"] [data-technician-drive-change]`)).toHaveText("-19 min with this place");
 
     // Second move: the preview itself is picked up and dropped back after North at 1:30 PM.
     await dragTo(page, onSecond, fixture.first, 13 * 60 + 30);
@@ -1007,7 +1005,6 @@ test.describe("placing and moving on the schedule", () => {
     await expect(north.locator('[data-drive="after"]')).toHaveAttribute("title", "12 min to next stop");
     await expect(south.locator('[data-drive="before"]')).toHaveCount(0);
     await expect(south.locator('[data-drive="after"]')).toHaveAttribute("title", "15 min to home");
-    await expect(grid(page).locator(`[data-technician-drive="44"]`)).toHaveText("44 min driving");
     expect(new URL(asked[0] ?? "http://invalid").searchParams.get("date")).toBe(DATE);
     // North starts at 10:15 AM; its block starts 17 minutes earlier, at 9:58 AM, on the timeline that starts at 8 AM.
     await placed(north, 118, 17 + 45 + 12);
@@ -1019,7 +1016,6 @@ test.describe("placing and moving on the schedule", () => {
     await expect(north.locator('[data-drive="after"]')).toHaveCount(0);
     await expect(south.locator('[data-drive="before"]')).toHaveAttribute("title", "12 min from previous stop");
     await expect(south.locator('[data-drive="after"]')).toHaveAttribute("title", "15 min to home");
-    await expect(grid(page).locator(`[data-technician-drive="44"]`)).toHaveText("44 min driving");
     // South starts at 1:15 PM; its block starts 12 minutes earlier, at 1:03 PM.
     await placed(north, 118, 17 + 45);
     await placed(south, 303, 12 + 45 + 15);
@@ -1167,7 +1163,6 @@ test.describe("placing and moving on the schedule", () => {
     await expect(page.locator("[data-drive-unavailable]")).toContainText("Drive times are unavailable: Scheduling is not connected for this client.");
     await expect(grid(page).locator(`[data-appointment-id="${fixture.north}"]`)).toBeVisible();
     await expect(grid(page).locator("[data-drive]")).toHaveCount(0);
-    await expect(grid(page).locator("[data-technician-drive]")).toHaveCount(0);
   });
 });
 

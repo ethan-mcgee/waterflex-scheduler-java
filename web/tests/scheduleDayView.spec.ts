@@ -73,8 +73,15 @@ test.describe("the daily schedule", () => {
     await expect(page.getByRole("link", { name: "Week" })).toHaveCount(0);
 
     const firstHeader = dayGrid(page).locator(`[data-technician-column="${fixture.first.id}"]`);
-    await expect(firstHeader).toContainText("Day First Tech");
-    await expect(firstHeader).toContainText("8 AM to 5 PM");
+    // The head is the technician alone, on one line: no shift, visit count, driving or load bar, and the corner over
+    // the time axis is blank, so the calendar gets the height.
+    await expect(firstHeader).toHaveText("DFDay First Tech");
+    await expect(firstHeader.locator(":scope > *")).toHaveCount(1);
+    await expect(dayGrid(page).locator("[data-day-corner]")).toHaveText("");
+    const head = await firstHeader.boundingBox(), corner = await dayGrid(page).locator("[data-day-corner]").boundingBox();
+    if (head === null || corner === null) throw new Error("Expected the column head and the corner on screen");
+    expect(head.height).toBeLessThanOrEqual(36);
+    expect(Math.abs(corner.height - head.height)).toBeLessThan(0.5);
     await expect(firstHeader).toHaveCSS("border-top-color", "rgb(220, 38, 38)");
 
     const east = await card(page, fixture.east).boundingBox(), west = await card(page, fixture.west).boundingBox();
