@@ -12,7 +12,7 @@ const card = (overrides: Partial<WorkOrderCard>): WorkOrderCard => ({
   sequence: 0, durationMin: 60, lat: 41.2, lng: -95.9, geocodePrecision: "ROOFTOP", pinConfirmedAt: null, ...overrides,
 });
 const technician = (shift: WorkOrderTechnician["shift"]): WorkOrderTechnician =>
-  ({ id: "t1", name: "Alex Rivera", color: "#dc2626", initials: "AR", homeLat: 41.3, homeLng: -95.9, shift, usualShift: { startMin: 480, endMin: 1020 } });
+  ({ id: "t1", name: "Alex Rivera", color: "#dc2626", initials: "AR", photoUrl: null, homeLat: 41.3, homeLng: -95.9, shift, usualShift: { startMin: 480, endMin: 1020 } });
 /** Work order fields for a test item: its codes (the first being its type code) and its work order type. */
 function fields(first: string, workOrderType: string | null, ...extra: string[]): WorkOrderFields {
   return { reasonCodes: [first, ...extra].map(code => ({ code, name: code })), workOrderType, purchaseOrder: null, technicianMessage: null,

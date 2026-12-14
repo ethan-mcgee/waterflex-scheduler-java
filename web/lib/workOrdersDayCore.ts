@@ -12,6 +12,8 @@ export type JobStatusName = "PENDING" | "SCHEDULED" | "COMPLETED" | "CANCELLED";
 
 export interface WorkOrderTechnician {
   id: string; name: string; color: string; initials: string;
+  /** The photo's versioned address; null when the technician has none, and their initials show. */
+  photoUrl: string | null;
   homeLat: number; homeLng: number;
   /** The day's shift in local minutes after midnight, or null when the technician is off that day. */
   shift: { startMin: number; endMin: number } | null;

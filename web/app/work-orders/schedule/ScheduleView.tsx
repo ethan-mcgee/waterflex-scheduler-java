@@ -11,6 +11,7 @@ import { CARD_INSET_PX, cardLayout, dayFillsSpace, DEFAULT_HOUR_PX, fittedHourPx
 import { msToNextMinute, nowMinute } from "@/lib/nowLineCore";
 import { hourMarks } from "@/lib/timeAxisCore";
 import styles from "./calendar.module.css";
+import AvatarPhoto from "@/app/components/AvatarPhoto";
 import type { MoveCheckResult } from "@/lib/contracts";
 import { moveCheckStart, recordMoveCheck, requestMoveCheck } from "@/lib/moveCheck";
 import { useAppointmentDrag, type DropCell, type Grip } from "./useAppointmentDrag";
@@ -700,9 +701,10 @@ function DayGrid({
           <div className={`${styles.dayColumnHeader} ${last ? styles.lastColumn : ""} ${worksOn(technician, date) ? "" : styles.closedDayHeader}`}
             style={{ borderTopColor: technician.color }} key={`${technician.id}-header`} data-technician-column={technician.id}>
             <span className={styles.techWho}>
-              {/* In the technician's color, as on the map, so a column and a route read as the same person. */}
-              <span className={styles.techAvatar} style={{ background: technician.color }} aria-hidden="true"
-                data-technician-avatar>{initials(technician.name)}</span>
+              {/* In the technician's color, as on the map, so a column and a route read as the same person; a photo is ringed in it. */}
+              <span className={styles.techAvatar} aria-hidden="true" data-technician-avatar
+                style={{ background: technician.color, ...(technician.photoUrl === null ? {} : { boxShadow: `0 0 0 1.5px ${technician.color}` }) }}>
+                <AvatarPhoto src={technician.photoUrl} fallback={initials(technician.name)} /></span>
               {/* Cut short in a narrow column, so the whole name shows on hover. */}
               <span className={styles.techName} title={technician.name}>{technician.name}</span>
               {/* Beside the name, which keeps every head the same height; the band in the column marks where. */}

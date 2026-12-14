@@ -1,4 +1,5 @@
 import { cookies } from "next/headers";
+import { photoUrl } from "@/lib/technicianPhotoCore";
 import { date as dateContract } from "@/lib/contracts";
 import { DISPATCH_DAY_COOKIE, DISPATCH_PLAN_COOKIE, DISPATCH_VIEW_COOKIE, rememberedDay, rememberedPlan, rememberedPlanView } from "@/lib/dispatchMemoryCore";
 import { prisma } from "@/lib/prisma";
@@ -41,7 +42,7 @@ export default async function OptimizePage({
 
   const candidates = await prisma.technician.findMany({
     where: { clientId, active: true },
-    include: { depotAssignments: { where: { effectiveDate: { lte: dayStart } }, include: { depot: { select: { metroId: true } } }, orderBy: { effectiveDate: "desc" }, take: 1 } },
+    include: { photo: { select: { updatedAt: true } }, depotAssignments: { where: { effectiveDate: { lte: dayStart } }, include: { depot: { select: { metroId: true } } }, orderBy: { effectiveDate: "desc" }, take: 1 } },
     orderBy: { name: "asc" },
   });
   const technicians = candidates.filter(tech => tech.depotAssignments[0]?.depot.metroId === metro.id);
@@ -72,6 +73,7 @@ export default async function OptimizePage({
     id: t.id,
     name: t.name,
     color: t.color,
+    photoUrl: photoUrl(t.id, t.photo?.updatedAt ?? null),
     homeLat: t.homeLat,
     homeLng: t.homeLng,
     shiftStartMin: t.shiftStartMin,

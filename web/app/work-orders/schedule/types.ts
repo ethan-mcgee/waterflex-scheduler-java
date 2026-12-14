@@ -5,6 +5,8 @@ export interface ScheduleTechnician {
   id: string;
   name: string;
   color: string;
+  /** The photo's versioned address; null when the technician has none, and their initials show. */
+  photoUrl: string | null;
   shiftStartMin: number;
   shiftEndMin: number;
   days: Record<string, { member: boolean; available: boolean; shiftStartMin: number | null; shiftEndMin: number | null }>;

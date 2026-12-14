@@ -1169,6 +1169,7 @@
   white-space: nowrap;
 }
 .techAvatar {
+  position: relative;
   display: grid;
   flex: none;
   place-items: center;

@@ -11,6 +11,7 @@ import {
   clockLabel, durationLabel, routeOf, type WaitingWorkOrder, type WorkOrderCard, type WorkOrderTechnician, type WorkOrdersDay,
 } from "@/lib/workOrdersDayCore";
 import { StatusIcon } from "@/app/portal/ui";
+import AvatarPhoto from "@/app/components/AvatarPhoto";
 import styles from "./schedule.module.css";
 import { usePanelFold } from "./usePanelFold";
 
@@ -20,7 +21,7 @@ const DispatchMap = dynamic(() => import("@/app/dispatch/DispatchMap"), { ssr: f
 
 function boardTechnician(tech: WorkOrderTechnician): BoardTechnician {
   const shift = tech.shift ?? tech.usualShift;
-  return { id: tech.id, name: tech.name, color: tech.color, homeLat: tech.homeLat, homeLng: tech.homeLng, shiftStartMin: shift.startMin, shiftEndMin: shift.endMin };
+  return { id: tech.id, name: tech.name, color: tech.color, photoUrl: tech.photoUrl, homeLat: tech.homeLat, homeLng: tech.homeLng, shiftStartMin: shift.startMin, shiftEndMin: shift.endMin };
 }
 
 function boardAppointment(card: WorkOrderCard): BoardAppointment {
@@ -112,9 +113,10 @@ export default function RoutesMap({ day, technicians, cards, waiting, view }: {
       </aside>
       : <aside className={styles.avatarRail} aria-label="Technicians">
         <button type="button" className={styles.iconButton} onClick={() => setExpanded(true)} aria-label="Expand routes"><PanelLeftOpen size={14} aria-hidden /></button>
-        {technicians.map(tech => <button key={tech.id} type="button" className={styles.avatar} style={{ background: tech.color }}
+        {technicians.map(tech => <button key={tech.id} type="button" className={styles.avatar}
+          style={{ background: tech.color, ...(tech.photoUrl === null ? {} : { borderColor: tech.color }) }} aria-label={`Bring ${tech.name}'s route forward`}
           aria-pressed={focus === tech.id} title={`Bring ${tech.name}'s route forward`} onClick={() => setFocus(current => current === tech.id ? null : tech.id)}>
-          {tech.initials}
+          <AvatarPhoto src={tech.photoUrl} fallback={tech.initials} />
         </button>)}
         <span className={styles.avatarUnassigned} title={`${waiting.length} unassigned`} aria-label={`${waiting.length} unassigned`}>?<b>{waiting.length}</b></span>
       </aside>}

@@ -1,4 +1,5 @@
 import { prisma } from "@/lib/prisma";
+import { photoUrl } from "@/lib/technicianPhotoCore";
 import { activeClient } from "@/lib/activeClient";
 import { parseTimeOffReport, timeOffIntervalView } from "@/lib/timeOffView";
 import { removalProblem } from "@/lib/apiTimeOffCore";
@@ -27,7 +28,7 @@ export default async function TimeOffPage({ searchParams: query }: { searchParam
     prisma.technician.findMany({ where: { clientId, active: true }, orderBy: { name: "asc" }, select: { id: true, name: true } }),
     prisma.timeOffRequest.findMany({
       where: { technician: { clientId }, status: { in: [...statuses] } },
-      include: { technician: { select: { name: true } }, intervals: { orderBy: { serviceDate: "asc" } }, report: true },
+      include: { technician: { select: { name: true, color: true, photo: { select: { updatedAt: true } } } }, intervals: { orderBy: { serviceDate: "asc" } }, report: true },
       orderBy: { createdAt: "desc" }, take: 101,
     }),
   ]);
@@ -41,7 +42,8 @@ export default async function TimeOffPage({ searchParams: query }: { searchParam
     const lastDate = parsedIntervals.success ? parsedIntervals.data.at(-1)?.date : undefined;
     const removable = lastDate !== undefined && removalProblem(request.status, lastDate, today) === null;
     return {
-      id: request.id, technicianId: request.technicianId, technicianName: request.technician.name,
+      id: request.id, technicianId: request.technicianId, technicianName: request.technician.name, technicianColor: request.technician.color,
+      technicianPhotoUrl: photoUrl(request.technicianId, request.technician.photo?.updatedAt ?? null),
       category: request.category, reason: request.reason, status: request.status, createdAt: request.createdAt.toISOString(),
       intervals: parsedIntervals.success ? parsedIntervals.data : [], intervalsValid, removable,
       reportStatus: request.report?.status ?? null, reportProgress: request.report?.progress ?? null,
