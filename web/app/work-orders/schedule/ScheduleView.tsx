@@ -195,7 +195,6 @@ function AppointmentCard({
             <span className={styles.visitTime}>{time}</span>
             {layout.place && <span className={styles.visitPlace} data-card-place>
               <MapPin size={10} aria-hidden />
-              <span className={styles.visitCity}>{appointment.city}</span>
               <span className={styles.visitZip}>{appointment.postalCode}</span>
             </span>}
           </span>
@@ -647,7 +646,7 @@ function DayGrid({
 }) {
   const hours = Array.from({ length: Math.max(1, (timelineEnd - timelineStart) / 60) }, (_, index) => timelineStart + index * 60);
   // Every technician's column fits the width, sharing it evenly, so none is cut off at the edge; narrow cards drop
-  // their city and pin and cut their lines short (calendar.module.css).
+  // the pin before the ZIP and cut their lines short (calendar.module.css).
   const columns: CSSProperties = { gridTemplateColumns: `58px repeat(${Math.max(1, technicians.length)}, minmax(0, 1fr))` };
   // The hour height that fits the whole day in the space the page gives the grid, measured before paint and on resize.
   const [hourPx, setHourPx] = useState(DEFAULT_HOUR_PX);

@@ -75,7 +75,9 @@ test.describe("the schedule's visit card", () => {
   test("a long visit shows its time and place, the customer, the account and the customer request", async ({ page }) => {
     const visit = card(page, fixture.withAccount);
     await expect(visit).toContainText("9:00 AM - 12:00 PM");
-    await expect(visit.locator("[data-card-place]")).toHaveText("Omaha68102");
+    // The place is the ZIP alone; the city is left to the work order panel.
+    await expect(visit.locator("[data-card-place]")).toHaveText("68102");
+    await expect(visit).not.toContainText("Omaha");
     await expect(visit).toContainText("Hannah Card");
     await expect(visit.locator("[data-card-meta]")).toHaveText(`Acct ${ACCOUNT_NUMBER} | Card softener`);
     await expect(visit.locator("[data-card-description]")).toHaveText(REQUEST);

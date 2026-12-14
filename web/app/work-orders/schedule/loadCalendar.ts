@@ -97,7 +97,6 @@ export async function loadCalendar(clientId: string, metro: CalendarMetro, date:
       workOrder: workOrderFields(appointment.job),
       addressLine: [address.line1, address.line2, address.city, address.state, address.postalCode].filter(Boolean).join(", "),
       place: placeLine(address.city, address.state, address.postalCode),
-      city: address.city,
       postalCode: address.postalCode,
       windowStart: appointment.windowStart.toISOString(),
       windowEnd: appointment.windowEnd.toISOString(),
