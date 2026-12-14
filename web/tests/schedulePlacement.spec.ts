@@ -203,7 +203,7 @@ test.describe("placing and moving on the schedule", () => {
     await expect(grid(page).locator("[data-placement-ghost]")).toHaveCount(0);
     await expect(panel(page).getByRole("list", { name: "Places to choose" })).toHaveCount(0);
     await expect(panel(page)).not.toContainText("Or place it yourself");
-    await expect(panel(page)).toContainText("Or drag the job onto a technician to place it by hand.");
+    await expect(panel(page)).not.toContainText("Or drag the job");
     await expect(panel(page).getByRole("button", { name: "Save" })).toHaveCount(0);
     expect(sent.previews).toHaveLength(1);
     expect(placementPreviewRequest.parse(sent.previews[0])).toEqual({ metroId: fixture.metroId, monday: DATE, jobId: fixture.job,
@@ -230,6 +230,44 @@ test.describe("placing and moving on the schedule", () => {
     await expect(page.locator("[data-placement-saved]")).toContainText("has been scheduled.");
     expect(placementSaveRequest.parse(sent.saves[0])).toEqual({ metroId: fixture.metroId, jobId: fixture.job, acknowledged: false, sameDayAcknowledged: false,
       spot: { technicianId: fixture.first, serviceDate: DATE, afterAppointmentId: fixture.north, beforeAppointmentId: fixture.south }, plannedStart: utc(17) });
+  });
+
+  test("the job being placed leads the column, above its recommended times and work order, and is dragged from there", async ({ page }) => {
+    await mockPlacement(page, jobPreview(fixture), { status: 200, body: { saved: true, appointmentId: fixture.job, kind: "NEW", undoId: "undo-top" } });
+    await page.goto(`/work-orders/schedule?metroId=${fixture.metroId}&date=${DATE}`);
+    const list = panel(page).getByRole("list", { name: "Unscheduled jobs" });
+    const newWorkOrder = panel(page).getByRole("button", { name: "New work order" });
+    await expect(list.locator(`[data-job-id="${fixture.job}"]`)).toBeVisible();
+    await expect(panel(page).locator("[data-placing-job]")).toHaveCount(0);
+    await expect(newWorkOrder).toBeVisible();
+    await list.locator(`[data-job-id="${fixture.job}"]`).click();
+    // The column is the job's while it is placed: no New work order button.
+    await expect(newWorkOrder).toHaveCount(0);
+
+    // Its one card moves out of the list to the top, ahead of everything the placement shows.
+    const top = panel(page).locator(`[data-placing-job="${fixture.job}"]`);
+    await expect(top.locator(`[data-job-id="${fixture.job}"]`)).toBeVisible();
+    await expect(panel(page).locator(`[data-job-id="${fixture.job}"]`)).toHaveCount(1);
+    await expect(list.locator(`[data-job-id="${fixture.job}"]`)).toHaveCount(0);
+    await expect(list.locator(`[data-job-id="${fixture.unlocated}"]`)).toBeVisible();
+    const card = await settledBox(page, top);
+    const below = [panel(page).getByRole("button", { name: "Edit work order" }), panel(page).locator("[data-recommended-times]")];
+    for (const item of below) expect((await settledBox(page, item)).y).toBeGreaterThan(card.y + card.height - 1);
+    // The card names the job, so the placement shows no title of its own and no work order summary, only the button that edits it.
+    await expect(panel(page).getByText("Placing", { exact: true })).toHaveCount(0);
+    await expect(panel(page).locator("[data-work-order]")).toHaveCount(0);
+    await expect(panel(page).getByRole("heading", { name: "Placing Place Waiting, Softener install" })).toHaveCount(1);
+
+    // A drag from the top card places it.
+    await dragTo(page, top.locator(`[data-job-id="${fixture.job}"]`), fixture.second, 9 * 60);
+    await expect(panel(page).locator("[data-placement-choice]")).toContainText("Place Second Tech, Mon, Oct 5, 9:00 AM to 11:00 AM");
+    await expect(panel(page).getByRole("button", { name: "Save" })).toBeEnabled();
+
+    // Cancel puts it back in the list, and the New work order button with it.
+    await panel(page).getByRole("button", { name: "Cancel" }).click();
+    await expect(panel(page).locator("[data-placing-job]")).toHaveCount(0);
+    await expect(list.locator(`[data-job-id="${fixture.job}"]`)).toBeVisible();
+    await expect(newWorkOrder).toBeVisible();
   });
 
   test("a place on today ranks after later days, warns that the route is out, and Save waits for the dispatcher's word", async ({ page }) => {
@@ -971,6 +1009,8 @@ test.describe("placing and moving on the schedule", () => {
     await form.getByRole("button", { name: "Confirm pin, create and place" }).click();
     await expect(page.getByRole("dialog")).toHaveCount(0);
     await expect(panel(page).getByRole("heading", { name: "Fresh Customer, Softener install" })).toBeVisible();
+    // Its card leads the column once the calendar has it, ready to drag.
+    await expect(panel(page).locator(`[data-placing-job="${fixture.job}"] [data-job-id="${fixture.job}"]`)).toBeVisible();
     await expect(place(page, fixture.first, fixture.north, fixture.south, utc(17))).toHaveText("12:00 PM Same as best");
     expect(created).toHaveLength(1);
     expect(created[0]).toMatchObject({ firstName: "Fresh", serviceCode: "UI_PLACE_TEST", line1: "2 Elm St", confirmedPin: { manuallyConfirmed: true } });
