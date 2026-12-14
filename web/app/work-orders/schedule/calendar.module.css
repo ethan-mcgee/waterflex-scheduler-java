@@ -513,8 +513,9 @@
 
 /*
  * The day: one column per technician on one shared time axis, so the same time lines up across technicians. It fills
- * the space it is given, its hours sized so the whole day fits; it scrolls sideways when the technicians need more, and
- * down inside itself only on a screen too short for readable hours, with the column heads and the time axis kept in view.
+ * the space it is given: its hours sized so the whole day fits, and its columns sharing the width so every technician
+ * fits. It scrolls down inside itself only on a screen too short for readable hours, with the column heads and the time
+ * axis kept in view.
  */
 .dayGrid {
   position: relative;

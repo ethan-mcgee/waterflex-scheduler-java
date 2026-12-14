@@ -647,7 +647,9 @@ function DayGrid({
   onEmptyClick: () => void;
 }) {
   const hours = Array.from({ length: Math.max(1, (timelineEnd - timelineStart) / 60) }, (_, index) => timelineStart + index * 60);
-  const columns: CSSProperties = { gridTemplateColumns: `58px repeat(${Math.max(1, technicians.length)}, minmax(136px, 1fr))` };
+  // Every technician's column fits the width, sharing it evenly, so none is cut off at the edge; narrow cards drop
+  // their city and pin and cut their lines short (calendar.module.css).
+  const columns: CSSProperties = { gridTemplateColumns: `58px repeat(${Math.max(1, technicians.length)}, minmax(0, 1fr))` };
   // The hour height that fits the whole day in the space the page gives the grid, measured before paint and on resize.
   const [hourPx, setHourPx] = useState(DEFAULT_HOUR_PX);
   // False until the grid has measured itself, which happens only in the browser once hydrated: until then the server's
@@ -700,7 +702,8 @@ function DayGrid({
             style={{ borderTopColor: technician.color }} key={`${technician.id}-header`} data-technician-column={technician.id}>
             <span className={styles.techWho}>
               <span className={styles.techAvatar} aria-hidden="true">{initials(technician.name)}</span>
-              <span className={styles.techName}>{technician.name}</span>
+              {/* Cut short in a narrow column, so the whole name shows on hover. */}
+              <span className={styles.techName} title={technician.name}>{technician.name}</span>
               {/* Beside the name, which keeps every head the same height; the band in the column marks where. */}
               {unheld !== null && <span className={styles.techUnheld} data-technician-unheld={unheld.reason} role="img"
                 aria-label={UNHELD_REASON_TEXT[unheld.reason]} title={UNHELD_REASON_TEXT[unheld.reason]}>
