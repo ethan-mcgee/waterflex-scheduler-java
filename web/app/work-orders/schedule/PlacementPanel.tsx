@@ -133,8 +133,8 @@ function heldFor(expiresAt: string, now: number): string {
 
 /**
  * The booking service's recommended times for a waiting job: the same search the booking page runs, under the dealer's
- * solver settings and from tomorrow on, each time held for a few minutes. Booking one writes the appointment; the
- * by-hand places below stay open the whole time.
+ * solver settings and from tomorrow on, each time held for a few minutes. Booking one writes the appointment; dragging
+ * the job onto a technician stays open the whole time, for today and for a search that finds nothing.
  */
 function RecommendedTimes({ offers, now, timezone, onBook, onSearch }: {
   offers: JobOffers; now: number; timezone: string; onBook: (offerId: string) => void; onSearch: () => void;
@@ -149,7 +149,7 @@ function RecommendedTimes({ offers, now, timezone, onBook, onSearch }: {
     const busy = offers.booking !== null;
     return <>
       {offers.offers.length === 0
-        ? <p role="status" className={styles.subtle}>{offers.message ?? "The booking service found no time. Place it yourself below, or search again."}</p>
+        ? <p role="status" className={styles.subtle}>{offers.message ?? "The booking service found no time. Drag the job onto a technician, or search again."}</p>
         : <ul className={styles.offerList} aria-label="Recommended times">
           {offers.offers.map(item => {
             const left = Date.parse(item.expiresAt) - now;
@@ -172,9 +172,13 @@ function RecommendedTimes({ offers, now, timezone, onBook, onSearch }: {
   </section>;
 }
 
-/** The place being chosen: the best options to offer, the chosen one's details, and Save. */function PlacementCard({ placement, technicians, timezone, recommended, onChoose, onAcknowledge, onAcknowledgeSameDay, onSave, onCancel, onDetails }: {
+/**
+ * The place being chosen and Save. A move lists its best places to pick from; a waiting job offers the booking
+ * service's recommended times instead, and is placed by hand only by dragging it onto a technician.
+ */
+function PlacementCard({ placement, technicians, timezone, recommended, onChoose, onAcknowledge, onAcknowledgeSameDay, onSave, onCancel, onDetails }: {
   placement: PlacementState; technicians: ScheduleTechnician[]; timezone: string;
-  /** A waiting job's recommended times from the booking service, shown above the places to choose by hand. */
+  /** A waiting job's recommended times from the booking service, shown above the place it is dragged to. */
   recommended: ReactNode;
   onChoose: (spot: Spot, plannedStart: string | null) => void; onAcknowledge: (value: boolean) => void; onAcknowledgeSameDay: (value: boolean) => void;
   onSave: () => void; onCancel: () => void;
@@ -193,11 +197,14 @@ function RecommendedTimes({ offers, now, timezone, onBook, onSearch }: {
       </div>
     </div>
   );
-  const title = <h3 className={styles.optionsTitle}>{moving ? "Best places" : "Or place it yourself"}</h3>;
+  const title = moving ? <h3 className={styles.optionsTitle}>Best places</h3> : null;
+  // A waiting job's card waits on the booking service's own search; the places a drag can land on load behind it.
   if (placement.status === "loading") return (
     <section className={styles.placementCard} aria-busy="true">{header}{recommended}{title}
-      <p role="status" className={styles.subtle}>Finding the best times this week...</p>
-      <ul className={styles.optionList} aria-hidden="true">{[0, 1, 2, 3].map(index => <li key={index} className={styles.optionSkeleton} />)}</ul>
+      {moving && <>
+        <p role="status" className={styles.subtle}>Finding the best times this week...</p>
+        <ul className={styles.optionList} aria-hidden="true">{[0, 1, 2, 3].map(index => <li key={index} className={styles.optionSkeleton} />)}</ul>
+      </>}
     </section>
   );
   if (placement.status === "error") return <section className={styles.placementCard}>{header}{recommended}{title}<p role="alert">{placement.message}</p></section>;
@@ -205,15 +212,15 @@ function RecommendedTimes({ offers, now, timezone, onBook, onSearch }: {
   const decided = currentVerdict(placement);
   // Today's route is already out: its places come after every later day's, and saving one needs the dispatcher's word.
   const today = todayInTz(timezone);
-  const options = bestOptions(preview.answer, preview.original, 4, today);
+  const options = moving ? bestOptions(preview.answer, preview.original, 4, today) : [];
   const onToday = chosen !== null && chosen.spot.serviceDate === today;
   const name = (id: string) => technicians.find(item => item.id === id)?.name ?? id;
   const found = chosen === null ? undefined : findGap(preview.answer, chosen.spot);
   const chosenStart = chosen === null || chosen.plannedStart === null || found === undefined ? undefined : findStart(found.gap, chosen.plannedStart);
   const isChosen = (option: PlaceOption) => chosen !== null && chosen.plannedStart !== null && option.key === spotKey(chosen.spot)
     && Date.parse(option.start.plannedStart) === Date.parse(chosen.plannedStart);
-  // A place picked on the calendar that is not among the options is listed above them, so the choice is always in view.
-  const extra: PlaceOption | null = chosen === null || found === undefined || chosenStart === undefined || found.gap.addedBufferedMinutes === undefined
+  // A place picked on the calendar that is not among a move's options is listed above them, so the choice is always in view.
+  const extra: PlaceOption | null = !moving || chosen === null || found === undefined || chosenStart === undefined || found.gap.addedBufferedMinutes === undefined
     || options.some(isChosen) ? null : { spot: chosen.spot, key: spotKey(chosen.spot), start: chosenStart, addedBufferedMinutes: found.gap.addedBufferedMinutes,
       samePlace: decided?.kind === "KEEPS_PROMISE" && decided.samePlace };
   const starts: InsertionStart[] = found?.gap.starts ?? [];
@@ -233,15 +240,19 @@ function RecommendedTimes({ offers, now, timezone, onBook, onSearch }: {
         This day&apos;s visits show their booked times: {placement.timingError}</p>}
       {recommended}
       {title}
-      {options.length === 0 && extra === null
+      {moving && (options.length === 0 && extra === null
         ? <p className={styles.subtle}>Nothing fits this week without breaking an arrival window, a shift or the paid limit. Try another week.</p>
         : <ul className={styles.optionList} aria-label="Places to choose">
           {extra !== null && row(extra, false, true)}
           {options.map((option, index) => row(option, index === 0, false))}
-        </ul>}
+        </ul>)}
       {moving && options.length > 0 && options.every(option => option.start.keepsWindow === false)
         && <p className={styles.subtle}>No place this week keeps the promised window.</p>}
-      {chosen === null ? <p className={styles.subtle}>Pick a row, or drag onto a technician.</p> : <div className={styles.choice}>
+      {chosen === null ? <p className={styles.subtle}>{moving ? "Pick a row, or drag onto a technician." : "Or drag the job onto a technician to place it by hand."}</p>
+        : <div className={styles.choice}>
+        {!moving && found !== undefined && <p className={styles.placePromise} data-placement-choice>
+          {name(chosen.spot.technicianId)}, {formatDate(chosen.spot.serviceDate)}
+          {chosenStart === undefined ? "" : `, ${windowText(chosenStart.window, timezone)}`}, {addedDriveText(found.gap)}</p>}
         {decided?.kind === "CANNOT_HOLD" && <p className={styles.placementProblem} role="alert">{decided.reason} It can be dropped here, but not saved.</p>}
         {legs !== null && <p className={styles.subtle}>{legs}</p>}
         {moving && <p className={styles.subtle} data-placement-hint>

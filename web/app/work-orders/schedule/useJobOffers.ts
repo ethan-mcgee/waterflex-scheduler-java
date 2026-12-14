@@ -72,7 +72,7 @@ export function useJobOffers() {
         setNow(Date.now());
         setState(current => current?.jobId !== jobId ? current
           : { jobId, status: "ready", offers: found.offers, message: found.search.outcome === "NO_CANDIDATE_FOUND"
-            ? "The booking service found no time within the dealer's booking horizon. Place it yourself below." : appointmentSearchMessage(found.search),
+            ? "The booking service found no time within the dealer's booking horizon. Drag the job onto a technician." : appointmentSearchMessage(found.search),
             booking: null, error: null });
       })
       .catch((error: unknown) => {
