@@ -75,7 +75,13 @@ test.describe("the daily schedule", () => {
     const firstHeader = dayGrid(page).locator(`[data-technician-column="${fixture.first.id}"]`);
     // The head is the technician alone, on one line: no shift, visit count, driving or load bar, and the corner over
     // the time axis is blank, so the calendar gets the height.
-    await expect(firstHeader).toHaveText("DFDay First Tech");
+    // The avatar is the first and last names' initials in the technician's color, as the map draws them.
+    await expect(firstHeader).toHaveText("DTDay First Tech");
+    const avatar = firstHeader.locator("[data-technician-avatar]");
+    await expect(avatar).toHaveCSS("background-color", "rgb(220, 38, 38)");
+    await expect(avatar).toHaveCSS("color", "rgb(255, 255, 255)");
+    await expect(dayGrid(page).locator(`[data-technician-column="${fixture.second.id}"] [data-technician-avatar]`))
+      .toHaveCSS("background-color", "rgb(5, 150, 105)");
     await expect(firstHeader.locator(":scope > *")).toHaveCount(1);
     await expect(dayGrid(page).locator("[data-day-corner]")).toHaveText("");
     const head = await firstHeader.boundingBox(), corner = await dayGrid(page).locator("[data-day-corner]").boundingBox();
