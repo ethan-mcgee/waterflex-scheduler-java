@@ -218,6 +218,11 @@
   grid-template-columns: minmax(208px, 232px) minmax(0, 1fr);
 }
 
+/* Dual View: the map alone, filling its pane, with no routes panel or avatar rail beside it. */
+.mapLayoutBare {
+  grid-template-columns: minmax(0, 1fr);
+}
+
 .mapArea {
   position: relative;
   min-width: 0;

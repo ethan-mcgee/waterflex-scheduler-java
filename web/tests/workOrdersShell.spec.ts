@@ -339,13 +339,14 @@ test.describe("the work orders section", () => {
     await page.getByRole("button", { name: "Collapse routes" }).click();
     await expect(rail).toBeVisible();
 
-    // Dual keeps its own defaults: both panels start folded there.
+    // Dual keeps its own default: the Unassigned column starts folded there, and its map has no Routes panel at all.
     await views.getByRole("link", { name: "Dual View" }).click();
     await expect(calendar(page)).toBeVisible();
-    await expect(rail).toBeVisible();
-    await expect(page.getByRole("button", { name: "Expand unassigned" })).toBeVisible();
-    await page.getByRole("button", { name: "Expand routes" }).click();
-    await expect(routes).toBeVisible();
+    await expect(page.locator("[data-work-orders-map]")).toBeVisible();
+    await expect(routes).toHaveCount(0);
+    await expect(rail).toHaveCount(0);
+    await page.getByRole("button", { name: "Expand unassigned" }).click();
+    await expect(page.locator("[data-unassigned-column]")).toBeVisible();
 
     await views.getByRole("link", { name: "Calendar" }).click();
     await expect(calendar(page)).toBeVisible();
@@ -357,11 +358,12 @@ test.describe("the work orders section", () => {
     await expect(routes).toHaveCount(0);
 
     await views.getByRole("link", { name: "Dual View" }).click();
-    await expect(routes).toBeVisible();
+    await expect(page.locator("[data-unassigned-column]")).toBeVisible();
 
     // A full reload keeps the choice too.
     await page.reload();
-    await expect(routes).toBeVisible();
+    await expect(page.locator("[data-unassigned-column]")).toBeVisible();
+    await expect(rail).toHaveCount(0);
   });
 
   test("the schedule reopens on the view and day last viewed after leaving it, and a link's own view and day still win", async ({ page }) => {
@@ -464,11 +466,15 @@ test.describe("the work orders section", () => {
     await expect(routes.getByRole("region", { name: "Unassigned work orders" })).toContainText("Bellevue, NE 68005");
     await expect(page.locator("[data-work-orders-map]")).toBeVisible();
 
+    // Beside the calendar the map stands alone: the calendar already lists each route's visits and the unassigned work.
     await page.getByRole("navigation", { name: "Schedule view" }).getByRole("link", { name: "Dual View" }).click();
     await expect(calendar(page)).toBeVisible();
     await expect(page.locator("[data-work-orders-map]")).toBeVisible();
+    await expect(routes).toHaveCount(0);
+    await expect(page.getByRole("complementary", { name: "Technicians" })).toHaveCount(0);
 
     await page.getByRole("navigation", { name: "Schedule view" }).getByRole("link", { name: "Map View" }).click();
+    await expect(routes).toBeVisible();
     await routes.getByRole("link", { name: "Assign" }).click();
     await expect(page).toHaveURL(new RegExp(`/work-orders/schedule\\?.*placeJob=${fixture.waitingJob}`));
     await expect(calendar(page)).toBeVisible();
