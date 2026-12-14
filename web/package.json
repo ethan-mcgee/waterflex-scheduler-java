@@ -50,29 +50,29 @@
   "dependencies": {
     "@prisma/adapter-pg": "^7.10.1",
     "@prisma/client": "^7.10.1",
-    "lucide-react": "^1.87.0",
-    "maplibre-gl": "^6.21.0",
-    "next": "^16.5.0",
+    "lucide-react": "^1.90.0",
+    "maplibre-gl": "^6.22.0",
+    "next": "^16.5.1",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "zod": "^4.6.7"
   },
   "devDependencies": {
-    "@playwright/test": "^1.65.2",
+    "@playwright/test": "^1.66.0",
     "@prisma/internals": "7.10.1",
     "@types/geojson": "7946.0.16",
-    "@types/node": "^26.6.11",
+    "@types/node": "^26.6.12",
     "@types/pg": "8.23.1",
     "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",
     "ajv": "8.20.0",
     "ajv-formats": "3.0.1",
     "eslint": "^10.16.0",
-    "eslint-config-next": "^16.5.0",
-    "js-yaml": "5.5.0",
+    "eslint-config-next": "^16.5.1",
+    "js-yaml": "5.6.0",
     "prisma": "^7.10.1",
     "tsx": "^4.23.15",
     "typescript": "^6.0.3",
-    "typescript-eslint": "^8.74.0"
+    "typescript-eslint": "^8.75.0"
   }
 }
