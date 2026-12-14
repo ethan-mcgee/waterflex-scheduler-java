@@ -232,6 +232,7 @@ function TimelineCell({
   unheld,
   hourPx,
   drawsEnd,
+  last,
 }: {
   day: string;
   technician: ScheduleTechnician;
@@ -270,6 +271,8 @@ function TimelineCell({
    * line. A day that fills the grid ends on the frame's edge, which is that line.
    */
   drawsEnd: boolean;
+  /** Whether this is the right-most column, whose right edge is the frame's, so it draws no line of its own there. */
+  last: boolean;
 }) {
   const daily = scheduleDay(technician, day);
   const lunchStart = lunch ? minuteOfDay(lunch.start, timezone) : null, lunchEnd = lunch ? minuteOfDay(lunch.end, timezone) : null;
@@ -372,7 +375,7 @@ function TimelineCell({
 
   return (
     <div
-      className={`${styles.cell} ${closed ? styles.closedCell : ""} ${dropState === "valid" ? styles.dropTarget : ""} ${dropState === "over" ? styles.dropOver : ""}`}
+      className={`${styles.cell} ${last ? styles.lastColumn : ""} ${closed ? styles.closedCell : ""} ${dropState === "valid" ? styles.dropTarget : ""} ${dropState === "over" ? styles.dropOver : ""}`}
       style={{ height: timelineHeight }}
       data-drop-technician={technician.id}
       data-drop-date={day}
@@ -694,11 +697,12 @@ function DayGrid({
       }}>
       {/* The corner over the time axis is left blank: the hour labels say what the axis is. */}
       <div ref={cornerRef} className={styles.dayCorner} aria-hidden="true" data-day-corner />
-      {technicians.map((technician) => {
+      {technicians.map((technician, index) => {
         // A day that does not hold at its planned starts is named in the header too, which visits never cover.
         const unheld = drive.status === "ready" ? drive.drive.technicians.find(item => item.technicianId === technician.id)?.unheld ?? null : null;
+        const last = index === technicians.length - 1;
         return (
-          <div className={`${styles.dayColumnHeader} ${worksOn(technician, date) ? "" : styles.closedDayHeader}`}
+          <div className={`${styles.dayColumnHeader} ${last ? styles.lastColumn : ""} ${worksOn(technician, date) ? "" : styles.closedDayHeader}`}
             style={{ borderTopColor: technician.color }} key={`${technician.id}-header`} data-technician-column={technician.id}>
             <span className={styles.techWho}>
               <span className={styles.techAvatar} aria-hidden="true">{initials(technician.name)}</span>
@@ -723,7 +727,7 @@ function DayGrid({
         ))}
         {now !== null && nowTop !== null && <span className={styles.nowDot} style={{ top: nowTop }} data-now-dot={now} />}
       </div>
-      {technicians.map((technician) => (
+      {technicians.map((technician, index) => (
         <TimelineCell
           key={`${technician.id}:${date}`}
           day={date}
@@ -743,6 +747,7 @@ function DayGrid({
           unheld={drive.status === "ready" ? drive.drive.technicians.find(item => item.technicianId === technician.id)?.unheld : undefined}
           hourPx={hourPx}
           drawsEnd={!fills}
+          last={index === technicians.length - 1}
         />
       ))}
       {nowTop !== null && <div className={styles.nowLine} style={{ top: nowTop }} aria-hidden="true" data-now-line />}

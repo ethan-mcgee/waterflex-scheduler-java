@@ -59,6 +59,15 @@
   border-right: 1px solid var(--line);
 }
 
+/*
+ * The right-most technician's column ends on the frame's right edge, so it draws no line of its own there: its line and
+ * the frame's would sit side by side and read as one line twice as thick.
+ */
+.cell.lastColumn,
+.dayColumnHeader.lastColumn {
+  border-right: 0;
+}
+
 .closedDayHeader {
   background: var(--line);
 }

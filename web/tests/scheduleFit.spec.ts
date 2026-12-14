@@ -65,8 +65,17 @@ const gridFit = (page: Page) => page.locator('[data-schedule-view="day"]').evalu
   if (!Number.isFinite(hourPx)) throw new Error("The day grid gives no hour height");
   const right = grid.getBoundingClientRect().right;
   const heads = [...grid.querySelectorAll("[data-technician-column]")];
+  // The right-most column's head and timeline: their right borders, and how far their right edge sits from the frame's
+  // inside edge, where the frame draws the calendar's right line.
+  const frame = grid.parentElement?.closest("[class*=scheduleBody]");
+  if (!(frame instanceof HTMLElement)) throw new Error("Expected the calendar's frame");
+  const frameInside = frame.getBoundingClientRect().right - parseFloat(getComputedStyle(frame).borderRightWidth);
+  const lastHead = heads.at(-1), lastCell = [...grid.querySelectorAll("[data-drop-technician]")].at(-1);
+  if (lastHead === undefined || lastCell === undefined) throw new Error("Expected the last technician's column");
+  const edge = (element: Element) => ({ border: getComputedStyle(element).borderRightWidth,
+    fromFrame: Math.round(Math.abs(frameInside - element.getBoundingClientRect().right)) });
   return { overflow: grid.scrollHeight - grid.clientHeight, across: grid.scrollWidth - grid.clientWidth, hourPx, heads: heads.length,
-    cut: heads.filter(head => head.getBoundingClientRect().right > right + 0.5).length };
+    cut: heads.filter(head => head.getBoundingClientRect().right > right + 0.5).length, lastEdge: [edge(lastHead), edge(lastCell)] };
 });
 
 const SIZES = [[1280, 720], [1366, 768], [1440, 900], [1920, 1080], [2560, 1440]] as const;
@@ -95,6 +104,8 @@ test.describe("the schedule fits the window", () => {
           // Every technician's column fits the width: the grid never scrolls sideways and no column is cut off at its edge.
           expect(fit.heads, `${view} columns at ${width}x${height}`).toBe(6);
           expect({ across: fit.across, cut: fit.cut }, `${view} grid at ${width}x${height}`).toEqual({ across: 0, cut: 0 });
+          // The last column ends on the frame and leaves the calendar's right line to it, so the two never double up.
+          expect(fit.lastEdge, `${view} last column at ${width}x${height}`).toEqual([{ border: "0px", fromFrame: 0 }, { border: "0px", fromFrame: 0 }]);
         }
       }
     });
