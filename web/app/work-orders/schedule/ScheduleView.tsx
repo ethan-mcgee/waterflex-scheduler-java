@@ -7,7 +7,7 @@ import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, use
 import { MapPin, TriangleAlert, Utensils } from "lucide-react";
 import { useAbortOnUnmount } from "@/app/portal/useAbortOnUnmount";
 import { formatTimeRange, todayInTz } from "@/lib/date";
-import { CARD_INSET_PX, cardLayout, DEFAULT_HOUR_PX, fittedHourPx, minCardPx } from "@/lib/calendarFitCore";
+import { CARD_INSET_PX, cardLayout, dayFillsSpace, DEFAULT_HOUR_PX, fittedHourPx, minCardPx } from "@/lib/calendarFitCore";
 import { msToNextMinute, nowMinute } from "@/lib/nowLineCore";
 import { hourMarks } from "@/lib/timeAxisCore";
 import styles from "./calendar.module.css";
@@ -231,6 +231,7 @@ function TimelineCell({
   lunch,
   unheld,
   hourPx,
+  drawsEnd,
 }: {
   day: string;
   technician: ScheduleTechnician;
@@ -264,6 +265,11 @@ function TimelineCell({
   unheld?: { reason: UnheldReason; window: { start: string; end: string } | null } | null;
   /** The height of an hour, sized by the day grid so the whole day fits its space. */
   hourPx: number;
+  /**
+   * Whether the day stops short of the grid's bottom (its hours held to the tallest readable), so it draws its own last
+   * line. A day that fills the grid ends on the frame's edge, which is that line.
+   */
+  drawsEnd: boolean;
 }) {
   const daily = scheduleDay(technician, day);
   const lunchStart = lunch ? minuteOfDay(lunch.start, timezone) : null, lunchEnd = lunch ? minuteOfDay(lunch.end, timezone) : null;
@@ -383,15 +389,18 @@ function TimelineCell({
           )}`}
         />
       )}
-      {Array.from({ length: hourCount + 1 }, (_, index) => (
+      {/* The hours between the edges: the first hour's line is the column heads' bottom border, and the last is the
+          frame's bottom edge, or the end drawn below when the day stops short of it. */}
+      {Array.from({ length: Math.max(0, hourCount - 1) }, (_, index) => (
         <span
           className={styles.hourLine}
-          style={{ top: index * hourPx }}
+          style={{ top: (index + 1) * hourPx }}
           aria-hidden="true"
           key={index}
-          data-hour-line={timelineStart + index * 60}
+          data-hour-line={timelineStart + (index + 1) * 60}
         />
       ))}
+      {drawsEnd && <span className={styles.dayEnd} aria-hidden="true" data-day-end={timelineEnd} />}
       {absences.map((absence) => <div key={`${absence.date}-${absence.startMin}`} className={styles.absenceBand}
         style={{ top: ((absence.startMin - timelineStart) / 60) * hourPx,
           height: ((absence.endMin - absence.startMin) / 60) * hourPx }}
@@ -646,6 +655,9 @@ function DayGrid({
   // False until the grid has measured itself, which happens only in the browser once hydrated: until then the server's
   // layout at the default hour shows, its visits are not yet where they will settle, and pressing them does nothing.
   const [fitted, setFitted] = useState(false);
+  // Whether the day reaches the grid's bottom, ending on the frame's edge; until measured, and when its hours are held
+  // to the tallest readable, it stops short and draws its own end.
+  const [fills, setFills] = useState(false);
   const gridRef = useRef<HTMLDivElement>(null);
   const cornerRef = useRef<HTMLDivElement>(null);
   const hourSpan = (timelineEnd - timelineStart) / 60;
@@ -659,8 +671,12 @@ function DayGrid({
     const grid = gridRef.current, corner = cornerRef.current;
     if (grid === null || corner === null) return;
     const fit = () => {
-      const fitted = fittedHourPx(grid.clientHeight - corner.offsetHeight, hourSpan);
-      if (fitted !== null) { setHourPx(fitted); setFitted(true); }
+      // Measured to the fraction of a pixel, since the day is sized to end on the grid's bottom edge: the grid's height
+      // less a sideways scrollbar (offsetHeight and clientHeight round alike, so their difference is the bar's), less
+      // the column heads.
+      const available = grid.getBoundingClientRect().height - (grid.offsetHeight - grid.clientHeight) - corner.getBoundingClientRect().height;
+      const fitted = fittedHourPx(available, hourSpan);
+      if (fitted !== null) { setHourPx(fitted); setFills(dayFillsSpace(available, hourSpan, fitted)); setFitted(true); }
     };
     fit();
     const observer = new ResizeObserver(fit);
@@ -741,6 +757,7 @@ function DayGrid({
           lunch={drive.status === "ready" ? drive.drive.technicians.find(item => item.technicianId === technician.id)?.lunch : undefined}
           unheld={drive.status === "ready" ? drive.drive.technicians.find(item => item.technicianId === technician.id)?.unheld : undefined}
           hourPx={hourPx}
+          drawsEnd={!fills}
         />
       ))}
       {nowTop !== null && <div className={styles.nowLine} style={{ top: nowTop }} aria-hidden="true" data-now-line />}

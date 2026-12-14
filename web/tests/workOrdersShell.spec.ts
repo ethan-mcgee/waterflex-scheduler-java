@@ -277,12 +277,27 @@ test.describe("the work orders section", () => {
       if (found === null) throw new Error("Expected the element on screen");
       return found;
     };
-    // Measured against the hour lines the technicians' columns draw, not a stand-in such as the column heads' bottom
-    // edge, which can sit a pixel or two off the timeline's top where fonts differ.
-    const lineAt = async (minute: number) => (await box(calendar(page).locator(`[data-hour-line="${minute}"]`).first())).y;
+    // The first and last hours draw no lines of their own: the day starts on the column heads' bottom border and ends
+    // on the calendar's bottom edge, the lines the top and bottom of the schedule already have.
     const labels = calendar(page).locator("[data-hour-label]");
     const count = await labels.count();
     expect(count).toBeGreaterThanOrEqual(3);
+    const startMinute = Number(await labels.first().getAttribute("data-hour-label"));
+    const endMinute = Number(await labels.last().getAttribute("data-hour-label"));
+    const hour = Number(await calendar(page).getAttribute("data-hour-px"));
+    const timeline = await box(calendar(page).locator(`[data-drop-technician="${fixture.first}"]`));
+    const heads = await box(calendar(page).locator(`[data-technician-column="${fixture.first}"]`));
+    const grid = await box(calendar(page));
+    await expect(calendar(page).locator(`[data-hour-line="${startMinute}"], [data-hour-line="${endMinute}"]`)).toHaveCount(0);
+    await expect(calendar(page).locator("[data-day-end]")).toHaveCount(0);
+    expect(Math.abs(timeline.y - (heads.y + heads.height))).toBeLessThan(0.5);
+    expect(Math.abs(timeline.y + ((endMinute - startMinute) / 60) * hour - (grid.y + grid.height))).toBeLessThan(1);
+
+    // Between the edges, measured against the hour lines the technicians' columns draw; the edges against the day's
+    // top and bottom.
+    const lineAt = async (minute: number) => minute === startMinute || minute === endMinute
+      ? timeline.y + ((minute - startMinute) / 60) * hour
+      : (await box(calendar(page).locator(`[data-hour-line="${minute}"]`).first())).y;
     const read = async (index: number) => {
       const label = labels.nth(index);
       const minute = Number(await label.getAttribute("data-hour-label"));
