@@ -275,3 +275,12 @@ export function tigerZip(index: TigerIndex, street: string, houseNumber: string,
     .map(range => range.zip));
   return zips.size === 1 ? [...zips][0] ?? null : null;
 }
+
+/**
+ * The ZIP to keep when OpenStreetMap and the Census disagree about a house. A house's addr:postcode in OpenStreetMap
+ * is typed by hand (Templeton houses tagged 92465 for 93465, for instance), while a TIGER range's ZIP comes from the
+ * Census, so a TIGER range that holds the house wins; without one, OpenStreetMap's ZIP stands.
+ */
+export function reconcileZip(osmZip: string, censusZip: string | null): { zip: string; replaced: string | null } {
+  return censusZip === null || censusZip === osmZip ? { zip: osmZip, replaced: null } : { zip: censusZip, replaced: osmZip };
+}

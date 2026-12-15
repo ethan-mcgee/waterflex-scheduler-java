@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { generatedContact, normalizeCity, readHistory, stableHash, writeCsv, readTigerRanges, tigerZip } from "./waterflexHistoryCore";
+import { generatedContact, normalizeCity, readHistory, readTigerRanges, reconcileZip, stableHash, tigerZip, writeCsv } from "./waterflexHistoryCore";
 import { readCsv } from "./waterflexImportCore";
 
 const HEADER = "account_number,house_number,street,city,state,lattitude,longitude,repair_req_date,complaint_1_c,cmpl_1_desc,"
@@ -111,4 +111,11 @@ test("TIGER gives a house its range's ZIP only when the nearby ranges on its sid
 test("a TIGER export with a bad range is refused, not skipped", () => {
   assert.throws(() => readTigerRanges("street,startnumber,endnumber,step,postcode,lat,lng\nA St,10,20,2,9344,1,1\n"), /line 2 is not a valid range/);
   assert.throws(() => readTigerRanges("street,startnumber,endnumber,step,postcode,lat\nA St,10,20,2,93446,1\n"), /no lng column/);
+});
+
+test("a Census TIGER ZIP overrules a different OpenStreetMap ZIP for the same house, and only then", () => {
+  assert.deepEqual(reconcileZip("92465", "93465"), { zip: "93465", replaced: "92465" });
+  assert.deepEqual(reconcileZip("93465", "93465"), { zip: "93465", replaced: null });
+  // Without a TIGER range for the house, OpenStreetMap's ZIP stands: no ZIP is guessed.
+  assert.deepEqual(reconcileZip("93446", null), { zip: "93446", replaced: null });
 });
