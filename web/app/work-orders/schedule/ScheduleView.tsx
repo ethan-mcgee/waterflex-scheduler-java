@@ -33,7 +33,8 @@ import type { PlacementPreview, PlacementSaved } from "@/lib/contracts";
 import type { ScheduleAbsence, ScheduleAppointment, ScheduleJob, ScheduleService, ScheduleTechnician } from "./types";
 import { cardAccountLine, hasFilters, initials, itemMatches, workOrderLabel, type CardFilters } from "@/lib/workOrdersDayCore";
 import WorkOrderPanel from "./WorkOrderPanel";
-import NewWorkOrderDrawer from "./NewWorkOrderDrawer";
+import NewWorkOrderDialog, { type SavedWorkOrder } from "./NewWorkOrderDialog";
+import { useNewWorkOrderOpener } from "./NewWorkOrderLauncher";
 import { scheduleHref } from "./scheduleHref";
 
 function localDate(dateKey: string): Date {
@@ -740,6 +741,7 @@ function DayGrid({
   visitDrives,
   ifSaved,
   onEmptyClick,
+  onEmptyDoubleClick,
 }: {
   date: string;
   technicians: ScheduleTechnician[];
@@ -757,8 +759,10 @@ function DayGrid({
   visitDrives: Map<string, VisitDrive> | undefined;
   /** The start the picked place would give each visit it moves, shown on the card at its booked time. */
   ifSaved: ReadonlyMap<string, string>;
-  /** A click on a technician's timeline that lands on no visit, place, preview or control. */
-  onEmptyClick: () => void;
+  /** A click on a technician's timeline that lands on no visit, place, preview or control; `detail` counts the clicks in a row. */
+  onEmptyClick: (detail: number) => void;
+  /** A double click on open time in a technician's column. */
+  onEmptyDoubleClick: () => void;
 }) {
   const hours = Array.from({ length: Math.max(1, (timelineEnd - timelineStart) / 60) }, (_, index) => timelineStart + index * 60);
   // Every technician's column fits the width, sharing it evenly, so none is cut off at the edge; narrow cards drop
@@ -803,8 +807,13 @@ function DayGrid({
         // Anywhere on the calendar counts, but not the click a drag's release fires, nor one on anything that acts.
         const target = event.target;
         if (drag.clickSuppressed() || !(target instanceof Element)) return;
-        if (target.closest("button, a, input, select, textarea, label, [data-placement-ghost], [data-hover-ghost]") !== null) return;
-        onEmptyClick();
+        if (target.closest(ACTS) !== null) return;
+        onEmptyClick(event.detail);
+      }} onDoubleClick={event => {
+        // Only open time in a technician's column: not the heads, the hours or anything that acts.
+        const target = event.target;
+        if (!(target instanceof Element) || target.closest(ACTS) !== null || target.closest("[data-drop-technician]") === null) return;
+        onEmptyDoubleClick();
       }}>
       {/* The corner over the time axis is left blank: the hour labels say what the axis is. */}
       <div ref={cornerRef} className={styles.dayCorner} aria-hidden="true" data-day-corner />
@@ -868,6 +877,9 @@ function DayGrid({
     </div>
   );
 }
+
+/** What a click or double click on the calendar leaves alone: anything that acts, and the placement's previews. */
+const ACTS = "button, a, input, select, textarea, label, [data-placement-ghost], [data-hover-ghost]";
 
 function AppointmentPanel({
   appointment,
@@ -1084,6 +1096,12 @@ export default function ScheduleView({
 
   /** When this page last changed the schedule itself, so its own change is not announced as someone else's. */
   const ownChange = useRef(Number.NEGATIVE_INFINITY);
+  /** The form closed having changed the schedule's waiting jobs: they are read again, as this page's own change. */
+  const taken = () => {
+    closeNew();
+    ownChange.current = performance.now();
+    router.refresh();
+  };
   /** The note in the corner after a save, and the undo it offers by its button and by Ctrl+Z. */
   const notice = useSaveNotice(metroId, useCallback(() => { ownChange.current = performance.now(); router.refresh(); }, [router]));
   /** The booking service's recommended times for the waiting job being placed; booking one opens its day. */
@@ -1110,10 +1128,13 @@ export default function ScheduleView({
     openOffers(subject.id);
   };
 
-  /** A recommended time was booked: the placement closes, and the calendar opens the booked day with the visit on it. */
-  const afterBooking = ({ jobId, offer }: { jobId: string; offer: JobOffer }) => {
-    const job = jobs.find(item => item.id === jobId);
-    const visit = job === undefined ? "The appointment" : `${job.customerName}'s appointment`;
+  /**
+   * A recommended time was booked: the placement closes, and the calendar opens the booked day with the visit on it.
+   * A job just taken in by the new work order form is not in the list yet, so the form names its customer.
+   */
+  const afterBooking = ({ jobId, offer }: { jobId: string; offer: JobOffer }, customerName?: string) => {
+    const name = customerName ?? jobs.find(item => item.id === jobId)?.customerName;
+    const visit = name === undefined ? "The appointment" : `${name}'s appointment`;
     cancelPlacement();
     const day = localDate(offer.date).toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" });
     notice.announce(`${visit} has been booked for ${day}.`);
@@ -1459,9 +1480,30 @@ export default function ScheduleView({
    * A click on empty calendar space lets go of the subject, but never of a place picked and not yet saved: a moved
    * visit is put back first, a job's pick is cancelled.
    */
-  const emptyClick = () => {
+  const placingAtFirstClick = useRef(false);
+  const emptyClick = (detail: number) => {
+    // Whether something was being placed when a run of clicks began: a double click then only lets go of it.
+    if (detail <= 1) placingAtFirstClick.current = placement !== null;
     if (placement === null || (placement.chosen !== null && !pickedHome) || saving) return;
     deselect();
+  };
+
+  /** Opens the new work order form: from the title row, or a double click on open time. A moved visit's pick waits on it. */
+  const openNew = () => {
+    if (holding) return;
+    if (placement !== null) deselect();
+    notice.dismiss();
+    setSelected(null);
+    setCreating(true);
+  };
+  useNewWorkOrderOpener(openNew, holding);
+  /**
+   * A double click on open time opens an empty form, never prefilled with that technician or time: the booking service
+   * finds the times. While anything is being placed it does nothing, so a click there still only lets go of it.
+   */
+  const emptyDoubleClick = () => {
+    if (placingAtFirstClick.current || placement !== null || drag !== null || creating || selected !== null) return;
+    openNew();
   };
 
   // Escape lets go of the subject at any time, picked place and all, unless a save is on its way or a dialog over the
@@ -1543,8 +1585,6 @@ export default function ScheduleView({
       <PlacementPanel jobs={shownJobs} waitingCount={jobs.length} view={compact ? "dual" : "day"} services={services} placement={placement?.subject.kind === "job" ? placement : null} technicians={technicians} timezone={timezone}
         onPlaceJob={subject => { if (subject.kind === "job" && !holding) placeJob(subject); }}
         onPressJob={(job, event) => { if (!holding) press({ kind: "job", job }, event); }} clickSuppressed={clickSuppressed}
-        newWorkOrderDisabled={holding}
-        onNewWorkOrder={() => { if (holding) return; if (placement !== null) deselect(); setSelected(null); setCreating(true); }}
         onChoose={(spot, plannedStart) => {
           choose(spot, plannedStart);
           // A fit on another day of the week opens that day.
@@ -1560,7 +1600,8 @@ export default function ScheduleView({
       ) : (
         <>
           <DayGrid date={date} technicians={visibleTechnicians} byCell={drawnByCell} absences={absences} timelineStart={timelineStart}
-            timelineEnd={timelineEnd} timezone={timezone} onSelect={openAppointment} drag={cardDrag} dropState={dropState} overlay={overlay} drive={drive} visitDrives={shownDrives} ifSaved={ifSaved} onEmptyClick={emptyClick} />
+            timelineEnd={timelineEnd} timezone={timezone} onSelect={openAppointment} drag={cardDrag} dropState={dropState} overlay={overlay} drive={drive} visitDrives={shownDrives} ifSaved={ifSaved} onEmptyClick={emptyClick}
+            onEmptyDoubleClick={emptyDoubleClick} />
           <div className={styles.agenda} aria-label="Daily schedule agenda">
             {shown.map((day) => {
               const entries = visibleTechnicians.flatMap(
@@ -1594,15 +1635,17 @@ export default function ScheduleView({
       </div>
       </div>
       <SaveToast toast={notice.toast} undoable={notice.toastUndoable} undoing={notice.undoing} onUndo={notice.undo} onClose={notice.dismiss} />
-      {creating && <NewWorkOrderDrawer services={services} accountsAvailable={accountsAvailable} onClose={closeNew}
-        onCreated={({ jobId, label, customerName, followUp }) => {
-          closeNew();
-          ownChange.current = performance.now();
-          router.refresh();
-          // Located, it is placed at once: recommended times, and a drag onto a technician. A follow-up waits on its call.
-          if (!followUp) { placeJob({ kind: "job", id: jobId, label, customerName }); return; }
-          notice.announce(`${customerName}'s work order has been sent to follow-up.`);
-        }} />}
+      {creating && <NewWorkOrderDialog services={services} accountsAvailable={accountsAvailable} timezone={timezone}
+        offers={jobOffers} offersNow={offersNow} onSearch={searchOffers} onBook={bookOffer} onRelease={releaseOffers} onClose={closeNew}
+        onFollowUp={customerName => { taken(); notice.announce(`${customerName}'s work order has been sent to follow-up.`); }}
+        onBooked={(saved, offer) => { closeNew(); ownChange.current = performance.now(); afterBooking({ jobId: saved.jobId, offer }, saved.customerName); }}
+        onPlaceMyself={saved => {
+          // The job goes to the Unassigned column to be placed as any waiting job is, with the times the form holds.
+          taken();
+          placeJob({ kind: "job", id: saved.jobId, label: saved.label, customerName: saved.customerName });
+        }}
+        onKept={(saved: SavedWorkOrder) => { taken(); notice.announce(`${saved.customerName}'s work order is waiting in Unassigned.`); }}
+        onDiscarded={(saved: SavedWorkOrder) => { taken(); notice.announce(`${saved.customerName}'s work order was discarded.`); }} />}
       {selected && (
         <AppointmentPanel
           appointment={appointments.find(item => item.id === selected.id) ?? selected}

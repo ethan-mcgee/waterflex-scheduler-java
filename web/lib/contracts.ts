@@ -212,6 +212,8 @@ export const workOrderUpdate = z.object({
     .refine(value => new Set(value.reasonCodes).size === value.reasonCodes.length, "A reason code can be given once").optional(),
 }).strict();
 export const workOrderSaved = z.object({ saved: z.literal(true) }).strict();
+/** A waiting work order discarded from the new work order form: it is cancelled and leaves the Unassigned column. */
+export const workOrderDiscarded = z.object({ discarded: z.literal(true) }).strict();
 /** A reason code as Settings edits it: its label, its minutes (1 to 720) and its buffer (0 to 1, so 0.15 is +15%). */
 const reasonCodeTiming = { name: text.max(120), estDurationMin: z.int().min(MIN_DURATION_MIN).max(MAX_DURATION_MIN), bufferPct: finite.min(0).max(1) };
 export const reasonCodeCreate = z.object({ code: text.max(40), ...reasonCodeTiming }).strict();

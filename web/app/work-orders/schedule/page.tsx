@@ -9,6 +9,7 @@ import { openingView, rememberedDay, rememberedView, SCHEDULE_DAY_COOKIE, SCHEDU
 import { clientMetros, loadWorkOrdersDay } from "@/lib/workOrdersDay";
 import { EmptyState, PageHeader, SegmentedToggle, type ToggleItem } from "@/app/portal/ui";
 import { loadCalendar } from "./loadCalendar";
+import { NewWorkOrderButton, NewWorkOrderProvider } from "./NewWorkOrderLauncher";
 import ScheduleWorkspace, { type ScheduleViewName } from "./ScheduleWorkspace";
 import { scheduleHref } from "./scheduleHref";
 import styles from "./schedule.module.css";
@@ -57,9 +58,13 @@ export default async function WorkOrdersSchedulePage({ searchParams: query }: {
     view === "map" || view === "dual" ? loadWorkOrdersDay(clientId, metro, date) : null,
   ]);
 
-  return <div className={styles.fitPage} data-fit-screen>
-    {header(<SegmentedToggle label="Schedule view" selected={view}
-      items={VIEWS.map(item => ({ ...item, href: scheduleHref({ metroId: metro.id, view: item.key, date }) }))} />)}
+  // New work orders start from the title row; on the map, which has no calendar to place on, the button opens the calendar.
+  return <NewWorkOrderProvider><div className={styles.fitPage} data-fit-screen>
+    {header(<>
+      <NewWorkOrderButton calendarHref={`${scheduleHref({ metroId: metro.id, view: "day", date })}&new=1`} />
+      <SegmentedToggle label="Schedule view" selected={view}
+        items={VIEWS.map(item => ({ ...item, href: scheduleHref({ metroId: metro.id, view: item.key, date }) }))} />
+    </>)}
     {metros.length > 1 && <nav className={styles.metros} aria-label="Schedule metro">
       {metros.map(item => <Link key={item.id} href={scheduleHref({ metroId: item.id, view, date })}
         aria-current={item.id === metro.id ? "page" : undefined}>{item.name}</Link>)}
@@ -67,5 +72,5 @@ export default async function WorkOrdersSchedulePage({ searchParams: query }: {
     <ScheduleWorkspace key={`${metro.id}|${view}`} view={view} day={day} metroId={metro.id} timezone={metro.timezone} date={date}
       calendar={calendar === null ? null : { ...calendar, metroId: metro.id, timezone: metro.timezone, date, placeJobId: searchParams.placeJob ?? null,
         startNew: searchParams.new === "1" }} />
-  </div>;
+  </div></NewWorkOrderProvider>;
 }

@@ -1,7 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { activeClient } from "@/lib/activeClient";
-import { readBody, workOrderSaved, workOrderUpdate } from "@/lib/contracts";
+import { readBody, workOrderDiscarded, workOrderSaved, workOrderUpdate } from "@/lib/contracts";
 import { updateWorkOrder } from "@/lib/workOrderUpdate";
+import { discardWaitingWorkOrder } from "@/lib/workOrderDiscard";
 
 /** Edits a work order's details, and its reason codes and time allotted while it waits for the calendar. */
 export async function PATCH(req: NextRequest, { params }: { params: Promise<{ jobId: string }> }) {
@@ -12,4 +13,13 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ jo
   const result = await updateWorkOrder(client.id, jobId, parsed.data);
   if ("error" in result) return NextResponse.json({ error: result.error }, { status: result.status });
   return NextResponse.json(workOrderSaved.parse(result));
+}
+
+/** Discards a work order still waiting in Unassigned: it is cancelled, not deleted. */
+export async function DELETE(req: NextRequest, { params }: { params: Promise<{ jobId: string }> }) {
+  const { jobId } = await params;
+  const client = await activeClient(req);
+  const result = await discardWaitingWorkOrder(client.id, jobId);
+  if ("error" in result) return NextResponse.json({ error: result.error }, { status: result.status });
+  return NextResponse.json(workOrderDiscarded.parse(result));
 }

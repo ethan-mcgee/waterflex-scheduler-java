@@ -3,7 +3,7 @@ import { z } from "zod";
 import { createPrismaClient } from "../lib/portalDatabase";
 import { DEFAULT_CLIENT_ID } from "../lib/clients";
 import { required } from "../lib/contracts";
-import { field, noScheduler, openNewWorkOrder } from "./newWorkOrderPage";
+import { chooseReasonCode, field, noScheduler, openNewWorkOrder } from "./newWorkOrderPage";
 
 const prisma = createPrismaClient();
 test.afterAll(async () => { await prisma.$disconnect(); });
@@ -67,32 +67,54 @@ test.describe("a work order for a WaterFlex account", () => {
     await page.getByRole("list", { name: "Matching accounts" }).getByRole("button", { name: /UI-1001/ }).click();
     await expect(page.locator('[data-account="UI-1001"]')).toContainText("12 Account St, Omaha, NE 68102");
     await expect(page.locator('[data-account="UI-1001"]')).toContainText("Located by WaterFlex");
-    // The account's phone and email fill the contact; its name is shown, not split into first and last.
-    await expect(field(page, "Phone")).toHaveValue("4025550111");
+    // The account's phone and email fill the contact, the phone written as a number; its name is shown, not split into first and last.
+    await expect(field(page, "Phone")).toHaveValue("(402) 555-0111");
     await expect(field(page, "Email")).toHaveValue("ana@example.invalid");
     await expect(page.getByText("Account name: Ana Ruiz")).toBeVisible();
     await fillContact(page);
 
-    await drawer.getByLabel("Reason code", { exact: true }).selectOption("UI_LEAK");
-    await expect(drawer.getByLabel("Time allotted (minutes)")).toHaveValue("50");
+    // A reason code is found by typing part of its name, and its matches open below the field.
+    const search = drawer.getByRole("combobox", { name: "Reason code", exact: true });
+    await search.click();
+    await search.fill("leak");
+    const matches = drawer.getByRole("listbox", { name: "Reason code options" });
+    await expect(matches.getByRole("option")).toHaveCount(1);
+    const [fieldBox, listBox] = [await search.boundingBox(), await matches.boundingBox()];
+    expect(fieldBox !== null && listBox !== null && listBox.y >= fieldBox.y + fieldBox.height).toBe(true);
+    await page.keyboard.press("Enter");
+    await expect(search).toHaveValue(/^Leaking pipe at the tank \(UI_LEAK\)/);
+    await expect(drawer.getByLabel("Time allotted (min)")).toHaveValue("50");
     await page.getByRole("button", { name: "Add another reason code" }).click();
     // A code already chosen is not offered again.
-    await expect(drawer.getByLabel("Second reason code").locator('option[value="UI_LEAK"]')).toHaveCount(0);
-    await drawer.getByLabel("Second reason code").selectOption("UI_SALT");
-    await expect(drawer.getByLabel("Time allotted (minutes)")).toHaveValue("83");
+    const second = drawer.getByRole("combobox", { name: "Second reason code" });
+    await second.click();
+    await second.fill("UI_LEAK");
+    await expect(drawer.getByRole("listbox", { name: "Second reason code options" })).toHaveText("No reason code matches.");
+    await chooseReasonCode(drawer, "UI_SALT", "Second reason code");
+    await expect(drawer.getByLabel("Time allotted (min)")).toHaveValue("83");
     await expect(page.getByText("Suggested from the reason codes: 83 min.")).toBeVisible();
-    await drawer.getByLabel("Time allotted (minutes)").fill("721");
+    await drawer.getByLabel("Time allotted (min)").fill("721");
     await expect(drawer.getByRole("alert")).toContainText("from 1 to 720");
-    await expect(drawer.getByRole("button", { name: "Create and place" })).toBeDisabled();
-    await drawer.getByLabel("Time allotted (minutes)").fill("100");
+    await expect(drawer.getByRole("button", { name: "Find times" })).toBeDisabled();
+    await drawer.getByLabel("Time allotted (min)").fill("100");
     await drawer.getByLabel("Work order type").fill("Repair");
     await drawer.getByLabel("Purchase order").fill("PO-77");
     await drawer.getByLabel("Call the customer before arriving").check();
-    await drawer.getByLabel("Customer request").fill("Mornings, please");
-    await drawer.getByLabel("Message to the technician").fill("Gate code 1234");
+    await drawer.getByLabel("Customer request").fill("Mornings, please. Gate code 1234");
+    // One note: the form no longer asks for a message to the technician.
+    await expect(drawer.getByLabel("Message to the technician")).toHaveCount(0);
+    // The account's location stands in for the pin, on the map.
+    const location = drawer.getByRole("group", { name: "Service location" });
+    await expect(location).toContainText("Located by WaterFlex: 12 Account St");
+    await expect(location.getByLabel("Service location map")).toBeVisible();
 
-    await drawer.getByRole("button", { name: "Create and place" }).click();
-    // The form closes and the job is being placed: its recommended times and its places by hand are asked for.
+    await drawer.getByRole("button", { name: "Find times" }).click();
+    // Saved, the window stays open and asks the booking service for times, which here say why there are none.
+    await expect(drawer.locator("[data-location-summary]")).toContainText("Located by WaterFlex");
+    await expect(drawer.locator('[data-recommended-times="failed"]')).toContainText("Online booking is not connected for this client.");
+    await expect(drawer.getByRole("button", { name: "Place it myself" })).toBeEnabled();
+    await drawer.getByRole("button", { name: "Place it myself" }).click();
+    // Placed by hand, the job leads the Unassigned column; a search that failed is asked again there.
     await expect(page.getByRole("dialog")).toHaveCount(0);
     const column = page.getByRole("complementary", { name: "Place a job" });
     await expect(column.getByRole("heading", { name: "Ana Ruiz, Leaking pipe at the tank" })).toBeVisible();
@@ -104,11 +126,11 @@ test.describe("a work order for a WaterFlex account", () => {
     const job = required(await prisma.job.findFirst({ where: { customer: { accountId: fixture.located } },
       include: { reasonCodes: true, address: true, customer: true } }), "the account's job");
     expect(job).toMatchObject({ serviceId: fixture.leak, durationMin: 100, suggestedDurationMin: 83, durationOverridden: true, workOrderType: "Repair",
-      purchaseOrder: "PO-77", callFirst: true, customerRequest: "Mornings, please", technicianMessage: "Gate code 1234", manualFollowUpStatus: null });
+      purchaseOrder: "PO-77", callFirst: true, customerRequest: "Mornings, please. Gate code 1234", technicianMessage: null, manualFollowUpStatus: null });
     expect(job.reasonCodes.map(item => [item.position, item.reasonCodeId])).toEqual([[2, fixture.salt]]);
     expect(job.address).toMatchObject({ line1: "12 Account St", lat: 41.26, lng: -95.94, geocodePrecision: "WATERFLEX_ACCOUNT" });
     expect(job.customer).toMatchObject({ firstName: "Ana", lastName: "Ruiz", phone: "4025550111" });
-    expect(placing.searches).toEqual([{ jobId: job.id }]);
+    expect(placing.searches).toEqual([{ jobId: job.id }, { jobId: job.id }]);
     expect(placing.previews).toEqual([expect.objectContaining({ metroId: fixture.metroId, jobId: job.id })]);
     // The new job waits in Unassigned too.
     await expect(column.locator(`[data-job-id="${job.id}"]`)).toBeVisible();
@@ -122,8 +144,8 @@ test.describe("a work order for a WaterFlex account", () => {
     await fillContact(page);
     await field(page, "Email").fill("rural@example.invalid");
     await field(page, "Phone").fill("4025550122");
-    await drawer.getByLabel("Reason code", { exact: true }).selectOption("UI_SALT");
-    await expect(drawer.getByRole("button", { name: "Create and place" })).toBeDisabled();
+    await chooseReasonCode(drawer, "UI_SALT");
+    await expect(drawer.getByRole("button", { name: "Find times" })).toBeDisabled();
     await drawer.getByRole("button", { name: "Request follow-up" }).click();
     await expect(page.locator("[data-placement-saved]")).toContainText("Ana Ruiz's work order has been sent to follow-up.");
 

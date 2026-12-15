@@ -11,98 +11,139 @@ import { localMapStyle } from "@/lib/localMapStyle";
 export type ServiceArea = z.infer<typeof bookingLocationResponse>["serviceArea"];
 export type PinCandidate = z.infer<typeof bookingLocationResponse>["candidates"][number];
 type Point = { lat: number; lng: number };
+type Bounds = { west: number; south: number; east: number; north: number };
 const tileMetadata = z.object({ bounds: z.tuple([z.number().finite(), z.number().finite(), z.number().finite(), z.number().finite()])
   .refine(b => b[0] < b[2] && b[1] < b[3] && b[0] >= -180 && b[2] <= 180 && b[1] >= -90 && b[3] <= 90) });
 
-export default function AddressPinMap({ candidates, area, pin, onPlace, onAvailableChange }: {
-  candidates: PinCandidate[]; area: ServiceArea; pin: Point | null;
-  onPlace: (point: Point) => void; onAvailableChange: (available: boolean) => void;
+/** Whether the pin can be trusted from the map: its tiles are still coming, are drawn, or could not be had. */
+export type MapStatus = "loading" | "ready" | "unavailable";
+
+/** Where the map shows the pin: framed by its candidate's bounds when it has them. A new `key` jumps there. */
+export interface MapFocus { key: number; pin: Point; bounds: Bounds | null }
+
+const PIN_ZOOM = 16;
+
+/** The depots' service circles, drawn as real circles rather than their bounding box. */
+function coverage(area: ServiceArea | null) {
+  return { type: "FeatureCollection" as const, features: (area?.circles ?? []).map(circle => {
+    const angular = circle.radiusMi / 3958.8, latitude = circle.lat * Math.PI / 180, longitude = circle.lng * Math.PI / 180;
+    const coordinates = Array.from({ length: 97 }, (_, index) => {
+      const bearing = index * 2 * Math.PI / 96;
+      const lat = Math.asin(Math.sin(latitude) * Math.cos(angular) + Math.cos(latitude) * Math.sin(angular) * Math.cos(bearing));
+      const lng = longitude + Math.atan2(Math.sin(bearing) * Math.sin(angular) * Math.cos(latitude), Math.cos(angular) - Math.sin(latitude) * Math.sin(lat));
+      return [lng * 180 / Math.PI, lat * 180 / Math.PI];
+    });
+    return { type: "Feature" as const, properties: {}, geometry: { type: "Polygon" as const, coordinates: [coordinates] } };
+  }) };
+}
+
+const box = (bounds: Bounds): [[number, number], [number, number]] => [[bounds.west, bounds.south], [bounds.east, bounds.north]];
+
+/**
+ * The service location map of the new work order window. It is made once and stays up: before an address is found it
+ * shows the area the tiles cover, and each address found jumps straight to its pin, with no flight across the map.
+ * The pin can be dragged, or placed by a click, unless `onPlace` is null, as for a WaterFlex account's own location.
+ * It says whether it is loading, ready or unavailable; only an unavailable map needs saying in words.
+ */
+export default function AddressPinMap({ area, pin, focus, onPlace, onStatusChange }: {
+  area: ServiceArea | null; pin: Point | null; focus: MapFocus | null;
+  onPlace: ((point: Point) => void) | null; onStatusChange: (status: MapStatus) => void;
 }) {
   const element = useRef<HTMLDivElement>(null);
   const mapRef = useRef<maplibregl.Map | null>(null);
   const markerRef = useRef<maplibregl.Marker | null>(null);
   // The map once made, for its zoom buttons; the handlers below keep using the ref.
   const [shownMap, setShownMap] = useState<maplibregl.Map | null>(null);
-  const callbacks = useRef({ onPlace, onAvailableChange });
-  const pinRef = useRef(pin);
-  // The map's handlers read the latest callbacks and pin; refresh them after each commit, never during render.
-  useLayoutEffect(() => { callbacks.current = { onPlace, onAvailableChange }; pinRef.current = pin; });
+  const latest = useRef({ onPlace, onStatusChange, pin, area, focus });
+  // The map's handlers read the latest props; refresh them after each commit, never during render.
+  useLayoutEffect(() => { latest.current = { onPlace, onStatusChange, pin, area, focus }; });
+  const jumped = useRef<number | null>(null);
+  const loaded = useRef(false);
+
+  /** Puts the pin where it is now, draggable unless the map is read-only; or takes it away. */
+  const drawPin = (map: maplibregl.Map, point: Point | null) => {
+    if (point === null) { markerRef.current?.remove(); markerRef.current = null; return; }
+    if (markerRef.current !== null) { markerRef.current.setLngLat([point.lng, point.lat]); return; }
+    const marker = new maplibregl.Marker({ color: "#1558a6", draggable: latest.current.onPlace !== null }).setLngLat([point.lng, point.lat]).addTo(map);
+    marker.on("dragend", () => {
+      const moved = marker.getLngLat();
+      latest.current.onPlace?.({ lat: moved.lat, lng: moved.lng });
+    });
+    markerRef.current = marker;
+  };
+
   useEffect(() => {
     const controller = new AbortController();
     let map: maplibregl.Map | null = null;
-    callbacks.current.onAvailableChange(false);
+    let status: MapStatus | null = null;
+    const report = (next: MapStatus) => { if (next !== status) { status = next; latest.current.onStatusChange(next); } };
+    report("loading");
     async function initialize() {
       try {
         const res = await fetch("http://localhost:8083/omaha.json", { signal: AbortSignal.any([controller.signal, AbortSignal.timeout(8000)]) });
         if (!res.ok) throw new Error("Map unavailable");
         const metadata = tileMetadata.parse(await res.json());
         if (controller.signal.aborted || !element.current) return;
-        map = new maplibregl.Map({ container: element.current, style: localMapStyle,
-          bounds: [[area.bounds.west, area.bounds.south], [area.bounds.east, area.bounds.north]], fitBoundsOptions: { padding: 20 }, attributionControl: false });
+        const [west, south, east, north] = metadata.bounds;
+        const { focus: first, area: shown } = latest.current;
+        // It opens on the pin when one is already known, so it never flies there.
+        const view = first !== null
+          ? first.bounds !== null ? { bounds: box(first.bounds), fitBoundsOptions: { padding: 40, maxZoom: PIN_ZOOM } } : { center: [first.pin.lng, first.pin.lat] as [number, number], zoom: PIN_ZOOM }
+          : { bounds: box(shown?.bounds ?? { west, south, east, north }), fitBoundsOptions: { padding: 20 } };
+        jumped.current = first?.key ?? null;
+        map = new maplibregl.Map({ container: element.current, style: localMapStyle, attributionControl: false, ...view });
         mapRef.current = map;
         setShownMap(map);
         let failed = false;
-        map.on("error", () => { failed = true; callbacks.current.onAvailableChange(false); });
+        map.on("error", () => { failed = true; report("unavailable"); });
         map.on("idle", () => {
           if (!map || failed) return;
-          const p = pinRef.current;
-          const inside = !p || (p.lng >= metadata.bounds[0] && p.lng <= metadata.bounds[2] && p.lat >= metadata.bounds[1] && p.lat <= metadata.bounds[3]);
-          callbacks.current.onAvailableChange(inside && map.areTilesLoaded());
+          const p = latest.current.pin;
+          const inside = !p || (p.lng >= west && p.lng <= east && p.lat >= south && p.lat <= north);
+          report(!inside ? "unavailable" : map.areTilesLoaded() ? "ready" : "loading");
         });
-        map.on("movestart", () => callbacks.current.onAvailableChange(false));
-        map.on("click", event => callbacks.current.onPlace({ lat: event.lngLat.lat, lng: event.lngLat.lng }));
+        map.on("movestart", () => { if (!failed) report("loading"); });
+        map.on("click", event => latest.current.onPlace?.({ lat: event.lngLat.lat, lng: event.lngLat.lng }));
         map.on("load", () => {
           if (!map) return;
-          // Draw actual depot circles, not just their bounding rectangle.
-          const features = area.circles.map(circle => {
-            const angular = circle.radiusMi / 3958.8, latitude = circle.lat * Math.PI / 180, longitude = circle.lng * Math.PI / 180;
-            const coordinates = Array.from({ length: 97 }, (_, index) => {
-              const bearing = index * 2 * Math.PI / 96;
-              const lat = Math.asin(Math.sin(latitude) * Math.cos(angular) + Math.cos(latitude) * Math.sin(angular) * Math.cos(bearing));
-              const lng = longitude + Math.atan2(Math.sin(bearing) * Math.sin(angular) * Math.cos(latitude), Math.cos(angular) - Math.sin(latitude) * Math.sin(lat));
-              return [lng * 180 / Math.PI, lat * 180 / Math.PI];
-            });
-            return { type: "Feature" as const, properties: {}, geometry: { type: "Polygon" as const, coordinates: [coordinates] } };
-          });
-          map.addSource("coverage", { type: "geojson", data: { type: "FeatureCollection", features } });
+          map.addSource("coverage", { type: "geojson", data: coverage(latest.current.area) });
           map.addLayer({ id: "coverage", type: "line", source: "coverage", paint: { "line-color": "#1558a6", "line-width": 2 } });
-          const initial = pinRef.current;
-          if (initial) {
-            const candidate = candidates.find(c => c.lat === initial.lat && c.lng === initial.lng);
-            if (candidate?.bounds) map.fitBounds([[candidate.bounds.west, candidate.bounds.south], [candidate.bounds.east, candidate.bounds.north]], { padding: 40, maxZoom: 16 });
-            else map.jumpTo({ center: [initial.lng, initial.lat], zoom: 16 });
-            placeMarker(initial);
-          }
+          loaded.current = true;
+          drawPin(map, latest.current.pin);
         });
-      } catch { if (!controller.signal.aborted) callbacks.current.onAvailableChange(false); }
-    }
-    function placeMarker(position: Point) {
-      if (!map) return;
-      markerRef.current = new maplibregl.Marker({ color: "#1558a6", draggable: true }).setLngLat([position.lng, position.lat]).addTo(map);
-      markerRef.current.on("dragend", () => {
-        const p = markerRef.current?.getLngLat();
-        if (p) callbacks.current.onPlace({ lat: p.lat, lng: p.lng });
-      });
+      } catch { if (!controller.signal.aborted) report("unavailable"); }
     }
     void initialize();
-    return () => { controller.abort(); markerRef.current?.remove(); markerRef.current = null; map?.remove(); mapRef.current = null; setShownMap(null); };
-  }, [area, candidates]);
+    return () => {
+      controller.abort(); loaded.current = false;
+      markerRef.current?.remove(); markerRef.current = null; map?.remove(); mapRef.current = null; setShownMap(null);
+    };
+  }, []);
 
+  // A newly found service area redraws its circles on the map already up.
+  useEffect(() => {
+    const source = loaded.current ? mapRef.current?.getSource("coverage") : undefined;
+    if (source instanceof maplibregl.GeoJSONSource) source.setData(coverage(area));
+  }, [area]);
+
+  // A pin dragged, clicked or chosen moves; the view stays where the dispatcher put it.
   useEffect(() => {
     const map = mapRef.current;
-    if (!map || !pin) return;
-    callbacks.current.onAvailableChange(false);
-    if (!markerRef.current) {
-      markerRef.current = new maplibregl.Marker({ color: "#1558a6", draggable: true }).setLngLat([pin.lng, pin.lat]).addTo(map);
-      markerRef.current.on("dragend", () => {
-        const p = markerRef.current?.getLngLat();
-        if (p) callbacks.current.onPlace({ lat: p.lat, lng: p.lng });
-      });
-    } else markerRef.current.setLngLat([pin.lng, pin.lat]);
-    map.easeTo({ center: [pin.lng, pin.lat] });
+    if (map !== null && loaded.current) drawPin(map, pin);
   }, [pin]);
-  return <div style={{ position: "relative" }}>
-    <div ref={element} aria-label="Service location map" style={{ width: "100%", height: 336, borderRadius: 6 }} />
+
+  // A new address found, or another of its matches chosen, jumps straight to its pin.
+  useEffect(() => {
+    const map = mapRef.current;
+    if (map === null || focus === null || jumped.current === focus.key) return;
+    jumped.current = focus.key;
+    if (focus.bounds !== null) map.fitBounds(box(focus.bounds), { padding: 40, maxZoom: PIN_ZOOM, animate: false });
+    else map.jumpTo({ center: [focus.pin.lng, focus.pin.lat], zoom: PIN_ZOOM });
+  }, [focus]);
+
+  // It fills the height the new work order window's location column gives it, and keeps a readable least.
+  return <div style={{ position: "relative", height: "100%", minHeight: 180 }}>
+    <div ref={element} aria-label="Service location map" style={{ width: "100%", height: "100%", minHeight: 180, borderRadius: 6 }} />
     <MapControls map={shownMap} size="compact" />
     <MapCredit />
   </div>;

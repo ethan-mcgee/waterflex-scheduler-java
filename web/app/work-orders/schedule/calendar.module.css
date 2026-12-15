@@ -425,11 +425,6 @@
   box-shadow: -8px 0 24px rgb(15 23 42 / 15%);
 }
 
-/* The new work order form, whose pin map needs more room than a visit's details. */
-.panelWide {
-  width: min(496px, 100%);
-}
-
 .panelHeader {
   display: flex;
   align-items: flex-start;

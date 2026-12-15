@@ -42,3 +42,26 @@ export function formatStoredPhone(value: string): string {
   const digits = value.replace(/\D/g, "");
   return digits.length === 10 || (digits.length === 11 && digits.startsWith("1")) ? formatPhone(value) : value;
 }
+
+/**
+ * A US phone number as it is typed into the new work order form: digits only, ten at most, shown as (xxx) xxx-xxxx
+ * while typing. Anything else typed or pasted is dropped. A leading 1 is the country code, since no area code starts
+ * with 1, so it is dropped too.
+ */
+export function formatTenDigitPhone(input: string): string {
+  let digits = input.replace(/\D/g, "");
+  if (digits.startsWith("1")) digits = digits.slice(1);
+  digits = digits.slice(0, 10);
+  if (digits.length === 0) return "";
+  let formatted = `(${digits.slice(0, 3)}`;
+  if (digits.length > 3) formatted += `) ${digits.slice(3, 6)}`;
+  if (digits.length > 6) formatted += `-${digits.slice(6)}`;
+  return formatted;
+}
+
+/** The ten digits of a complete US number, or null when the value is not exactly ten digits (a leading 1 aside). */
+export function tenDigitPhone(value: string): string | null {
+  let digits = value.replace(/\D/g, "");
+  if (digits.length === 11 && digits.startsWith("1")) digits = digits.slice(1);
+  return /^[2-9]\d{9}$/.test(digits) ? digits : null;
+}

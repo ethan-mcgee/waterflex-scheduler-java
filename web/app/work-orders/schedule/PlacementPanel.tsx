@@ -10,6 +10,7 @@ import styles from "./calendar.module.css";
 import { WorkOrderForm } from "./WorkOrderPanel";
 import type { PlacementState, PlacementSubject } from "./usePlacement";
 import type { JobOffers } from "./useJobOffers";
+import { dayText, heldFor, offerWindow } from "./offerText";
 import { usePanelFold } from "./usePanelFold";
 import type { ScheduleJob, ScheduleService, ScheduleTechnician } from "./types";
 
@@ -17,11 +18,6 @@ const METERS_PER_MILE = 1609.344;
 
 function formatTime(value: string, timezone: string): string {
   return new Date(value).toLocaleTimeString(undefined, { timeZone: timezone, hour: "numeric", minute: "2-digit" });
-}
-
-function formatDate(dateKey: string): string {
-  const [year, month, day] = dateKey.split("-").map(Number);
-  return new Date(year ?? 1970, (month ?? 1) - 1, day ?? 1).toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" });
 }
 
 const windowText = (window: { start: string; end: string }, timezone: string) => `${formatTime(window.start, timezone)} to ${formatTime(window.end, timezone)}`;
@@ -76,12 +72,6 @@ export function currentVerdict(placement: PlacementState | null): Verdict | null
   return verdict(placement.preview.answer, placement.preview.original, placement.chosen.spot, placement.chosen.plannedStart);
 }
 
-/** "4:59", the time a held offer has left. */
-function heldFor(expiresAt: string, now: number): string {
-  const seconds = Math.max(0, Math.floor((Date.parse(expiresAt) - now) / 1000));
-  return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
-}
-
 /**
  * The booking service's recommended times for a waiting job: the same search the booking page runs, under the dealer's
  * solver settings and from tomorrow on, each time held for a few minutes. Booking one writes the appointment; dragging
@@ -105,8 +95,8 @@ function RecommendedTimes({ offers, now, timezone, onBook, onSearch }: {
           {offers.offers.map(item => {
             const left = Date.parse(item.expiresAt) - now;
             return <li key={item.offerId} className={styles.offerRow} data-offer={item.offerId}>
-              <strong>{windowText({ start: item.windowStart, end: item.windowEnd }, timezone)}</strong>
-              <small>{formatDate(item.date)}, {left > 0 ? `held for ${heldFor(item.expiresAt, now)}` : "hold expired"}</small>
+              <strong>{offerWindow(item, timezone)}</strong>
+              <small>{dayText(item.date)}, {left > 0 ? `held for ${heldFor(item.expiresAt, now)}` : "hold expired"}</small>
               <button className={styles.button} type="button" disabled={busy || left <= 0} onClick={() => onBook(item.offerId)}>
                 {offers.booking === item.offerId ? "Booking..." : left <= 0 ? "Expired" : "Book"}
               </button>
@@ -180,7 +170,7 @@ function PlacementCard({ placement, technicians, timezone, recommended, workOrde
       {recommended}
       {chosen !== null && <div className={styles.choice}>
         {found !== undefined && <p className={styles.placePromise} data-placement-choice>
-          {name(chosen.spot.technicianId)}, {formatDate(chosen.spot.serviceDate)}
+          {name(chosen.spot.technicianId)}, {dayText(chosen.spot.serviceDate)}
           {chosenStart === undefined ? "" : `, ${windowText(chosenStart.window, timezone)}`}, {addedDriveText(found.gap)}</p>}
         {decided?.kind === "CANNOT_HOLD" && <p className={styles.placementProblem} role="alert">{decided.reason} It can be dropped here, but not saved.</p>}
         {legs !== null && <p className={styles.subtle}>{legs}</p>}
@@ -214,12 +204,12 @@ function PlacementCard({ placement, technicians, timezone, recommended, workOrde
 
 /**
  * The calendar's Unassigned column. While a job is placed it shows that job alone: its card, the button that edits its
- * work order, and the place being chosen. Otherwise, a visit being moved included, it shows the New work order button
- * and the waiting jobs, each of which can be dragged onto a route; a move is drawn on the calendar alone. It folds to a
- * narrow strip while no job is being placed.
+ * work order, and the place being chosen. Otherwise, a visit being moved included, it shows the waiting jobs, each of
+ * which can be dragged onto a route; a move is drawn on the calendar alone. It folds to a narrow strip while no job is
+ * being placed. New work orders start from the page's title row, not here.
  */
 export default function PlacementPanel({ jobs, waitingCount, view, services, placement, technicians, timezone, onPlaceJob, onPressJob,
-  clickSuppressed, onNewWorkOrder, newWorkOrderDisabled, onChoose, onAcknowledgeSameDay, onSave, onCancel, placingJob, onWorkOrderSaved,
+  clickSuppressed, onChoose, onAcknowledgeSameDay, onSave, onCancel, placingJob, onWorkOrderSaved,
   offers, offersNow, onBookOffer, onSearchOffers }: {
   /** The waiting jobs the filters show, and how many are waiting in all. */
   jobs: ScheduleJob[]; waitingCount: number;
@@ -229,8 +219,6 @@ export default function PlacementPanel({ jobs, waitingCount, view, services, pla
   /** The waiting job being placed; null when nothing is, and while a visit is moved, which the calendar draws alone. */
   placement: PlacementState | null; technicians: ScheduleTechnician[]; timezone: string;
   onPlaceJob: (subject: PlacementSubject) => void; onPressJob: (job: ScheduleJob, event: ReactPointerEvent) => void; clickSuppressed: () => boolean;
-  /** Opens the new work order form; disabled while a moved visit holds a picked place. */
-  onNewWorkOrder: () => void; newWorkOrderDisabled: boolean;
   onChoose: (spot: Spot, plannedStart: string | null) => void; onAcknowledgeSameDay: (value: boolean) => void;
   onSave: () => void; onCancel: () => void;
   /** The waiting job being placed, whose work order can be edited here, codes and time included. */
@@ -245,7 +233,7 @@ export default function PlacementPanel({ jobs, waitingCount, view, services, pla
   const actions: JobCardActions = { clickSuppressed, onPress: onPressJob,
     onPlace: job => onPlaceJob({ kind: "job", id: job.id, label: `${job.customerName}, ${job.serviceName}`, customerName: job.customerName }) };
   // A job being placed has the column to itself: its card leads, above its recommended times, so it is always in
-  // reach to drag, and the other waiting jobs and the New work order button come back once it is placed or cancelled.
+  // reach to drag, and the other waiting jobs come back once it is placed or cancelled.
   const placingAJob = placement?.subject.kind === "job";
   const workOrderForm = placingJob === null ? null : (close: () => void) => <WorkOrderForm jobId={placingJob.id} workOrder={placingJob.workOrder}
     codeOptions={services} onCancel={close} onSaved={() => { close(); onWorkOrderSaved(); }} />;
@@ -268,7 +256,6 @@ export default function PlacementPanel({ jobs, waitingCount, view, services, pla
           workOrderForm={placement.subject.kind === "job" ? workOrderForm : null}
           onChoose={onChoose} onAcknowledgeSameDay={onAcknowledgeSameDay} onSave={onSave} onCancel={onCancel} />}
         {!placingAJob && <section data-unassigned-column>
-          <button className={styles.button} type="button" disabled={newWorkOrderDisabled} onClick={onNewWorkOrder}>New work order</button>
           <JobList jobs={jobs} waitingCount={waitingCount} {...actions} />
         </section>}
       </>}

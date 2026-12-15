@@ -5,6 +5,7 @@ import { DEFAULT_CLIENT_ID } from "../lib/clients";
 import { placementPreview, placementPreviewRequest, placementSaveRequest, selectRequest, type PlacementPreview } from "../lib/contracts";
 import { addCalendarDays, todayInTz } from "../lib/date";
 import { mockBookingLocation } from "./bookingLocationFixture";
+import { chooseReasonCode } from "./newWorkOrderPage";
 import { settledBox } from "./scheduleGrid";
 
 const prisma = createPrismaClient();
@@ -139,6 +140,43 @@ async function mockPlacement(page: Page, preview: PlacementPreview, saved: { sta
   return { previews, saves, searches, books, releases };
 }
 
+/** A held time on the day after DATE, from `from` to `to` UTC; America/Chicago is UTC-5, so 15:00 is 10 AM. */
+const offer = (offerId: string, from: number, to: number) => {
+  const at = (hour: number) => `2026-10-06T${String(hour).padStart(2, "0")}:00:00.000Z`;
+  return { offerId, date: "2026-10-06", windowStart: at(from), windowEnd: at(to), expiresAt: new Date(Date.now() + 300_000).toISOString() };
+};
+
+/** The booking service's answer with two held times the next day, 10 AM and 2 PM. */
+const offersFound = (jobId: string) => ({ status: 200, body: { jobId, offers: [offer("offer-1", 15, 17), offer("offer-2", 19, 21)],
+  search: { outcome: "AVAILABLE", prescribedSearchCompleted: true, elapsedMs: 120, retryable: false } } });
+
+/** Answers the new work order form's create with `jobId`, as the portal does once it has taken the work order in. */
+async function newJobCreated(page: Page, jobId: string) {
+  const created: unknown[] = [];
+  await mockBookingLocation(page);
+  await page.route("**/api/schedule/placement/job", async route => {
+    created.push(route.request().postDataJSON());
+    await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ jobId, followUp: false }) });
+  });
+  return created;
+}
+
+/** Opens the form from the title row, fills a typed address, waits for its pin on the map and asks for times. */
+async function startNewWorkOrder(page: Page, metroId: string, load = true) {
+  if (load) await page.goto(`/work-orders/schedule?metroId=${metroId}&date=${DATE}`);
+  await titleNew(page).click();
+  const form = page.getByRole("dialog");
+  await form.getByRole("button", { name: "Typed address" }).click();
+  for (const [label, value] of [["First name", "Fresh"], ["Last name", "Customer"], ["Email", "fresh@example.invalid"], ["Phone", "4025550111"],
+    ["City", "Omaha"], ["State", "NE"], ["ZIP", "68102"]] as const) await form.getByLabel(label, { exact: true }).fill(value);
+  await form.getByPlaceholder("Street address").fill("2 Elm St");
+  await chooseReasonCode(form, "UI_PLACE_TEST");
+  await form.getByLabel("Customer request").fill("Gate code 1234, dog in the yard");
+  await expect(form.getByRole("button", { name: "Find times" })).toBeEnabled();
+  await form.getByRole("button", { name: "Find times" }).click();
+  return form;
+}
+
 const grid = (page: Page) => page.locator('[data-schedule-view="day"]');
 const panel = (page: Page) => page.getByRole("complementary", { name: "Place a job" });
 const cell = (page: Page, technicianId: string) => grid(page).locator(`[data-drop-technician="${technicianId}"][data-drop-date="${DATE}"]`);
@@ -151,6 +189,8 @@ const card = (page: Page, technicianId: string, appointmentId: string) => cell(p
  * warning with its tick and Save in the foot below it.
  */
 const foot = (page: Page) => grid(page).locator("[data-ghost-foot], [data-ghost-save]");
+/** New work order in the page's title row, once the calendar has hydrated and made it a button. */
+const titleNew = (page: Page) => page.getByRole("button", { name: "New work order", exact: true });
 const footSave = (page: Page) => foot(page).getByRole("button", { name: "Save" });
 /** The promise a move to the second route at 3:30 PM breaks, as its foot says it. */
 const breaksPromise = (page: Page) => foot(page).getByRole("alert").filter({ hasText: "Breaks the 1:00 PM to 3:00 PM promise" });
@@ -246,20 +286,19 @@ test.describe("placing and moving on the schedule", () => {
     await mockPlacement(page, jobPreview(fixture), { status: 200, body: { saved: true, appointmentId: fixture.job, kind: "NEW", undoId: "undo-top" } });
     await page.goto(`/work-orders/schedule?metroId=${fixture.metroId}&date=${DATE}`);
     const list = panel(page).getByRole("list", { name: "Unscheduled jobs" });
-    const newWorkOrder = panel(page).getByRole("button", { name: "New work order" });
     await expect(list.locator(`[data-job-id="${fixture.job}"]`)).toBeVisible();
     await expect(list.locator(`[data-job-id="${fixture.unlocated}"]`)).toBeVisible();
     await expect(panel(page).locator("[data-placing-job]")).toHaveCount(0);
-    await expect(newWorkOrder).toBeVisible();
+    // New work orders start from the title row; the column has no button of its own.
+    await expect(panel(page).getByRole("button", { name: "New work order" })).toHaveCount(0);
     await list.locator(`[data-job-id="${fixture.job}"]`).click();
 
     // Its card moves to the top, ahead of everything the placement shows, and the column shows that job alone:
-    // no other waiting job, no New work order button, and no message where the list was.
+    // no other waiting job and no message where the list was.
     const top = panel(page).locator(`[data-placing-job="${fixture.job}"]`);
     await expect(top.locator(`[data-job-id="${fixture.job}"]`)).toBeVisible();
     await expect(panel(page).locator("[data-job-id]")).toHaveCount(1);
     await expect(panel(page).locator("[data-unassigned-column]")).toHaveCount(0);
-    await expect(newWorkOrder).toHaveCount(0);
     await expect(panel(page)).not.toContainText("No other jobs");
     // Nothing follows the recommended times or the card, so neither ends in a rule.
     await expect(panel(page).locator("[data-recommended-times]")).toHaveCSS("border-bottom-width", "0px");
@@ -279,12 +318,11 @@ test.describe("placing and moving on the schedule", () => {
     // The place dropped on now follows the recommended times, so they are ruled off from it.
     await expect(panel(page).locator("[data-recommended-times]")).toHaveCSS("border-bottom-width", "1px");
 
-    // Cancel brings back the list, the job in it, and the New work order button.
+    // Cancel brings back the list and the job in it.
     await panel(page).getByRole("button", { name: "Cancel" }).click();
     await expect(panel(page).locator("[data-placing-job]")).toHaveCount(0);
     await expect(list.locator(`[data-job-id="${fixture.job}"]`)).toBeVisible();
     await expect(list.locator(`[data-job-id="${fixture.unlocated}"]`)).toBeVisible();
-    await expect(newWorkOrder).toBeVisible();
   });
 
   test("a place on today ranks after later days, warns that the route is out, and Save waits for the dispatcher's word", async ({ page }) => {
@@ -435,7 +473,7 @@ test.describe("placing and moving on the schedule", () => {
     await expect(panel(page)).not.toContainText("Promised");
     await expect(panel(page).getByRole("list", { name: "Places to choose" })).toHaveCount(0);
     await expect(panel(page).getByRole("button", { name: "Save" })).toHaveCount(0);
-    await expect(panel(page).getByRole("button", { name: "New work order" })).toBeEnabled();
+    await expect(titleNew(page)).toBeEnabled();
     await expect(panel(page).locator(`[data-job-id="${fixture.job}"]`)).toBeVisible();
     expect(placementPreviewRequest.parse(sent.previews[0])).toEqual({ metroId: fixture.metroId, monday: DATE, appointmentId: fixture.south,
       timedDates: [DATE], withRestOfWeek: true });
@@ -473,7 +511,7 @@ test.describe("placing and moving on the schedule", () => {
     expect(sent.previews).toHaveLength(1);
   });
 
-  test("a visit being moved leaves the Unassigned column as it is, its message and New work order button too", async ({ page }) => {
+  test("a visit being moved leaves the Unassigned column as it is, and New work order waits while its pick is held", async ({ page }) => {
     await mockPlacement(page, movePreview(fixture), { status: 200, body: { saved: true, appointmentId: fixture.south, kind: "KEEPS_PROMISE", undoId: "undo-1" } });
     await page.goto(`/work-orders/schedule?metroId=${fixture.metroId}&date=${DATE}`);
     const south = grid(page).locator(`[data-appointment-id="${fixture.south}"]`);
@@ -484,13 +522,14 @@ test.describe("placing and moving on the schedule", () => {
     await south.click();
     await expect(place(page, fixture.second, undefined, undefined, utc(18))).toBeVisible();
     await expect(panel(page)).toContainText("No waiting jobs match these filters.");
-    await expect(panel(page).getByRole("button", { name: "New work order" })).toBeEnabled();
+    await expect(titleNew(page)).toBeEnabled();
 
-    // With a place picked, the New work order button waits until the move is saved, put back or cancelled.
+    // With a place picked, the title row's New work order waits until the move is saved, put back or cancelled.
     await place(page, fixture.second, undefined, undefined, utc(18)).click();
-    await expect(panel(page).getByRole("button", { name: "New work order" })).toBeDisabled();
+    await expect(titleNew(page)).toBeDisabled();
+    await expect(titleNew(page)).toHaveAttribute("title", "Save, put back or cancel the visit being moved first.");
     await page.keyboard.press("Escape");
-    await expect(panel(page).getByRole("button", { name: "New work order" })).toBeEnabled();
+    await expect(titleNew(page)).toBeEnabled();
   });
 
   test("the preview is asked as a visit is pressed, and the click it becomes takes that answer over", async ({ page }) => {
@@ -1224,33 +1263,215 @@ test.describe("placing and moving on the schedule", () => {
     await expect(cell(page, fixture.first).locator(`[data-appointment-id="${fixture.south}"]`)).toBeVisible();
   });
 
-  test("a new work order from the form is placed like a waiting one, with its recommended times asked for", async ({ page }) => {
-    const created: unknown[] = [];
-    await mockBookingLocation(page);
-    await page.route("**/api/schedule/placement/job", async route => {
-      created.push(route.request().postDataJSON());
-      await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ jobId: fixture.job, followUp: false }) });
-    });
-    const sent = await mockPlacement(page, jobPreview(fixture), { status: 200, body: { saved: true, appointmentId: fixture.job, kind: "NEW", undoId: "undo-1" } });
-    await page.goto(`/work-orders/schedule?metroId=${fixture.metroId}&date=${DATE}`);
-    await panel(page).getByRole("button", { name: "New work order" }).click();
-    const form = page.getByRole("dialog");
-    for (const [label, value] of [["First name", "Fresh"], ["Last name", "Customer"], ["Email", "fresh@example.invalid"], ["Phone", "4025550111"],
-      ["City", "Omaha"], ["State", "NE"], ["ZIP", "68102"]] as const) await form.getByLabel(label, { exact: true }).fill(value);
-    await form.getByPlaceholder("Street address").fill("2 Elm St");
-    await form.getByLabel("Reason code", { exact: true }).selectOption("UI_PLACE_TEST");
-    await form.getByRole("button", { name: "Review service location" }).click();
-    await form.getByRole("button", { name: "Confirm pin, create and place" }).click();
+  test("a new work order finds its times in the window and books one there, never placed from Unassigned", async ({ page }) => {
+    const created = await newJobCreated(page, fixture.job);
+    const sent = await mockPlacement(page, jobPreview(fixture), { status: 200, body: { saved: true, appointmentId: fixture.job, kind: "NEW", undoId: "undo-1" } },
+      offersFound(fixture.job));
+    const form = await startNewWorkOrder(page, fixture.metroId);
+    // The times take the map's place. The fields stay open to edit, and nothing is said above them.
+    await expect(form.getByLabel("First name", { exact: true })).toBeEnabled();
+    await expect(form.getByLabel("Reason code", { exact: true })).toBeEnabled();
+    await expect(form.getByRole("button", { name: "Edit work order" })).toHaveCount(0);
+    await expect(form.locator("h2").locator("..")).toHaveText(/^New work order\s*WaterFlex account\s*Typed address\s*×$/);
+    const times = form.getByRole("group", { name: "Recommended times" });
+    await expect(times.getByRole("radio")).toHaveCount(2);
+    await expect(times.getByRole("radio").first()).toBeChecked();
+    await expect(form.locator('[data-offer="offer-1"]')).toContainText("10:00 AM to 12:00 PM");
+    await expect(form.locator('[data-offer="offer-1"]')).toContainText("Tue, Oct 6");
+    await expect(form.locator('[data-offer="offer-1"]')).toContainText(/held for 4:\d\d/);
+    await expect(form.getByRole("button", { name: "Book Tue, Oct 6, 10:00 AM to 12:00 PM" })).toBeEnabled();
+    await form.locator('[data-offer="offer-2"]').click();
+    await form.getByRole("button", { name: "Book Tue, Oct 6, 2:00 PM to 4:00 PM" }).click();
+
+    // Booked: the window closes, and the day it was booked opens with the note in the corner. Nothing went to Unassigned.
     await expect(page.getByRole("dialog")).toHaveCount(0);
-    await expect(panel(page).getByRole("heading", { name: "Fresh Customer, Softener install" })).toBeVisible();
-    // Its card leads the column once the calendar has it, ready to drag.
-    await expect(panel(page).locator(`[data-placing-job="${fixture.job}"] [data-job-id="${fixture.job}"]`)).toBeVisible();
-    await expect(place(page, fixture.first, fixture.north, fixture.south, utc(17))).toHaveText("12:00 PM Same as best");
+    await expect(page.locator("[data-placement-saved]")).toContainText("Fresh Customer's appointment has been booked for Tue, Oct 6.");
+    await expect(page).toHaveURL(/date=2026-10-06/);
     expect(created).toHaveLength(1);
-    expect(created[0]).toMatchObject({ firstName: "Fresh", serviceCode: "UI_PLACE_TEST", line1: "2 Elm St", confirmedPin: { manuallyConfirmed: true } });
-    expect(sent.previews).toEqual([{ metroId: fixture.metroId, monday: DATE, jobId: fixture.job, timedDates: [DATE], withRestOfWeek: true }]);
+    expect(created[0]).toMatchObject({ firstName: "Fresh", serviceCode: "UI_PLACE_TEST", line1: "2 Elm St", confirmedPin: { manuallyConfirmed: true },
+      customerRequest: "Gate code 1234, dog in the yard" });
+    // The one note is the customer request: no message to the technician is sent.
+    expect(created[0]).not.toHaveProperty("technicianMessage");
     expect(sent.searches).toEqual([{ jobId: fixture.job }]);
+    expect(sent.books).toEqual([{ jobId: fixture.job, offerId: "offer-2" }]);
+    expect(sent.previews).toEqual([]);
   });
+
+  test("Place it myself hands the job, with the times already held, to the Unassigned column to drag as any waiting job", async ({ page }) => {
+    await newJobCreated(page, fixture.job);
+    const sent = await mockPlacement(page, jobPreview(fixture), { status: 200, body: { saved: true, appointmentId: fixture.job, kind: "NEW", undoId: "undo-1" } },
+      offersFound(fixture.job));
+    const form = await startNewWorkOrder(page, fixture.metroId);
+    await expect(form.locator('[data-offer="offer-1"]')).toBeVisible();
+    await form.getByRole("button", { name: "Place it myself" }).click();
+
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    // The column opens on the job, its card leading, with the same held times: the booking service is not asked again.
+    await expect(panel(page).getByRole("heading", { name: "Fresh Customer, Softener install" })).toBeVisible();
+    await expect(panel(page).locator(`[data-placing-job="${fixture.job}"] [data-job-id="${fixture.job}"]`)).toBeVisible();
+    await expect(panel(page).locator('[data-recommended-times="ready"] [data-offer="offer-1"]')).toBeVisible();
+    await expect(panel(page).locator('[data-recommended-times="ready"] [data-offer="offer-2"]')).toBeVisible();
+    expect(sent.searches).toEqual([{ jobId: fixture.job }]);
+    expect(sent.releases).toEqual([]);
+    // From here it is placed as today: the places a drag can land, and Save.
+    await expect(place(page, fixture.first, fixture.north, fixture.south, utc(17))).toHaveText("12:00 PM Same as best");
+    expect(sent.previews).toEqual([{ metroId: fixture.metroId, monday: DATE, jobId: fixture.job, timedDates: [DATE], withRestOfWeek: true }]);
+    await dragTo(page, panel(page).locator(`[data-placing-job="${fixture.job}"] [data-job-id="${fixture.job}"]`), fixture.second, 9 * 60);
+    await expect(panel(page).locator("[data-placement-choice]")).toContainText("Place Second Tech, Mon, Oct 5, 9:00 AM to 11:00 AM");
+    await panel(page).getByRole("button", { name: "Save" }).click();
+    await expect(page.locator("[data-placement-saved]")).toContainText("has been scheduled.");
+    // Placed by hand, the times the form held are given back.
+    expect(sent.releases).toEqual([{ jobId: fixture.job, offerId: "offer-1" }]);
+  });
+
+  test("a time taken while booking shows the current times, and a search that finds none leads to Place it myself", async ({ page }) => {
+    await newJobCreated(page, fixture.job);
+    const sent = await mockPlacement(page, jobPreview(fixture), { status: 200, body: { saved: true } }, offersFound(fixture.job));
+    await page.route("**/api/book/select", route => route.fulfill({ status: 409, json: { error: "That window is no longer available. These are the current times.",
+      offers: [offer("offer-3", 16, 18)], search: { outcome: "AVAILABLE", prescribedSearchCompleted: true, elapsedMs: 80, retryable: false } } }));
+    const form = await startNewWorkOrder(page, fixture.metroId);
+    await form.getByRole("button", { name: "Book Tue, Oct 6, 10:00 AM to 12:00 PM" }).click();
+    await expect(form.getByRole("alert")).toHaveText("That window is no longer available. These are the current times.");
+    await expect(form.locator("[data-offer]")).toHaveCount(1);
+    await expect(form.getByRole("button", { name: "Book Tue, Oct 6, 11:00 AM to 1:00 PM" })).toBeEnabled();
+
+    // Searching again finds nothing: the times say so, and Place it myself is the way on.
+    await page.route("**/api/book/refresh", route => route.fulfill({ json: { jobId: fixture.job, offers: [],
+      search: { outcome: "NO_CANDIDATE_FOUND", prescribedSearchCompleted: true, elapsedMs: 40, retryable: false } } }));
+    await form.getByRole("button", { name: "Search again" }).click();
+    await expect(form.getByRole("status").filter({ hasText: "The booking service found no time within the dealer's booking horizon." })).toBeVisible();
+    await expect(form.getByRole("button", { name: /^Book / })).toHaveCount(0);
+    await expect(form.getByRole("button", { name: "Place it myself" })).toBeEnabled();
+    expect(sent.books).toEqual([]);
+  });
+
+  test("closing a saved work order asks to keep it in Unassigned or discard it, and either gives the held times back", async ({ page }) => {
+    await newJobCreated(page, fixture.job);
+    const sent = await mockPlacement(page, jobPreview(fixture), { status: 200, body: { saved: true } }, offersFound(fixture.job));
+    let form = await startNewWorkOrder(page, fixture.metroId);
+    await expect(form.locator('[data-offer="offer-1"]')).toBeVisible();
+    // Escape asks first; Go back returns to the times as they were.
+    await page.keyboard.press("Escape");
+    const ask = page.getByRole("alertdialog", { name: "Keep Fresh Customer's work order?" });
+    await expect(ask).toBeVisible();
+    await ask.getByRole("button", { name: "Go back" }).click();
+    await expect(ask).toHaveCount(0);
+    await expect(form.locator('[data-offer="offer-1"]')).toBeVisible();
+    expect(sent.releases).toEqual([]);
+
+    await form.getByRole("button", { name: "Close new work order" }).click();
+    await ask.getByRole("button", { name: "Keep in Unassigned" }).click();
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    await expect(page.locator("[data-placement-saved]")).toContainText("Fresh Customer's work order is waiting in Unassigned.");
+    expect(sent.releases).toEqual([{ jobId: fixture.job, offerId: "offer-1" }]);
+    expect((await prisma.job.findUniqueOrThrow({ where: { id: fixture.job } })).status).toBe("PENDING");
+    await expect(panel(page).locator(`[data-job-id="${fixture.job}"]`)).toBeVisible();
+
+    // Discarded, the job is cancelled, not deleted, and leaves the column.
+    form = await startNewWorkOrder(page, fixture.metroId, false);
+    await expect(form.locator('[data-offer="offer-1"]')).toBeVisible();
+    await form.getByRole("button", { name: "Close new work order" }).click();
+    await ask.getByRole("button", { name: "Discard work order" }).click();
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    await expect(page.locator("[data-placement-saved]")).toContainText("Fresh Customer's work order was discarded.");
+    expect(sent.releases).toHaveLength(2);
+    expect((await prisma.job.findUniqueOrThrow({ where: { id: fixture.job } })).status).toBe("CANCELLED");
+    await expect(panel(page).locator(`[data-job-id="${fixture.job}"]`)).toHaveCount(0);
+  });
+
+  test("the work order stays editable: details save with the booking, and a new reason code asks for times again", async ({ page }) => {
+    const extra = await prisma.serviceCatalog.create({ data: { code: "UI_PLACE_EXTRA", name: "Salt delivery", estDurationMin: 30 } });
+    try {
+      await newJobCreated(page, fixture.job);
+      const sent = await mockPlacement(page, jobPreview(fixture), { status: 200, body: { saved: true } }, offersFound(fixture.job));
+      const form = await startNewWorkOrder(page, fixture.metroId);
+      await expect(form.locator('[data-offer="offer-1"]')).toBeVisible();
+      // A detail does not change the times: they stay held, and the change is saved with the booking.
+      await form.getByLabel("Work order type").fill("Repair");
+      await form.getByLabel("Customer request").fill("Mornings only");
+      await expect(form.locator('[data-offer="offer-1"]')).toBeVisible();
+      expect(sent.releases).toEqual([]);
+      // Another reason code changes how long the visit is, so the held times are given back and Find times asked again.
+      await form.getByRole("button", { name: "Add another reason code" }).click();
+      await chooseReasonCode(form, "UI_PLACE_EXTRA", "Second reason code");
+      expect(sent.releases).toEqual([{ jobId: fixture.job, offerId: "offer-1" }]);
+      await expect(form.locator("[data-offer]")).toHaveCount(0);
+      await expect(form.getByRole("status").filter({ hasText: "The work order changed since these times were found. Find times again." })).toBeVisible();
+      await expect(form.getByRole("button", { name: /^Book / })).toHaveCount(0);
+      await form.getByRole("button", { name: "Find times" }).click();
+      await expect(form.locator('[data-offer="offer-1"]')).toBeVisible();
+      expect(sent.searches).toEqual([{ jobId: fixture.job }, { jobId: fixture.job }]);
+      const saved = await prisma.job.findUniqueOrThrow({ where: { id: fixture.job },
+        select: { workOrderType: true, customerRequest: true, technicianMessage: true, reasonCodes: { select: { reasonCode: { select: { code: true } } } } } });
+      expect(saved).toEqual({ workOrderType: "Repair", customerRequest: "Mornings only", technicianMessage: null, reasonCodes: [{ reasonCode: { code: "UI_PLACE_EXTRA" } }] });
+    } finally {
+      await prisma.jobReasonCode.deleteMany({ where: { reasonCodeId: extra.id } });
+      await prisma.serviceCatalog.delete({ where: { id: extra.id } });
+    }
+  });
+
+  test("a new address after the work order is saved brings the map back, and finding times takes the job in again there", async ({ page }) => {
+    const created = await newJobCreated(page, fixture.job);
+    const sent = await mockPlacement(page, jobPreview(fixture), { status: 200, body: { saved: true } }, offersFound(fixture.job));
+    const form = await startNewWorkOrder(page, fixture.metroId);
+    await expect(form.locator('[data-offer="offer-1"]')).toBeVisible();
+    await form.getByPlaceholder("Street address").fill("4 Oak St");
+    // The held times are given back, and the third column is the map again, looking up the new address.
+    expect(sent.releases).toEqual([{ jobId: fixture.job, offerId: "offer-1" }]);
+    await expect(form.getByRole("group", { name: "Service location" }).getByLabel("Service location map")).toBeVisible();
+    await expect(form.getByText("4 Oak St, Omaha, NE 68102")).toBeVisible();
+    await expect(form.getByRole("button", { name: "Place it myself" })).toBeDisabled();
+    // A saved job keeps its address, so the new one is taken in as a new job and the first is discarded.
+    await form.getByRole("button", { name: "Find times" }).click();
+    await expect(form.locator('[data-offer="offer-1"]')).toBeVisible();
+    expect(created).toHaveLength(2);
+    expect(created[1]).toMatchObject({ line1: "4 Oak St", confirmedPin: { manuallyConfirmed: true } });
+    expect((await prisma.job.findUniqueOrThrow({ where: { id: fixture.job } })).status).toBe("CANCELLED");
+    expect(sent.searches).toHaveLength(2);
+  });
+
+  test("a double click on open time opens an empty form, and only lets go while a job is being placed", async ({ page }) => {
+    await mockPlacement(page, jobPreview(fixture), { status: 200, body: { saved: true } });
+    await page.goto(`/work-orders/schedule?metroId=${fixture.metroId}&date=${DATE}`);
+    const open = cell(page, fixture.second);
+    const box = await settledBox(page, open);
+    await page.mouse.dblclick(box.x + box.width / 2, box.y + 12);
+    const form = page.getByRole("dialog");
+    await expect(form.getByRole("heading", { name: "New work order" })).toBeVisible();
+    // Nothing comes from where it was opened: no technician, no time, no customer.
+    await expect(form).not.toContainText("Place Second Tech");
+    await expect(form.getByLabel("First name", { exact: true })).toHaveValue("");
+    await page.keyboard.press("Escape");
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+
+    // A double click on a visit moves it, as a click does; it opens no form.
+    const north = cell(page, fixture.first).locator(`[data-appointment-id="${fixture.north}"]`);
+    await north.dblclick();
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    await page.keyboard.press("Escape");
+
+    // While a waiting job is placed, a double click on open time lets go of it, as a click does, and opens nothing.
+    await panel(page).locator(`[data-job-id="${fixture.job}"]`).click();
+    await expect(panel(page).locator(`[data-placing-job="${fixture.job}"]`)).toBeVisible();
+    await page.mouse.dblclick(box.x + box.width / 2, box.y + 12);
+    await expect(panel(page).locator("[data-placing-job]")).toHaveCount(0);
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+  });
+
+  test("only a work order still waiting in Unassigned can be discarded, and one the client does not have is not found", async ({ page }) => {
+    const booked = await prisma.appointment.findUniqueOrThrow({ where: { id: fixture.north }, select: { jobId: true } });
+    const scheduled = await page.request.delete(`/api/work-orders/${booked.jobId}`);
+    expect(scheduled.status()).toBe(409);
+    expect(await scheduled.json()).toEqual({ error: "This work order is no longer waiting in Unassigned, so it cannot be discarded here." });
+    expect((await prisma.job.findUniqueOrThrow({ where: { id: booked.jobId } })).status).toBe("SCHEDULED");
+    const missing = await page.request.delete("/api/work-orders/no-such-job");
+    expect(missing.status()).toBe(404);
+    const waiting = await page.request.delete(`/api/work-orders/${fixture.job}`);
+    expect(await waiting.json()).toEqual({ discarded: true });
+    // Discarded twice, the second is refused: it is no longer waiting.
+    expect((await page.request.delete(`/api/work-orders/${fixture.job}`)).status()).toBe(409);
+  });
+
   test("each visit is one block with its drive, drawn with the visit the client's lunch order ties it to", async ({ page }) => {
     const leg = (minutes: number) => ({ seconds: minutes * 50, meters: minutes * 900, minutes });
     const asked: string[] = [];
