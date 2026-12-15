@@ -1,7 +1,10 @@
+import { reasonCodeGroup } from "./reasonCodeGroups";
+
 /**
  * The color each service is drawn in on the schedule: the card's edge, its tint, its border, its text, and the lighter
- * shade its drive time takes. Colors go to services in the order of their codes, so a service keeps its color from
- * week to week and on every screen; past the palette's length the colors repeat.
+ * shade its drive time takes. A color belongs to a reason code group (the code's first character, so R01 and R11 share
+ * one), and groups take colors in their order, so a service keeps its color from week to week and on every screen;
+ * past the palette's length the colors repeat.
  */
 
 export interface ServiceColor { color: string; tint: string; border: string; text: string; drive: string }
@@ -27,14 +30,19 @@ function rgba(hex: string, alpha: number): string {
   return `rgba(${channel(1)}, ${channel(3)}, ${channel(5)}, ${alpha})`;
 }
 
-/** The color of every service code, assigned in code order. Duplicate codes are refused: each code names one service. */
+/** The color of every service code, its group's. Duplicate codes are refused: each code names one service. */
 export function serviceColors(codes: readonly string[]): Map<string, ServiceColor> {
-  const sorted = [...codes].sort();
-  if (new Set(sorted).size !== sorted.length) throw new Error("Service codes must be unique to be given colors");
-  return new Map(sorted.map((code, index) => {
+  if (new Set(codes).size !== codes.length) throw new Error("Service codes must be unique to be given colors");
+  const groups = [...new Set(codes.map(reasonCodeGroup))].sort();
+  const colorOfGroup = new Map(groups.map((group, index) => {
     const base = PALETTE[index % PALETTE.length];
     if (base === undefined) throw new Error("The service palette is empty");
-    return [code, { ...base, drive: rgba(base.color, DRIVE_OPACITY) }];
+    return [group, { ...base, drive: rgba(base.color, DRIVE_OPACITY) }] as const;
+  }));
+  return new Map(codes.map(code => {
+    const color = colorOfGroup.get(reasonCodeGroup(code));
+    if (color === undefined) throw new Error(`Reason code group of ${code} has no color`);
+    return [code, color];
   }));
 }
 

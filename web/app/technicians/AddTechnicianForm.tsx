@@ -6,6 +6,7 @@ import ColorPicker from "./ColorPicker";
 import StandardAvailabilityGrid, { defaultStandardWeek, type StandardDay } from "./StandardAvailabilityGrid";
 import { TECHNICIAN_COLOR_PALETTE } from "@/lib/technicianColor";
 import styles from "./technicians.module.css";
+import QualificationGroups, { type QualificationService } from "./QualificationGroups";
 import { errorMessage, readResponse } from "@/lib/contracts";
 import { z } from "zod";
 import HomeAddressFields from "./HomeAddressFields";
@@ -13,7 +14,7 @@ import { inputStyle } from "./inputStyle";
 import { useHomeAddressLookup } from "./useHomeAddressLookup";
 
 export default function AddTechnicianForm({ services, metros, dealerships, depots, onClose, onCreated }: {
-  services: Array<{ id: string; name: string }>;
+  services: QualificationService[];
   metros: Array<{ id: string; name: string }>;
   dealerships: Array<{ id: string; name: string }>;
   depots: Array<{ id: string; name: string; dealershipId: string; metroId: string }>;
@@ -39,8 +40,9 @@ export default function AddTechnicianForm({ services, metros, dealerships, depot
   function toggleDay(dayOfWeek: number) {
     setDays((current) => current.map((day) => (day.dayOfWeek === dayOfWeek ? { ...day, available: !day.available } : day)));
   }
-  function toggleQual(id: string) {
-    setQuals((current) => (current.includes(id) ? current.filter((item) => item !== id) : [...current, id]));
+  // A technician is qualified for whole reason code groups, so a chip adds or removes every code of its group.
+  function toggleGroup(serviceIds: readonly string[], qualified: boolean) {
+    setQuals((current) => qualified ? [...new Set([...current, ...serviceIds])] : current.filter((item) => !serviceIds.includes(item)));
   }
   async function createTechnician() {
     if (invalid || !home.payload) return;
@@ -100,15 +102,9 @@ export default function AddTechnicianForm({ services, metros, dealerships, depot
             <StandardAvailabilityGrid days={days} onToggle={toggleDay} onHours={(dayOfWeek, field, value) => setDays(current => current.map(day => day.dayOfWeek === dayOfWeek ? { ...day, [field]: value } : day))} />
 
             <label className={ui.sectionLabel} title="A work order's first reason code decides which technicians are qualified for it.">Reason code qualifications</label>
-            <div className={styles.chipRow} style={{ marginBottom: "var(--space-7)" }}>
-              {services.map((service) => {
-                const on = quals.includes(service.id);
-                return (
-                  <button key={service.id} type="button" aria-pressed={on} className={`${ui.chip} ${on ? ui.chipOn : ""}`} onClick={() => toggleQual(service.id)}>
-                    {on && <span aria-hidden="true">&#10003;</span>}{service.name}
-                  </button>
-                );
-              })}
+            <div style={{ marginBottom: "var(--space-7)" }}>
+              <QualificationGroups className={styles.chipRow} services={services} held={new Set(quals)} disabled={false}
+                onToggle={(_group, serviceIds, qualified) => toggleGroup(serviceIds, qualified)} />
             </div>
 
             {message && <p role="alert" className={styles.errorText}>{message}</p>}

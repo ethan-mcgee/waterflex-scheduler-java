@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type FormEvent } from "react";
 import { bookingLocationResponse, errorMessage, newWorkOrderResponse, readResponse, workOrderDiscarded, workOrderSaved } from "@/lib/contracts";
 import { formatTenDigitPhone, tenDigitPhone } from "@/lib/phone";
+import { refillContact, splitAccountName, type AccountContact } from "@/lib/accountName";
 import { suggestedMinutes } from "@/lib/reasonCodesCore";
 import { useAbortOnUnmount } from "@/app/portal/useAbortOnUnmount";
 import AccountPicker, { accountAddress, type AccountView } from "./AccountPicker";
@@ -136,6 +137,8 @@ export default function NewWorkOrderDialog({ services, accountsAvailable, timezo
   };
   const fieldId = useId();
   const formRef = useRef<HTMLFormElement>(null);
+  // What the last account chosen filled in, so the next one replaces it but never what the dispatcher typed.
+  const accountFill = useRef<AccountContact | null>(null);
   const [mode, setMode] = useState<Mode>(accountsAvailable ? "account" : "address");
   const [account, setAccount] = useState<AccountView | null>(null);
   const [form, setForm] = useState<FormState>(EMPTY_FORM);
@@ -259,11 +262,16 @@ export default function NewWorkOrderDialog({ services, accountsAvailable, timezo
     invalidateTimes();
     setRequestId(newRequestId()); setError(null);
     setAccount(next);
-    // The account's own phone and email fill empty fields; a phone that is not ten digits is left for the dispatcher.
-    // Its name stays a reference, since it is not split into parts.
-    const phone = next?.phone == null ? null : tenDigitPhone(next.phone);
-    if (next !== null) setForm(current => ({ ...current, phone: current.phone || (phone === null ? "" : formatTenDigitPhone(phone)),
-      email: current.email || (next.email ?? "") }));
+    if (next === null) return;
+    // The account's name, phone and email fill the contact fields that are empty or still hold the last account's;
+    // what the dispatcher typed stays. A name that cannot be split, or a phone that is not ten digits, fills nothing.
+    const name = splitAccountName(next.name);
+    const phone = next.phone === null ? null : tenDigitPhone(next.phone);
+    const filled: AccountContact = { firstName: name?.firstName ?? "", lastName: name?.lastName ?? "",
+      phone: phone === null ? "" : formatTenDigitPhone(phone), email: next.email ?? "" };
+    const previous = accountFill.current;
+    accountFill.current = filled;
+    setForm(current => ({ ...current, ...refillContact(current, previous, filled) }));
   }
 
   function switchMode(next: Mode) {

@@ -53,7 +53,7 @@ export default async function TechniciansPage() {
       overridesTruncated: tech.shiftOverrides.length > 100,
       overrides: tech.shiftOverrides.slice(0, 100).map((item) => ({ date: item.serviceDate.toISOString().slice(0, 10), available: item.available,
         shiftStartMin: item.shiftStartMin, shiftEndMin: item.shiftEndMin })),
-    }); })} services={services.map((service) => ({ id: service.id, name: service.name }))} metros={metros} dealerships={dealerships} depots={depots} today={today} timeZone={zone} />;
+    }); })} services={services.map((service) => ({ id: service.id, code: service.code, name: service.name }))} metros={metros} dealerships={dealerships} depots={depots} today={today} timeZone={zone} />;
 }
 
 function validInterval(start: number, end: number): boolean {

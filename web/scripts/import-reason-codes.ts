@@ -1,13 +1,15 @@
 // Imports one client's reason code catalog, keyed by code: a new code is added and a known one gets the file's label and
 // minutes. A buffer left blank gives a new code the catalog's default and leaves a known code's buffer as it is; so does
 // a blank history count. Codes missing from the file are left alone; retire them on the Reason codes settings page.
-// Another client's codes are never read or changed, even one with the same code.
+// Another client's codes are never read or changed, even one with the same code. A technician qualified for a group
+// (the codes' first character) is qualified for the group's new codes too.
 //   npx tsx scripts/import-reason-codes.ts --client <client-id> --file <reason-codes.csv>
 // Columns: code, label, minutes, and optionally buffer_pct (0.15 or 15%) and history_count (how often the code led a
 // visit in the client's imported history; the booking test draws codes in that proportion).
 import { readFileSync } from "node:fs";
 import { createPrismaClient } from "../lib/portalDatabase";
 import { parseReasonCodes } from "../lib/waterflexImportCore";
+import { closeGroupQualifications } from "../lib/reasonCodeQualifications";
 
 const prisma = createPrismaClient();
 
@@ -32,7 +34,10 @@ async function main() {
     });
   }));
   const added = codes.filter(code => !known.has(code.code)).length;
-  console.log(`Imported ${codes.length} reason codes for ${clientId}: ${added} new, ${codes.length - added} updated.`);
+  // A new code joins its group (its first character), so the technicians qualified for the group get it too.
+  const qualified = await closeGroupQualifications(prisma, clientId);
+  console.log(`Imported ${codes.length} reason codes for ${clientId}: ${added} new, ${codes.length - added} updated; `
+    + `${qualified} technician qualifications added to complete their groups.`);
   if (problems.length > 0) {
     console.log(`Skipped ${problems.length} rows:`);
     for (const problem of problems) console.log(`  line ${problem.line}: ${problem.message}`);
