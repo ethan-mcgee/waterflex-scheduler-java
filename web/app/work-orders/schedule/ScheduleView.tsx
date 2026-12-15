@@ -21,7 +21,7 @@ import { useJobOffers, type JobOffer } from "./useJobOffers";
 import { useSaveNotice } from "./useSaveNotice";
 import SaveToast from "./SaveToast";
 import PlacementPanel, { addedDriveText, currentVerdict } from "./PlacementPanel";
-import { bestOptions, findGap, previewTimes, recommendation, relativeToBest, saveGate, spotAt, spotKey, verdict, type Fit, type Spot } from "@/lib/placementRules";
+import { bestOptions, findGap, placeKey, placeNamed, previewTimes, recommendation, relativeToBest, saveGate, spotAt, spotKey, verdict, type Fit, type Spot } from "@/lib/placementRules";
 import { enterConfirms, focusKind, undoPressed } from "@/lib/scheduleKeysCore";
 import type { InsertionGap } from "@/lib/insertionContract";
 import { attachedDrive, driveLabel, lunchSplit, previewDrives, type LunchSplit, type VisitDrive } from "@/lib/scheduleDrive";
@@ -512,8 +512,9 @@ function TimelineCell({
         const detail = ghost.detail === null ? null : <span className={styles.ghostDetail}>{ghost.detail}</span>;
         // The chosen place can be picked up and dropped again, as often as needed, until Save or Cancel.
         const grab = ghost.onPress === null ? {} : { onPointerDown: ghost.onPress, title: "Drag to try another place" };
-        // The preview of a picked place shares the column with what it overlaps; the one under the pointer is drawn on top.
-        const lane = ghost.hover ? undefined : lanes.get(GHOST_ID);
+        // The preview of a picked place shares the column with what it overlaps. The one under the pointer is drawn on top,
+        // across the column, except over a place window: there it takes the window's own lane, as a drop there would.
+        const lane = !ghost.hover ? lanes.get(GHOST_ID) : ghost.place === null ? undefined : lanes.get(`window:${ghost.place}`);
         const bands = ghost.bands;
         // A clean pick's Save sits inside the visit's own time on the preview; only a warning, with its tick and Save,
         // or a reason it cannot be saved, hangs below it.
@@ -630,7 +631,10 @@ interface PlaceWindow {
   drive: string; changesWindow: boolean;
 }
 interface CellOverlay {
-  /** The best places on this technician-day, less the one picked, which the preview stands in. */
+  /**
+   * The best places on this technician-day, less the one picked while its preview stands in it. While the preview is in
+   * hand, the one picked is drawn too, so the place it came from stays until the move is saved or let go of.
+   */
   windows: PlaceWindow[];
   /** Whether a visit is being moved: its windows, its picked place's Save and its warnings are drawn here, not in the sidebar. */
   moving: boolean;
@@ -644,7 +648,12 @@ interface CellOverlay {
     /** The subject's service color, which a picked place is drawn in; null draws it in the brand color. */
     colors: ServiceColor | null;
     /** A moved visit's picked place: its warnings and Save, drawn under it. Null while dragging, and for a job. */
-    pick: GhostPick | null } | null;
+    pick: GhostPick | null;
+    /**
+     * While dragging, the place window a drop would take, as its `data-place-window` names it: the preview is drawn in
+     * that window's lane, never across what shares the column with it. Null anywhere else, and for a picked place.
+     */
+    place: string | null } | null;
   /** The appointment being moved: drawn selected where it is booked, before and after a place is picked. */
   subjectId: string | null;
   /** What the moved visit's own card says in place of its last line while its places load, or null. */
@@ -1131,17 +1140,22 @@ export default function ScheduleView({
   /** Planned start minutes of the stops on screen, by appointment, for finding the gap under a drop. */
   const stopMinutes = useMemo(() => new Map(appointments.map(item => [item.id, minuteOfDay(item.plannedStart, timezone)])), [appointments, timezone]);
 
-  /** Where a drop lands in an answer: the gap and the start nearest the pointer. */
-  const landing = useCallback((answer: PlacementPreview["answer"], cell: DropCell) =>
-    spotAt(answer, cell.technicianId, cell.date, cell.minute, id => stopMinutes.get(id), item => minuteOfDay(item.plannedStart, timezone)),
-  [stopMinutes, timezone]);
+  /**
+   * Where a drop lands in an answer: on a place window, that place, as a click on it picks it; elsewhere the gap and the
+   * start nearest the pointer.
+   */
+  const landing = useCallback((answer: PlacementPreview["answer"], cell: DropCell) => {
+    const named = cell.place === null ? undefined : placeNamed(answer, cell.place);
+    return named ?? spotAt(answer, cell.technicianId, cell.date, cell.minute, id => stopMinutes.get(id), item => minuteOfDay(item.plannedStart, timezone));
+  }, [stopMinutes, timezone]);
 
   /**
    * Whether the pointer is over the moved visit's old slot: its technician and day, between its booked start and end.
-   * A drop there puts the visit back, letting go of any place picked, whatever start the answer offers in that gap.
+   * A drop there puts the visit back, letting go of any place picked, whatever start the answer offers in that gap. A
+   * place window drawn beside the slot, in its own lane over the same minutes, is that place, never the old slot.
    */
   const overOldSlot = (cell: DropCell): ScheduleAppointment | null => {
-    if (placement === null || placement.subject.kind !== "appointment" || cell.minute === null) return null;
+    if (placement === null || placement.subject.kind !== "appointment" || cell.minute === null || cell.place !== null) return null;
     const id = placement.subject.id;
     const appointment = appointments.find(item => item.id === id);
     if (appointment === undefined || appointment.technicianId !== cell.technicianId || appointment.date !== cell.date) return null;
@@ -1417,22 +1431,25 @@ export default function ScheduleView({
     // as a picked place is; one that cannot hold stays red.
     const hoverGhost = hover === null || hover.technicianId !== technicianId || hover.date !== date || hover.startMinute === null ? null
       : { startMinute: hover.startMinute, durationMinutes: hover.durationMinutes, label: placement.subject.label, kind: hover.kind, ok: hover.ok,
-        bands: hover.spot === null ? null : ghostBands(hover.spot), hover: true, detail: hover.detail, onPress: null, colors, pick: null };
+        bands: hover.spot === null ? null : ghostBands(hover.spot), hover: true, detail: hover.detail, onPress: null, colors, pick: null,
+        place: hover.spot === null || hover.plannedStart === null ? null : placeKey(hover.spot, hover.plannedStart) };
     if (placement.status !== "ready") return { ...shared, windows: [], ghost: hoverGhost, colors };
     const { job } = placement.preview;
     const chosen = placement.chosen;
-    const isChosen = (spot: Spot, plannedStart: string) => chosen !== null && chosen.plannedStart !== null
+    // The picked place's preview stands in its window. While the preview is in hand the window is drawn again, so the
+    // place it was picked from stays to drop back on until the move is saved or let go of.
+    const isChosen = (spot: Spot, plannedStart: string) => drag === null && chosen !== null && chosen.plannedStart !== null
       && spotKey(chosen.spot) === spotKey(spot) && Date.parse(chosen.plannedStart) === Date.parse(plannedStart);
     const windows: PlaceWindow[] = placeOptions
       .filter(({ option }) => option.spot.technicianId === technicianId && option.spot.serviceDate === date && !isChosen(option.spot, option.start.plannedStart))
-      .map(({ option, isBest, label, drive: added, changesWindow }) => ({ key: `${option.key}|${option.start.plannedStart}`, spot: option.spot,
+      .map(({ option, isBest, label, drive: added, changesWindow }) => ({ key: placeKey(option.spot, option.start.plannedStart), spot: option.spot,
         plannedStart: option.start.plannedStart, startMinute: minuteOfDay(option.start.plannedStart, timezone), durationMinutes: job.durationMinutes,
         time: formatTime(option.start.plannedStart, timezone), label, best: isBest, drive: added, changesWindow }));
     const here = chosen !== null && chosen.spot.technicianId === technicianId && chosen.spot.serviceDate === date;
     const ghost = drag !== null ? hoverGhost : !here || chosen.plannedStart === null ? null : { startMinute: minuteOfDay(chosen.plannedStart, timezone),
       durationMinutes: job.durationMinutes, label: placement.subject.label, kind: chosenVerdict?.kind ?? "CANNOT_HOLD",
       ok: chosenVerdict !== null && chosenVerdict.kind !== "CANNOT_HOLD", bands: ghostBands(chosen.spot), hover: false, detail: null,
-      onPress: item === null ? null : (event: ReactPointerEvent) => press(item, event), colors, pick: movePick };
+      onPress: item === null ? null : (event: ReactPointerEvent) => press(item, event), colors, pick: movePick, place: null };
     return { ...shared, windows, ghost, colors };
   };
 

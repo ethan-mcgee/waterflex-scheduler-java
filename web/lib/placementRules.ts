@@ -333,6 +333,25 @@ export function spotAt(answer: RouteInsertions, technicianId: string, serviceDat
   return { spot: gapSpot(day, chosen), plannedStart: nearest?.plannedStart ?? null };
 }
 
+/** A place drawn on the grid, as its `data-place-window` names it: the gap and the start it would take there. */
+export function placeKey(spot: Spot, plannedStart: string): string {
+  return `${spotKey(spot)}|${plannedStart}`;
+}
+
+/**
+ * The place a window names, looked up in the answer: its gap and its start, as a click on the window picks them.
+ * Undefined when the answer lists no such gap and start, so a key from an older answer is never guessed at.
+ */
+export function placeNamed(answer: RouteInsertions, key: string): { spot: Spot; plannedStart: string } | undefined {
+  for (const day of answer.technicianDays)
+    for (const gap of day.gaps) {
+      const spot = gapSpot(day, gap);
+      const start = gap.starts.find(item => placeKey(spot, item.plannedStart) === key);
+      if (start !== undefined) return { spot, plannedStart: start.plannedStart };
+    }
+  return undefined;
+}
+
 /**
  * A week's answer with the given dates' technician-days (and skipped technician-days) taken from `extra`, an answer
  * asked for those dates alone with timed stops when the page pages to a day the first answer did not time. The

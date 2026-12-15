@@ -918,6 +918,90 @@ test.describe("placing and moving on the schedule", () => {
     expect(sent.previews).toHaveLength(1);
   });
 
+  test("a place drawn beside the old slot, over the same minutes, takes the drop at its own start in its own lane, not the visit put back", async ({ page }) => {
+    // The first route also offers 1:30 PM in another gap: drawn in the lane beside South's old slot (1:15 to 2:00 PM).
+    const beside = movePreview(fixture);
+    const besideAnswer = { ...beside.answer, technicianDays: beside.answer.technicianDays.map(day => day.technicianId !== fixture.first ? day
+      : { ...day, gaps: day.gaps.map(item => item.beforeAppointmentId !== fixture.north ? item : { ...item, starts: [start(18, 30, totals(65, 14000), 18, true)] }) }) };
+    const sent = await mockPlacement(page, placementPreview.parse({ ...beside, answer: besideAnswer }),
+      { status: 200, body: { saved: true, appointmentId: fixture.south, kind: "KEEPS_PROMISE", undoId: "undo-1" } });
+    await page.goto(`/work-orders/schedule?metroId=${fixture.metroId}&date=${DATE}`);
+    const south = card(page, fixture.first, fixture.south);
+    await settledBox(page, south);
+    await south.click();
+    const window = place(page, fixture.first, undefined, fixture.north, utc(18, 30));
+    await expect(window).toHaveAttribute("data-lane", "1");
+    await expect(south).toHaveAttribute("data-lane", "0");
+
+    // Dragged onto the middle of that window, inside the minutes the old slot covers: the window's own place is previewed.
+    const [from, to] = await Promise.all([settledBox(page, south), settledBox(page, window)]);
+    if (from === undefined || to === undefined) throw new Error("A box is missing");
+    await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(to.x + to.width / 2, to.y + to.height / 2, { steps: 12 });
+    const hover = cell(page, fixture.first).locator("[data-hover-ghost]");
+    await expect(hover).toHaveAttribute("data-hover-ghost", "KEEPS_PROMISE");
+    await expect(hover).toContainText("1:30 PM");
+    // It is drawn in the window's own lane, beside the old slot, never across the whole column.
+    await expect(hover).toHaveAttribute("data-lane", "1");
+    const [shown, slot] = await Promise.all([settledBox(page, hover), settledBox(page, south)]);
+    if (shown === undefined || slot === undefined) throw new Error("A box is missing");
+    expect(Math.abs(shown.x - to.x)).toBeLessThan(2);
+    expect(Math.abs(shown.width - to.width)).toBeLessThan(2);
+    expect(shown.x).toBeGreaterThanOrEqual(slot.x + slot.width);
+    await page.mouse.up();
+
+    // Dropped there, the window's place is picked, not South put back, and Save books its start.
+    await expect(cell(page, fixture.first).locator("[data-placement-ghost]")).toHaveAttribute("data-placement-ghost", "KEEPS_PROMISE");
+    await expect(south).toHaveAttribute("data-stand", "returns");
+    await footSave(page).click();
+    await expect(page.locator("[data-placement-saved]")).toContainText("moved");
+    expect(placementSaveRequest.parse(sent.saves[0])).toMatchObject({ appointmentId: fixture.south, plannedStart: utc(18, 30) });
+    expect(sent.previews).toHaveLength(1);
+  });
+
+  test("a recommended place a visit was moved to stays drawn while it is dragged elsewhere, until Escape", async ({ page }) => {
+    const sent = await mockPlacement(page, movePreview(fixture), { status: 200, body: { saved: true, appointmentId: fixture.south, kind: "KEEPS_PROMISE", undoId: "undo-1" } });
+    await page.goto(`/work-orders/schedule?metroId=${fixture.metroId}&date=${DATE}`);
+    await card(page, fixture.first, fixture.south).click();
+    const best = place(page, fixture.second, undefined, undefined, utc(18));
+    const later = place(page, fixture.second, undefined, undefined, utc(20, 30));
+    await settledBox(page, best);
+    await best.click();
+    // Picked: its preview stands in the window.
+    const picked = cell(page, fixture.second).locator("[data-placement-ghost]");
+    await expect(picked).toHaveAttribute("data-placement-ghost", "KEEPS_PROMISE");
+    await expect(best).toHaveCount(0);
+
+    // Picked up again and carried to 3:30 PM: the 1:00 PM place it came from is drawn again, to drop back on.
+    const held = await settledBox(page, picked);
+    await page.mouse.move(held.x + held.width / 2, held.y + held.height / 2);
+    await page.mouse.down();
+    await pointAt(page, fixture.second, 15 * 60 + 45, 12);
+    const hover = cell(page, fixture.second).locator("[data-hover-ghost]");
+    await expect(hover).toContainText("3:30 PM");
+    await expect(best).toBeVisible();
+    // Back over it, the drop would take it again.
+    const back = await settledBox(page, best);
+    await page.mouse.move(back.x + back.width / 2, back.y + back.height / 2, { steps: 12 });
+    await expect(hover).toContainText("1:00 PM");
+    await page.mouse.up();
+    await expect(picked).toHaveAttribute("data-placement-ghost", "KEEPS_PROMISE");
+    await expect(best).toHaveCount(0);
+
+    // Dropped on another place, the first stays drawn, and Escape lets go of the move and every place with it.
+    await dragTo(page, picked, fixture.second, 15 * 60 + 45);
+    await expect(picked).toHaveAttribute("data-placement-ghost", "CHANGES_PROMISE");
+    await expect(later).toHaveCount(0);
+    await expect(best).toBeVisible();
+    await blur(page);
+    await page.keyboard.press("Escape");
+    await expect(grid(page).locator("[data-place-window]")).toHaveCount(0);
+    await expect(grid(page).locator("[data-placement-ghost]")).toHaveCount(0);
+    expect(sent.saves).toHaveLength(0);
+    expect(sent.previews).toHaveLength(1);
+  });
+
   test("a picked place says the time it gives every later visit, from the one answer, without moving them, and Cancel clears it", async ({ page }) => {
     // The job's answer with timed stops: at 11:30 AM South keeps 1:15 PM; at 12:00 PM it is pushed to 1:30 PM.
     const stop = (appointmentId: string, sequence: number, from: [number, number], to: [number, number]) =>
