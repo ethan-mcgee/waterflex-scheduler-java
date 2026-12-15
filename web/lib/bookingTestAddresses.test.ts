@@ -4,7 +4,7 @@ import { createAddressCandidateBatch, evaluateAddressCandidateBatch, generateRea
   reverseTestAddress, type GeneratedTestLocation } from "./bookingTestAddresses";
 import { haversineMiles } from "./geo";
 
-const config = { count: 3, seed: 42, policy: "earliest" as const, weights: [1, 1, 1, 1], radiusMi: 30 as const };
+const config = { count: 3, seed: 42, policy: "earliest" as const, weights: [1, 1, 1, 1], radiusMi: 30 as const, metroId: "metro-omaha", source: "GENERATED" as const };
 const area = { radiusMi: 65, depots: [{ lat: 41.2565, lng: -95.9345 }] };
 const location = (lat: number, lng: number): GeneratedTestLocation => ({ slug: `${lat}:${lng}`, neighborhood: "Omaha", line1: `${Math.abs(Math.round(lat * 100000))} Test Road`, city: "Omaha", state: "Nebraska", postalCode: "68102", lat, lng });
 
