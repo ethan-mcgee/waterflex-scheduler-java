@@ -96,7 +96,9 @@ type Busy = "lookup" | "create" | "followUp" | "update" | "replace" | "discard";
  * a typed address is looked up as soon as it is complete and its pin checked on the map here. "Find times" takes the
  * work order in and asks the booking service for its recommended times, which take the map's place; booking one
  * confirms it. "Place it myself" hands the job, with the times still held, to the Unassigned column, to be dragged
- * onto a technician as any waiting job is. "Request follow-up" takes it in without a location.
+ * onto a technician as any waiting job is; before times are found, it takes the work order in and does the same, the
+ * column asking the booking service. "Request follow-up", offered in its place only when no location can be confirmed,
+ * takes it in without one.
  *
  * Every field stays editable once saved. Changing the customer or the place (the map comes back for a new address) or
  * the codes and time gives the held times back and asks for Find times again; other details are saved along with
@@ -304,8 +306,12 @@ export default function NewWorkOrderDialog({ services, accountsAvailable, timezo
     finally { if (current === lookupRevision.current) setBusy(now => now === "lookup" ? null : now); }
   }
 
-  /** Takes the work order in, at the account's location or the confirmed pin, and asks for its times; or as a follow-up. */
-  async function create(followUp: boolean) {
+  /**
+   * Takes the work order in, at the account's location or the confirmed pin, and then asks for its times here or hands
+   * it to the Unassigned column to place by hand; or takes it in as a follow-up, without a location.
+   */
+  async function create(then: "times" | "myself" | "followUp") {
+    const followUp = then === "followUp";
     const first = chosen[0];
     if (ready === null || first === undefined) return;
     if (mode === "account" && (account === null || (!followUp && account.location === null))) return;
@@ -330,6 +336,7 @@ export default function NewWorkOrderDialog({ services, accountsAvailable, timezo
       const created = await readResponse(response, newWorkOrderResponse);
       if (current !== revision.current) return;
       if (created.followUp) { onFollowUp(customerName); return; }
+      if (then === "myself") { onPlaceMyself({ jobId: created.jobId, customerName, label: `${customerName}, ${first.name}` }); return; }
       setSaved({ jobId: created.jobId, customerName, label: `${customerName}, ${first.name}`, placeKey, contactKey, timingKey, detailsKey });
       setPicked(null);
       onSearch(created.jobId);
@@ -378,11 +385,11 @@ export default function NewWorkOrderDialog({ services, accountsAvailable, timezo
    * codes, time or details they are saved first.
    */
   async function findTimes() {
-    if (saved === null) { await create(false); return; }
+    if (saved === null) { await create("times"); return; }
     if (customerChanged) {
       if (!(await discardJob(saved, "replace"))) return;
       setSaved(null); setBusy(null);
-      await create(false);
+      await create("times");
       return;
     }
     if (!(await saveChanges(saved))) return;
@@ -436,6 +443,9 @@ export default function NewWorkOrderDialog({ services, accountsAvailable, timezo
   const locationReady = mode === "account" ? accountLocation !== null : lookup !== null && pin !== null && mapStatus === "ready";
   const canFind = !locked && !noCodes && ready !== null && locationReady && (saved === null || stale || times === null);
   const canFollowUp = saved === null && !locked && !noCodes && ready !== null && (mode === "address" || account !== null);
+  // Placed by hand needs a location as times do; follow-up takes its place only when none can be confirmed here.
+  const noLocation = mode === "account" ? account !== null && account.location === null
+    : (lookup !== null && pin === null) || mapStatus === "unavailable" || failedHere;
 
   const customer = <fieldset className={styles.column} aria-label="Customer" disabled={locked}>
     <p className={styles.columnTitle}>1. Customer</p>
@@ -590,9 +600,12 @@ export default function NewWorkOrderDialog({ services, accountsAvailable, timezo
           </div>
           <div className={styles.dialogFoot}>
             {error !== null ? <p role="alert" className={styles.footError}>{error}</p> : <p className={styles.footNote} role="status">{progress}</p>}
-            {saved === null && <button type="button" className={styles.linkButton} disabled={!canFollowUp} onClick={() => {
-              if (formRef.current?.reportValidity()) void create(true);
+            {saved === null && noLocation && <button type="button" className={styles.linkButton} disabled={!canFollowUp} onClick={() => {
+              if (formRef.current?.reportValidity()) void create("followUp");
             }}>Request follow-up</button>}
+            {saved === null && !noLocation && <button type="button" className={styles.footOutlined} disabled={!canFind} onClick={() => {
+              if (formRef.current?.reportValidity()) void create("myself");
+            }}>Place it myself</button>}
             {saved === null && findButton}
             {saved !== null && <button type="button" className={hasTimes || stale ? styles.footOutlined : styles.footButton}
               disabled={locked || customerChanged} title={customerChanged ? "Find times again for the new customer or address first." : undefined}

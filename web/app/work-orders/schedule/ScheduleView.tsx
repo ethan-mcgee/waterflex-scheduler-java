@@ -1590,11 +1590,6 @@ export default function ScheduleView({
       <PlacementPanel jobs={shownJobs} waitingCount={jobs.length} view={compact ? "dual" : "day"} placement={placement?.subject.kind === "job" ? placement : null} timezone={timezone}
         onPlaceJob={subject => { if (subject.kind === "job" && !holding) placeJob(subject); }}
         onPressJob={(job, event) => { if (!holding) press({ kind: "job", job }, event); }} clickSuppressed={clickSuppressed}
-        onChoose={(spot, plannedStart) => {
-          choose(spot, plannedStart);
-          // A fit on another day of the week opens that day.
-          if (spot.serviceDate !== date) goToDay(spot.serviceDate);
-        }}
         onAcknowledgeSameDay={acknowledgeSameDay} onSave={save} onCancel={deselect}
         placingJob={placement?.subject.kind === "job" ? jobs.find(job => job.id === placement.subject.id) ?? null : null}
         onEditWorkOrder={setEditing}

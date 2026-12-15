@@ -67,6 +67,9 @@ test.describe("the new work order form on the schedule", () => {
         await expect(confirm).toBeDisabled();
         await expect(drawer.getByText("125 Cascio Drive, Omaha, NE 68130")).toBeVisible();
         await expect(map).toHaveCount(1);
+        // With a pin to place at, Place it myself stands where Request follow-up was; with no match, follow-up does.
+        await expect(drawer.getByRole("button", { name: "Request follow-up" })).toHaveCount(hasMatch ? 0 : 1);
+        await expect(drawer.getByRole("button", { name: "Place it myself" })).toHaveCount(hasMatch ? 1 : 0);
         // A map whose tiles cannot be had says so, and blocks the pin.
         await page.route("http://localhost:8083/omaha.json", route => route.fulfill({ status: 503 }));
         await drawer.getByRole("button", { name: "WaterFlex account" }).click();
@@ -74,6 +77,8 @@ test.describe("the new work order form on the schedule", () => {
         await expect(drawer.getByText("125 Cascio Drive, Omaha, NE 68130")).toBeVisible();
         await expect(confirm).toBeDisabled();
         await expect(drawer.getByText(/Pin confirmation is blocked/)).toBeVisible();
+        // No pin can be confirmed, so follow-up takes Place it myself's place.
+        await expect(drawer.getByRole("button", { name: "Place it myself" })).toHaveCount(0);
         await page.route("**/api/schedule/placement/job", async route => {
           const body = bookingRequest.parse(route.request().postDataJSON());
           expect(body.followUp).toBe(true); expect(body.confirmedPin).toBeUndefined();
