@@ -21,7 +21,7 @@ import { useJobOffers, type JobOffer } from "./useJobOffers";
 import { useSaveNotice } from "./useSaveNotice";
 import SaveToast from "./SaveToast";
 import PlacementPanel, { addedDriveText, currentVerdict } from "./PlacementPanel";
-import { bestOptions, findGap, previewTimes, recommendation, relativeToBest, saveGate, spotAt, spotKey, verdict, type Fit, type Spot } from "@/lib/placementRules";
+import { bestOptions, findGap, placeKey, placeNamed, previewTimes, recommendation, relativeToBest, saveGate, spotAt, spotKey, verdict, type Fit, type Spot } from "@/lib/placementRules";
 import { enterConfirms, focusKind, undoPressed } from "@/lib/scheduleKeysCore";
 import type { InsertionGap } from "@/lib/insertionContract";
 import { attachedDrive, driveLabel, lunchSplit, previewDrives, type LunchSplit, type VisitDrive } from "@/lib/scheduleDrive";
@@ -1131,17 +1131,22 @@ export default function ScheduleView({
   /** Planned start minutes of the stops on screen, by appointment, for finding the gap under a drop. */
   const stopMinutes = useMemo(() => new Map(appointments.map(item => [item.id, minuteOfDay(item.plannedStart, timezone)])), [appointments, timezone]);
 
-  /** Where a drop lands in an answer: the gap and the start nearest the pointer. */
-  const landing = useCallback((answer: PlacementPreview["answer"], cell: DropCell) =>
-    spotAt(answer, cell.technicianId, cell.date, cell.minute, id => stopMinutes.get(id), item => minuteOfDay(item.plannedStart, timezone)),
-  [stopMinutes, timezone]);
+  /**
+   * Where a drop lands in an answer: on a place window, that place, as a click on it picks it; elsewhere the gap and the
+   * start nearest the pointer.
+   */
+  const landing = useCallback((answer: PlacementPreview["answer"], cell: DropCell) => {
+    const named = cell.place === null ? undefined : placeNamed(answer, cell.place);
+    return named ?? spotAt(answer, cell.technicianId, cell.date, cell.minute, id => stopMinutes.get(id), item => minuteOfDay(item.plannedStart, timezone));
+  }, [stopMinutes, timezone]);
 
   /**
    * Whether the pointer is over the moved visit's old slot: its technician and day, between its booked start and end.
-   * A drop there puts the visit back, letting go of any place picked, whatever start the answer offers in that gap.
+   * A drop there puts the visit back, letting go of any place picked, whatever start the answer offers in that gap. A
+   * place window drawn beside the slot, in its own lane over the same minutes, is that place, never the old slot.
    */
   const overOldSlot = (cell: DropCell): ScheduleAppointment | null => {
-    if (placement === null || placement.subject.kind !== "appointment" || cell.minute === null) return null;
+    if (placement === null || placement.subject.kind !== "appointment" || cell.minute === null || cell.place !== null) return null;
     const id = placement.subject.id;
     const appointment = appointments.find(item => item.id === id);
     if (appointment === undefined || appointment.technicianId !== cell.technicianId || appointment.date !== cell.date) return null;
@@ -1425,7 +1430,7 @@ export default function ScheduleView({
       && spotKey(chosen.spot) === spotKey(spot) && Date.parse(chosen.plannedStart) === Date.parse(plannedStart);
     const windows: PlaceWindow[] = placeOptions
       .filter(({ option }) => option.spot.technicianId === technicianId && option.spot.serviceDate === date && !isChosen(option.spot, option.start.plannedStart))
-      .map(({ option, isBest, label, drive: added, changesWindow }) => ({ key: `${option.key}|${option.start.plannedStart}`, spot: option.spot,
+      .map(({ option, isBest, label, drive: added, changesWindow }) => ({ key: placeKey(option.spot, option.start.plannedStart), spot: option.spot,
         plannedStart: option.start.plannedStart, startMinute: minuteOfDay(option.start.plannedStart, timezone), durationMinutes: job.durationMinutes,
         time: formatTime(option.start.plannedStart, timezone), label, best: isBest, drive: added, changesWindow }));
     const here = chosen !== null && chosen.spot.technicianId === technicianId && chosen.spot.serviceDate === date;

@@ -918,6 +918,41 @@ test.describe("placing and moving on the schedule", () => {
     expect(sent.previews).toHaveLength(1);
   });
 
+  test("a place drawn beside the old slot, over the same minutes, takes the drop at its own start, not the visit put back", async ({ page }) => {
+    // The first route also offers 1:30 PM in another gap: drawn in the lane beside South's old slot (1:15 to 2:00 PM).
+    const beside = movePreview(fixture);
+    const besideAnswer = { ...beside.answer, technicianDays: beside.answer.technicianDays.map(day => day.technicianId !== fixture.first ? day
+      : { ...day, gaps: day.gaps.map(item => item.beforeAppointmentId !== fixture.north ? item : { ...item, starts: [start(18, 30, totals(65, 14000), 18, true)] }) }) };
+    const sent = await mockPlacement(page, placementPreview.parse({ ...beside, answer: besideAnswer }),
+      { status: 200, body: { saved: true, appointmentId: fixture.south, kind: "KEEPS_PROMISE", undoId: "undo-1" } });
+    await page.goto(`/work-orders/schedule?metroId=${fixture.metroId}&date=${DATE}`);
+    const south = card(page, fixture.first, fixture.south);
+    await settledBox(page, south);
+    await south.click();
+    const window = place(page, fixture.first, undefined, fixture.north, utc(18, 30));
+    await expect(window).toHaveAttribute("data-lane", "1");
+    await expect(south).toHaveAttribute("data-lane", "0");
+
+    // Dragged onto the middle of that window, inside the minutes the old slot covers: the window's own place is previewed.
+    const [from, to] = await Promise.all([settledBox(page, south), settledBox(page, window)]);
+    if (from === undefined || to === undefined) throw new Error("A box is missing");
+    await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(to.x + to.width / 2, to.y + to.height / 2, { steps: 12 });
+    const hover = cell(page, fixture.first).locator("[data-hover-ghost]");
+    await expect(hover).toHaveAttribute("data-hover-ghost", "KEEPS_PROMISE");
+    await expect(hover).toContainText("1:30 PM");
+    await page.mouse.up();
+
+    // Dropped there, the window's place is picked, not South put back, and Save books its start.
+    await expect(cell(page, fixture.first).locator("[data-placement-ghost]")).toHaveAttribute("data-placement-ghost", "KEEPS_PROMISE");
+    await expect(south).toHaveAttribute("data-stand", "returns");
+    await footSave(page).click();
+    await expect(page.locator("[data-placement-saved]")).toContainText("moved");
+    expect(placementSaveRequest.parse(sent.saves[0])).toMatchObject({ appointmentId: fixture.south, plannedStart: utc(18, 30) });
+    expect(sent.previews).toHaveLength(1);
+  });
+
   test("a picked place says the time it gives every later visit, from the one answer, without moving them, and Cancel clears it", async ({ page }) => {
     // The job's answer with timed stops: at 11:30 AM South keeps 1:15 PM; at 12:00 PM it is pushed to 1:30 PM.
     const stop = (appointmentId: string, sequence: number, from: [number, number], to: [number, number]) =>
