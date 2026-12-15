@@ -512,8 +512,9 @@ function TimelineCell({
         const detail = ghost.detail === null ? null : <span className={styles.ghostDetail}>{ghost.detail}</span>;
         // The chosen place can be picked up and dropped again, as often as needed, until Save or Cancel.
         const grab = ghost.onPress === null ? {} : { onPointerDown: ghost.onPress, title: "Drag to try another place" };
-        // The preview of a picked place shares the column with what it overlaps; the one under the pointer is drawn on top.
-        const lane = ghost.hover ? undefined : lanes.get(GHOST_ID);
+        // The preview of a picked place shares the column with what it overlaps. The one under the pointer is drawn on top,
+        // across the column, except over a place window: there it takes the window's own lane, as a drop there would.
+        const lane = !ghost.hover ? lanes.get(GHOST_ID) : ghost.place === null ? undefined : lanes.get(`window:${ghost.place}`);
         const bands = ghost.bands;
         // A clean pick's Save sits inside the visit's own time on the preview; only a warning, with its tick and Save,
         // or a reason it cannot be saved, hangs below it.
@@ -630,7 +631,10 @@ interface PlaceWindow {
   drive: string; changesWindow: boolean;
 }
 interface CellOverlay {
-  /** The best places on this technician-day, less the one picked, which the preview stands in. */
+  /**
+   * The best places on this technician-day, less the one picked while its preview stands in it. While the preview is in
+   * hand, the one picked is drawn too, so the place it came from stays until the move is saved or let go of.
+   */
   windows: PlaceWindow[];
   /** Whether a visit is being moved: its windows, its picked place's Save and its warnings are drawn here, not in the sidebar. */
   moving: boolean;
@@ -644,7 +648,12 @@ interface CellOverlay {
     /** The subject's service color, which a picked place is drawn in; null draws it in the brand color. */
     colors: ServiceColor | null;
     /** A moved visit's picked place: its warnings and Save, drawn under it. Null while dragging, and for a job. */
-    pick: GhostPick | null } | null;
+    pick: GhostPick | null;
+    /**
+     * While dragging, the place window a drop would take, as its `data-place-window` names it: the preview is drawn in
+     * that window's lane, never across what shares the column with it. Null anywhere else, and for a picked place.
+     */
+    place: string | null } | null;
   /** The appointment being moved: drawn selected where it is booked, before and after a place is picked. */
   subjectId: string | null;
   /** What the moved visit's own card says in place of its last line while its places load, or null. */
@@ -1422,11 +1431,14 @@ export default function ScheduleView({
     // as a picked place is; one that cannot hold stays red.
     const hoverGhost = hover === null || hover.technicianId !== technicianId || hover.date !== date || hover.startMinute === null ? null
       : { startMinute: hover.startMinute, durationMinutes: hover.durationMinutes, label: placement.subject.label, kind: hover.kind, ok: hover.ok,
-        bands: hover.spot === null ? null : ghostBands(hover.spot), hover: true, detail: hover.detail, onPress: null, colors, pick: null };
+        bands: hover.spot === null ? null : ghostBands(hover.spot), hover: true, detail: hover.detail, onPress: null, colors, pick: null,
+        place: hover.spot === null || hover.plannedStart === null ? null : placeKey(hover.spot, hover.plannedStart) };
     if (placement.status !== "ready") return { ...shared, windows: [], ghost: hoverGhost, colors };
     const { job } = placement.preview;
     const chosen = placement.chosen;
-    const isChosen = (spot: Spot, plannedStart: string) => chosen !== null && chosen.plannedStart !== null
+    // The picked place's preview stands in its window. While the preview is in hand the window is drawn again, so the
+    // place it was picked from stays to drop back on until the move is saved or let go of.
+    const isChosen = (spot: Spot, plannedStart: string) => drag === null && chosen !== null && chosen.plannedStart !== null
       && spotKey(chosen.spot) === spotKey(spot) && Date.parse(chosen.plannedStart) === Date.parse(plannedStart);
     const windows: PlaceWindow[] = placeOptions
       .filter(({ option }) => option.spot.technicianId === technicianId && option.spot.serviceDate === date && !isChosen(option.spot, option.start.plannedStart))
@@ -1437,7 +1449,7 @@ export default function ScheduleView({
     const ghost = drag !== null ? hoverGhost : !here || chosen.plannedStart === null ? null : { startMinute: minuteOfDay(chosen.plannedStart, timezone),
       durationMinutes: job.durationMinutes, label: placement.subject.label, kind: chosenVerdict?.kind ?? "CANNOT_HOLD",
       ok: chosenVerdict !== null && chosenVerdict.kind !== "CANNOT_HOLD", bands: ghostBands(chosen.spot), hover: false, detail: null,
-      onPress: item === null ? null : (event: ReactPointerEvent) => press(item, event), colors, pick: movePick };
+      onPress: item === null ? null : (event: ReactPointerEvent) => press(item, event), colors, pick: movePick, place: null };
     return { ...shared, windows, ghost, colors };
   };
 
