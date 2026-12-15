@@ -198,10 +198,8 @@ function PlacementCard({ placement, technicians, timezone, recommended, workOrde
   const moving = placement.subject.kind === "appointment";
   const header = (<>
     <div className={styles.placeHeader}>
-      {moving ? <div className={styles.placeTitle}>
-        <span className={styles.placeEyebrow}>Moving</span>
-        <h2>{placement.subject.label}</h2>
-      </div> : <>
+      {/* The selected visit on the calendar names what is moved; the heading stays for screen readers. */}
+      {moving ? <h2 className={styles.srOnly}>Moving {placement.subject.label}</h2> : <>
         {/* The job's card above names it; the heading stays for screen readers. */}
         <h2 className={styles.srOnly}>Placing {placement.subject.label}</h2>
         <div className={styles.placeHeaderActions}>
@@ -219,14 +217,14 @@ function PlacementCard({ placement, technicians, timezone, recommended, workOrde
   const title = moving ? <h3 className={styles.optionsTitle}>Best places</h3> : null;
   // A waiting job's card waits on the booking service's own search; the places a drag can land on load behind it.
   if (placement.status === "loading") return (
-    <section className={styles.placementCard} aria-busy="true">{header}{recommended}{title}
+    <section aria-busy="true">{header}{recommended}{title}
       {moving && <>
         <p role="status" className={styles.subtle}>Finding the best times this week...</p>
         <ul className={styles.optionList} aria-hidden="true">{[0, 1, 2, 3].map(index => <li key={index} className={styles.optionSkeleton} />)}</ul>
       </>}
     </section>
   );
-  if (placement.status === "error") return <section className={styles.placementCard}>{header}{recommended}{title}<p role="alert">{placement.message}</p></section>;
+  if (placement.status === "error") return <section>{header}{recommended}{title}<p role="alert">{placement.message}</p></section>;
   const { preview, chosen } = placement;
   const decided = currentVerdict(placement);
   // Today's route is already out: its places come after every later day's, and saving one needs the dispatcher's word.
@@ -251,7 +249,7 @@ function PlacementCard({ placement, technicians, timezone, recommended, workOrde
     moving={moving} best={best} pick={pick} on={isChosen(option)} name={name} timezone={timezone} onChoose={onChoose} />;
   const compared = decided !== null && (decided.kind === "CHANGES_PROMISE" || (decided.kind === "KEEPS_PROMISE" && !decided.samePlace)) ? decided : null;
   return (
-    <section className={styles.placementCard} data-placement-state={decided?.kind ?? "READY"} aria-live="polite">
+    <section data-placement-state={decided?.kind ?? "READY"} aria-live="polite">
       {header}
       {preview.original !== null && <p className={styles.placePromise}>Promised {formatDate(preview.original.serviceDate)}, {windowText(preview.original.window, timezone)}</p>}
       {placement.notice !== null && <p className={styles.subtle} role="status" data-placement-notice="true">{placement.notice}</p>}
@@ -320,9 +318,9 @@ function PlacementCard({ placement, technicians, timezone, recommended, workOrde
 
 /**
  * The calendar's Unassigned column. While a job is placed it shows that job alone: its card, the button that edits its
- * work order, and the place being chosen. Otherwise it shows a moved visit's places, if one is being moved, then the New
- * work order button and the jobs waiting for the calendar, each of which can be dragged onto a route. It folds to a
- * narrow strip while nothing is being placed.
+ * work order, and the place being chosen. While a visit is moved it shows that visit's places, then any jobs waiting for
+ * the calendar. Otherwise it shows the New work order button and the waiting jobs, each of which can be dragged onto a
+ * route. It folds to a narrow strip while nothing is being placed.
  */
 export default function PlacementPanel({ jobs, waitingCount, view, services, placement, technicians, timezone, onPlaceJob, onPressJob,
   clickSuppressed, onNewWorkOrder, onChoose, onAcknowledge, onAcknowledgeSameDay, onSave, onCancel, onDetails, placingJob, onWorkOrderSaved,
@@ -373,8 +371,10 @@ export default function PlacementPanel({ jobs, waitingCount, view, services, pla
             ? <RecommendedTimes offers={offers} now={offersNow} timezone={timezone} onBook={onBookOffer} onSearch={() => onSearchOffers(offers.jobId)} /> : null}
           workOrderForm={placement.subject.kind === "job" ? workOrderForm : null}
           onChoose={onChoose} onAcknowledge={onAcknowledge} onAcknowledgeSameDay={onAcknowledgeSameDay} onSave={onSave} onCancel={onCancel} onDetails={onDetails} />}
-        {!placingAJob && <section data-unassigned-column>
-          <button className={styles.button} type="button" onClick={onNewWorkOrder}>New work order</button>
+        {/* A moved visit's places lead straight into the waiting jobs, with no message when there are none: the button and
+            the message come back once the move is saved or cancelled. */}
+        {!placingAJob && (placement === null || jobs.length > 0) && <section data-unassigned-column>
+          {placement === null && <button className={styles.button} type="button" onClick={onNewWorkOrder}>New work order</button>}
           <JobList jobs={jobs} waitingCount={waitingCount} {...actions} />
         </section>}
       </>}

@@ -422,6 +422,15 @@ test.describe("placing and moving on the schedule", () => {
     await south.click();
     await expect(page.getByRole("dialog")).toHaveCount(0);
     await expect(panel(page)).toContainText("Promised Mon, Oct 5, 1:00 PM to 3:00 PM");
+    // The visit's places lead straight into the waiting jobs, with no New work order button and no rule between them.
+    await expect(panel(page).getByRole("button", { name: "New work order" })).toHaveCount(0);
+    await expect(panel(page).locator("[data-placement-state]")).toHaveCSS("border-bottom-width", "0px");
+    await expect(panel(page).locator("[data-unassigned-column]")).toBeVisible();
+    // The selected visit on the calendar names what is moved, so the card shows no Moving title; its heading is for screen readers alone.
+    await expect(panel(page).getByText("Moving", { exact: true })).toHaveCount(0);
+    const heading = panel(page).getByRole("heading", { name: /^Moving / });
+    await expect(heading).toHaveCount(1);
+    expect((await heading.boundingBox())?.width).toBeLessThanOrEqual(1);
     // Places that keep the promised window, one start each. Its own place (after North, booked at 1:15 PM) is not one,
     // at 1:00 or 1:30 PM: putting it back where it is moves nothing, and could not be saved.
     const options = panel(page).getByRole("list", { name: "Places to choose" }).getByRole("button");
@@ -455,6 +464,24 @@ test.describe("placing and moving on the schedule", () => {
     await panel(page).getByRole("button", { name: "Details" }).click();
     await expect(page.getByRole("dialog")).toContainText("Appointment details");
     expect(sent.previews).toHaveLength(1);
+  });
+
+  test("a visit being moved shows no message where an empty list of waiting jobs would be, and letting go brings it back", async ({ page }) => {
+    await mockPlacement(page, movePreview(fixture), { status: 200, body: { saved: true, appointmentId: fixture.south, kind: "KEEPS_PROMISE", undoId: "undo-1" } });
+    await page.goto(`/work-orders/schedule?metroId=${fixture.metroId}&date=${DATE}`);
+    const south = grid(page).locator(`[data-appointment-id="${fixture.south}"]`);
+    await settledBox(page, south);
+    await page.getByLabel("Status", { exact: true }).selectOption({ label: "Scheduled" });
+    await expect(panel(page)).toContainText("No waiting jobs match these filters.");
+
+    await south.click();
+    await expect(panel(page)).toContainText("Promised Mon, Oct 5, 1:00 PM to 3:00 PM");
+    await expect(panel(page).locator("[data-unassigned-column]")).toHaveCount(0);
+    await expect(panel(page)).not.toContainText("No waiting jobs match these filters.");
+
+    await page.keyboard.press("Escape");
+    await expect(panel(page)).toContainText("No waiting jobs match these filters.");
+    await expect(panel(page).getByRole("button", { name: "New work order" })).toBeVisible();
   });
 
   test("the preview is asked as a visit is pressed, and the click it becomes takes that answer over", async ({ page }) => {
@@ -630,6 +657,8 @@ test.describe("placing and moving on the schedule", () => {
     await page.keyboard.press("Escape");
     await expect(panel(page)).not.toContainText("Moving");
     await expect(south).not.toHaveAttribute("data-emphasis");
+    // Letting go brings the New work order button back.
+    await expect(panel(page).getByRole("button", { name: "New work order" })).toBeVisible();
 
     // A place picked: Escape cancels it too, and every visit is drawn as booked.
     await south.click();
