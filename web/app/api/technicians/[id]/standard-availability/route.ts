@@ -6,21 +6,22 @@ import { readBody, updateStandardWeekRequest } from "@/lib/contracts";
 import { addCalendarDays, calendarDateInTz, todayInTz } from "@/lib/date";
 import { nextTemplateEffectiveDate, resolveWeeklyDay, validateVersions } from "@/lib/technicianAvailability";
 import { loadSolverSettings } from "@/lib/clientSettingsStore";
+import { clientTimeZone } from "@/lib/clientTimeZone";
 
-const CHICAGO = "America/Chicago";
 const dayStamp = (date: string) => new Date(`${date}T00:00:00Z`);
 
-function minuteInChicago(value: Date): number {
-  const parts = new Intl.DateTimeFormat("en-US", { timeZone: CHICAGO, hourCycle: "h23", hour: "2-digit", minute: "2-digit" }).formatToParts(value);
+/** A commitment's minute after local midnight on the client's clock, the clock stored shift minutes use. */
+function localMinuteOf(value: Date, zone: string): number {
+  const parts = new Intl.DateTimeFormat("en-US", { timeZone: zone, hourCycle: "h23", hour: "2-digit", minute: "2-digit" }).formatToParts(value);
   const hour = Number(parts.find(part => part.type === "hour")?.value);
   const minute = Number(parts.find(part => part.type === "minute")?.value);
   if (!Number.isInteger(hour) || !Number.isInteger(minute)) throw new Error("Invalid commitment time");
   return hour * 60 + minute;
 }
 
-function commitmentMinute(value: Date, serviceDate: string, endBoundary: boolean): number | null {
-  const date = calendarDateInTz(value, CHICAGO);
-  const minute = minuteInChicago(value);
+function commitmentMinute(value: Date, serviceDate: string, endBoundary: boolean, zone: string): number | null {
+  const date = calendarDateInTz(value, zone);
+  const minute = localMinuteOf(value, zone);
   if (date === serviceDate) return minute;
   return endBoundary && date === addCalendarDays(serviceDate, 1) && minute === 0 ? 1440 : null;
 }
@@ -34,9 +35,11 @@ export async function PUT(request: NextRequest, { params }: { params: Promise<{ 
   const settings = await loadSolverSettings(clientId);
   if (settings === null)
     return NextResponse.json({ error: "This client has no solver settings, so its booking horizon is unknown; save them first" }, { status: 409 });
+  const zone = await clientTimeZone(clientId);
+  if (zone === null) return NextResponse.json({ error: "This client has no branch yet, so its time zone is unknown; add a branch first" }, { status: 409 });
   const now = new Date();
-  const effectiveDate = nextTemplateEffectiveDate(settings.bookingHorizonWeekdays, now);
-  const today = todayInTz(CHICAGO, now);
+  const effectiveDate = nextTemplateEffectiveDate(settings.bookingHorizonWeekdays, zone, now);
+  const today = todayInTz(zone, now);
   try {
     await prisma.$transaction(async tx => {
       const locked = await tx.$queryRaw<Array<{ id: string }>>(Prisma.sql`SELECT id FROM technician WHERE id=${id} AND "clientId"=${clientId} FOR UPDATE`);
@@ -59,8 +62,8 @@ export async function PUT(request: NextRequest, { params }: { params: Promise<{ 
         if (excepted.has(date)) continue;
         const day = resolveWeeklyDay(proposed, date);
         const shiftStart = day.shiftStartMin, shiftEnd = day.shiftEndMin;
-        const starts = [item.windowStart, item.plannedStart].map(value => commitmentMinute(value, date, false));
-        const ends = [item.windowEnd, item.plannedEnd].map(value => commitmentMinute(value, date, true));
+        const starts = [item.windowStart, item.plannedStart].map(value => commitmentMinute(value, date, false, zone));
+        const ends = [item.windowEnd, item.plannedEnd].map(value => commitmentMinute(value, date, true, zone));
         if (!day.available || shiftStart == null || shiftEnd == null ||
             starts.some(minute => minute == null || minute < shiftStart) ||
             ends.some(minute => minute == null || minute > shiftEnd))

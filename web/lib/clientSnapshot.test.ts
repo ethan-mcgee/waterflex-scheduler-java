@@ -135,7 +135,19 @@ test("missing or contradictory facts stop the build instead of being filled in",
   assert.equal(code(() => assembleSnapshot(facts({ lastModified: new Map() }))), "INCONSISTENT");
   assert.equal(code(() => assembleSnapshot(facts({ appointments: [appointment("appt-1", "tech-a", {
     address: { line1: "1 Main St", line2: null, city: "Omaha", state: "NE", postalCode: "68102", lat: 41.2, lng: null } })] }))), "INCONSISTENT");
-  assert.equal(code(() => assembleSnapshot(facts({ metro: { id: "metro", timezone: "America/Denver" } }))), "UNSUPPORTED_TIME_ZONE");
+  assert.equal(code(() => assembleSnapshot(facts({ metro: { id: "metro", timezone: "Mars/Olympus_Mons" } }))), "UNSUPPORTED_TIME_ZONE");
+});
+
+test("stored minutes are the metro's own wall clock: a Pacific 8 to 5 is 15:00 to 00:00 UTC", () => {
+  const snapshot = assembleSnapshot(facts({ metro: { id: "metro", timezone: "America/Los_Angeles" },
+    technicians: [technician("tech-a", { absences: [{ date: DATE, startMin: 720, endMin: 780 }] })] }));
+  assert.equal(snapshot.timeZone, "America/Los_Angeles");
+  const day = snapshot.technicianDays[0];
+  assert.deepEqual(day?.shift, { start: "2026-10-12T15:00:00.000Z", end: "2026-10-13T00:00:00.000Z" });
+  assert.deepEqual(day?.absences, [{ start: "2026-10-12T19:00:00.000Z", end: "2026-10-12T20:00:00.000Z" }]);
+  // Mountain time without daylight saving: Arizona's 8 a.m. is 15:00 UTC in October too.
+  const phoenix = assembleSnapshot(facts({ metro: { id: "metro", timezone: "America/Phoenix" } }));
+  assert.deepEqual(phoenix.technicianDays[0]?.shift, { start: "2026-10-12T15:00:00.000Z", end: "2026-10-13T00:00:00.000Z" });
 });
 
 test("the effective endpoint policy is the depot's latest policy on or before the date", () => {

@@ -78,7 +78,7 @@ async function seed(runDir: string, firstDate: string, coldDays: number) {
     const depotPoint = at(POINTS.depot, 0);
     const depot = await prisma.depot.create({ data: { metroId: TIMING_METRO_ID, dealershipId: dealership.id, name: `Timing depot ${runId}`, ...depotPoint,
       endpointPolicies: { create: { effectiveDate: new Date("1900-01-01T00:00:00Z"), departure: "DEPOT", returnTo: "HOME" } } } });
-    const service = await prisma.serviceCatalog.create({ data: { code: `TIMING_${createHash("sha256").update(runId).digest("hex").slice(0, 12)}`, name: "Softener service", estDurationMin: 45 } });
+    const service = await prisma.serviceCatalog.create({ data: { clientId: TIMING_CLIENT_ID, code: `TIMING_${createHash("sha256").update(runId).digest("hex").slice(0, 12)}`, name: "Softener service", estDurationMin: 45 } });
     const technician = (name: string, color: string, home: readonly [number, number]) => prisma.technician.create({ data: {
       clientId: TIMING_CLIENT_ID, name, color, ...(({ lat, lng }) => ({ homeLat: lat, homeLng: lng }))(at(home, 0)),
       shiftStartMin: 480, shiftEndMin: 1020, availabilityVersions: initialAvailability(480, 1020),

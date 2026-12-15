@@ -1,5 +1,6 @@
 import { test, expect, type Page } from "@playwright/test";
 import { createPrismaClient } from "../lib/portalDatabase";
+import { DEFAULT_CLIENT_ID } from "../lib/clients";
 import { bookingAddress, bookingRequest } from "../lib/contracts";
 import { locationFixture, mockBookingLocation } from "./bookingLocationFixture";
 import { chooseReasonCode, field, noScheduler, openNewWorkOrder, scheduleMetro } from "./newWorkOrderPage";
@@ -23,7 +24,7 @@ test.describe("the new work order form on the schedule", () => {
 
   for (const hasMatch of [true, false]) {
     test(`a typed address is pinned on the map in the window with ${hasMatch ? "an exact match to correct" : "no candidate"}, and goes to follow-up when the map is out`, async ({ page }) => {
-      const service = await prisma.serviceCatalog.create({ data: { code: `PIN_${hasMatch}`, name: "Pin service", estDurationMin: 30 } });
+      const service = await prisma.serviceCatalog.create({ data: { clientId: DEFAULT_CLIENT_ID, code: `PIN_${hasMatch}`, name: "Pin service", estDurationMin: 30 } });
       try {
         await mockBookingLocation(page);
         await page.route("**/api/book/location", route => route.fulfill({ json: { ...locationFixture,
@@ -94,7 +95,7 @@ test.describe("the new work order form on the schedule", () => {
   }
 
   test("address edits abort the lookup, so a stale result never replaces a newer address", async ({ page }) => {
-    const service = await prisma.serviceCatalog.create({ data: { code: "PIN_STALE", name: "Stale pin service", estDurationMin: 30 } });
+    const service = await prisma.serviceCatalog.create({ data: { clientId: DEFAULT_CLIENT_ID, code: "PIN_STALE", name: "Stale pin service", estDurationMin: 30 } });
     let release: (() => void) | undefined;
     try {
       await mockBookingLocation(page);
@@ -115,7 +116,7 @@ test.describe("the new work order form on the schedule", () => {
   });
 
   test("a failed create keeps the form and is sent again as the same request, and an edit makes it a new one", async ({ page }) => {
-    const service = await prisma.serviceCatalog.create({ data: { code: "UI_CREATE_RETRY", name: "Retry service", estDurationMin: 60 } });
+    const service = await prisma.serviceCatalog.create({ data: { clientId: DEFAULT_CLIENT_ID, code: "UI_CREATE_RETRY", name: "Retry service", estDurationMin: 60 } });
     let finish: (() => void) | undefined;
     const pending = new Promise<void>(resolve => { finish = resolve; });
     const requestIds: string[] = [];
@@ -159,7 +160,7 @@ test.describe("the new work order form on the schedule", () => {
   });
 
   test("address lookup failures are said as they are, and the address typed is kept", async ({ page }) => {
-    const service = await prisma.serviceCatalog.create({ data: { code: `LOOKUP_${Date.now()}`, name: "Lookup browser service", estDurationMin: 60 } });
+    const service = await prisma.serviceCatalog.create({ data: { clientId: DEFAULT_CLIENT_ID, code: `LOOKUP_${Date.now()}`, name: "Lookup browser service", estDurationMin: 60 } });
     try {
       let message = "Address lookup timed out. Try again.";
       await page.route("**/api/book/location", route => route.fulfill({ status: 504, json: { error: message } }));

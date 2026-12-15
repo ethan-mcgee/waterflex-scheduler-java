@@ -24,7 +24,7 @@ async function main() {
   const { series, problems } = parseRecurringSeries(readFileSync(file, "utf8"));
   const accounts = new Map((await prisma.account.findMany({ where: { clientId, accountNumber: { in: series.map(row => row.accountNumber) } },
     select: { id: true, accountNumber: true } })).map(row => [row.accountNumber, row.id]));
-  const codes = new Map((await prisma.serviceCatalog.findMany({ where: { code: { in: series.flatMap(row => row.reasonCodes) } },
+  const codes = new Map((await prisma.serviceCatalog.findMany({ where: { clientId, code: { in: series.flatMap(row => row.reasonCodes) } },
     select: { id: true, code: true, active: true } })).map(row => [row.code, row]));
   const skipped: ImportProblem[] = [];
   let added = 0, updated = 0;

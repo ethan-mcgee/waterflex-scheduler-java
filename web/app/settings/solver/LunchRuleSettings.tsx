@@ -52,7 +52,8 @@ type Status = { kind: "saved" | "error"; text: string; affected?: AffectedLunchD
  * booked day that holds today would stop holding under it, and it can always start on the soonest date it breaks no
  * booked day, the day after the last one it would break.
  */
-export default function LunchRuleSettings({ initial }: { initial: LunchRuleStateResponse | null }) {
+/** `missing` says why `initial` is null: no solver settings yet, or no branch to take the client's time zone from. */
+export default function LunchRuleSettings({ initial, missing }: { initial: LunchRuleStateResponse | null; missing: "SETTINGS" | "BRANCH" }) {
   const router = useRouter();
   const [state, setState] = useState<LunchRuleStateResponse | null>(initial);
   // The editor opens on the latest rule, the one a new change would follow.
@@ -64,7 +65,8 @@ export default function LunchRuleSettings({ initial }: { initial: LunchRuleState
   if (state === null) return (
     <section className={ui.card} aria-label="Lunch break">
       <h2>Lunch break</h2>
-      <p className={styles.notice} role="status">Save the solver settings first. The lunch rule starts from them.</p>
+      <p className={styles.notice} role="status">{missing === "SETTINGS" ? "Save the solver settings first. The lunch rule starts from them."
+        : "Add a branch first. Lunch times are in the client's time zone, which comes from its main branch."}</p>
     </section>
   );
 

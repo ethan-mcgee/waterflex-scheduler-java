@@ -350,7 +350,7 @@ public class BookingOffers {
         BookingSnapshot host = built.snapshot();
         Map<LocalDate, BookingSnapshot.Day> placed = new TreeMap<>();
         days.forEach((date, day) -> placed.put(date, day.result().day()));
-        var snapshot = new BookingSnapshot(host.metroId(), host.capturedAt(), host.configurationFingerprint(), host.routingIdentity(),
+        var snapshot = new BookingSnapshot(host.metroId(), host.zone(), host.capturedAt(), host.configurationFingerprint(), host.routingIdentity(),
                 host.policy(), host.rates(), placed, host.horizon());
         return new SnapshotRouting(roads).insertion(snapshot, job);
     }

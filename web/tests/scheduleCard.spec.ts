@@ -27,7 +27,7 @@ async function seed(): Promise<Fixture> {
   const technician = await prisma.technician.create({ data: { clientId: DEFAULT_CLIENT_ID, name: "Card Tech", color: "#c2185b",
     homeLat: 41.3, homeLng: -95.95, shiftStartMin: 480, shiftEndMin: 1020, availabilityVersions: initialAvailability(480, 1020),
     depotAssignments: { create: { depotId: depot.id, effectiveDate: new Date("1900-01-01T00:00:00Z") } } } });
-  const service = await prisma.serviceCatalog.create({ data: { code: "UI_CARD_SOFTENER", name: "Card softener", estDurationMin: 60 } });
+  const service = await prisma.serviceCatalog.create({ data: { clientId: DEFAULT_CLIENT_ID, code: "UI_CARD_SOFTENER", name: "Card softener", estDurationMin: 60 } });
   const account = await prisma.account.create({ data: { clientId: DEFAULT_CLIENT_ID, accountNumber: ACCOUNT_NUMBER, name: "Hannah Brooks",
     line1: "4 Card St", city: "Omaha", state: "NE", postalCode: "68102", lat: 41.27, lng: -95.9, source: "WATERFLEX_IMPORT", importedAt: new Date("2026-11-01T12:00:00Z") } });
   const customer = (firstName: string, accountId: string | null) => prisma.customer.create({ data: { clientId: DEFAULT_CLIENT_ID, firstName, lastName: "Card",

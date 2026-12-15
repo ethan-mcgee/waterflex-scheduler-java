@@ -11,7 +11,8 @@ export async function POST(request: NextRequest) {
   const client = await activeClient(request);
   const [depot, services] = await Promise.all([
     prisma.depot.findFirst({ where: { id: input.depotId, dealership: { clientId: client.id } } }),
-    prisma.serviceCatalog.findMany({ where: { id: { in: input.qualifications }, active: true }, select: { id: true } }),
+    // Only the client's own active codes qualify; another client's code is as unknown as a made-up one.
+    prisma.serviceCatalog.findMany({ where: { id: { in: input.qualifications }, clientId: client.id, active: true }, select: { id: true } }),
   ]);
   if (!depot || services.length !== input.qualifications.length)
     return NextResponse.json({ error: "Invalid metro, dealership, depot, or qualification" }, { status: 400 });

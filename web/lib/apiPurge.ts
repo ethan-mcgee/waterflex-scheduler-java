@@ -1,6 +1,6 @@
 import type { Prisma } from "@prisma/client";
 import { prisma } from "./prisma";
-import { STORED_MINUTES_TIME_ZONE } from "./clientSnapshot";
+import { metroTimeZone } from "./clientTimeZone";
 import { frozen } from "./apiTimeOffCore";
 import { retimeAndWrite } from "./apiRetime";
 import { ChangeRefused } from "./apiMasterDataCore";
@@ -12,18 +12,17 @@ import { ChangeRefused } from "./apiMasterDataCore";
  * planned times. A day the remaining visits could not hold refuses the purge and deletes nothing.
  */
 
-const ZONE = STORED_MINUTES_TIME_ZONE;
 const dateKey = (value: Date) => value.toISOString().slice(0, 10);
 
 /** The open booked days the purge re-times: dates whose technicians keep other live visits there, by date. */
-async function survivingDays(db: Prisma.TransactionClient, jobIds: readonly string[]): Promise<Map<string, string[]>> {
+async function survivingDays(db: Prisma.TransactionClient, jobIds: readonly string[], zone: string): Promise<Map<string, string[]>> {
   const purged = await db.appointment.findMany({ where: { jobId: { in: [...jobIds] }, cancelledAt: null }, select: { technicianId: true, serviceDate: true },
     distinct: ["technicianId", "serviceDate"] });
   const now = new Date();
   const byDate = new Map<string, string[]>();
   for (const day of purged) {
     const date = dateKey(day.serviceDate);
-    if (frozen(date, now, ZONE)) continue;
+    if (frozen(date, now, zone)) continue;
     const others = await db.appointment.count({ where: { technicianId: day.technicianId, serviceDate: day.serviceDate, cancelledAt: null, jobId: { notIn: [...jobIds] } } });
     if (others > 0) byDate.set(date, [...(byDate.get(date) ?? []), day.technicianId].sort());
   }
@@ -38,9 +37,10 @@ export async function purgeApiJobs(clientId: string, metroId: string, jobIds: re
   const purgedAppointments = new Set((await prisma.appointment.findMany({ where: { jobId: { in: [...jobIds] } }, select: { id: true } })).map(item => item.id));
   const ids = jobs.map(job => job.id);
   const customerIds = [...new Set(jobs.map(job => job.customerId))], addressIds = [...new Set(jobs.map(job => job.addressId))];
-  await retimeAndWrite(clientId, metroId, await survivingDays(prisma, ids),
+  const zone = await metroTimeZone(metroId);
+  await retimeAndWrite(clientId, metroId, await survivingDays(prisma, ids, zone),
     facts => ({ ...facts, appointments: facts.appointments.filter(item => !purgedAppointments.has(item.id)) }),
-    tx => survivingDays(tx, ids),
+    tx => survivingDays(tx, ids, zone),
     async tx => {
       await tx.appointment.deleteMany({ where: { jobId: { in: ids } } });
       await tx.job.deleteMany({ where: { id: { in: ids } } });

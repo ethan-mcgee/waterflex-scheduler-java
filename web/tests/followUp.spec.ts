@@ -7,7 +7,7 @@ test.afterAll(async () => { await prisma.$disconnect(); });
 
 /** One unlocated request waiting for a call, for the default client. */
 async function seed() {
-  const service = await prisma.serviceCatalog.create({ data: { code: "UI_FOLLOW_UP", name: "Follow-up test service", estDurationMin: 30 } });
+  const service = await prisma.serviceCatalog.create({ data: { clientId: DEFAULT_CLIENT_ID, code: "UI_FOLLOW_UP", name: "Follow-up test service", estDurationMin: 30 } });
   const customer = await prisma.customer.create({ data: { clientId: DEFAULT_CLIENT_ID, firstName: "Follow", lastName: "Upcustomer",
     email: "follow@example.invalid", phone: "4025550111" } });
   const address = await prisma.address.create({ data: { customerId: customer.id, line1: "1 Unverified Way", city: "Omaha", state: "NE", postalCode: "68102" } });

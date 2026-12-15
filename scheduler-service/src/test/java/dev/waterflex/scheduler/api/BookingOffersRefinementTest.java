@@ -365,7 +365,7 @@ class BookingOffersRefinementTest {
     private static BookingCalculation.Input withThreshold(BookingCalculation.Input input, int threshold) {
         var host = input.snapshot();
         var policy = host.policy();
-        var snapshot = new BookingSnapshot(host.metroId(), host.capturedAt(), host.configurationFingerprint(), host.routingIdentity(),
+        var snapshot = new BookingSnapshot(host.metroId(), host.zone(), host.capturedAt(), host.configurationFingerprint(), host.routingIdentity(),
                 new SchedulingPolicy.Rules(threshold, policy.fairnessAllowance(), policy.bookingDeadlineMs()), host.rates(), host.days(), host.horizon());
         return new BookingCalculation.Input(snapshot, input.request(), input.stage(), input.variant(), input.insertion(), input.refinementMillis());
     }

@@ -31,7 +31,7 @@ async function seed(): Promise<Fixture> {
     depotAssignments: { create: { depotId: depot.id, effectiveDate: new Date("1900-01-01T00:00:00Z") } } } });
   const first = await technician("Place First Tech", "#dc2626");
   const second = await technician("Place Second Tech", "#059669");
-  const service = await prisma.serviceCatalog.create({ data: { code: "UI_PLACE_TEST", name: "Softener install", estDurationMin: 60 } });
+  const service = await prisma.serviceCatalog.create({ data: { clientId: DEFAULT_CLIENT_ID, code: "UI_PLACE_TEST", name: "Softener install", estDurationMin: 60 } });
   const customer = async (lastName: string, located: boolean) => {
     const person = await prisma.customer.create({ data: { clientId: DEFAULT_CLIENT_ID, firstName: "Place", lastName, email: `${lastName.toLowerCase()}@example.invalid`, phone: "4025550100" } });
     const address = await prisma.address.create({ data: { customerId: person.id, line1: `1 ${lastName} St`, city: "Omaha", state: "NE", postalCode: "68102",
@@ -1413,7 +1413,7 @@ test.describe("placing and moving on the schedule", () => {
   });
 
   test("the work order stays editable: details save with the booking, and a new reason code asks for times again", async ({ page }) => {
-    const extra = await prisma.serviceCatalog.create({ data: { code: "UI_PLACE_EXTRA", name: "Salt delivery", estDurationMin: 30 } });
+    const extra = await prisma.serviceCatalog.create({ data: { clientId: DEFAULT_CLIENT_ID, code: "UI_PLACE_EXTRA", name: "Salt delivery", estDurationMin: 30 } });
     try {
       await newJobCreated(page, fixture.job);
       const sent = await mockPlacement(page, jobPreview(fixture), { status: 200, body: { saved: true } }, offersFound(fixture.job));

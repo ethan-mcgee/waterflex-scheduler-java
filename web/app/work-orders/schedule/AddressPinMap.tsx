@@ -7,6 +7,8 @@ import MapControls from "@/app/dispatch/map/MapControls";
 import { z } from "zod";
 import { bookingLocationResponse } from "@/lib/contracts";
 import { localMapStyle } from "@/lib/localMapStyle";
+import { tilesOf } from "@/lib/mapView";
+import { useMapView } from "@/app/portal/MapViewContext";
 
 export type ServiceArea = z.infer<typeof bookingLocationResponse>["serviceArea"];
 export type PinCandidate = z.infer<typeof bookingLocationResponse>["candidates"][number];
@@ -52,6 +54,9 @@ export default function AddressPinMap({ area, pin, focus, onPlace, onStatusChang
   const element = useRef<HTMLDivElement>(null);
   const mapRef = useRef<maplibregl.Map | null>(null);
   const markerRef = useRef<maplibregl.Marker | null>(null);
+  // The active client's region; a region this portal serves no tiles for has no map, never another region's.
+  const view = useMapView();
+  const tilesUrl = tilesOf(view, view.mainMetroId);
   // The map once made, for its zoom buttons; the handlers below keep using the ref.
   const [shownMap, setShownMap] = useState<maplibregl.Map | null>(null);
   const latest = useRef({ onPlace, onStatusChange, pin, area, focus });
@@ -80,18 +85,19 @@ export default function AddressPinMap({ area, pin, focus, onPlace, onStatusChang
     report("loading");
     async function initialize() {
       try {
-        const res = await fetch("http://localhost:8083/omaha.json", { signal: AbortSignal.any([controller.signal, AbortSignal.timeout(8000)]) });
+        if (tilesUrl === null) throw new Error("Map unavailable");
+        const res = await fetch(`${tilesUrl}.json`, { signal: AbortSignal.any([controller.signal, AbortSignal.timeout(8000)]) });
         if (!res.ok) throw new Error("Map unavailable");
         const metadata = tileMetadata.parse(await res.json());
         if (controller.signal.aborted || !element.current) return;
         const [west, south, east, north] = metadata.bounds;
         const { focus: first, area: shown } = latest.current;
         // It opens on the pin when one is already known, so it never flies there.
-        const view = first !== null
+        const initial = first !== null
           ? first.bounds !== null ? { bounds: box(first.bounds), fitBoundsOptions: { padding: 40, maxZoom: PIN_ZOOM } } : { center: [first.pin.lng, first.pin.lat] as [number, number], zoom: PIN_ZOOM }
           : { bounds: box(shown?.bounds ?? { west, south, east, north }), fitBoundsOptions: { padding: 20 } };
         jumped.current = first?.key ?? null;
-        map = new maplibregl.Map({ container: element.current, style: localMapStyle, attributionControl: false, ...view });
+        map = new maplibregl.Map({ container: element.current, style: localMapStyle(tilesUrl), attributionControl: false, ...initial });
         mapRef.current = map;
         setShownMap(map);
         let failed = false;
@@ -118,7 +124,7 @@ export default function AddressPinMap({ area, pin, focus, onPlace, onStatusChang
       controller.abort(); loaded.current = false;
       markerRef.current?.remove(); markerRef.current = null; map?.remove(); mapRef.current = null; setShownMap(null);
     };
-  }, []);
+  }, [tilesUrl]);
 
   // A newly found service area redraws its circles on the map already up.
   useEffect(() => {

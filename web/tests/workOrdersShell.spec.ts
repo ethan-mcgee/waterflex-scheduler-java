@@ -25,8 +25,8 @@ async function seed(): Promise<Fixture> {
     depotAssignments: { create: { depotId: depot.id, effectiveDate: new Date("1900-01-01T00:00:00Z") } } } });
   const first = await technician("Wo First Tech", "#c2185b");
   const second = await technician("Wo Second Tech", "#5e35b1");
-  const softener = await prisma.serviceCatalog.create({ data: { code: "UI_WO_SOFTENER", name: "Wo softener service", estDurationMin: 45 } });
-  const repair = await prisma.serviceCatalog.create({ data: { code: "UI_WO_REPAIR", name: "Wo repair call", estDurationMin: 60 } });
+  const softener = await prisma.serviceCatalog.create({ data: { clientId: DEFAULT_CLIENT_ID, code: "UI_WO_SOFTENER", name: "Wo softener service", estDurationMin: 45 } });
+  const repair = await prisma.serviceCatalog.create({ data: { clientId: DEFAULT_CLIENT_ID, code: "UI_WO_REPAIR", name: "Wo repair call", estDurationMin: 60 } });
   const customer = await prisma.customer.create({ data: { clientId: DEFAULT_CLIENT_ID, firstName: "Wo", lastName: "Customer", email: "wo@example.invalid", phone: "4025550100" } });
   const address = await prisma.address.create({ data: { customerId: customer.id, line1: "1 Work Order St", city: "Omaha", state: "NE", postalCode: "68102",
     lat: 41.27, lng: -95.9, geocodePrecision: "ROOFTOP", pinConfirmedAt: new Date("2026-09-01T00:00:00Z") } });

@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { Prisma } from "@prisma/client";
 import { prisma } from "./prisma";
-import { STORED_MINUTES_TIME_ZONE } from "./clientSnapshot";
+import { metroTimeZone } from "./clientTimeZone";
 import { frozen } from "./apiTimeOffCore";
 import { StaleReceipt } from "./apiReceipt";
 import { retimeAndWrite } from "./apiRetime";
@@ -14,7 +14,6 @@ import { ChangeRefused, RouteRefused } from "./apiMasterDataCore";
  * its planned times. A cancellation the remaining route cannot absorb is refused and nothing is written.
  */
 
-const ZONE = STORED_MINUTES_TIME_ZONE;
 const day = (value: string) => new Date(`${value}T00:00:00Z`);
 const dateKey = (value: Date) => value.toISOString().slice(0, 10);
 
@@ -52,6 +51,9 @@ export async function cancelApiAppointment(clientId: string, appointmentId: stri
   if (appointment.cancelledAt !== null) return { success: true, appointmentId, alreadyCancelled: true };
   const { jobId, technicianId } = appointment;
   const serviceDate = dateKey(appointment.serviceDate);
+  // The day freezes at 6 a.m. on the clock of the metro the technician works in that day.
+  const metroId = await metroOn(technicianId, serviceDate);
+  const zone = await metroTimeZone(metroId);
 
   let alreadyCancelled = false;
   const cancel = async (tx: Prisma.TransactionClient, retimed: boolean) => {
@@ -63,12 +65,12 @@ export async function cancelApiAppointment(clientId: string, appointmentId: stri
       return;
     }
     // Re-timed planned times are written only while the day is still open; once frozen it keeps them.
-    if (retimed && frozen(serviceDate, new Date(), ZONE)) throw new ChangeRefused(409, "Today's route passed the 6 a.m. cutoff while the cancellation was checked. Try again.");
+    if (retimed && frozen(serviceDate, new Date(), zone)) throw new ChangeRefused(409, "Today's route passed the 6 a.m. cutoff while the cancellation was checked. Try again.");
     await tx.appointment.update({ where: { id: appointmentId }, data: { cancelledAt: new Date(), cancellationReason: trimmed } });
     await tx.job.update({ where: { id: jobId }, data: { status: "CANCELLED" } });
   };
 
-  if (frozen(serviceDate, new Date(), ZONE)) {
+  if (frozen(serviceDate, new Date(), zone)) {
     await prisma.$transaction(async tx => {
       await lockDay(tx, technicianId, serviceDate);
       await cancel(tx, false);
@@ -84,7 +86,7 @@ export async function cancelApiAppointment(clientId: string, appointmentId: stri
     return remainingDay(tx, appointmentId, technicianId, serviceDate);
   };
   try {
-    await retimeAndWrite(clientId, await metroOn(technicianId, serviceDate), affected,
+    await retimeAndWrite(clientId, metroId, affected,
       facts => ({ ...facts, appointments: facts.appointments.filter(item => item.id !== appointmentId) }),
       recheck, async tx => {
         await cancel(tx, affected.size > 0);

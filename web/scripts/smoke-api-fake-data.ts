@@ -34,7 +34,7 @@ async function main() {
   try {
     await clearFakeData(RANGE_START, RANGE_END, CLIENT);
     // Generated calls land at the Omaha sample locations the fixture router knows, booked by the generator's own step.
-    const service = await prisma.serviceCatalog.findUniqueOrThrow({ where: { code: "FILTER_SWAP" } });
+    const service = await prisma.serviceCatalog.findUniqueOrThrow({ where: { clientId_code: { clientId: CLIENT, code: "FILTER_SWAP" } } });
     const random = createSeededRandom(515151);
     for (const [ordinal, location] of OMAHA_FAKE_LOCATIONS.slice(0, 3).entries()) {
       const externalId = fakeExternalId(RANGE_START, 515151, ordinal, 0);

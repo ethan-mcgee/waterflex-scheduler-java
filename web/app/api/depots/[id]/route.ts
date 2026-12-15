@@ -5,6 +5,7 @@ import { depotDetails, readBody } from "@/lib/contracts";
 import { setApiDepotDetails } from "@/lib/apiMasterData";
 import { changeStep } from "@/lib/apiChangeRoute";
 import { GeocoderError, searchAddress } from "@/lib/geocode";
+import { nominatimUrlFor } from "@/lib/metroServices";
 import { nearbyCandidate } from "@/lib/depotPin";
 import { prisma } from "@/lib/prisma";
 
@@ -15,7 +16,7 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
   const clientId = (await activeClient(request)).id;
   if (!(await ownsDepot(clientId, id))) return notFound("Depot");
   const existing = await prisma.depot.findUnique({ where: { id }, select: {
-    addressLine1: true, addressCity: true, addressState: true, addressPostalCode: true,
+    addressLine1: true, addressCity: true, addressState: true, addressPostalCode: true, metroId: true,
   } });
   if (!existing) return NextResponse.json({ error: "Depot not found" }, { status: 404 });
   const { name, address, confirmedPin } = parsed.data;
@@ -26,7 +27,7 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
   let candidate: { lat: number; lng: number; precision: string } | undefined;
   if (address && confirmedPin) {
     let candidates;
-    try { candidates = await searchAddress(address); }
+    try { candidates = await searchAddress(address, nominatimUrlFor(existing.metroId)); }
     catch (error) {
       if (!(error instanceof GeocoderError)) throw error;
       return NextResponse.json({ error: error.message }, { status: error.kind === "timeout" ? 504 : error.kind === "malformed" ? 502 : 503 });

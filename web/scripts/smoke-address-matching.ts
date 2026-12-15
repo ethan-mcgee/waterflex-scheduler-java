@@ -36,7 +36,7 @@ async function main() {
   await prisma.metro.deleteMany({ where: { id: METRO, depots: { none: {} } } });
   const metro = await prisma.metro.create({ data: { id: METRO, name: `Address fixture ${suffix}`, timezone: "America/Chicago" } });
   const disconnect = await connectSmokeClient(DEFAULT_CLIENT_ID, required(process.env.ENGINE_URL), "Address matching smoke");
-  const service = await prisma.serviceCatalog.create({ data: { code: suffix, name: "Address fixture", estDurationMin: 60 } });
+  const service = await prisma.serviceCatalog.create({ data: { clientId: DEFAULT_CLIENT_ID, code: suffix, name: "Address fixture", estDurationMin: 60 } });
   const address = { line1: "2825 S 170th Plz", city: "Omaha", state: "NE", postalCode: "68130" };
   const confirmedPin = { lat: 41.26088, lng: -96.18435 };
   const depotInput = { dealershipId: dealer.id, metroId: metro.id, name: "Address fixture depot", departure: "HOME", returnTo: "HOME", address, confirmedPin };

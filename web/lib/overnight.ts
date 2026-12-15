@@ -3,7 +3,8 @@ import { Prisma } from "@prisma/client";
 import { prisma } from "./prisma";
 import { DispatchRefused, NO_TECHNICIANS, proposeApiDay } from "./apiDispatch";
 import { frozen } from "./apiTimeOffCore";
-import { ABANDON_AFTER_MINUTES, busyRetryDelayMs, dueSlot, OVERNIGHT_TIME_ZONE, overnightDates, overnightEnd, timeOf } from "./overnightCore";
+import { ABANDON_AFTER_MINUTES, busyRetryDelayMs, dueSlot, overnightDates, overnightEnd, timeOf } from "./overnightCore";
+import { clientTimeZone, metroTimeZone } from "./clientTimeZone";
 import { dynamicHorizon, lastBookedDate, scanWindow } from "./bookingHorizonCore";
 import { storedHorizon } from "./clientSettings";
 import { loadSolverSettings } from "./clientSettingsStore";
@@ -93,7 +94,10 @@ export async function enqueueDueRuns(now: Date): Promise<number> {
   for (const time of times) byClient.set(time.clientId, [...(byClient.get(time.clientId) ?? []), time.localMinute]);
   let queued = 0;
   for (const [clientId, minutes] of byClient) {
-    const slot = dueSlot(minutes, now);
+    // Run times are the client's own clock; a client without a branch has nothing to optimize.
+    const zone = await clientTimeZone(clientId);
+    if (zone === null) continue;
+    const slot = dueSlot(minutes, now, zone);
     if (slot === null) continue;
     queued += await prisma.$executeRaw`INSERT INTO portal_overnight_run (id, "clientId", trigger, "scheduledFor", status)
       VALUES (${randomUUID()}::uuid, ${clientId}, 'SCHEDULED', ${slot}, 'QUEUED') ON CONFLICT DO NOTHING`;
@@ -147,20 +151,21 @@ export interface RunDependencies {
  * day is skipped and each day records its own outcome.
  */
 async function runDates(now: Date, clientId: string, metroId: string): Promise<string[]> {
+  const zone = await metroTimeZone(metroId);
   const settings = await loadSolverSettings(clientId);
-  if (settings === null) return overnightDates(now);
-  const today = todayInTz(OVERNIGHT_TIME_ZONE, now);
+  if (settings === null) return overnightDates(now, zone);
+  const today = todayInTz(zone, now);
   const { mode, rule } = storedHorizon(settings);
-  if (mode === "FIXED") return overnightDates(now);
+  if (mode === "FIXED") return overnightDates(now, zone);
   try {
     const scan = await buildClientSnapshot(clientId, metroId, scanWindow(today, rule));
     const decision = dynamicHorizon(today, scan, rule), booked = lastBookedDate(scan);
     const end = overnightEnd(required(decision.dates.at(-1), "dynamic horizon end"), booked);
     console.info("Overnight horizon", clientId, metroId, { dates: decision.dates.length, lastFullDate: decision.lastFullDate, capped: decision.capped, lastBookedDate: booked, end });
-    return overnightDates(now, end);
+    return overnightDates(now, zone, end);
   } catch (error) {
     console.error("Overnight horizon unavailable; covering the cap window", clientId, metroId, error);
-    return overnightDates(now, required(scanWindow(today, rule).at(-1), "cap window end"));
+    return overnightDates(now, zone, required(scanWindow(today, rule).at(-1), "cap window end"));
   }
 }
 
@@ -194,9 +199,10 @@ export async function executeRun(runId: string, clientId: string, dependencies: 
 async function proposeDay(runId: string, clientId: string, metroId: string, serviceDate: string, propose: typeof proposeApiDay, now: () => Date,
   sleep: (ms: number) => Promise<void>, stopping: () => boolean) {
   const record = (outcome: DayOutcome, message: string) => prisma.$transaction(tx => recordDay(tx, runId, metroId, serviceDate, outcome, null, message));
+  const zone = await metroTimeZone(metroId);
   for (let attempt = 1; ; attempt++) {
     // A run that reaches a day after its 6 a.m. cutoff leaves it alone, as the scheduler would refuse to change it.
-    if (frozen(serviceDate, now(), OVERNIGHT_TIME_ZONE)) return record("SKIPPED", "The day is frozen after 6 a.m.");
+    if (frozen(serviceDate, now(), zone)) return record("SKIPPED", "The day is frozen after 6 a.m.");
     try {
       // Each day waits in the scheduler's queue, where every client's days take turns, rather than in an open call.
       await propose(clientId, metroId, serviceDate, async (tx, proposalId) => {

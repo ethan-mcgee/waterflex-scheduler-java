@@ -59,17 +59,18 @@ The main components run at these versions:
 
 Every published Compose port binds to `127.0.0.1`.
 
-|                  Port | Service                                                                                                           |
-| --------------------: | ----------------------------------------------------------------------------------------------------------------- |
-|                  3001 | Portal (`web`)                                                                                                    |
-|           8000 / 9000 | Scheduler API / management (`/actuator/health`, `/actuator/prometheus`)                                           |
-|                  8001 | Routing service                                                                                                   |
-|                  8082 | Nominatim                                                                                                         |
-|                  8083 | PMTiles                                                                                                           |
-|                  5433 | Portal database (`db`)                                                                                            |
-|                  5434 | Scheduler database (`scheduler-db`)                                                                               |
-| 18082 / 18001 / 18083 | Map preview Nominatim, routing and tiles (`docker-compose.map-preview.yml`, while a new map version is validated) |
-|                 18080 | The VM rehearsal stack's API, when it runs beside this one ([deploy/vm/README.md](deploy/vm/README.md))           |
+|                  Port | Service                                                                                                                   |
+| --------------------: | ------------------------------------------------------------------------------------------------------------------------- |
+|                  3001 | Portal (`web`)                                                                                                            |
+|           8000 / 9000 | Scheduler API / management (`/actuator/health`, `/actuator/prometheus`)                                                   |
+|                  8001 | Routing service                                                                                                           |
+|                  8082 | Nominatim                                                                                                                 |
+|                  8083 | PMTiles                                                                                                                   |
+|                  5433 | Portal database (`db`)                                                                                                    |
+|                  5434 | Scheduler database (`scheduler-db`)                                                                                       |
+|    8011 / 8092 / 8093 | Second metro's routing, Nominatim and tiles (`docker-compose.metro-paso-robles.yml`, when Hurst Water's region is served) |
+| 18082 / 18001 / 18083 | Map preview Nominatim, routing and tiles (`docker-compose.map-preview.yml`, while a new map version is validated)         |
+|                 18080 | The VM rehearsal stack's API, when it runs beside this one ([deploy/vm/README.md](deploy/vm/README.md))                   |
 
 ## First local setup
 
@@ -111,6 +112,8 @@ Each map is an immutable dated version with its own Nominatim volume, so the ser
 
 To roll back, restore the `.env.before-<version>` backup the script made (or delete `.env` when there was none) and run `docker compose up -d --no-deps nominatim routing-service tiles`. Keep the previous version and its Nominatim volume until bookings have gone through on the new one, then delete them with `docker volume rm <name>`. The [operations runbook](docs/operations-runbook.md) records which version is active.
 
+A second region, such as Hurst Water's Central Coast, is served beside the active map rather than activated over it: prepare and validate its version with `-Region <name> -Metro <metro-id>`, add `docker-compose.metro-<metro>.yml` to `COMPOSE_FILE`, and set its version (`PASO_ROBLES_MAP_VERSION` for the Central Coast) in `.env`. Its routing, Nominatim and tiles then run as their own services, the scheduler routes each metro on its own graph, and the portal looks up addresses and draws maps with each metro's own services ([docs/address-and-location.md](docs/address-and-location.md#more-than-one-region)).
+
 The TIGER ranges let Nominatim place a house number OpenStreetMap lacks; a match still needs the house number, street and ZIP to agree. Never set `IMPORT_TIGER_ADDRESSES=true`, which makes the image download TIGER data from a third-party server.
 
 ## Configuration
@@ -148,6 +151,8 @@ The portal uses one token per client, for the tenant with the same ID. Set it as
 
 The portal schedules for one or more clients, chosen in the sidebar. Each client's dealerships, depots, technicians, customers and bookings are kept apart, and existing data belongs to the client `default`. With `DATABASE_URL` set, add a client from `web/` with `npx tsx scripts/create-client.ts <clientId> "<client name>"`. Two clients may serve the same metro.
 
+Each client runs on its own clock, the time zone of its main dealership: the metro of the first depot of its first dealership. A metro's time zone is the zone at its depots' pins (`web/lib/timeZone.ts`, an offline boundary table), so a new region needs no zone setting, and states that span two zones are split correctly. Every depot of a client must be in that zone, and the Branches page refuses a pin in another one. Shifts, time off, lunch, overnight run times, "today" and the 06:00 route cutoff all follow this clock.
+
 The **Solver Settings** page holds each client's booking settings (offers per search, 1 to 4; booking horizon in weekdays) and routing costs (regular and overtime pay, mileage, travel buffers, fairness budget). The portal sends them with the client's `/api/v1` calculations, together with a snapshot of only that client's technicians and appointments (`web/lib/clientSnapshot.ts`). A new client has no settings, and nothing is calculated for it, until they are saved. Only the returned offers hold capacity, and limited availability can yield fewer offers, including none.
 
 The portal runs each client's overnight optimization itself: Solver Settings sets the run times (or none, for manual runs only) and has **Run now**, and the `overnight-worker` service (`docker compose --profile overnight up`, or `npm run overnight:worker` in `web/`) does the work. Overnight improvements wait on the dispatch board for a dispatcher to apply them. See [docs/stateless-api-design.md](docs/stateless-api-design.md#portal-as-a-client-decided-2026-10-08).
@@ -182,12 +187,38 @@ Reason codes are WaterFlex's complaint codes, kept in the `service_catalog` tabl
 
 WaterFlex accounts are a local copy of WaterFlex's account export (`account`), read only through `web/lib/accountLookup.ts`, so reaching WaterFlex's own databases later replaces that one module. A work order for an account takes the account's address and WaterFlex's coordinates (`geocodePrecision` `WATERFLEX_ACCOUNT`) and checks them against the client's service area. An account without coordinates can only be sent to follow-up, and its work order keeps no location.
 
-Both lists are loaded from CSV files in `web/`. The account export keeps WaterFlex's column names (`account_number`, `house_number`, `street`, `city`, `state`, `postal_code` or `zip`, `lattitude`, `longitude`, and optionally `line2`, `name`, `phone` and `email`); the reason code file has `code`, `label`, `minutes` and optionally `buffer_pct`. Each import adds new rows, updates known ones and lists the rows it skipped.
+Both lists are loaded from CSV files in `web/`. The account export keeps WaterFlex's column names (`account_number`, `house_number`, `street`, `city`, `state`, `postal_code` or `zip`, `lattitude`, `longitude`, and optionally `line2`, `name`, `phone` and `email`); the reason code file has `code`, `label`, `minutes` and optionally `buffer_pct` and `history_count` (how often the code led a visit in the client's history, which the sequential booking test draws by). Reason codes belong to a client, like its accounts: two clients may use the same code for different work, and each import reads and changes only the named client's rows. Each import adds new rows, updates known ones and lists the rows it skipped.
 
 ```powershell
-npx tsx scripts/import-reason-codes.ts --file <reason-codes.csv>
+npx tsx scripts/import-reason-codes.ts --client <client-id> --file <reason-codes.csv>
 npx tsx scripts/import-accounts.ts --client <client-id> --file <accounts.csv>
 ```
+
+### Second client: Hurst Water
+
+Hurst Water, a dealership in Paso Robles, California, is the portal's second client, with its own clock (Pacific), branches (Paso Robles and Santa Maria), technicians, reason codes and accounts. Its region is the Central Coast map (`metro-paso-robles`), served beside Omaha's. Its accounts and reason codes come from the dealer's work order history, which holds customer addresses: keep the history file and everything made from it under the gitignored `.scratch/`, and never commit them.
+
+Serve the Central Coast map first. Prepare and validate version `<version>` with `./infra/prepare-map.ps1 -Version <version> -Region central-coast-ca -CoverageCircle 35.29,-120.563,90` and `./infra/validate-map.ps1 -Version <version> -SkipDepotCoverage`, never activate it, and remove the preview services, whose Nominatim volume the overlay takes over. Then add the overlay to `.env` (`COMPOSE_FILE` gains `;docker-compose.metro-paso-robles.yml`, and `PASO_ROBLES_MAP_VERSION=<version>`) and restart the stack:
+
+```powershell
+docker compose -f docker-compose.yml -f docker-compose.map-preview.yml rm -sf nominatim-preview routing-preview tiles-preview
+docker compose up -d
+```
+
+Then, with `DATABASE_URL` set to the portal database, create the client and its branches and technicians from [web/scripts/clients/hurst-water.json](web/scripts/clients/hurst-water.json), turn the history into account and reason code files, import them, and run the setup again to qualify the technicians for the imported codes. The setup can be rerun at any time: it keeps a branch pin confirmed in the portal and the client's own settings.
+
+```powershell
+npx tsx scripts/setup-client.ts --spec scripts/clients/hurst-water.json
+docker compose exec -T -u postgres nominatim-paso-robles psql -d nominatim -c "\copy (select p.name->'name' as street, t.startnumber, t.endnumber, t.step, t.postcode, round(ST_Y(ST_Centroid(t.linegeo))::numeric, 6) as lat, round(ST_X(ST_Centroid(t.linegeo))::numeric, 6) as lng from location_property_tiger t join placex p on p.place_id = t.parent_place_id where t.postcode ~ '^[0-9]{5}' and length(t.postcode) = 5 and p.name ? 'name') to stdout with csv header" > ../.scratch/hurst/tiger-ranges.csv
+npx tsx scripts/prepare-waterflex-history.ts --history ../wohistory.csv --out ../.scratch/hurst --nominatim http://localhost:8092 --tiger ../.scratch/hurst/tiger-ranges.csv
+npx tsx scripts/import-reason-codes.ts --client hurst-water --file ../.scratch/hurst/reason-codes.csv
+npx tsx scripts/import-accounts.ts --client hurst-water --file ../.scratch/hurst/accounts.csv
+npx tsx scripts/setup-client.ts --spec scripts/clients/hurst-water.json
+docker compose run --rm portal-clients
+docker compose run --rm token-bootstrap
+```
+
+The history has no customer names or ZIP codes. Each account gets a generated, fictional name, a phone number in the reserved 805-555-01xx range and an `example.invalid` email, the same on every run. Its ZIP is that of the house at its pin, or of its street address when it has no pin, from the Central Coast Nominatim, or failing that from the TIGER address range holding the house. Where OpenStreetMap and the TIGER range for the same house disagree, the Census ZIP is used, since OpenStreetMap's house postcodes include typos (92465 for 93465) and PO box ZIPs. An account whose ZIP cannot be found is left out, never given a guessed one. `problems.txt` lists both, and each kept ZIP that no Census range in the region uses, for review. A reason code's minutes are its usual scheduled duration in the history and its `history_count` is how many visits it led. The last two commands issue the client's scheduler token. Choose Hurst Water in the sidebar's client menu.
 
 ### Recurring demand
 

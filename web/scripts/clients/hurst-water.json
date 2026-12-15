@@ -1,0 +1,30 @@
+{
+  "client": { "id": "hurst-water", "name": "Hurst Water" },
+  "metro": { "id": "metro-paso-robles", "name": "Paso Robles", "serviceRadiusMi": 65 },
+  "dealership": { "id": "hurst-water-dealership", "name": "Hurst Water" },
+  "depots": [
+    {
+      "id": "hurst-water-paso-robles",
+      "name": "Paso Robles",
+      "address": { "line1": "Paso Robles city center", "city": "Paso Robles", "state": "CA", "postalCode": "93446" },
+      "pin": { "lat": 35.6266, "lng": -120.691 }
+    },
+    {
+      "id": "hurst-water-santa-maria",
+      "name": "Santa Maria",
+      "address": { "line1": "Santa Maria city center", "city": "Santa Maria", "state": "CA", "postalCode": "93454" },
+      "pin": { "lat": 34.953, "lng": -120.4357 }
+    }
+  ],
+  "endpointPolicy": { "departure": "DEPOT", "returnTo": "DEPOT" },
+  "shift": { "startMin": 480, "endMin": 1020, "weekdays": [1, 2, 3, 4, 5] },
+  "technicians": [
+    { "code": "11F", "name": "Grace Young", "depot": "hurst-water-santa-maria" },
+    { "code": "DK1", "name": "Ryan Ruiz", "depot": "hurst-water-santa-maria" },
+    { "code": "AG1", "name": "Scott Jackson", "depot": "hurst-water-paso-robles" },
+    { "code": "JW2", "name": "Carlos Jackson", "depot": "hurst-water-paso-robles" },
+    { "code": "TW2", "name": "Dana Martinez", "depot": "hurst-water-paso-robles" },
+    { "code": "NG2", "name": "Nora Sanchez", "depot": "hurst-water-paso-robles" }
+  ],
+  "copySettingsFrom": "default"
+}

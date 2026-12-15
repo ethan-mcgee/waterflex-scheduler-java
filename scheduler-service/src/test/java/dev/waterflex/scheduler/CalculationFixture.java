@@ -6,7 +6,7 @@ import java.util.*;
 public final class CalculationFixture {
     static final Instant CAPTURED = Required.value(Instant.parse("2026-10-25T17:00:00Z"));
     static final LocalDate DAY = Required.value(LocalDate.parse("2026-10-26"));
-    static final Instant START = Required.value(ScheduleCutoff.localMinute(DAY,480,false));
+    static final Instant START = Required.value(ScheduleCutoff.localMinute(DAY, 480, false, Required.value(ZoneId.of("America/Chicago"))));
     static final RoadPoint POINT = new RoadPoint(41.25,-95.93);
     public static BookingCalculation.Input booking() {
         var tech = new Technician("a",START,Required.value(START.plusSeconds(21600)),360,0,Required.value(Set.of("service")),Required.value(List.of()),POINT,POINT,3);
@@ -18,7 +18,7 @@ public final class CalculationFixture {
         var empty = new Day(Required.value(Map.of()),Required.value(Map.of()),new Arrangement(Required.value(Map.of())),0,new Roads(Required.value(Map.of()),Required.value(Set.of())));
         Map<LocalDate,Day> days = new TreeMap<>();
         for (LocalDate date : BookingCalendar.bookingDates(CAPTURED)) days.put(date,date.equals(DAY) ? day : empty);
-        var snapshot = new BookingSnapshot("metro",CAPTURED,"config-rev","roads-rev",SchedulingPolicy.Rules.defaults(),new Rates(30,45,0,0,0),days,Required.value(Set.copyOf(days.keySet())));
+        var snapshot = new BookingSnapshot("metro", Required.value(ZoneId.of("America/Chicago")),CAPTURED,"config-rev","roads-rev",SchedulingPolicy.Rules.defaults(),new Rates(30,45,0,0,0),days,Required.value(Set.copyOf(days.keySet())));
         return new BookingCalculation.Input(snapshot,new BoundedBookingSearch.Request("new","service",30,240,POINT),BookingCalculation.Stage.INSERTION,"INSERTION",null,0);
     }
 }

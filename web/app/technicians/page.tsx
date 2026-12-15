@@ -1,6 +1,10 @@
 import { prisma } from "@/lib/prisma";
 import { activeClient } from "@/lib/activeClient";
 import { todayInTz } from "@/lib/date";
+import { clientTimeZone } from "@/lib/clientTimeZone";
+import Link from "next/link";
+import { MapPinOff } from "lucide-react";
+import { EmptyState, PageHeader } from "@/app/portal/ui";
 import TechnicianRoster from "./TechnicianRoster";
 import { validateVersions } from "@/lib/technicianAvailability";
 import { photoUrl } from "@/lib/technicianPhotoCore";
@@ -9,12 +13,18 @@ export const dynamic = "force-dynamic";
 
 export default async function TechniciansPage() {
   const clientId = (await activeClient()).id;
-  const today = todayInTz("America/Chicago");
+  // Technicians work from a depot, and the client's clock comes from its main branch: without one there is nothing here.
+  const zone = await clientTimeZone(clientId);
+  if (zone === null) return <>
+    <PageHeader crumbs={["Technicians", "Roster"]} title="Technicians" description="Manage technician profiles, standard availability, and qualifications." />
+    <EmptyState icon={MapPinOff} title="Add a branch first">Technicians work from a branch, and the client&apos;s time zone comes from its main branch. <Link href="/branches">Set up a branch</Link>.</EmptyState>
+  </>;
+  const today = todayInTz(zone);
   const [technicians, services, metros, dealerships, depots] = await Promise.all([
     prisma.technician.findMany({ where: { clientId }, include: { photo: { select: { updatedAt: true } }, qualifications: true, depotAssignments: { include: { depot: true }, orderBy: { effectiveDate: "asc" } }, availabilityVersions: { include: { days: true }, orderBy: { effectiveDate: "asc" } }, shiftOverrides: {
       where: { serviceDate: { gte: new Date(`${today}T00:00:00Z`) } }, orderBy: { serviceDate: "asc" }, take: 101,
     } }, orderBy: { name: "asc" } }),
-    prisma.serviceCatalog.findMany({ where: { active: true }, orderBy: { sortOrder: "asc" } }),
+    prisma.serviceCatalog.findMany({ where: { clientId, active: true }, orderBy: { sortOrder: "asc" } }),
     prisma.metro.findMany({ where: { depots: { none: { dealership: { clientId: { not: clientId } } } } }, select: { id: true, name: true }, orderBy: { name: "asc" } }),
     prisma.dealership.findMany({ where: { clientId }, select: { id: true, name: true }, orderBy: { name: "asc" } }),
     prisma.depot.findMany({ where: { dealership: { clientId } }, select: { id: true, name: true, dealershipId: true, metroId: true }, orderBy: { name: "asc" } }),
@@ -43,7 +53,7 @@ export default async function TechniciansPage() {
       overridesTruncated: tech.shiftOverrides.length > 100,
       overrides: tech.shiftOverrides.slice(0, 100).map((item) => ({ date: item.serviceDate.toISOString().slice(0, 10), available: item.available,
         shiftStartMin: item.shiftStartMin, shiftEndMin: item.shiftEndMin })),
-    }); })} services={services.map((service) => ({ id: service.id, name: service.name }))} metros={metros} dealerships={dealerships} depots={depots} today={today} />;
+    }); })} services={services.map((service) => ({ id: service.id, name: service.name }))} metros={metros} dealerships={dealerships} depots={depots} today={today} timeZone={zone} />;
 }
 
 function validInterval(start: number, end: number): boolean {

@@ -29,9 +29,10 @@ const validateSnapshot = ajv.compile({ $ref: "spec#/components/schemas/Snapshot"
 
 async function setUp() {
   await prisma.metro.create({ data: { id: metroId, name: "Snapshot metro", timezone: "America/Chicago" } });
-  await prisma.serviceCatalog.create({ data: { id: id("service"), code: id("service"), name: "Snapshot service", estDurationMin: 60 } });
   for (const [side, clientId] of Object.entries(clients)) {
     await prisma.client.create({ data: { id: clientId, name: `Snapshot ${side}` } });
+    // Each client's own row for the same code string.
+    await prisma.serviceCatalog.create({ data: { id: id(`service-${side}`), clientId, code: id("service"), name: "Snapshot service", estDurationMin: 60 } });
     await prisma.dealership.create({ data: { id: id(`dealer-${side}`), clientId, name: `Dealer ${side}` } });
     // Both clients serve the same metro, each with its own depot.
     await prisma.depot.create({ data: { id: id(`depot-${side}`), metroId, dealershipId: id(`dealer-${side}`), name: `Depot ${side}`,
@@ -39,12 +40,12 @@ async function setUp() {
       endpointPolicies: { create: { effectiveDate: stamp("1900-01-01"), departure: "DEPOT", returnTo: "HOME" } } } });
     await prisma.technician.create({ data: { id: id(`tech-${side}`), clientId, name: `Tech ${side}`, color: "#000000",
       homeLat: 41.3, homeLng: -96.05, shiftStartMin: 480, shiftEndMin: 1020, maxDailyMinutes: 540,
-      qualifications: { create: { serviceId: id("service") } },
+      qualifications: { create: { serviceId: id(`service-${side}`) } },
       depotAssignments: { create: { depotId: id(`depot-${side}`), effectiveDate: stamp("1900-01-01") } },
       availabilityVersions: initialAvailability(480, 1020) } });
     await prisma.customer.create({ data: { id: id(`customer-${side}`), clientId, firstName: "Snap", lastName: side, email: `${side}@example.invalid`, phone: "0000000000" } });
     await prisma.address.create({ data: { id: id(`address-${side}`), customerId: id(`customer-${side}`), line1: "1 Main St", city: "Omaha", state: "NE", postalCode: "68102", lat: 41.26, lng: -95.94 } });
-    await prisma.job.create({ data: { id: id(`job-${side}`), customerId: id(`customer-${side}`), addressId: id(`address-${side}`), serviceId: id("service"), durationMin: 60, status: "SCHEDULED" } });
+    await prisma.job.create({ data: { id: id(`job-${side}`), customerId: id(`customer-${side}`), addressId: id(`address-${side}`), serviceId: id(`service-${side}`), durationMin: 60, status: "SCHEDULED" } });
     await prisma.appointment.create({ data: { id: id(`appt-${side}`), jobId: id(`job-${side}`), technicianId: id(`tech-${side}`), serviceDate: stamp(DATE),
       windowStart: new Date(`${DATE}T14:00:00Z`), windowEnd: new Date(`${DATE}T18:00:00Z`), plannedStart: new Date(`${DATE}T14:30:00Z`),
       plannedEnd: new Date(`${DATE}T15:30:00Z`), sequence: 0 } });
@@ -74,8 +75,8 @@ async function tearDown() {
   await prisma.$executeRaw`DELETE FROM depot WHERE id LIKE ${like}`;
   await prisma.$executeRaw`DELETE FROM dealership WHERE id LIKE ${like}`;
   await prisma.$executeRaw`DELETE FROM client_solver_settings WHERE "clientId" LIKE ${like}`;
-  await prisma.$executeRaw`DELETE FROM client WHERE id LIKE ${like}`;
   await prisma.$executeRaw`DELETE FROM service_catalog WHERE id LIKE ${like}`;
+  await prisma.$executeRaw`DELETE FROM client WHERE id LIKE ${like}`;
   await prisma.$executeRaw`DELETE FROM metro WHERE id LIKE ${like}`;
 }
 

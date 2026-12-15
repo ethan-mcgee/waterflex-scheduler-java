@@ -12,8 +12,8 @@ if (database !== "waterflex_test") throw new Error("Requires waterflex_test");
 
 const geocoder = createServer((_, response) => {
   response.setHeader("Content-Type", "application/json");
-  response.end(JSON.stringify([{ lat: "43.735", lon: "7.420", address: {
-    house_number: "1", road: "Test Street", city: "Monaco", postcode: "98000", country_code: "us",
+  response.end(JSON.stringify([{ lat: "41.255", lon: "-95.934", address: {
+    house_number: "1", road: "Test Street", city: "Omaha", postcode: "68102", country_code: "us",
   } }]));
 });
 
@@ -27,21 +27,28 @@ async function main() {
   let createdId: string | null = null;
   try {
     const setup = { dealershipId: dealer.id, metroId: metro.id, name: "Adjusted depot", departure: "HOME", returnTo: "DEPOT",
-      address: { line1: "1 Test St", city: "Monaco", state: "MC", postalCode: "98000" } };
+      address: { line1: "1 Test St", city: "Omaha", state: "NE", postalCode: "68102" } };
     const rejected = await POST(new NextRequest("http://localhost/api/depots", { method: "POST", body: JSON.stringify({
-      ...setup, confirmedPin: { lat: 43.739, lng: 7.420 },
+      ...setup, confirmedPin: { lat: 41.259, lng: -95.934 },
     }) }));
     assert.equal(rejected.status, 422);
     assert.equal(await prisma.depot.count({ where: { dealershipId: dealer.id } }), 0);
+    // A pin on another clock (Paso Robles, Pacific) is refused for this Central metro, since a snapshot has one zone.
+    const otherZone = await POST(new NextRequest("http://localhost/api/depots", { method: "POST", body: JSON.stringify({
+      ...setup, confirmedPin: { lat: 35.6266, lng: -120.691 },
+    }) }));
+    assert.equal(otherZone.status, 422);
+    assert.match(await otherZone.text(), /America\/Los_Angeles.*America\/Chicago/);
+    assert.equal(await prisma.depot.count({ where: { dealershipId: dealer.id } }), 0);
     const accepted = await POST(new NextRequest("http://localhost/api/depots", { method: "POST", body: JSON.stringify({
-      ...setup, confirmedPin: { lat: 43.736, lng: 7.420 },
+      ...setup, confirmedPin: { lat: 41.256, lng: -95.934 },
     }) }));
     assert.equal(accepted.status, 201, await accepted.clone().text());
     const result = z.object({ id: z.string() }).parse(await accepted.json() as unknown);
     createdId = result.id;
     const depot = await prisma.depot.findUniqueOrThrow({ where: { id: createdId } });
-    assert.equal(depot.lat, 43.736);
-    assert.equal(depot.geocodeLat, 43.735);
+    assert.equal(depot.lat, 41.256);
+    assert.equal(depot.geocodeLat, 41.255);
     assert.equal(depot.geocodePrecision, "ROOFTOP");
     assert.equal(depot.addressLine1, "1 Test St");
     assert.ok(depot.pinConfirmedAt instanceof Date);

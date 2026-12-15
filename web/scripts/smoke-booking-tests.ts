@@ -1,16 +1,18 @@
 // The sequential booking test runner end to end against a running scheduler and the fixture router: each request is
 // searched, held and confirmed through the public API as a customer booking for the run's client, which routes its day,
 // the run completes without any optimization, and purging deletes the run's jobs with the days they leave re-timed.
-// Addresses come from the Omaha sample locations the fixture router knows.
+// Addresses come from the Omaha sample locations the fixture router knows; a last run gives the client WaterFlex accounts
+// at those locations and books them, with codes in the proportions of a history mix.
 //   ROUTING_METRO_URLS=metro-omaha=http://127.0.0.1:18001   SCHEDULER_TEST_URL=http://127.0.0.1:18000
 import { offer, required, testAttempt, testRun } from "../lib/contracts";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { prisma } from "../lib/prisma";
-import { advanceTestRun, apiTestEngine, controlTestRun, createTestRun, purgeTestRun, readTestRun, TestRunError } from "../lib/bookingTestRunner";
+import { advanceTestRun, apiTestEngine, controlTestRun, createTestRun, listTestRuns, purgeTestRun, readTestRun, requireOwnTestRun, testSetupFor,
+  TestRunError } from "../lib/bookingTestRunner";
 import { BookingRefused } from "../lib/apiBooking";
 import { bookingHorizon, validateTestConfig } from "../lib/bookingTestCore";
-import { OMAHA_FAKE_LOCATIONS } from "../lib/fakeDataCore";
+import { FAKE_SERVICE_CODES, OMAHA_FAKE_LOCATIONS } from "../lib/fakeDataCore";
 import { ensureOmahaConfiguration } from "../lib/omahaConfiguration";
 import type { AddressGenerationDependencies } from "../lib/bookingTestAddresses";
 import { DEFAULT_CLIENT_ID } from "../lib/clients";
@@ -51,6 +53,7 @@ async function main() {
       await purgeTestRun(earlier.id);
     }
     await runs();
+    await accountRuns();
   } finally { await disconnect(); }
 }
 async function runs() {
@@ -130,11 +133,11 @@ async function runs() {
         email: `${collisionRecordId}@example.invalid`, phone: "4025550111" } });
       const address = await prisma.address.create({ data: { id: collisionRecordId, customerId: customer.id, line1: collisionLocation.line1,
         city: collisionLocation.city, state: collisionLocation.state, postalCode: collisionLocation.postalCode, lat: collisionLocation.lat, lng: collisionLocation.lng } });
-      const service = await prisma.serviceCatalog.findUniqueOrThrow({ where: { code: "FILTER_SWAP" } });
+      const service = await prisma.serviceCatalog.findUniqueOrThrow({ where: { clientId_code: { clientId: CLIENT, code: "FILTER_SWAP" } } });
       const job = await prisma.job.create({ data: { id: collisionRecordId, customerId: customer.id, addressId: address.id, serviceId: service.id, durationMin: 30 } });
       const technician = await prisma.technician.findFirstOrThrow({ where: { active: true } });
-      const start = new Date(`${required(bookingHorizon()[0])}T14:00:00Z`);
-      await prisma.appointment.create({ data: { id: collisionRecordId, jobId: job.id, technicianId: technician.id, serviceDate: new Date(`${required(bookingHorizon()[0])}T00:00:00Z`),
+      const start = new Date(`${required(bookingHorizon("America/Chicago")[0])}T14:00:00Z`);
+      await prisma.appointment.create({ data: { id: collisionRecordId, jobId: job.id, technicianId: technician.id, serviceDate: new Date(`${required(bookingHorizon("America/Chicago")[0])}T00:00:00Z`),
         windowStart: start, windowEnd: new Date(start.getTime() + 7_200_000), plannedStart: start, plannedEnd: new Date(start.getTime() + 1_800_000), sequence: 0 } });
       return new Set(candidates.map(candidate => candidate.id));
     },
@@ -284,7 +287,7 @@ async function runs() {
   await controlTestRun(id, "pause");
   const manualCustomer = await prisma.customer.create({ data: { clientId: DEFAULT_CLIENT_ID, firstName: "Manual", lastName: "Survivor", email: `${randomUUID()}@example.invalid`, phone: "4025550199" } });
   const manualAddress = await prisma.address.create({ data: { customerId: manualCustomer.id, line1: "Manual survivor", city: "Omaha", state: "NE", postalCode: "68102", lat: 41.2524, lng: -95.9980 } });
-  const service = await prisma.serviceCatalog.findFirstOrThrow({ where: { active: true } });
+  const service = await prisma.serviceCatalog.findFirstOrThrow({ where: { clientId: CLIENT, active: true } });
   const manualJob = await prisma.job.create({ data: { customerId: manualCustomer.id, addressId: manualAddress.id, serviceId: service.id, durationMin: 30, status: "SCHEDULED" } });
   // A manual appointment added after the technician's last visit of the day, which the purge must re-time, not drop.
   const last = await prisma.appointment.findFirstOrThrow({ where: { technicianId: first.technicianId, serviceDate: first.serviceDate, cancelledAt: null },
@@ -313,5 +316,74 @@ async function runs() {
   assert.equal(purgedAgain.purgedAt?.toISOString(), purged.purgedAt?.toISOString()); assert.equal(purgedAgain.purgedCount, purged.purgedCount);
   assert.deepEqual(await configuration(), configurationBefore, "Runs never rewrite Omaha configuration");
   console.log("Sequential runner through the public API: ordering, policies, idempotency, pause/stop, concurrency, routing/conflict recovery, booking-only completion, and run-scoped purge passed.");
+}
+/** Account numbers of the accounts run's temporary accounts, removed when it ends. */
+const SMOKE_ACCOUNT = "SMOKE-BOOKING-";
+async function accountRuns() {
+  const [mostly, rarely] = [required(FAKE_SERVICE_CODES[0]), required(FAKE_SERVICE_CODES[1])];
+  const generated = await testSetupFor(CLIENT);
+  assert.equal(generated?.source, "GENERATED", "A client without located accounts books generated addresses");
+  const locations = OMAHA_FAKE_LOCATIONS.filter(location => location.state === "NE").slice(0, 10);
+  try {
+    await prisma.account.createMany({ data: locations.map((location, index) => ({ id: `${SMOKE_ACCOUNT}${index}`, clientId: CLIENT,
+      accountNumber: `${SMOKE_ACCOUNT}${index}`, name: `Smoke Account${index}`, phone: "402-555-0150", email: `smoke.${index}@example.invalid`,
+      line1: location.line1, city: location.city, state: location.state, postalCode: location.postalCode, lat: location.lat, lng: location.lng,
+      source: "smoke", importedAt: new Date() })) });
+    await prisma.serviceCatalog.update({ where: { clientId_code: { clientId: CLIENT, code: mostly } }, data: { historyCount: 9 } });
+    await prisma.serviceCatalog.update({ where: { clientId_code: { clientId: CLIENT, code: rarely } }, data: { historyCount: 1 } });
+    const setup = await testSetupFor(CLIENT);
+    assert.equal(setup?.source, "ACCOUNTS"); assert.equal(setup?.metroId, "metro-omaha"); assert.equal(setup?.timeZone, "America/Chicago");
+
+    const id = randomUUID();
+    let run = await createTestRun(id, { ...config, count: 2, weights: [0, 0, 0, 1] }, CLIENT);
+    assert.equal(run.config.source, "ACCOUNTS");
+    assert.deepEqual(run.config.codes, [{ code: mostly, weight: 9 }, { code: rarely, weight: 1 }].sort((a, b) => a.code.localeCompare(b.code)),
+      "The mix is the history's, not the page's demo weights");
+    assert.equal(wire(run).timeZone, "America/Chicago");
+    // Another client neither lists nor drives the run.
+    await assert.rejects(requireOwnTestRun(id, `other-${randomUUID()}`), (error: unknown) => error instanceof TestRunError && error.status === 404);
+    assert.ok((await listTestRuns(CLIENT)).some(item => item.id === id));
+    assert.ok(!(await listTestRuns(`other-${randomUUID()}`)).some(item => item.id === id));
+
+    run = await resumed(id);
+    run = await advanceTestRun(id, run.revision, engine);
+    assert.ok(run.generation?.completedAt, "An accounts run draws all its requests in one step, without address lookups");
+    for (let index = 0; index < 10 && run.status === "RUNNING"; index++) run = await advanceTestRun(id, run.revision, engine);
+    assert.equal(run.status, "COMPLETED", run.error ?? "the accounts run completes");
+    const { requests } = wire(run);
+    const accountNumbers = requests.map(request => required(request.input.location.accountNumber, "Account number of an accounts request"));
+    assert.equal(new Set(accountNumbers).size, 2, "Each request books a different account");
+    const historyCodes: readonly string[] = [mostly, rarely];
+    assert.ok(requests.every(request => historyCodes.includes(request.input.serviceCode)), "Only the history's codes are asked for");
+    // The run's route maps can name every route: each booked visit's technician is among the run's technicians, which
+    // are all the client's own.
+    const mapTechnicians = new Set(wire(run).technicians.map(technician => technician.id));
+    const ownTechnicians = new Set((await prisma.technician.findMany({ where: { clientId: CLIENT }, select: { id: true } })).map(technician => technician.id));
+    assert.ok([...mapTechnicians].every(id => ownTechnicians.has(id)), "A run's map names only the client's technicians");
+    const bookedTechnicians = (await prisma.appointment.findMany({ where: { jobId: { in: requests.map(request => request.id) } }, select: { technicianId: true } }))
+      .map(appointment => appointment.technicianId);
+    assert.equal(bookedTechnicians.length, 2, "Both requests have an appointment");
+    assert.ok(bookedTechnicians.every(id => mapTechnicians.has(id)), "Every booked visit's technician is on the run's route maps");
+    for (const request of requests) {
+      const job = await prisma.job.findUniqueOrThrow({ where: { id: request.id }, include: { customer: { include: { account: true } }, address: true } });
+      assert.equal(job.customer.account?.accountNumber, request.input.location.accountNumber, "The job is the account's own customer's");
+      assert.equal(job.address.geocodePrecision, "WATERFLEX_ACCOUNT");
+      assert.equal(job.address.line1, request.input.location.line1);
+    }
+    assert.equal(requests.filter(request => request.status === "BOOKED").length + requests.filter(request => request.status === "NO_OFFER").length, 2);
+
+    const purged = await purgeTestRun(id);
+    assert.equal(purged.status, "PURGED");
+    assert.equal(await prisma.job.count({ where: { id: { in: run.requests.map(request => request.id) } } }), 0);
+    console.log("Accounts run: history-weighted codes, distinct located accounts booked as their own customers, client-scoped runs and purge passed.");
+  } finally {
+    await prisma.serviceCatalog.updateMany({ where: { clientId: CLIENT, code: { in: [mostly, rarely] } }, data: { historyCount: null } });
+    const customers = await prisma.customer.findMany({ where: { account: { accountNumber: { startsWith: SMOKE_ACCOUNT } } }, select: { id: true } });
+    if ((await prisma.job.count({ where: { customerId: { in: customers.map(customer => customer.id) } } })) === 0) {
+      await prisma.address.deleteMany({ where: { customerId: { in: customers.map(customer => customer.id) } } });
+      await prisma.customer.deleteMany({ where: { id: { in: customers.map(customer => customer.id) } } });
+      await prisma.account.deleteMany({ where: { clientId: CLIENT, accountNumber: { startsWith: SMOKE_ACCOUNT } } });
+    }
+  }
 }
 main().catch(error => { console.error(error); process.exitCode = 1; }).finally(() => prisma.$disconnect());

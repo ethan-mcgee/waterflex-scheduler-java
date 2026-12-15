@@ -3,7 +3,7 @@ import { photoUrl } from "@/lib/technicianPhotoCore";
 import { activeClient } from "@/lib/activeClient";
 import { parseTimeOffReport, timeOffIntervalView } from "@/lib/timeOffView";
 import { removalProblem } from "@/lib/apiTimeOffCore";
-import { STORED_MINUTES_TIME_ZONE } from "@/lib/clientSnapshot";
+import { clientTimeZone } from "@/lib/clientTimeZone";
 import { todayInTz } from "@/lib/date";
 import TimeOffDemo from "./TimeOffDemo";
 
@@ -33,14 +33,16 @@ export default async function TimeOffPage({ searchParams: query }: { searchParam
     }),
   ]);
   const truncated = loadedRequests.length > 100;
-  const today = todayInTz(STORED_MINUTES_TIME_ZONE);
+  // A client without a branch has no technicians, so it has no requests to remove and no today to judge them by.
+  const zone = await clientTimeZone(clientId);
+  const today = zone === null ? null : todayInTz(zone);
   const requests = loadedRequests.slice(0, 100).map(request => {
     const rawIntervals = request.intervals.map(interval => ({ date: interval.serviceDate.toISOString().slice(0, 10), startMin: interval.startMin, endMin: interval.endMin }));
     const parsedIntervals = timeOffIntervalView.array().nonempty().safeParse(rawIntervals);
     const intervalsValid = parsedIntervals.success;
     // Removal needs the request's last day; with unreadable intervals the button stays hidden rather than guessing one.
     const lastDate = parsedIntervals.success ? parsedIntervals.data.at(-1)?.date : undefined;
-    const removable = lastDate !== undefined && removalProblem(request.status, lastDate, today) === null;
+    const removable = lastDate !== undefined && today !== null && removalProblem(request.status, lastDate, today) === null;
     return {
       id: request.id, technicianId: request.technicianId, technicianName: request.technician.name, technicianColor: request.technician.color,
       technicianPhotoUrl: photoUrl(request.technicianId, request.technician.photo?.updatedAt ?? null),

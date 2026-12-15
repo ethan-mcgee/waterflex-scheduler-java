@@ -11,7 +11,7 @@ test.afterAll(async () => { await prisma.$disconnect(); });
 /** The date a weekly change takes effect for the default client: after its own booking horizon cap. */
 async function templateDate(): Promise<string> {
   const settings = await prisma.clientSolverSettings.findUniqueOrThrow({ where: { clientId: DEFAULT_CLIENT_ID } });
-  return nextTemplateEffectiveDate(settings.bookingHorizonWeekdays);
+  return nextTemplateEffectiveDate(settings.bookingHorizonWeekdays, "America/Chicago");
 }
 
 test("legacy contacts stay nullable and profile and pending week persist after refresh", async ({ page }) => {
@@ -162,7 +162,7 @@ test("weekly edits reject malformed payloads and conflicts with an appointment",
   const missingWeek = await prisma.technician.create({ data: { clientId: DEFAULT_CLIENT_ID, name: "Missing week fixture", color: "#2563eb",
     depotAssignments: { create: { depotId: depot.id, effectiveDate: new Date("1900-01-01T00:00:00Z") } },
     homeLat: 41.2, homeLng: -95.9, shiftStartMin: 480, shiftEndMin: 1020 } });
-  const service = await prisma.serviceCatalog.create({ data: { code: `PROFILE_${technician.id}`, name: "Profile fixture service", estDurationMin: 60 } });
+  const service = await prisma.serviceCatalog.create({ data: { clientId: DEFAULT_CLIENT_ID, code: `PROFILE_${technician.id}`, name: "Profile fixture service", estDurationMin: 60 } });
   const customer = await prisma.customer.create({ data: { clientId: DEFAULT_CLIENT_ID, firstName: "Profile", lastName: "Fixture", email: "profile@example.invalid", phone: "4025550123" } });
   const address = await prisma.address.create({ data: { customerId: customer.id, line1: "1 Main St", city: "Omaha", state: "NE", postalCode: "68102", lat: 41.2, lng: -95.9 } });
   const job = await prisma.job.create({ data: { customerId: customer.id, addressId: address.id, serviceId: service.id, durationMin: 60, status: "SCHEDULED" } });
