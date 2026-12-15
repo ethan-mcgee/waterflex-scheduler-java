@@ -60,9 +60,9 @@ test.describe("the work order panel", () => {
   test("a booked visit shows its work order, and its details can be edited while its codes and time stay as booked", async ({ page }) => {
     await page.route("**/api/schedule/placement", route => route.fulfill({ status: 503, json: { error: "Scheduling is not connected." } }));
     await page.goto(`/work-orders/schedule?metroId=${fixture.metroId}&date=${DATE}`);
-    // A click picks the visit up to move it; its details are a click away in the column.
+    // A click picks the visit up to move it; its details are a click away, on its own card.
     await page.locator(`[data-schedule-view="day"] [data-appointment-id="${fixture.visit}"]`).click();
-    await panel(page).getByRole("button", { name: "Details" }).click();
+    await page.locator('[data-schedule-view="day"]').getByRole("button", { name: /^Details for / }).click();
     const dialog = page.getByRole("dialog");
     const workOrder = dialog.locator(`[data-work-order="${fixture.visitJob}"]`);
     await expect(workOrder).toContainText("Panel leak (UI_PANEL_LEAK)");

@@ -299,6 +299,18 @@ export function verdict(answer: RouteInsertions, original: Original | null, spot
 }
 
 /**
+ * Whether a place for a visit being moved is where it is already booked: its own gap, at a start that keeps what the
+ * customer was promised. Nothing can be saved there, so a drop on it puts the visit back and lets go of any place picked
+ * before. A start in the same gap that leaves the promised window is still a move. Always false for a job that is not
+ * scheduled yet.
+ */
+export function putsBack(answer: RouteInsertions, original: Original | null, spot: Spot, plannedStart: string | null): boolean {
+  if (original === null) return false;
+  const decided = verdict(answer, original, spot, plannedStart);
+  return decided.kind === "KEEPS_PROMISE" && decided.samePlace;
+}
+
+/**
  * The spot and start a drop lands on: in the technician-day's route, the gap after every stop that starts before the
  * dropped minute, and in that gap the start nearest the minute. A drop on a day the answer does not list (not working,
  * or skipped) is still a spot, with no start, so the reason can be shown. `stopMinute` gives a stop's planned start as
