@@ -1,4 +1,4 @@
-/* The new work order form on the schedule: outlined fields, the customer switch, account results and reason codes. */
+/* The new work order window on the schedule: outlined fields, the customer switch, account results and reason codes. */
 
 .field {
   margin-bottom: var(--space-6);
@@ -52,33 +52,6 @@
   font-size: var(--text-sm);
 }
 
-.button {
-  width: 100%;
-  min-height: 34px;
-  margin-top: var(--space-3);
-  padding: 0 var(--space-7);
-  border: 1px solid var(--brand);
-  border-radius: 999px;
-  background: var(--brand);
-  box-shadow: var(--raised);
-  color: #fff;
-  font-size: var(--text-lg);
-  font-weight: 600;
-  cursor: pointer;
-}
-
-.button:hover:not(:disabled) {
-  background: var(--brand-dark);
-}
-
-.button:disabled {
-  border-color: var(--brand-soft);
-  background: var(--brand-soft);
-  box-shadow: none;
-  opacity: 0.55;
-  cursor: not-allowed;
-}
-
 .linkButton {
   margin-top: var(--space-6);
   padding: 0;
@@ -98,14 +71,6 @@
   background: var(--danger-wash);
   color: var(--danger);
   font-size: var(--text-md);
-}
-
-/* The form's fields sit in one fieldset so a submit in progress disables them together. */
-.plainFieldset {
-  min-width: 0;
-  margin: 0;
-  padding: 0;
-  border: 0;
 }
 
 /* WaterFlex account or typed address, as two pills. */
@@ -222,4 +187,440 @@
 
 .checkField input {
   accent-color: var(--brand);
+}
+
+/*
+ * The new work order window: a popup over the schedule, as wide as the screen allows up to 1080px, that never scrolls.
+ * Its fields' height and the gaps between them follow the window's height, so the whole form fits a short screen.
+ * Three columns: the customer, the work order, and the service location, which becomes the booking service's times
+ * once the work order is saved. The customer request runs along the bottom of the first two.
+ */
+.dialogBackdrop {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 3vh 2vw;
+  background: rgb(24 25 25 / 32%);
+  /* Above the portal's sticky top bar (20), as the schedule's drawers are. */
+  z-index: 40;
+}
+
+.dialog {
+  --field-h: clamp(28px, 3.5vh, 34px);
+  --gap: clamp(6px, 1.1vh, 11px);
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  width: min(1080px, 92vw);
+  max-height: 94vh;
+  /* Not clipped: a reason code's list of matches may reach past the window's edge. The rounded corners are kept by
+     the parts that touch them. */
+  border-radius: 10px;
+  background: var(--surface);
+  box-shadow: var(--shadow);
+}
+
+.dialogHead {
+  display: flex;
+  align-items: center;
+  gap: var(--space-6);
+  padding: var(--space-6) var(--space-7);
+  border-bottom: 1px solid var(--line-soft);
+}
+
+.dialogHead h2 {
+  margin: 0;
+  font-size: var(--text-2xl);
+}
+
+.dialogHead .modeSwitch {
+  margin: 0;
+}
+
+.dialogClose {
+  margin-left: auto;
+  border: 0;
+  background: transparent;
+  color: var(--ink-soft);
+  font-size: var(--text-2xl);
+  line-height: 1;
+  cursor: pointer;
+}
+
+.dialogClose:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.dialogBody {
+  display: grid;
+  flex: 1;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 0.95fr);
+  grid-template-rows: auto minmax(0, 1fr);
+  min-height: 0;
+}
+
+.column {
+  min-width: 0;
+  margin: 0;
+  padding: var(--space-6) var(--space-7) 0;
+  border: 0;
+  border-right: 1px solid var(--line-soft);
+}
+
+.notes {
+  grid-column: 1 / span 2;
+  padding-bottom: var(--space-6);
+}
+
+.locationColumn {
+  display: flex;
+  flex-direction: column;
+  grid-column: 3;
+  grid-row: 1 / span 2;
+  min-width: 0;
+  min-height: 0;
+  padding: var(--space-6) var(--space-7);
+  background: var(--surface-soft);
+}
+
+.columnTitle {
+  margin: 0 0 var(--gap);
+  color: var(--ink-soft);
+  font-size: var(--text-sm);
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.dialog .field,
+.dialog .serviceFieldset,
+.dialog .reasonRow,
+.dialog .checkField,
+.dialog .accountCard,
+.dialog .modeSwitch {
+  margin-bottom: var(--gap);
+}
+
+.dialog .label {
+  margin-bottom: var(--space-1);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dialog .serviceFieldset legend {
+  padding: 0;
+}
+
+.dialog .input,
+.dialog .select {
+  height: var(--field-h);
+  padding: 0 var(--space-5);
+  font-size: var(--text-lg);
+}
+
+.dialog textarea.input {
+  height: auto;
+  font-family: inherit;
+  min-height: calc(var(--field-h) * 2.2);
+  padding: var(--space-4) var(--space-5);
+  resize: none;
+}
+
+.dialog .fieldHint {
+  margin: var(--space-1) 0 0;
+}
+
+.dialog .row,
+.dialog .row3 {
+  gap: var(--gap);
+}
+
+.dialog .input:disabled,
+.dialog .select:disabled {
+  background: var(--surface-soft);
+  color: var(--ink-soft);
+}
+
+.street {
+  display: grid;
+  grid-template-columns: minmax(0, 1.7fr) minmax(0, 1fr);
+  gap: var(--gap);
+}
+
+.contactRow {
+  display: grid;
+  grid-template-columns: minmax(0, 1.45fr) minmax(0, 1fr);
+  gap: var(--gap);
+}
+
+.timingRow {
+  display: grid;
+  grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr) minmax(0, 1fr);
+  gap: var(--gap);
+}
+
+/* The map takes whatever height the column has left; its own box is laid over that space, so the height is definite. */
+.mapFrame {
+  position: relative;
+  flex: 1;
+  min-height: 180px;
+}
+
+.mapFill {
+  position: absolute;
+  inset: 0;
+}
+
+.mapStatus {
+  position: absolute;
+  top: var(--space-4);
+  right: var(--space-4);
+  left: var(--space-4);
+  margin: 0;
+  padding: var(--space-3) var(--space-5);
+  border-radius: 6px;
+  background: rgb(255 255 255 / 92%);
+  box-shadow: var(--panel-shadow);
+  color: var(--ink-soft);
+  font-size: var(--text-sm);
+  pointer-events: none;
+}
+
+.locationNote {
+  margin: 0 0 var(--gap);
+  color: var(--ink-soft);
+  font-size: var(--text-md);
+}
+
+.locationActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-6);
+  margin-top: var(--space-3);
+}
+
+.locationActions .linkButton,
+.timesActions .linkButton {
+  margin-top: 0;
+}
+
+.locationSummary {
+  margin-bottom: var(--gap);
+  padding: var(--space-5) var(--space-6);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--surface);
+  font-size: var(--text-md);
+}
+
+.locationSummary strong {
+  display: block;
+}
+
+.offerOptions {
+  display: grid;
+  gap: var(--space-4);
+  margin: 0 0 var(--space-4);
+  padding: 0;
+  border: 0;
+}
+
+.offerOption {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  align-items: center;
+  gap: var(--space-5);
+  padding: var(--space-5) var(--space-6);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--surface);
+  font-size: var(--text-md);
+  cursor: pointer;
+}
+
+.offerOption:has(input:checked) {
+  border: 2px solid var(--brand);
+  background: var(--brand-highlight);
+}
+
+.offerOption:has(input:disabled) {
+  cursor: not-allowed;
+  opacity: 0.6;
+}
+
+.offerOption input {
+  accent-color: var(--brand);
+}
+
+.offerOption strong {
+  display: block;
+  font-size: var(--text-lg);
+}
+
+.offerOption small {
+  color: var(--muted);
+}
+
+.timesActions {
+  display: flex;
+  gap: var(--space-6);
+}
+
+.dialogFoot {
+  display: flex;
+  align-items: center;
+  gap: var(--space-6);
+  padding: var(--space-5) var(--space-7);
+  border-top: 1px solid var(--line-soft);
+  border-radius: 0 0 10px 10px;
+  background: var(--surface-soft);
+}
+
+.footNote {
+  flex: 1;
+  margin: 0;
+  color: var(--muted);
+  font-size: var(--text-sm);
+}
+
+.footError {
+  flex: 1;
+  margin: 0;
+  color: var(--danger);
+  font-size: var(--text-md);
+}
+
+.footButton,
+.footOutlined {
+  min-height: 34px;
+  padding: 0 var(--space-8);
+  border: 1px solid var(--brand);
+  border-radius: 999px;
+  font-size: var(--text-lg);
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.footButton {
+  background: var(--brand);
+  box-shadow: var(--raised);
+  color: #fff;
+}
+
+.footButton:hover:not(:disabled) {
+  background: var(--brand-dark);
+}
+
+.footOutlined {
+  background: var(--surface);
+  color: var(--brand);
+}
+
+.footButton:disabled,
+.footOutlined:disabled {
+  box-shadow: none;
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.dialogFoot .linkButton {
+  margin-top: 0;
+}
+
+/* Keep or discard, asked over the window once the work order is saved and the window is closed. */
+.confirmVeil {
+  position: absolute;
+  inset: 0;
+  border-radius: 10px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgb(255 255 255 / 70%);
+}
+
+.confirm {
+  width: min(460px, 90%);
+  padding: var(--space-8);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface);
+  box-shadow: var(--shadow);
+}
+
+.confirm h3 {
+  margin: 0 0 var(--space-4);
+  font-size: var(--text-xl);
+}
+
+.confirm p {
+  margin: 0 0 var(--space-7);
+  color: var(--ink-soft);
+  font-size: var(--text-md);
+}
+
+.confirmActions {
+  display: flex;
+  align-items: center;
+  gap: var(--space-6);
+}
+
+.confirmActions .linkButton {
+  margin-top: 0;
+}
+
+.discardButton {
+  margin-right: auto;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--danger);
+  font-size: var(--text-md);
+  font-weight: 600;
+  cursor: pointer;
+}
+
+/* A reason code found by typing: its matches open in a list under the field, over whatever follows. */
+.combo {
+  position: relative;
+}
+
+.comboList {
+  position: absolute;
+  top: calc(100% + 2px);
+  right: 0;
+  left: 0;
+  z-index: 5;
+  max-height: 240px;
+  margin: 0;
+  padding: var(--space-2) 0;
+  overflow-y: auto;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--surface);
+  box-shadow: var(--shadow);
+  list-style: none;
+}
+
+.comboOption,
+.comboEmpty {
+  padding: var(--space-3) var(--space-5);
+  font-size: var(--text-md);
+}
+
+.comboOption {
+  cursor: pointer;
+}
+
+.comboOption[aria-selected="true"] {
+  background: var(--brand-highlight);
+}
+
+.comboOption small,
+.comboEmpty {
+  color: var(--muted);
 }

@@ -80,3 +80,6 @@ Thumbs.db
 desktop.ini
 .DS_Store
 ~$*
+
+# Local work order history export, kept out of git
+/wohistory.csv

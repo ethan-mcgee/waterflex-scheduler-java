@@ -1,10 +1,18 @@
-import { test, expect } from "@playwright/test";
+import { test, expect, type Page } from "@playwright/test";
 import { createPrismaClient } from "../lib/portalDatabase";
 import { DEFAULT_CLIENT_ID } from "../lib/clients";
 import { openNewWorkOrder, scheduleMetro } from "./newWorkOrderPage";
 
 const prisma = createPrismaClient();
 test.afterAll(async () => { await prisma.$disconnect(); });
+
+/** What the new work order form's reason code search lists for a code typed into it. */
+async function reasonCodeMatches(page: Page, metroId: string, code: string) {
+  const search = (await openNewWorkOrder(page, metroId)).getByRole("combobox", { name: "Reason code", exact: true });
+  await search.click();
+  await search.fill(code);
+  return page.getByRole("listbox", { name: "Reason code options" }).getByRole("option").filter({ hasText: `(${code})` });
+}
 
 test("a reason code added, edited and retired in Settings is what the new work order form offers", async ({ page }) => {
   const metro = await scheduleMetro(prisma, "Settings catalog");
@@ -39,11 +47,11 @@ test("a reason code added, edited and retired in Settings is what the new work o
     await expect(row.locator("td").nth(4)).toHaveText("66");
     expect(await prisma.serviceCatalog.findUnique({ where: { code: "UI_SET_LEAK" } })).toMatchObject({ estDurationMin: 60, bufferPct: 0.1, active: true });
 
-    await expect((await openNewWorkOrder(page, metro.metroId)).getByLabel("Reason code", { exact: true }).locator('option[value="UI_SET_LEAK"]')).toHaveCount(1);
+    await expect(await reasonCodeMatches(page, metro.metroId, "UI_SET_LEAK")).toHaveCount(1);
     await page.goto("/settings/reason-codes");
     await page.locator('[data-reason-code="UI_SET_LEAK"]').getByRole("button", { name: "Retire" }).click();
     await expect(page.locator('[data-reason-code="UI_SET_LEAK"]')).toContainText("Retired");
-    await expect((await openNewWorkOrder(page, metro.metroId)).getByLabel("Reason code", { exact: true }).locator('option[value="UI_SET_LEAK"]')).toHaveCount(0);
+    await expect(await reasonCodeMatches(page, metro.metroId, "UI_SET_LEAK")).toHaveCount(0);
   } finally {
     await prisma.serviceCatalog.deleteMany({ where: { code: "UI_SET_LEAK" } });
     await metro.cleanup();

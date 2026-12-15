@@ -3,6 +3,7 @@ import { createPrismaClient } from "../lib/portalDatabase";
 import { initialAvailability } from "../lib/technicianAvailability";
 import { DEFAULT_CLIENT_ID } from "../lib/clients";
 import { required } from "../lib/contracts";
+import { chooseReasonCode } from "./newWorkOrderPage";
 
 const prisma = createPrismaClient();
 test.afterAll(async () => { await prisma.$disconnect(); });
@@ -33,7 +34,8 @@ async function seed(): Promise<Fixture> {
     suggestedDurationMin: 50, durationOverridden: false, callFirst: true, workOrderType: "Repair", status: "SCHEDULED" } });
   const visit = await prisma.appointment.create({ data: { jobId: visitJob.id, technicianId: technician.id, serviceDate: new Date(`${DATE}T00:00:00Z`),
     windowStart: new Date(utc(15)), windowEnd: new Date(utc(17)), plannedStart: new Date(utc(15)), plannedEnd: new Date(utc(16)), sequence: 0 } });
-  const waitingJob = await prisma.job.create({ data: { customerId: customer.id, addressId: address.id, serviceId: salt.id, durationMin: 40, status: "PENDING" } });
+  const waitingJob = await prisma.job.create({ data: { customerId: customer.id, addressId: address.id, serviceId: salt.id, durationMin: 40, status: "PENDING",
+    technicianMessage: "Old gate code 99" } });
   return { metroId: metro.id, visit: visit.id, visitJob: visitJob.id, waitingJob: waitingJob.id, salt: salt.id, cleanup: async () => {
     await prisma.appointment.deleteMany({ where: { id: visit.id } });
     await prisma.job.deleteMany({ where: { id: { in: [visitJob.id, waitingJob.id] } } });
@@ -94,39 +96,79 @@ test.describe("the work order panel", () => {
     expect((await prisma.job.findUnique({ where: { id: fixture.visitJob } }))?.durationMin).toBe(50);
   });
 
-  test("a waiting job's codes and time can be changed while it is placed, from the Edit work order button at the top", async ({ page }) => {
+  test("Edit work order opens a waiting job's work order in the popup, filled in, and saves its codes and time there", async ({ page }) => {
     // No scheduler answers here; the job stays open in the column with its Edit work order button.
     await page.route("**/api/schedule/placement", route => route.fulfill({ status: 503, json: { error: "Scheduling is not connected." } }));
+    await page.route("**/api/book/refresh", route => route.fulfill({ status: 503, json: { error: "Online booking is not connected for this client." } }));
     await page.goto(`/work-orders/schedule?metroId=${fixture.metroId}&date=${DATE}`);
     await panel(page).locator(`[data-job-id="${fixture.waitingJob}"]`).click();
-    // The column shows no work order summary while the job is placed: the form opens from the button.
+    // The column shows no work order summary or form while the job is placed: the button opens the popup.
     await expect(panel(page).locator("[data-work-order]")).toHaveCount(0);
     const edit = panel(page).getByRole("button", { name: "Edit work order" });
-    const form = panel(page).getByRole("form", { name: "Edit work order" });
-    await expect(form).toHaveCount(0);
+    const popup = page.getByRole("dialog", { name: "Edit work order" });
+    await expect(popup).toHaveCount(0);
 
-    // Cancel closes the form unsaved.
+    // Cancel closes it unsaved; the placement is still open.
     await edit.click();
-    await expect(edit).toHaveAttribute("aria-expanded", "true");
-    await form.getByRole("button", { name: "Cancel" }).click();
-    await expect(form).toHaveCount(0);
-    // The placement is still open: only the form closed.
-    await expect(edit).toHaveAttribute("aria-expanded", "false");
+    await expect(popup).toBeVisible();
+    await expect(panel(page).getByRole("form", { name: "Edit work order" })).toHaveCount(0);
+    await popup.getByRole("button", { name: "Cancel" }).click();
+    await expect(popup).toHaveCount(0);
+    await expect(edit).toBeVisible();
 
     await edit.click();
-    // A job taken in before reason codes offers its code's suggestion, not its old time.
-    await expect(form.getByLabel("Time allotted (minutes)")).toHaveValue("30");
-    await expect(form.getByLabel("Call first")).toHaveValue("");
-    await form.getByRole("button", { name: "Add another reason code" }).click();
-    await form.getByLabel("Reason code 2").selectOption("UI_PANEL_LEAK");
-    await expect(form.getByLabel("Time allotted (minutes)")).toHaveValue("80");
-    await form.getByLabel("Time allotted (minutes)").fill("90");
-    await form.getByRole("button", { name: "Save work order" }).click();
+    // The customer and the address are shown as saved, and cannot be changed here.
+    await expect(popup.getByLabel("First name")).toHaveValue("Panel");
+    await expect(popup.getByLabel("Last name")).toHaveValue("Customer");
+    await expect(popup.getByLabel("Phone")).toHaveValue("(402) 555-0100");
+    await expect(popup.getByLabel("Street address")).toHaveValue("1 Panel St");
+    await expect(popup.getByLabel("Street address")).toBeDisabled();
+    await expect(popup.getByRole("group", { name: "Service location" }).getByLabel("Service location map")).toBeVisible();
+    // A job taken in before reason codes offers its code's suggestion, not its old time; call first was never said.
+    await expect(popup.getByLabel("Reason code", { exact: true })).toHaveValue("Panel salt bridge (UI_PANEL_SALT), 30 min");
+    await expect(popup.getByLabel("Time allotted (min)")).toHaveValue("30");
+    await expect(popup.getByLabel("Call the customer before arriving")).not.toBeChecked();
+    await expect(popup.getByRole("button", { name: "Save changes" })).toBeDisabled();
+    await popup.getByRole("button", { name: "Add another reason code" }).click();
+    await chooseReasonCode(popup, "UI_PANEL_LEAK", "Second reason code");
+    await expect(popup.getByLabel("Time allotted (min)")).toHaveValue("80");
+    await popup.getByLabel("Time allotted (min)").fill("90");
+    await popup.getByRole("button", { name: "Save changes" }).click();
 
-    await expect(form).toHaveCount(0);
+    await expect(popup).toHaveCount(0);
     await expect(panel(page).locator(`[data-job-id="${fixture.waitingJob}"]`)).toContainText("Panel salt bridge +1 more, 90 min");
     const job = required(await prisma.job.findUnique({ where: { id: fixture.waitingJob }, include: { reasonCodes: true } }), "the waiting job");
-    expect(job).toMatchObject({ serviceId: fixture.salt, durationMin: 90, suggestedDurationMin: 80, durationOverridden: true, callFirst: null });
+    // Call first stays unsaid, and the message to the technician the popup does not ask for is kept.
+    expect(job).toMatchObject({ serviceId: fixture.salt, durationMin: 90, suggestedDurationMin: 80, durationOverridden: true, callFirst: null,
+      technicianMessage: "Old gate code 99" });
     expect(job.reasonCodes.map(item => item.position)).toEqual([2]);
+  });
+
+  test("a work order the client does not have is not found by the edit popup", async ({ request }) => {
+    const response = await request.get("/api/work-orders/not-a-job");
+    expect(response.status()).toBe(404);
+    expect(await response.json()).toEqual({ error: "Work order not found" });
+  });
+
+  test("the edit popup's customer read gives no pin for an address without one, and refuses half a location rather than invent the other", async ({ request }) => {
+    const customer = await prisma.customer.create({ data: { clientId: DEFAULT_CLIENT_ID, firstName: "Half", lastName: "Pin", email: "half@example.invalid", phone: "4025550199" } });
+    const none = await prisma.address.create({ data: { customerId: customer.id, line1: "2 Panel St", city: "Omaha", state: "NE", postalCode: "68102" } });
+    const half = await prisma.address.create({ data: { customerId: customer.id, line1: "3 Panel St", city: "Omaha", state: "NE", postalCode: "68102", lat: 41.27 } });
+    const jobs = await Promise.all([none, half].map(address => prisma.job.create({ data: { customerId: customer.id, addressId: address.id, serviceId: fixture.salt,
+      durationMin: 30, status: "PENDING" } })));
+    try {
+      const [unpinned, broken] = jobs.map(job => job.id);
+      const first = await request.get(`/api/work-orders/${unpinned}`);
+      expect(first.status()).toBe(200);
+      expect(await first.json()).toEqual({ firstName: "Half", lastName: "Pin", email: "half@example.invalid", phone: "4025550199", accountNumber: null,
+        address: { line1: "2 Panel St", line2: null, city: "Omaha", state: "NE", postalCode: "68102", pin: null } });
+      const second = await request.get(`/api/work-orders/${broken}`);
+      expect(second.status()).toBe(500);
+      expect(await second.json()).toEqual({ error: "This work order's address has only half a location. Confirm its pin again." });
+    } finally {
+      await prisma.job.deleteMany({ where: { id: { in: jobs.map(job => job.id) } } });
+      await prisma.address.deleteMany({ where: { id: { in: [none.id, half.id] } } });
+      await prisma.customer.delete({ where: { id: customer.id } });
+    }
   });
 });

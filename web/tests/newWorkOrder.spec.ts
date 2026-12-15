@@ -2,14 +2,14 @@ import { test, expect, type Page } from "@playwright/test";
 import { createPrismaClient } from "../lib/portalDatabase";
 import { bookingAddress, bookingRequest } from "../lib/contracts";
 import { locationFixture, mockBookingLocation } from "./bookingLocationFixture";
-import { field, noScheduler, openNewWorkOrder, scheduleMetro } from "./newWorkOrderPage";
+import { chooseReasonCode, field, noScheduler, openNewWorkOrder, scheduleMetro } from "./newWorkOrderPage";
 
 const prisma = createPrismaClient();
 test.afterAll(() => prisma.$disconnect());
 
-/** Fills the typed-address form: one reason code, the contact and the address. */
+/** Fills the typed-address form: one reason code, the contact and the address, the street last, so it is looked up once. */
 async function fillAddress(page: Page, code: string, contact: Record<string, string>, line1: string) {
-  await page.getByRole("dialog").getByLabel("Reason code", { exact: true }).selectOption(code);
+  await chooseReasonCode(page.getByRole("dialog"), code);
   for (const [label, value] of Object.entries(contact)) await field(page, label).fill(value);
   await page.getByPlaceholder("Street address").fill(line1);
 }
@@ -22,7 +22,7 @@ test.describe("the new work order form on the schedule", () => {
   test.afterEach(async () => { await metro.cleanup(); });
 
   for (const hasMatch of [true, false]) {
-    test(`a typed address is placed by hand on the map with ${hasMatch ? "an exact match to correct" : "no candidate"}, and goes to follow-up when the map is out`, async ({ page }) => {
+    test(`a typed address is pinned on the map in the window with ${hasMatch ? "an exact match to correct" : "no candidate"}, and goes to follow-up when the map is out`, async ({ page }) => {
       const service = await prisma.serviceCatalog.create({ data: { code: `PIN_${hasMatch}`, name: "Pin service", estDurationMin: 30 } });
       try {
         await mockBookingLocation(page);
@@ -37,11 +37,14 @@ test.describe("the new work order form on the schedule", () => {
         });
         const drawer = await openNewWorkOrder(page, metro.metroId);
         await fillAddress(page, service.code, CONTACT, "123 Cascio Drive");
-        await drawer.getByRole("button", { name: "Review service location" }).click();
-        await expect(drawer.getByRole("heading", { name: "Confirm the service location" })).toBeVisible();
-        const confirm = drawer.getByRole("button", { name: "Confirm pin, create and place" });
+        const confirm = drawer.getByRole("button", { name: "Find times" });
+        // Times wait for a checked pin: the map is up from the start, and the address is looked up on it once complete.
+        await expect(drawer.getByRole("button", { name: "Find on map" })).toHaveCount(0);
+        await expect(drawer.getByText("123 Cascio Drive, Omaha, NE 68130")).toBeVisible();
         const map = drawer.getByLabel("Service location map");
         await expect(map.locator("canvas")).toBeVisible();
+        // It loads straight onto the pin, so there is nothing to say while it does.
+        await expect(drawer.getByText(/Map unavailable/)).toHaveCount(0);
         if (!hasMatch) await expect(confirm).toBeDisabled();
         else await expect(confirm).toBeEnabled();
         // The pin map has the compact zoom buttons and no fit to the day; zooming does not place a pin.
@@ -59,12 +62,23 @@ test.describe("the new work order form on the schedule", () => {
         await confirm.click();
         await expect(drawer.getByRole("alert")).toHaveText("Place the pin at your driveway entrance.");
         expect(created).toBe(1);
-        await drawer.getByRole("button", { name: "Edit address" }).click();
+        // An edited street is looked up again on the same map before times can be found.
         await page.getByPlaceholder("Street address").fill("125 Cascio Drive");
+        await expect(confirm).toBeDisabled();
+        await expect(drawer.getByText("125 Cascio Drive, Omaha, NE 68130")).toBeVisible();
+        await expect(map).toHaveCount(1);
+        // With a pin to place at, Place it myself stands where Request follow-up was; with no match, follow-up does.
+        await expect(drawer.getByRole("button", { name: "Request follow-up" })).toHaveCount(hasMatch ? 0 : 1);
+        await expect(drawer.getByRole("button", { name: "Place it myself" })).toHaveCount(hasMatch ? 1 : 0);
+        // A map whose tiles cannot be had says so, and blocks the pin.
         await page.route("http://localhost:8083/omaha.json", route => route.fulfill({ status: 503 }));
-        await drawer.getByRole("button", { name: "Review service location" }).click();
+        await drawer.getByRole("button", { name: "WaterFlex account" }).click();
+        await drawer.getByRole("button", { name: "Typed address" }).click();
+        await expect(drawer.getByText("125 Cascio Drive, Omaha, NE 68130")).toBeVisible();
         await expect(confirm).toBeDisabled();
         await expect(drawer.getByText(/Pin confirmation is blocked/)).toBeVisible();
+        // No pin can be confirmed, so follow-up takes Place it myself's place.
+        await expect(drawer.getByRole("button", { name: "Place it myself" })).toHaveCount(0);
         await page.route("**/api/schedule/placement/job", async route => {
           const body = bookingRequest.parse(route.request().postDataJSON());
           expect(body.followUp).toBe(true); expect(body.confirmedPin).toBeUndefined();
@@ -91,10 +105,8 @@ test.describe("the new work order form on the schedule", () => {
       });
       const drawer = await openNewWorkOrder(page, metro.metroId);
       await fillAddress(page, service.code, CONTACT, "Old address");
-      await drawer.getByRole("button", { name: "Review service location" }).click();
       await expect.poll(() => release !== undefined).toBe(true);
       await page.getByPlaceholder("Street address").fill("New address");
-      await drawer.getByRole("button", { name: "Review service location" }).click();
       await expect(drawer.getByText("New address, Omaha, NE 68130")).toBeVisible();
       release?.();
       await expect(drawer.getByText("New address, Omaha, NE 68130")).toBeVisible();
@@ -116,14 +128,16 @@ test.describe("the new work order form on the schedule", () => {
       });
       const drawer = await openNewWorkOrder(page, metro.metroId);
       await fillAddress(page, service.code, { ...CONTACT, "First name": "Keep", "Last name": "Details", ZIP: "68102" }, "1 Main St");
-      await drawer.getByRole("button", { name: "Review service location" }).click();
-      const confirm = drawer.getByRole("button", { name: "Confirm pin, create and place" });
+      const confirm = drawer.getByRole("button", { name: "Find times" });
       await confirm.click();
-      await expect(drawer.getByRole("status").filter({ hasText: "Creating the work order..." })).toBeVisible();
+      await expect(drawer.getByRole("status").filter({ hasText: "Saving the work order..." })).toBeVisible();
       await expect(drawer.getByRole("button", { name: "Close new work order" })).toBeDisabled();
+      // The fields wait for the answer.
+      await expect(field(page, "First name")).toBeDisabled();
       finish?.();
       await expect(drawer.getByRole("alert")).toHaveText("Scheduling service unavailable");
       await expect(drawer.getByText("1 Main St, Omaha, NE 68102")).toBeVisible();
+      await expect(field(page, "First name")).toBeEnabled();
       await expect(confirm).toBeEnabled();
 
       // Sent again unchanged, it is the same request, so a create that did land is not made twice.
@@ -131,11 +145,9 @@ test.describe("the new work order form on the schedule", () => {
       await expect.poll(() => requestIds.length).toBe(2);
       expect(requestIds[1]).toBe(requestIds[0]);
       // An edited work order is another request.
-      await drawer.getByRole("button", { name: "Edit address" }).click();
       await expect(page.getByPlaceholder("Street address")).toHaveValue("1 Main St");
       await expect(field(page, "First name")).toHaveValue("Keep");
       await page.getByPlaceholder("Street address").fill("2 Main St");
-      await drawer.getByRole("button", { name: "Review service location" }).click();
       await confirm.click();
       await expect.poll(() => requestIds.length).toBe(3);
       expect(requestIds[2]).not.toBe(requestIds[0]);
@@ -153,23 +165,37 @@ test.describe("the new work order form on the schedule", () => {
       await page.route("**/api/book/location", route => route.fulfill({ status: 504, json: { error: message } }));
       const drawer = await openNewWorkOrder(page, metro.metroId);
       await fillAddress(page, service.code, { ...CONTACT, "First name": "Lookup", "Last name": "Fixture" }, "2825 S 170th Plz");
-      for (const failure of ["Address lookup timed out. Try again.", "Address lookup is unavailable. Try again later.", "Address lookup returned invalid data. Try again later."]) {
-        message = failure;
-        await drawer.getByRole("button", { name: "Review service location" }).click();
+      // The complete address is looked up on its own, and is not asked again until Retry.
+      for (const [index, failure] of ["Address lookup timed out. Try again.", "Address lookup is unavailable. Try again later.", "Address lookup returned invalid data. Try again later."].entries()) {
+        if (index > 0) { message = failure; await drawer.getByRole("button", { name: "Retry address lookup" }).click(); }
         await expect(drawer.getByText(message, { exact: true })).toBeVisible();
         await expect(page.getByPlaceholder("Street address")).toHaveValue("2825 S 170th Plz");
       }
     } finally { await prisma.serviceCatalog.delete({ where: { id: service.id } }); }
   });
 
-  test("the form opens from the Unassigned column, closes with Escape, and a closed ?new=1 link does not open it again", async ({ page }) => {
+  test("the form opens from the title row, not the Unassigned column, closes with Escape, and a closed ?new=1 link does not open it again", async ({ page }) => {
     await noScheduler(page);
-    await page.goto(`/work-orders/schedule?metroId=${metro.metroId}`);
+    await page.goto(`/work-orders/schedule?metroId=${metro.metroId}&view=day`);
     await expect(page.getByRole("dialog")).toHaveCount(0);
-    await page.getByRole("complementary", { name: "Place a job" }).getByRole("button", { name: "New work order" }).click();
+    await expect(page.getByRole("complementary", { name: "Place a job" }).getByRole("button", { name: "New work order" })).toHaveCount(0);
+    // It sits in the title row, before the view switch.
+    const button = page.getByRole("button", { name: "New work order", exact: true });
+    const views = page.getByRole("navigation", { name: "Schedule view" });
+    const [buttonBox, viewsBox] = [await button.boundingBox(), await views.boundingBox()];
+    expect(buttonBox !== null && viewsBox !== null && buttonBox.x + buttonBox.width <= viewsBox.x).toBe(true);
+    await button.click();
     await expect(page.getByRole("dialog").getByRole("heading", { name: "New work order" })).toBeVisible();
+    // Nothing is saved yet, so Escape closes it without asking.
     await page.keyboard.press("Escape");
     await expect(page.getByRole("dialog")).toHaveCount(0);
+
+    // On the map there is no calendar to place on: the button opens the calendar with the form.
+    await page.goto(`/work-orders/schedule?metroId=${metro.metroId}&view=map`);
+    await page.getByRole("link", { name: "New work order", exact: true }).click();
+    await expect(page.getByRole("dialog").getByRole("heading", { name: "New work order" })).toBeVisible();
+    await expect(page).toHaveURL(/view=day/);
+    await page.keyboard.press("Escape");
 
     await openNewWorkOrder(page, metro.metroId);
     await page.getByRole("button", { name: "Close new work order" }).click();

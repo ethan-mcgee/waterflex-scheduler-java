@@ -3,7 +3,7 @@ import { createPrismaClient } from "../lib/portalDatabase";
 import { z } from "zod";
 import { initialAvailability } from "../lib/technicianAvailability";
 import { DEFAULT_CLIENT_ID } from "../lib/clients";
-import { openNewWorkOrder, scheduleMetro } from "./newWorkOrderPage";
+import { chooseReasonCode, openNewWorkOrder, scheduleMetro } from "./newWorkOrderPage";
 
 const prisma = createPrismaClient();
 test.afterAll(async () => { await prisma.$disconnect(); });
@@ -13,7 +13,7 @@ test("empty datasets expose no shift mutations and disable time-off submission",
   const metro = await scheduleMetro(prisma, "Empty dataset");
   try {
     const drawer = await openNewWorkOrder(page, metro.metroId);
-    await expect(drawer.getByRole("button", { name: /review service location/i })).toBeDisabled();
+    await expect(drawer.getByRole("button", { name: "Find times" })).toBeDisabled();
   } finally { await metro.cleanup(); }
   await page.goto("/technicians");
   await expect(page.getByText("No technicians found", { exact: true })).toBeVisible();
@@ -29,11 +29,11 @@ test("malformed booking responses retain entered form data and create no job", a
   try {
     await page.route("**/api/book/location", route => route.fulfill({ status: 200, contentType: "application/json", body: "null" }));
     const drawer = await openNewWorkOrder(page, metro.metroId);
-    await drawer.getByLabel("Reason code", { exact: true }).selectOption(service.code);
+    await chooseReasonCode(drawer, service.code);
     for (const [label, value] of Object.entries({ "First name": "UI", "Last name": "Test", Email: "ui@example.invalid", Phone: "4025550100", City: "Omaha", State: "NE", ZIP: "68102" }))
       await drawer.locator("label").filter({ hasText: new RegExp(`^${label}$`) }).locator("..").locator("input").fill(value);
+    // The complete address is looked up on its own.
     await page.getByPlaceholder("Street address").fill("1 Main St");
-    await page.getByRole("button", { name: /review service location/i }).click();
     await expect(page.getByText("Invalid response. Reload before continuing.", { exact: true })).toBeVisible();
     await expect(page.getByPlaceholder("Street address")).toHaveValue("1 Main St");
     expect(await prisma.job.count()).toBe(0);

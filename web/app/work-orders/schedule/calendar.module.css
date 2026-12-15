@@ -425,11 +425,6 @@
   box-shadow: -8px 0 24px rgb(15 23 42 / 15%);
 }
 
-/* The new work order form, whose pin map needs more room than a visit's details. */
-.panelWide {
-  width: min(496px, 100%);
-}
-
 .panelHeader {
   display: flex;
   align-items: flex-start;
@@ -813,36 +808,6 @@
 .jobCardActive,
 .jobCard:hover:not(:disabled) {
   border-color: var(--brand);
-}
-
-.startChips {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-2);
-  margin: var(--space-3) 0;
-  padding: 0;
-  border: 0;
-}
-
-.startChips legend {
-  margin-bottom: var(--space-2);
-  font-weight: 600;
-}
-
-.startChip,
-.startChipChosen {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-2);
-  padding: var(--space-1) var(--space-3);
-  border: 1px solid var(--line-strong);
-  border-radius: 999px;
-  cursor: pointer;
-}
-
-.startChipChosen {
-  border-color: var(--brand);
-  background: var(--brand-highlight);
 }
 
 .placementProblem {

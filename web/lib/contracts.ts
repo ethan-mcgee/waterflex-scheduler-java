@@ -212,6 +212,17 @@ export const workOrderUpdate = z.object({
     .refine(value => new Set(value.reasonCodes).size === value.reasonCodes.length, "A reason code can be given once").optional(),
 }).strict();
 export const workOrderSaved = z.object({ saved: z.literal(true) }).strict();
+/** A waiting work order discarded from the new work order form: it is cancelled and leaves the Unassigned column. */
+export const workOrderDiscarded = z.object({ discarded: z.literal(true) }).strict();
+/**
+ * Who a work order is for and where, as the edit window shows them. The address's pin is null until it has one; a
+ * customer taken in from a WaterFlex account names that account.
+ */
+export const workOrderContact = z.object({
+  firstName: z.string(), lastName: z.string(), email: z.string(), phone: z.string(), accountNumber: z.string().nullable(),
+  address: z.object({ line1: z.string(), line2: z.string().nullable(), city: z.string(), state: z.string(), postalCode: z.string(),
+    pin: z.object({ lat: z.number().finite().min(-90).max(90), lng: z.number().finite().min(-180).max(180) }).nullable() }).strict(),
+}).strict();
 /** A reason code as Settings edits it: its label, its minutes (1 to 720) and its buffer (0 to 1, so 0.15 is +15%). */
 const reasonCodeTiming = { name: text.max(120), estDurationMin: z.int().min(MIN_DURATION_MIN).max(MAX_DURATION_MIN), bufferPct: finite.min(0).max(1) };
 export const reasonCodeCreate = z.object({ code: text.max(40), ...reasonCodeTiming }).strict();
