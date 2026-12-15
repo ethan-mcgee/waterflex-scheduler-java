@@ -672,13 +672,14 @@
   transform: rotate(-1.5deg);
 }
 
+/* The columns a dragged card can go to, and the one under the pointer, in the subject's reason code color (`--drop`). */
 .dropTarget {
-  box-shadow: inset 0 0 0 2px var(--brand-soft);
+  box-shadow: inset 0 0 0 2px var(--drop-soft, var(--brand-soft));
 }
 
 .dropOver {
-  box-shadow: inset 0 0 0 3px var(--brand);
-  background: var(--brand-highlight);
+  box-shadow: inset 0 0 0 3px var(--drop, var(--brand));
+  background: var(--drop-wash, var(--brand-highlight));
 }
 
 .moveBanner {

@@ -364,6 +364,10 @@ function TimelineCell({
   ]);
   const windowTint: Partial<Record<"--place" | "--place-text" | "--place-soft", string>> = overlay?.colors == null ? {}
     : { "--place": overlay.colors.color, "--place-text": overlay.colors.text, "--place-soft": overlay.colors.border };
+  // While a card is dragged, the column that would take it is outlined in the subject's reason code color, as its
+  // preview is; without one, in the brand color.
+  const dropTint: Partial<Record<"--drop" | "--drop-soft" | "--drop-wash", string>> = overlay?.colors == null ? {}
+    : { "--drop": overlay.colors.color, "--drop-soft": overlay.colors.border, "--drop-wash": overlay.colors.tint };
   /** How a card stands out: the one in hand is a trace; the subject stays selected, so the slot it leaves is plain; the rest dim. */
   const emphasisOf = (id: string): { emphasis?: CardEmphasis } => {
     // A moved visit's picked place in hand leaves its old slot selected, as the target that puts it back.
@@ -381,7 +385,7 @@ function TimelineCell({
   return (
     <div
       className={`${styles.cell} ${last ? styles.lastColumn : ""} ${closed ? styles.closedCell : ""} ${dropState === "valid" ? styles.dropTarget : ""} ${dropState === "over" ? styles.dropOver : ""}`}
-      style={{ height: timelineHeight }}
+      style={{ height: timelineHeight, ...dropTint }}
       data-drop-technician={technician.id}
       data-drop-date={day}
       data-drop-start-minute={timelineStart}
@@ -1407,12 +1411,13 @@ export default function ScheduleView({
     const moving = subjectId !== null;
     const picked = settledSpot !== null;
     const shared = { moving, subjectId, picked, holding, caption: subjectCaption, onDetails: openSubjectDetails, onChoose: choose };
-    // While dragging, the only preview is where a drop under the pointer would land.
-    const hoverGhost = hover === null || hover.technicianId !== technicianId || hover.date !== date || hover.startMinute === null ? null
-      : { startMinute: hover.startMinute, durationMinutes: hover.durationMinutes, label: placement.subject.label, kind: hover.kind, ok: hover.ok,
-        bands: hover.spot === null ? null : ghostBands(hover.spot), hover: true, detail: hover.detail, onPress: null, colors: null, pick: null };
     const item = subjectItem;
     const colors = item === null ? null : item.kind === "appointment" ? item.appointment.serviceColor : item.job.serviceColor;
+    // While dragging, the only preview is where a drop under the pointer would land, in the subject's reason code color
+    // as a picked place is; one that cannot hold stays red.
+    const hoverGhost = hover === null || hover.technicianId !== technicianId || hover.date !== date || hover.startMinute === null ? null
+      : { startMinute: hover.startMinute, durationMinutes: hover.durationMinutes, label: placement.subject.label, kind: hover.kind, ok: hover.ok,
+        bands: hover.spot === null ? null : ghostBands(hover.spot), hover: true, detail: hover.detail, onPress: null, colors, pick: null };
     if (placement.status !== "ready") return { ...shared, windows: [], ghost: hoverGhost, colors };
     const { job } = placement.preview;
     const chosen = placement.chosen;

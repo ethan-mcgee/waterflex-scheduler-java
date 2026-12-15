@@ -772,6 +772,13 @@ test.describe("placing and moving on the schedule", () => {
     const hover = cell(page, fixture.second).locator("[data-hover-ghost]");
     await expect(hover).toHaveAttribute("data-hover-ghost", "KEEPS_PROMISE");
     await expect(hover).toContainText("1:00 PM: Best, +9 min drive");
+    // Drawn in South's reason code color, as the visit is, not the brand blue: its edge and its tint.
+    const south = grid(page).locator(`[data-appointment-id="${fixture.south}"]`);
+    await expect(hover).toHaveCSS("border-top-color", await south.evaluate(element => getComputedStyle(element).borderLeftColor));
+    await expect(hover).toHaveCSS("background-color", await south.evaluate(element => getComputedStyle(element).backgroundColor));
+    // So is the outline of the column under the pointer.
+    const edge = await south.evaluate(element => getComputedStyle(element).borderLeftColor);
+    expect(await cell(page, fixture.second).evaluate(element => getComputedStyle(element).boxShadow)).toContain(edge);
     // Later the same route only offers a start outside the window, which is said on the preview.
     await pointAt(page, fixture.second, 15 * 60 + 30);
     await expect(hover).toHaveAttribute("data-hover-ghost", "CHANGES_PROMISE");
@@ -779,6 +786,8 @@ test.describe("placing and moving on the schedule", () => {
     // Before North on the first route nothing fits: the preview turns into the problem it would be.
     await pointAt(page, fixture.first, 9 * 60);
     await expect(cell(page, fixture.first).locator("[data-hover-ghost]")).toHaveAttribute("data-hover-ghost", "CANNOT_HOLD");
+    // A place that cannot hold stays red, whatever the reason code.
+    await expect(cell(page, fixture.first).locator("[data-hover-ghost]")).toHaveCSS("border-top-color", "rgb(198, 40, 40)");
     await expect(cell(page, fixture.first).locator("[data-hover-ghost]")).toContainText("No start fits here");
     await expect(hover).toHaveCount(0);
     await expect(grid(page).locator("[data-placement-ghost]")).toHaveCount(0);
