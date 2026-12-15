@@ -40,6 +40,8 @@ deploy/vm/releases.log
 
 # Scratch, run output and diagnostics (AGENTS.md, workspace hygiene)
 .scratch/
+# A client's work order history export: real customer addresses, imported locally and never committed.
+/wohistory*.csv
 /artifacts/
 /experiments/runs/
 # Study reports, evidence, explainers and the vendored Timefold docs: kept locally, never committed.
