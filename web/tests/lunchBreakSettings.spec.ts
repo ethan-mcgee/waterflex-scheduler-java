@@ -1,5 +1,9 @@
 import { test, expect, type Page } from "@playwright/test";
 import { INITIAL_LUNCH_RULE, lunchRuleStateResponse, sameLunchRule, type LunchRule } from "../lib/lunchBreak";
+import { withDefaultClientClock } from "./clientClockFixture";
+
+// Lunch dates turn over at the client's midnight, so the client needs a branch to have a clock.
+withDefaultClientClock("Lunch break");
 
 /**
  * The client's dated lunch rule. A change is checked against every booked day before it can be saved: applied now, it

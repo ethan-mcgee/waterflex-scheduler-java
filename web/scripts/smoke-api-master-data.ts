@@ -18,7 +18,8 @@ import { tokenVariable } from "../lib/schedulerApi";
 
 const METRO = "api-master-smoke";
 const OTHER_METRO = "api-master-smoke-far";
-const ZONE = "America/Chicago";
+// The fixture router's points are in Monaco, so its metros keep Monaco's clock: a depot pin must be in its metro's zone.
+const ZONE = "Europe/Monaco";
 const run = randomUUID().slice(0, 8);
 const clientId = `api-master-${run}`;
 const otherClientId = `api-master-${run}-other`;

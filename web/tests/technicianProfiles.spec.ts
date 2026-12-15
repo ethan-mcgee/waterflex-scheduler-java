@@ -11,7 +11,7 @@ test.afterAll(async () => { await prisma.$disconnect(); });
 /** The date a weekly change takes effect for the default client: after its own booking horizon cap. */
 async function templateDate(): Promise<string> {
   const settings = await prisma.clientSolverSettings.findUniqueOrThrow({ where: { clientId: DEFAULT_CLIENT_ID } });
-  return nextTemplateEffectiveDate(settings.bookingHorizonWeekdays);
+  return nextTemplateEffectiveDate(settings.bookingHorizonWeekdays, "America/Chicago");
 }
 
 test("legacy contacts stay nullable and profile and pending week persist after refresh", async ({ page }) => {

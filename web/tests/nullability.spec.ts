@@ -16,7 +16,8 @@ test("empty datasets expose no shift mutations and disable time-off submission",
     await expect(drawer.getByRole("button", { name: "Find times" })).toBeDisabled();
   } finally { await metro.cleanup(); }
   await page.goto("/technicians");
-  await expect(page.getByText("No technicians found", { exact: true })).toBeVisible();
+  // A client with no branch has no technicians and no clock yet: the roster asks for a branch first.
+  await expect(page.getByRole("heading", { name: "Add a branch first" })).toBeVisible();
   await expect(page.getByRole("button", { name: /add exception|save day|edit .*exception|delete .*exception/i })).toHaveCount(0);
   await page.goto("/technicians/time-off");
   await page.getByRole("button", { name: /new request/i }).click();

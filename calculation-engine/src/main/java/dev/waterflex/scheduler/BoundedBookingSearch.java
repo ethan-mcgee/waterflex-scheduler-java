@@ -146,15 +146,16 @@ public final class BoundedBookingSearch {
 
     public List<Window> windows() {
         Set<Window> windows = new HashSet<>();
-        var chicago = java.time.ZoneId.of("America/Chicago");
+        // Windows start on the hour of the metro's own clock.
+        var zone = snapshot.zone();
         for (var entry : snapshot.days().entrySet()) for (Technician technician : entry.getValue().technicians().values()) {
             if (!technician.services().contains(request.serviceId()) || technician.regularCapacity() == 0) continue;
-            var start = technician.shiftStart().atZone(chicago);
-            var end = technician.shiftEnd().atZone(chicago);
+            var start = technician.shiftStart().atZone(zone);
+            var end = technician.shiftEnd().atZone(zone);
             int first = start.getHour() * 60 + start.getMinute();
             int last = end.toLocalDate().isAfter(entry.getKey()) ? 1440 : end.getHour() * 60 + end.getMinute();
             for (int minute = first; minute + request.windowMinutes() <= last; minute += 60) {
-                Instant instant = ScheduleCutoff.localMinute(Required.value(entry.getKey()), minute, false);
+                Instant instant = ScheduleCutoff.localMinute(Required.value(entry.getKey()), minute, false, zone);
                 windows.add(new Window(Required.value(entry.getKey()), instant, Required.value(instant.plusSeconds(request.windowMinutes() * 60L))));
             }
         }

@@ -55,9 +55,12 @@ test("parseUsDate only accepts real calendar dates", () => {
   assert.equal(formatUsDate("2026-10-20"), "10/20/2026");
 });
 
-test("earliestMoveDate mirrors the 06:00 Chicago freeze", () => {
-  assert.equal(earliestMoveDate(new Date("2026-10-20T10:59:00Z")), "2026-10-20");
-  assert.equal(earliestMoveDate(new Date("2026-10-20T11:00:00Z")), "2026-10-21");
+test("earliestMoveDate mirrors the 06:00 freeze in the client's own zone", () => {
+  assert.equal(earliestMoveDate("America/Chicago", new Date("2026-10-20T10:59:00Z")), "2026-10-20");
+  assert.equal(earliestMoveDate("America/Chicago", new Date("2026-10-20T11:00:00Z")), "2026-10-21");
+  // 11:00 UTC is 04:00 in Los Angeles: a Pacific client can still move today until 13:00 UTC.
+  assert.equal(earliestMoveDate("America/Los_Angeles", new Date("2026-10-20T11:00:00Z")), "2026-10-20");
+  assert.equal(earliestMoveDate("America/Los_Angeles", new Date("2026-10-20T13:00:00Z")), "2026-10-21");
 });
 
 test("technician profile address fields are supplied together", () => {

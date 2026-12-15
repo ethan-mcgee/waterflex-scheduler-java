@@ -23,9 +23,11 @@ interface Tech { id: string; name: string; active: boolean; email: string | null
   availabilityVersions: Array<{ effectiveDate: string; days: StandardDay[] }>;
   shiftStartMin: number | null; shiftEndMin: number | null; qualifications: string[]; overrides: Override[]; overridesTruncated: boolean }
 
-export default function TechnicianRoster({ technicians, services, metros, dealerships, depots, today }: {
+export default function TechnicianRoster({ technicians, services, metros, dealerships, depots, today, timeZone }: {
   technicians: Tech[]; services: Array<{ id: string; name: string }>; metros: Array<{ id: string; name: string }>;
   dealerships: Array<{ id: string; name: string }>; depots: Array<{ id: string; name: string; dealershipId: string; metroId: string }>; today: string;
+  /** The client's time zone, whose 6 a.m. cutoff decides the earliest move date. */
+  timeZone: string;
 }) {
   const router = useRouter();
   const [techId, setTechId] = useState(technicians[0]?.id ?? ""), [search, setSearch] = useState("");
@@ -41,7 +43,7 @@ export default function TechnicianRoster({ technicians, services, metros, dealer
   const [moveDepotId, setMoveDepotId] = useState("");
   const tech = technicians.find(item => item.id === techId);
   const moveIso = parseUsDate(moveDate);
-  const moveMin = earliestMoveDate();
+  const moveMin = earliestMoveDate(timeZone);
   const currentAssignment = tech?.depotAssignments.filter(item => item.effectiveDate <= today).at(-1);
   const moveDateAssignment = tech?.depotAssignments.filter(item => item.effectiveDate <= (moveIso ?? today)).at(-1);
   const activeServiceIds = useMemo(() => new Set(services.map(service => service.id)), [services]);

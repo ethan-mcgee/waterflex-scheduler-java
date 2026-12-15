@@ -6,6 +6,7 @@ import dev.waterflex.scheduler.optimizer.SchedulingPolicy;
 import dev.waterflex.scheduler.optimizer.TechRoute;
 import java.math.BigDecimal;
 import java.time.Instant;
+import java.time.ZoneId;
 import java.time.LocalDate;
 import java.util.*;
 import org.junit.jupiter.api.Test;
@@ -72,7 +73,7 @@ class BoundedBookingSearchTest {
                 Required.value(START.plusSeconds(21600)), 360, 0, tech.services(), tech.absences(), tech.departure(), tech.returnTo(), tech.scheduleVersion())));
         var day = new Day(technicians, oldDay.visits(), oldDay.baseline(), oldDay.reservationVersion(), oldDay.roads());
         Map<LocalDate, Day> days = new HashMap<>(original.days()); days.put(DAY, day);
-        var snapshot = new BookingSnapshot(original.metroId(), original.capturedAt(), original.configurationFingerprint(), original.routingIdentity(), original.policy(), RATES, days, Required.value(Set.copyOf(days.keySet())));
+        var snapshot = new BookingSnapshot(original.metroId(), original.zone(), original.capturedAt(), original.configurationFingerprint(), original.routingIdentity(), original.policy(), RATES, days, Required.value(Set.copyOf(days.keySet())));
         var request = new BoundedBookingSearch.Request("new", "new-service", 30, 120, POINT);
         var search = historicalSearch(snapshot, request, BoundedBookingSearch.Limits.defaults(), () -> { });
         var first = search.search(true);
@@ -223,7 +224,7 @@ class BoundedBookingSearchTest {
                 Required.value(Set.of("old-service", "new-service")), idle.absences(), idle.departure(), idle.returnTo(), idle.scheduleVersion()));
         var day = new Day(technicians, before.visits(), before.baseline(), before.reservationVersion(), before.roads());
         Map<LocalDate, Day> days = new HashMap<>(original.days()); days.put(DAY, day);
-        var snapshot = new BookingSnapshot(original.metroId(), original.capturedAt(), original.configurationFingerprint(), original.routingIdentity(), original.policy(), RATES, days, Required.value(Set.copyOf(days.keySet())));
+        var snapshot = new BookingSnapshot(original.metroId(), original.zone(), original.capturedAt(), original.configurationFingerprint(), original.routingIdentity(), original.policy(), RATES, days, Required.value(Set.copyOf(days.keySet())));
         long existingOvertime = day.evaluate(day.baseline(), day.visits(), RATES).overtimeMinutes();
         assertTrue(existingOvertime > 0);
         var result = historicalSearch(snapshot, new BoundedBookingSearch.Request("new", "new-service", 10, 120, POINT),
@@ -250,7 +251,7 @@ class BoundedBookingSearchTest {
             assertFalse(day.evaluate(both, visits, RATES).feasible(), "An intermediate single relocation exceeds the shift");
         }
         Map<LocalDate, Day> days = new HashMap<>(original.days()); days.put(DAY, day);
-        var snapshot = new BookingSnapshot(original.metroId(), original.capturedAt(), original.configurationFingerprint(), original.routingIdentity(), original.policy(), RATES, days, Required.value(Set.copyOf(days.keySet())));
+        var snapshot = new BookingSnapshot(original.metroId(), original.zone(), original.capturedAt(), original.configurationFingerprint(), original.routingIdentity(), original.policy(), RATES, days, Required.value(Set.copyOf(days.keySet())));
         var search = historicalSearch(snapshot, new BoundedBookingSearch.Request("new", "new-service", 50, 120, POINT),
                 BoundedBookingSearch.Limits.defaults(), () -> { });
         assertTrue(search.search(false).candidates().isEmpty());
@@ -273,7 +274,7 @@ class BoundedBookingSearchTest {
         Map<String, DayPlan.RoadLeg> legs = new HashMap<>(day.roads().legs());
         legs.remove("a>new");
         days.put(DAY, new Day(day.technicians(), day.visits(), day.baseline(), 0, new Roads(legs, Required.value(Set.of()))));
-        BookingSnapshot incomplete = new BookingSnapshot("metro", CAPTURED, "configuration", "roads", snapshot.policy(), RATES, days, Required.value(Set.copyOf(days.keySet())));
+        BookingSnapshot incomplete = new BookingSnapshot("metro", Required.value(ZoneId.of("America/Chicago")), CAPTURED, "configuration", "roads", snapshot.policy(), RATES, days, Required.value(Set.copyOf(days.keySet())));
         assertThrows(BookingSnapshot.Incomplete.class, () -> historicalSearch(incomplete, request,
                 BoundedBookingSearch.Limits.defaults(), () -> { }).search(true));
         assertThrows(BookingSnapshot.Incomplete.class, () -> historicalSearch(snapshot, request,
@@ -290,7 +291,7 @@ class BoundedBookingSearchTest {
                 a.services(), a.absences(), POINT, POINT, 1));
         Map<LocalDate, Day> days = new HashMap<>(base.days());
         days.put(DAY, new Day(technicians, day.visits(), day.baseline(), 1, day.roads()));
-        BookingSnapshot snapshot = new BookingSnapshot("metro", CAPTURED, "configuration", "roads", base.policy(), RATES, days, base.horizon());
+        BookingSnapshot snapshot = new BookingSnapshot("metro", Required.value(ZoneId.of("America/Chicago")), CAPTURED, "configuration", "roads", base.policy(), RATES, days, base.horizon());
         var request = new BoundedBookingSearch.Request("new", "new-service", 13, 120, POINT);
         assertTrue(historicalSearch(snapshot, request, BoundedBookingSearch.Limits.defaults(), () -> { }).windows().size() > 1);
         for (boolean refinement : new boolean[] {false, true}) {
@@ -321,7 +322,7 @@ class BoundedBookingSearchTest {
         routes.put("a", Required.value(List.of())); routes.put("b", Required.value(List.of("old")));
         Map<LocalDate, Day> days = new TreeMap<>(original.days());
         days.put(DAY, new Day(before.technicians(), before.visits(), new Arrangement(routes), before.reservationVersion(), before.roads()));
-        var snapshot = new BookingSnapshot(original.metroId(), original.capturedAt(), original.configurationFingerprint(), original.routingIdentity(), original.policy(), original.rates(), days, Required.value(Set.copyOf(days.keySet())));
+        var snapshot = new BookingSnapshot(original.metroId(), original.zone(), original.capturedAt(), original.configurationFingerprint(), original.routingIdentity(), original.policy(), original.rates(), days, Required.value(Set.copyOf(days.keySet())));
         var result = historicalSearch(snapshot, new BoundedBookingSearch.Request("new", "new-service", 13, 120, POINT),
                 BoundedBookingSearch.Limits.defaults(), () -> { }).search(true);
         assertTrue(result.complete());
@@ -352,7 +353,7 @@ class BoundedBookingSearchTest {
         assertEquals(List.of("old"), arrangement.routes().get("a"));
         assertThrows(UnsupportedOperationException.class, () -> Required.value(arrangement.routes().get("a")).clear());
         assertThrows(RuntimeException.class, () -> Rates.read(Required.value(Map.of())));
-        assertThrows(BookingSnapshot.Incomplete.class, () -> new BookingSnapshot("metro", CAPTURED, "configuration", "roads",
+        assertThrows(BookingSnapshot.Incomplete.class, () -> new BookingSnapshot("metro", Required.value(ZoneId.of("America/Chicago")), CAPTURED, "configuration", "roads",
                 SchedulingPolicy.Rules.defaults(), RATES, Required.value(Map.of()), Required.value(Set.of(DAY))));
     }
 
@@ -366,7 +367,7 @@ class BoundedBookingSearchTest {
         Map<String, DayPlan.RoadLeg> zeroRoads = new HashMap<>();
         day.roads().legs().keySet().forEach(key -> zeroRoads.put(key, new DayPlan.RoadLeg(0, 0)));
         days.put(DAY, new Day(technicians, day.visits(), day.baseline(), 1, new Roads(zeroRoads, Required.value(Set.of()))));
-        var snapshot = new BookingSnapshot("metro", CAPTURED, "configuration", "roads", original.policy(), RATES, days, Required.value(Set.copyOf(days.keySet())));
+        var snapshot = new BookingSnapshot("metro", Required.value(ZoneId.of("America/Chicago")), CAPTURED, "configuration", "roads", original.policy(), RATES, days, Required.value(Set.copyOf(days.keySet())));
         var search = historicalSearch(snapshot, new BoundedBookingSearch.Request("new", "new-service", 20, 120, POINT),
                 BoundedBookingSearch.Limits.defaults(), () -> { });
         assertEquals(1, search.windows().size());
@@ -410,7 +411,7 @@ class BoundedBookingSearchTest {
                 Required.value(Set.of("old-service", "new-service")), Required.value(List.of()), POINT, POINT, 1));
         Map<LocalDate, Day> days = new HashMap<>(original.days());
         days.put(DAY, new Day(technicians, day.visits(), day.baseline(), 1, day.roads()));
-        var snapshot = new BookingSnapshot("metro", CAPTURED, "configuration", "roads", original.policy(), RATES, days, Required.value(Set.copyOf(days.keySet())));
+        var snapshot = new BookingSnapshot("metro", Required.value(ZoneId.of("America/Chicago")), CAPTURED, "configuration", "roads", original.policy(), RATES, days, Required.value(Set.copyOf(days.keySet())));
         for (int hours = 1; hours <= 8; hours++) {
             var request = new BoundedBookingSearch.Request("new", "new-service", 30, hours * 60, POINT);
             var windows = new BoundedBookingSearch(snapshot, request, BoundedBookingSearch.Limits.defaults(), () -> { }).windows();
@@ -422,6 +423,32 @@ class BoundedBookingSearchTest {
         }
         for (int minutes : List.of(-60, 0, 30, 90, 540))
             assertThrows(IllegalArgumentException.class, () -> new BoundedBookingSearch.Request("new", "new-service", 30, minutes, POINT));
+    }
+
+    /**
+     * Windows follow the metro's own clock. A Pacific shift from 3 to 11 p.m. ends at 1 a.m. Central, so reading it on a
+     * Central clock would cut it at Central midnight and lose the last window; on the Pacific clock it keeps all seven.
+     */
+    @Test void windowsFollowTheMetrosOwnClock() {
+        ZoneId pacific = Required.value(ZoneId.of("America/Los_Angeles"));
+        Instant start = ScheduleCutoff.localMinute(DAY, 15 * 60, false, pacific), end = ScheduleCutoff.localMinute(DAY, 23 * 60, true, pacific);
+        BookingSnapshot original = fixture(60, false, false, 0);
+        Day day = Required.value(original.days().get(DAY));
+        Map<String, Technician> technicians = new HashMap<>();
+        technicians.put("a", new Technician("a", start, end, 480, 0,
+                Required.value(Set.of("old-service", "new-service")), Required.value(List.of()), POINT, POINT, 1));
+        Map<LocalDate, Day> days = new HashMap<>(original.days());
+        days.put(DAY, new Day(technicians, Required.value(Map.of()), new Arrangement(Required.value(Map.of("a", Required.value(List.<String>of())))), 1, day.roads()));
+        var request = new BoundedBookingSearch.Request("new", "new-service", 30, 120, POINT);
+        for (ZoneId zone : List.of(pacific, Required.value(ZoneId.of("America/Chicago")))) {
+            var snapshot = new BookingSnapshot("metro", Required.value(zone), CAPTURED, "configuration", "roads", original.policy(), RATES, days, Required.value(Set.copyOf(days.keySet())));
+            var windows = new BoundedBookingSearch(snapshot, request, BoundedBookingSearch.Limits.defaults(), () -> { }).windows();
+            if (zone.equals(pacific)) {
+                assertEquals(7, windows.size(), "3 to 11 p.m. holds a two-hour window starting each hour from 3 to 9 p.m.");
+                assertEquals(start, Required.value(windows.getFirst()).start());
+                assertEquals(end, Required.value(windows.getLast()).end());
+            } else assertEquals(6, windows.size(), "Read on a Central clock the shift stops at Central midnight");
+        }
     }
 
     /**
@@ -444,7 +471,7 @@ class BoundedBookingSearchTest {
                     Required.value(Set.of("old-service", "new-service")), Required.value(List.of()), POINT, POINT, 1, lunch));
             Map<LocalDate, Day> days = new HashMap<>(original.days());
             days.put(DAY, new Day(technicians, day.visits(), day.baseline(), 1, day.roads()));
-            var snapshot = new BookingSnapshot("metro", CAPTURED, "configuration", "roads", original.policy(), RATES, days, Required.value(Set.copyOf(days.keySet())));
+            var snapshot = new BookingSnapshot("metro", Required.value(ZoneId.of("America/Chicago")), CAPTURED, "configuration", "roads", original.policy(), RATES, days, Required.value(Set.copyOf(days.keySet())));
             var request = new BoundedBookingSearch.Request("new", "new-service", 180, 60, POINT);
             var result = new BoundedBookingSearch(snapshot, request, BoundedBookingSearch.Limits.defaults(), () -> { }).search(true);
             assertTrue(result.complete());
@@ -494,6 +521,6 @@ class BoundedBookingSearchTest {
                 new Roads(Required.value(Map.of()), Required.value(Set.of())));
         Map<LocalDate, Day> days = new HashMap<>();
         for (LocalDate date : BookingCalendar.bookingDates(CAPTURED)) days.put(date, date.equals(DAY) ? day : empty);
-        return new BookingSnapshot("metro", CAPTURED, "configuration", "roads", SchedulingPolicy.Rules.defaults(), RATES, days, Required.value(Set.copyOf(days.keySet())));
+        return new BookingSnapshot("metro", Required.value(ZoneId.of("America/Chicago")), CAPTURED, "configuration", "roads", SchedulingPolicy.Rules.defaults(), RATES, days, Required.value(Set.copyOf(days.keySet())));
     }
 }

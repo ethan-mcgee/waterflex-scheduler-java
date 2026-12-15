@@ -1,3 +1,4 @@
+import { isTimeZone } from "./timeZone";
 import { Prisma } from "@prisma/client";
 import { prisma } from "./prisma";
 import { date as dateContract, required } from "./contracts";
@@ -15,8 +16,10 @@ import { localMinute } from "./zonedTime";
  * paid limit (no overtime is assigned). Anything missing or inconsistent stops the build; nothing is assumed.
  */
 
-/** Shift and absence minutes are stored as America/Chicago wall-clock minutes throughout the portal and scheduler. */
-export const STORED_MINUTES_TIME_ZONE = "America/Chicago";
+/**
+ * Shift, absence and lunch minutes are stored as wall-clock minutes of the metro's own time zone, which is also its
+ * client's (lib/clientTimeZone.ts), and the snapshot sends them as instants in that zone.
+ */
 
 export type SnapshotErrorCode = "NOT_CONFIGURED" | "METRO_NOT_FOUND" | "METRO_NOT_SERVED" | "UNSUPPORTED_TIME_ZONE" | "INCONSISTENT";
 
@@ -117,8 +120,8 @@ export function lunchRuleFor(facts: Pick<SnapshotFacts, "lunchRules">, date: str
 
 /** Applies the scheduler's rules to the loaded rows. Pure, so the rules are tested without a database. */
 export function assembleSnapshot(facts: SnapshotFacts): PublicSnapshot {
-  if (facts.metro.timezone !== STORED_MINUTES_TIME_ZONE)
-    throw new SnapshotError("UNSUPPORTED_TIME_ZONE", `Metro ${facts.metro.id} uses ${facts.metro.timezone}; stored shift minutes are ${STORED_MINUTES_TIME_ZONE} times`);
+  if (!isTimeZone(facts.metro.timezone))
+    throw new SnapshotError("UNSUPPORTED_TIME_ZONE", `Metro ${facts.metro.id} has an unknown time zone ${facts.metro.timezone}`);
   const zone = facts.metro.timezone;
   try { validateLunchVersions(facts.lunchRules); }
   catch (error) { throw inconsistent(`Lunch rule: ${error instanceof Error ? error.message : "the client's lunch rule is invalid"}`); }

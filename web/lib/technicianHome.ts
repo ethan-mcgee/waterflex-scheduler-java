@@ -3,6 +3,7 @@ import { prisma } from "./prisma";
 import { isWithinMetroServiceArea } from "./serviceArea";
 import { confirmedHomePin } from "./technicianHomePin";
 import { todayInTz } from "./date";
+import { clientTimeZone } from "./clientTimeZone";
 
 export type HomePinProvenance = "GEOCODER_HOUSE" | "MANUALLY_CONFIRMED";
 
@@ -49,9 +50,14 @@ export async function resolveHomeLocation(input: {
   } };
 }
 
-// Metro of the depot the technician is assigned to today (America/Chicago), or null when none is in effect.
+// Metro of the depot the technician is assigned to today on the client's clock, or null when none is in effect.
 export async function currentMetroIdFor(technicianId: string, now = new Date()): Promise<string | null> {
-  const today = new Date(`${todayInTz("America/Chicago", now)}T00:00:00Z`);
+  const technician = await prisma.technician.findUnique({ where: { id: technicianId }, select: { clientId: true } });
+  if (technician === null) return null;
+  const zone = await clientTimeZone(technician.clientId);
+  // A technician always has a depot, so the client has a zone; without one no assignment can be in effect.
+  if (zone === null) return null;
+  const today = new Date(`${todayInTz(zone, now)}T00:00:00Z`);
   const assignment = await prisma.technicianDepotAssignment.findFirst({
     where: { technicianId, effectiveDate: { lte: today } },
     orderBy: { effectiveDate: "desc" },
