@@ -461,9 +461,10 @@ function TimelineCell({
             {...standOf(appointment.id)}
             drag={{ press: drag.press, clickSuppressed: drag.clickSuppressed }}
           />
-          {/* The visit being moved keeps its details a click away, on its own card, while it is not in the user's hand. */}
-          {subject && overlay.onDetails !== null && drag.draggingId === null && <span className={styles.subjectFrame}
-            style={{ top: timelineStyle.top, height: timelineStyle.height, ...laneStyle(lane) }}>
+          {/* The visit being moved keeps its details a click away, on its own card, while it is not in the user's hand. It
+              sits over the visit's own time, never over the drive drawn above or below it, at the same size on any visit. */}
+          {subject && overlay.onDetails !== null && drag.draggingId === null && <span className={styles.subjectFrame} data-subject-frame
+            style={{ top: timelineStyle.top + (block?.before?.px ?? 0), height: bodyPx, ...laneStyle(lane) }}>
             <button type="button" className={styles.subjectDetails} onClick={overlay.onDetails}
               aria-label={`Details for ${appointment.customerName}`}>Details</button>
           </span>}
@@ -510,13 +511,23 @@ function TimelineCell({
         // The preview of a picked place shares the column with what it overlaps; the one under the pointer is drawn on top.
         const lane = ghost.hover ? undefined : lanes.get(GHOST_ID);
         const bands = ghost.bands;
-        const foot = ghost.pick === null ? null
-          : <GhostFoot pick={ghost.pick} kind={ghost.kind} placement={ghostFootPlace(ghostBox, timelineHeight)} style={{ ...laneStyle(lane), ...tint }} />;
+        // A clean pick's Save sits inside the visit's own time on the preview; only a warning, with its tick and Save,
+        // or a reason it cannot be saved, hangs below it.
+        const pick = ghost.pick;
+        const saveInside = pick !== null && pick.warnings.length === 0;
+        const foot = pick === null || (saveInside && pick.problem === null && pick.error === null) ? null
+          : <GhostFoot pick={pick} kind={ghost.kind} withSave={!saveInside} placement={ghostFootPlace(ghostBox, timelineHeight)} style={{ ...laneStyle(lane), ...tint }} />;
+        const visit = { top: px(Math.max(ghost.startMinute, timelineStart)), bottom: px(Math.min(ghost.startMinute + ghost.durationMinutes, timelineEnd)) };
+        const inside = saveInside && pick !== null ? <span className={styles.ghostSaveFrame} data-ghost-save data-placement-state={ghost.kind}
+          style={{ top: visit.top, height: Math.max(0, visit.bottom - visit.top), ...laneStyle(lane) }}>
+          <GhostSave pick={pick} />
+        </span> : null;
         if (bands === null) return (<>
           <div className={classes} {...kinds} {...grab} {...laneData(lane)}
             style={{ top: ghostBox.top, height: ghostBox.bottom - ghostBox.top, ...laneStyle(lane), ...tint }}>
             {detail}{ghost.label}
           </div>
+          {inside}
           {foot}
         </>);
         // With its road legs, the preview is drawn like a booked visit: the visit with the legs the lunch order draws with it.
@@ -533,6 +544,7 @@ function TimelineCell({
               <span className={styles.driveLabel}>{bands.after.label}</span>
             </span>}
           </div>
+          {inside}
           {foot}
         </>);
       })()}
@@ -565,10 +577,20 @@ interface GhostPick {
   onSave: () => void;
 }
 
-/** The foot under a moved visit's picked place: its warnings, their ticks and Save. A press on it never picks the place up. */
-function GhostFoot({ pick, kind, placement, style }: { pick: GhostPick; kind: string; placement: { top: number } | { bottom: number }; style: CSSProperties }) {
-  const save = <button className={styles.ghostSave} type="button" disabled={!pick.savable} onClick={pick.onSave}
-    aria-keyshortcuts={pick.byEnter ? "Enter" : undefined}>{pick.saving ? "Saving..." : "Save"}</button>;
+/** A moved visit's Save, the same size wherever it sits. A press on it never picks the place up. */
+function GhostSave({ pick }: { pick: GhostPick }) {
+  return <button className={styles.ghostSave} type="button" disabled={!pick.savable} onClick={pick.onSave}
+    onPointerDown={event => event.stopPropagation()} aria-keyshortcuts={pick.byEnter ? "Enter" : undefined}>{pick.saving ? "Saving..." : "Save"}</button>;
+}
+
+/**
+ * The foot under a moved visit's picked place: a warning with its tick and Save on the tick's line (`withSave`), a reason
+ * the place cannot be saved, or why a save failed. A clean pick has no foot: its Save sits inside the visit's own time.
+ */
+function GhostFoot({ pick, kind, withSave, placement, style }: {
+  pick: GhostPick; kind: string; withSave: boolean; placement: { top: number } | { bottom: number }; style: CSSProperties;
+}) {
+  const save = <GhostSave pick={pick} />;
   const last = pick.warnings.length - 1;
   return (
     <div className={`${styles.ghostFoot} ${"bottom" in placement ? styles.ghostFootAbove : ""} ${pick.warnings.length > 0 || pick.problem !== null ? styles.ghostFootWarn : ""}`}
@@ -586,7 +608,7 @@ function GhostFoot({ pick, kind, placement, style }: { pick: GhostPick; kind: st
           </div>
         </div>
       ))}
-      {pick.warnings.length === 0 && <div className={styles.ghostActions}>{save}</div>}
+      {withSave && pick.warnings.length === 0 && <div className={styles.ghostActions}>{save}</div>}
       {pick.error !== null && <p className={styles.ghostFootError} role="alert">{pick.error}</p>}
     </div>
   );
@@ -1223,12 +1245,8 @@ export default function ScheduleView({
     const who = technicians.find(item => item.id === over.technicianId)?.name ?? over.technicianId;
     const pointer = over.minute === null ? null : Math.round(over.minute / 30) * 30;
     const base = { technicianId: over.technicianId, date: over.date, who };
-    const oldSlot = overOldSlot(over);
-    if (oldSlot !== null) {
-      const startMinute = minuteOfDay(oldSlot.plannedStart, timezone);
-      return { ...base, gapKey: null, startMinute, durationMinutes: minuteOfDay(oldSlot.plannedEnd, timezone) - startMinute, kind: "KEEPS_PROMISE",
-        ok: true, detail: "Drop to put it back", spot: null, plannedStart: null };
-    }
+    // Over its old slot nothing is drawn: the slot itself, still selected, is where a drop puts the visit back.
+    if (overOldSlot(over) !== null) return null;
     if (placement.status !== "ready") {
       const item = drag.item;
       const durationMinutes = item.kind === "job" ? item.job.durationMin
@@ -1242,13 +1260,13 @@ export default function ScheduleView({
     const key = spotKey(landed.spot);
     const label = found === undefined ? "Cannot be placed here" : gapLabel(found.gap, key, recommendation(answer, original, today));
     const decided = landed.plannedStart === null ? null : verdict(answer, original, landed.spot, landed.plannedStart);
-    const home = decided?.kind === "KEEPS_PROMISE" && decided.samePlace;
+    // Its own place, inside the promised window, puts the visit back as its old slot does, so nothing is drawn there either.
+    if (decided?.kind === "KEEPS_PROMISE" && decided.samePlace) return null;
     const note = decided?.kind === "CHANGES_PROMISE" ? ", changes the promised window" : "";
     return { ...base, gapKey: found === undefined ? null : key, durationMinutes: job.durationMinutes,
       startMinute: landed.plannedStart === null ? pointer : minuteOfDay(landed.plannedStart, timezone),
       kind: decided?.kind ?? "CANNOT_HOLD", ok: decided !== null && decided.kind !== "CANNOT_HOLD",
-      // Its own place puts the visit back, letting go of the place picked: nothing is saved there.
-      detail: home ? "Drop to put it back" : landed.plannedStart === null ? `${label} here` : `${formatTime(landed.plannedStart, timezone)}: ${label}${note}`,
+      detail: landed.plannedStart === null ? `${label} here` : `${formatTime(landed.plannedStart, timezone)}: ${label}${note}`,
       spot: found === undefined || landed.plannedStart === null ? null : landed.spot,
       plannedStart: found === undefined ? null : landed.plannedStart };
   })();

@@ -146,8 +146,11 @@ const cell = (page: Page, technicianId: string) => grid(page).locator(`[data-dro
 const place = (page: Page, technicianId: string, after: string | undefined, before: string | undefined, plannedStart: string, date = DATE) =>
   grid(page).locator(`[data-place-window="${technicianId}|${date}|${after ?? "start"}|${before ?? "end"}|${plannedStart}"]`);
 const card = (page: Page, technicianId: string, appointmentId: string) => cell(page, technicianId).locator(`[data-appointment-id="${appointmentId}"]`);
-/** A moved visit's picked place, its foot on the calendar: its warnings, their ticks and Save. */
-const foot = (page: Page) => grid(page).locator("[data-ghost-foot]");
+/**
+ * A moved visit's picked place, as its Save and any foot say it: a clean pick's Save inside the visit's own time, a
+ * warning with its tick and Save in the foot below it.
+ */
+const foot = (page: Page) => grid(page).locator("[data-ghost-foot], [data-ghost-save]");
 const footSave = (page: Page) => foot(page).getByRole("button", { name: "Save" });
 /** The promise a move to the second route at 3:30 PM breaks, as its foot says it. */
 const breaksPromise = (page: Page) => foot(page).getByRole("alert").filter({ hasText: "Breaks the 1:00 PM to 3:00 PM promise" });
@@ -802,12 +805,34 @@ test.describe("placing and moving on the schedule", () => {
     const northAfter = cell(page, fixture.first).locator(`[data-appointment-id="${fixture.north}"] [data-drive="after"]`);
     await expect(northAfter).toHaveAttribute("title", "12 min to next stop");
 
+    // A selected visit's Details button sits over its own time, between the drive drawn above it and below it, and is
+    // the same size on a short visit as on a long one.
+    const north = card(page, fixture.first, fixture.north);
+    const northBefore = north.locator('[data-drive="before"]');
+    await north.click();
+    const [button, above, below] = await Promise.all([details(page), northBefore, northAfter].map(item => settledBox(page, item)));
+    if (button === undefined || above === undefined || below === undefined) throw new Error("A box is missing");
+    expect(button.y).toBeGreaterThanOrEqual(above.y + above.height);
+    expect(button.y + button.height).toBeLessThanOrEqual(below.y);
+    expect(Math.round(button.height)).toBe(18);
+    await page.keyboard.press("Escape");
+    await expect(details(page)).toHaveCount(0);
+    // North's own places were asked for; from here on, South's one answer serves every move.
+    const asked = sent.previews.length;
+
     // First move, to the second route's empty day: it drives from that route's depot and back to it.
     await dragTo(page, grid(page).locator(`[data-appointment-id="${fixture.south}"]`), fixture.second, 13 * 60 + 5);
     const onSecond = cell(page, fixture.second).locator("[data-placement-ghost]");
     await expect(onSecond).toHaveAttribute("data-placement-ghost", "KEEPS_PROMISE");
     await expect(onSecond.locator('[data-drive="before"]')).toHaveText("9 min from depot");
     await expect(onSecond.locator('[data-drive="after"]')).toHaveText("8 min to depot");
+    // Save sits inside the visit's own time on the preview, never on its drive and never below it, with no foot.
+    await expect(grid(page).locator("[data-ghost-foot]")).toHaveCount(0);
+    const [save, driveIn, driveOut] = await Promise.all([footSave(page), onSecond.locator('[data-drive="before"]'),
+      onSecond.locator('[data-drive="after"]')].map(item => settledBox(page, item)));
+    if (save === undefined || driveIn === undefined || driveOut === undefined) throw new Error("A box is missing");
+    expect(save.y).toBeGreaterThanOrEqual(driveIn.y + driveIn.height);
+    expect(save.y + save.height).toBeLessThanOrEqual(driveOut.y);
     // Nothing on the grid moves until Save: North keeps its booked leg, and South's old place keeps its own.
     await expect(northAfter).toHaveAttribute("title", "12 min to next stop");
     await expect(cell(page, fixture.first).locator(`[data-appointment-id="${fixture.south}"] [data-drive="after"]`)).toHaveAttribute("title", "15 min to home");
@@ -823,14 +848,15 @@ test.describe("placing and moving on the schedule", () => {
     await expect(northAfter).toHaveAttribute("title", "12 min to next stop");
     await expect(south.locator('[data-drive="after"]')).toHaveAttribute("title", "15 min to home");
 
-    // Picked again, then dropped on its old slot itself, which says so while the visit is over it: put back the same way.
+    // Picked again, then dropped on its old slot itself: put back the same way. Nothing is drawn over the slot meanwhile.
     await dragTo(page, south, fixture.second, 13 * 60 + 5);
     await expect(onSecond).toHaveAttribute("data-placement-ghost", "KEEPS_PROMISE");
     const picked = await settledBox(page, onSecond);
     await page.mouse.move(picked.x + picked.width / 2, picked.y + picked.height / 2);
     await page.mouse.down();
     await pointAt(page, fixture.first, 13 * 60 + 15, 12);
-    await expect(cell(page, fixture.first).locator("[data-hover-ghost]")).toContainText("Drop to put it back");
+    await expect(cell(page, fixture.first).locator("[data-hover-ghost]")).toHaveCount(0);
+    await expect(grid(page)).not.toContainText("Drop to put it back");
     // The old slot stays in view as the place to drop it, not faded like a visit in hand.
     await expect(south).toHaveAttribute("data-emphasis", "selected");
     await page.mouse.up();
@@ -841,7 +867,7 @@ test.describe("placing and moving on the schedule", () => {
     await dragTo(page, south, fixture.second, 15 * 60 + 30);
     await expect(cell(page, fixture.second).locator("[data-placement-ghost]")).toHaveAttribute("data-placement-ghost", "CHANGES_PROMISE");
     await expect(breaksPromise(page)).toBeVisible();
-    expect(sent.previews).toHaveLength(1);
+    expect(sent.previews).toHaveLength(asked + 1);
 
     // Escape cancels: every leg is put back as it is booked and nothing is saved.
     await blur(page);
