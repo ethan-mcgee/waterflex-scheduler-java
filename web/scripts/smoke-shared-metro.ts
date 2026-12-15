@@ -16,6 +16,7 @@ import { bookApiOffer, searchApiOffers } from "../lib/apiBooking";
 import { proposeApiDay } from "../lib/apiDispatch";
 import { apiDispatchGeometry } from "../lib/apiGeometry";
 import { analyzeApiTimeOff, approveApiTimeOff, setApiQualification, submitApiTimeOff } from "../lib/apiTimeOff";
+import { reasonCodeGroup } from "../lib/reasonCodeGroups";
 import { activeReasonCodes } from "../lib/reasonCodes";
 import { currentLastModified } from "../lib/apiReceipt";
 import { servesMetro } from "../lib/clientScope";
@@ -118,8 +119,13 @@ async function main() {
     assert.ok("error" in await activeReasonCodes(B, [`api-shared-${run}-service`]), "Retiring B's code leaves B without it");
     assert.ok("codes" in await activeReasonCodes(A, [`api-shared-${run}-service`]), "and leaves A's code alone");
     await prisma.serviceCatalog.update({ where: { id: id(B, "service") }, data: { active: true } });
-    await assert.rejects(setApiQualification(A, { technicianId: id(A, "two"), serviceId: id(B, "service"), qualified: true }),
-      (error: unknown) => error instanceof Error && "status" in error && error.status === 404, "Another client's code is not found");
+    // A group is the client's own codes with that first character: qualifying A's technician for the group the shared
+    // code string is in gives A's code, never B's, and a group A has no codes in is not found.
+    await setApiQualification(A, { technicianId: id(A, "two"), group: reasonCodeGroup(`api-shared-${run}-service`), qualified: true });
+    const held = await prisma.technicianQualification.findMany({ where: { technicianId: id(A, "two") }, select: { service: { select: { clientId: true } } } });
+    assert.ok(held.length > 0 && held.every(row => row.service.clientId === A), "A's technician holds only A's codes");
+    await assert.rejects(setApiQualification(A, { technicianId: id(A, "two"), group: "~", qualified: true }),
+      (error: unknown) => error instanceof Error && "status" in error && error.status === 404, "A group the client has no codes in is not found");
 
     // Each snapshot holds only its own client's technicians and appointments.
     for (const [owner, other] of [[A, B], [B, A]] as const) {

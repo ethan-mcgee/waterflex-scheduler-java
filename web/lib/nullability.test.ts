@@ -44,7 +44,7 @@ test("another client's booking is not found and never reaches the scheduling eng
     const responses = [
       await refresh(new NextRequest("http://localhost/api/book/refresh", body({ jobId: "other-client-job" }))),
       await select(new NextRequest("http://localhost/api/book/select", body({ jobId: "other-client-job", offerId: "offer" }))),
-      await qualification(new NextRequest("http://localhost/api/dispatch/qualification", body({ technicianId: "other-client-tech", serviceId: "service", qualified: true }))),
+      await qualification(new NextRequest("http://localhost/api/dispatch/qualification", body({ technicianId: "other-client-tech", group: "S", qualified: true }))),
     ];
     assert.deepEqual(responses.map(response => response.status), [404, 404, 404]);
     assert.equal(calls, 0);

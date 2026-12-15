@@ -267,7 +267,8 @@ export const previewRequest = z.object({ metroId: text, date, requestId: hostReq
 export const cancelRequestBody = z.object({ requestId: hostRequestId }).strict();
 /** What the cancel route answers: the scheduler is stopping the optimization, or it was not running there. */
 export const cancelOutcome = z.object({ outcome: z.enum(["CANCELLING", "NOT_RUNNING"]) }).strict();
-export const qualificationRequest = z.object({ technicianId: text, serviceId: text, qualified: z.boolean() });
+/** A technician qualified, or not, for a whole reason code group: the first character of its codes (lib/reasonCodeGroups). */
+export const qualificationRequest = z.object({ technicianId: text, group: z.string().length(1), qualified: z.boolean() }).strict();
 export const availabilityRequest = z.object({ technicianId: text, date, available: z.boolean(),
   shiftStartMin: minute.nullish(), shiftEndMin: minute.nullish() }).refine(v => !v.available ||
     (v.shiftStartMin != null && v.shiftEndMin != null && v.shiftStartMin < v.shiftEndMin), "Invalid shift hours");
