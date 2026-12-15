@@ -99,40 +99,6 @@
   box-shadow: var(--panel-shadow);
 }
 
-.accountResults {
-  margin: var(--space-2) 0 0;
-  padding: 0;
-  border: 1px solid var(--line);
-  border-radius: 6px;
-  list-style: none;
-}
-
-.accountResults li + li {
-  border-top: 1px solid var(--line-soft);
-}
-
-.accountResults button {
-  display: block;
-  width: 100%;
-  padding: var(--space-4) var(--space-5);
-  border: 0;
-  background: none;
-  color: var(--ink);
-  font-size: var(--text-md);
-  text-align: left;
-  cursor: pointer;
-}
-
-.accountResults button:hover:not(:disabled) {
-  background: var(--brand-highlight);
-}
-
-.accountResults small {
-  display: block;
-  color: var(--muted);
-  font-size: var(--text-sm);
-}
-
 .accountCard {
   display: flex;
   justify-content: space-between;
@@ -623,4 +589,28 @@
 .comboOption small,
 .comboEmpty {
   color: var(--muted);
+}
+
+/* The matching accounts: two lines each, so the list is a little taller than a reason code's. */
+.accountList {
+  max-height: 300px;
+}
+
+.accountOptions {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.accountOptions small {
+  display: block;
+  font-size: var(--text-sm);
+}
+
+.comboMore {
+  margin: 0;
+  padding: var(--space-3) var(--space-5);
+  border-top: 1px solid var(--line-soft);
+  color: var(--muted);
+  font-size: var(--text-sm);
 }

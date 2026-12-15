@@ -64,10 +64,12 @@ test.describe("a work order for a WaterFlex account", () => {
     const drawer = await openNewWorkOrder(page, fixture.metroId);
     await expect(page.getByRole("button", { name: "WaterFlex account" })).toHaveAttribute("aria-pressed", "true");
     await drawer.getByLabel("Account", { exact: true }).fill("Ruiz");
-    await page.getByRole("list", { name: "Matching accounts" }).getByRole("button", { name: /UI-1001/ }).click();
+    await page.getByRole("listbox", { name: "Matching accounts" }).getByRole("option", { name: /UI-1001/ }).click();
     await expect(page.locator('[data-account="UI-1001"]')).toContainText("12 Account St, Omaha, NE 68102");
     await expect(page.locator('[data-account="UI-1001"]')).toContainText("Located by WaterFlex");
-    // The account's phone and email fill the contact, the phone written as a number; its name is shown, not split into first and last.
+    // The account's name, phone and email fill the contact: the name split into first and last, the phone written as a number.
+    await expect(field(page, "First name")).toHaveValue("Ana");
+    await expect(field(page, "Last name")).toHaveValue("Ruiz");
     await expect(field(page, "Phone")).toHaveValue("(402) 555-0111");
     await expect(field(page, "Email")).toHaveValue("ana@example.invalid");
     await expect(page.getByText("Account name: Ana Ruiz")).toBeVisible();
@@ -136,10 +138,56 @@ test.describe("a work order for a WaterFlex account", () => {
     await expect(column.locator(`[data-job-id="${job.id}"]`)).toBeVisible();
   });
 
+  test("matching accounts float over the form, at most five, and the keyboard chooses one without touching what was typed", async ({ page }) => {
+    const importedAt = new Date("2026-11-01T12:00:00Z");
+    const many = await Promise.all(Array.from({ length: 7 }, (_, index) => prisma.account.create({ data: { clientId: DEFAULT_CLIENT_ID,
+      accountNumber: `UI-200${index + 1}`, name: `Lena Q. Park${index + 1}`, phone: `402555020${index + 1}`, email: `lena${index + 1}@example.invalid`,
+      line1: `${index + 1} Park Ave`, city: "Omaha", state: "NE", postalCode: "68102", lat: 41.26, lng: -95.94, source: "WATERFLEX_IMPORT", importedAt } })));
+    try {
+      await noScheduler(page);
+      const drawer = await openNewWorkOrder(page, fixture.metroId);
+      // The dispatcher has typed the caller's first name already; choosing the account keeps it.
+      await field(page, "First name").fill("Maria");
+      const before = await drawer.boundingBox();
+      await drawer.getByLabel("Account", { exact: true }).fill("Lena");
+      const matches = page.getByRole("listbox", { name: "Matching accounts" });
+      await expect(matches.getByRole("option")).toHaveCount(5);
+      await expect(drawer.getByText("More accounts match. Type more of the number, name or street to narrow them.")).toBeVisible();
+      expect(await drawer.boundingBox(), "The list opens over the form; the window keeps its size").toEqual(before);
+
+      await page.keyboard.press("ArrowDown");
+      await expect(matches.getByRole("option", { name: /UI-2002/ })).toHaveAttribute("aria-selected", "true");
+      await page.keyboard.press("Enter");
+      await expect(page.locator('[data-account="UI-2002"]')).toBeVisible();
+      await expect(field(page, "First name")).toHaveValue("Maria");
+      await expect(field(page, "Last name")).toHaveValue("Park2");
+      await expect(field(page, "Phone")).toHaveValue("(402) 555-0202");
+      await expect(field(page, "Email")).toHaveValue("lena2@example.invalid");
+
+      // Another account replaces what the first one filled, and still not what was typed.
+      await drawer.getByRole("button", { name: "Change account" }).click();
+      await drawer.getByLabel("Account", { exact: true }).fill("UI-2005");
+      await matches.getByRole("option", { name: /UI-2005/ }).click();
+      await expect(field(page, "First name")).toHaveValue("Maria");
+      await expect(field(page, "Last name")).toHaveValue("Park5");
+      await expect(field(page, "Email")).toHaveValue("lena5@example.invalid");
+
+      // Escape closes the list and leaves the window open.
+      await drawer.getByRole("button", { name: "Change account" }).click();
+      await drawer.getByLabel("Account", { exact: true }).fill("Lena");
+      await expect(matches).toBeVisible();
+      await page.keyboard.press("Escape");
+      await expect(matches).toBeHidden();
+      await expect(drawer).toBeVisible();
+    } finally {
+      await prisma.account.deleteMany({ where: { id: { in: many.map(item => item.id) } } });
+    }
+  });
+
   test("an account WaterFlex has no coordinates for can only be sent to follow-up, and keeps no made-up location", async ({ page }) => {
     const drawer = await openNewWorkOrder(page, fixture.metroId);
     await drawer.getByLabel("Account", { exact: true }).fill("UI-1002");
-    await page.getByRole("list", { name: "Matching accounts" }).getByRole("button", { name: /UI-1002/ }).click();
+    await page.getByRole("listbox", { name: "Matching accounts" }).getByRole("option", { name: /UI-1002/ }).click();
     await expect(page.locator('[data-account="UI-1002"]').getByRole("status")).toHaveText("WaterFlex has no coordinates for this account. It can only be sent to follow-up.");
     await fillContact(page);
     await field(page, "Email").fill("rural@example.invalid");
