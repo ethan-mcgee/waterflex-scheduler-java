@@ -1020,6 +1020,30 @@ test.describe("placing and moving on the schedule", () => {
     expect(placementSaveRequest.parse(sent.saves[0])).toMatchObject({ appointmentId: fixture.south, acknowledged: true, plannedStart: utc(20, 30) });
   });
 
+  test("a place that changes the promised window is offered only when none keeps it, and is drawn red, not a reason code's orange", async ({ page }) => {
+    // Every start that fits leaves South's 1:00 to 3:00 PM promise: the second route takes it only at 3:30 PM.
+    const late = movePreview(fixture);
+    const answer = { ...late.answer, technicianDays: late.answer.technicianDays.map(day => ({ ...day,
+      gaps: day.gaps.map(item => ({ ...item, starts: item.starts.filter(each => each.keepsWindow === false) })) })) };
+    await mockPlacement(page, placementPreview.parse({ ...late, answer }),
+      { status: 200, body: { saved: true, appointmentId: fixture.south, kind: "CHANGES_PROMISE", undoId: "undo-1" } });
+    await page.goto(`/work-orders/schedule?metroId=${fixture.metroId}&date=${DATE}`);
+    const south = card(page, fixture.first, fixture.south);
+    await settledBox(page, south);
+    await south.click();
+    const window = place(page, fixture.second, undefined, undefined, utc(20, 30));
+    await expect(window).toHaveAttribute("data-place-changes", "true");
+    await expect(window).toContainText("Changes the window");
+    const red = "rgb(194, 54, 43)";
+    await expect(window).toHaveCSS("border-top-color", red);
+    await expect(window.getByText("Changes the window")).toHaveCSS("color", red);
+    // Picked, its warning and the edge of the foot under it are the same red.
+    await window.click();
+    await expect(breaksPromise(page)).toBeVisible();
+    await expect(grid(page).locator("[data-ghost-foot]")).toHaveCSS("border-top-color", red);
+    await expect(breaksPromise(page).getByText("Breaks the 1:00 PM to 3:00 PM promise")).toHaveCSS("color", red);
+  });
+
   test("a recommended place clicked, then Enter, saves the move; the note names the customer and counts down five seconds", async ({ page }) => {
     const sent = await mockPlacement(page, movePreview(fixture), { status: 200, body: { saved: true, appointmentId: fixture.south, kind: "KEEPS_PROMISE", undoId: "undo-1" } });
     await page.goto(`/work-orders/schedule?metroId=${fixture.metroId}&date=${DATE}`);

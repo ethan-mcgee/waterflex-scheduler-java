@@ -515,6 +515,12 @@
  * axis kept in view.
  */
 .dayGrid {
+  /*
+   * A place that changes the promised window, and the warning under one picked: a red, so it never reads as the orange
+   * of a reason code such as a softener install, and not the danger red of a place that cannot hold.
+   */
+  --promise-change: #c2362b;
+  --promise-change-wash: #fcebe9;
   position: relative;
   display: grid;
   min-height: 0;
@@ -928,16 +934,16 @@
 
 /* A place whose start leaves the promised window, offered only when none keeps it. */
 .placeWindowChanges {
-  border-color: var(--warning);
-  background: repeating-linear-gradient(135deg, var(--warning-wash) 0 5px, var(--surface) 5px 10px);
+  border-color: var(--promise-change);
+  background: repeating-linear-gradient(135deg, var(--promise-change-wash) 0 5px, var(--surface) 5px 10px);
 }
 
 .placeWindowChanges .placeWindowTag {
-  background: var(--warning);
+  background: var(--promise-change);
 }
 
 .placeWindowNote {
-  color: var(--warning);
+  color: var(--promise-change);
   font-weight: 700;
 }
 
@@ -970,12 +976,12 @@
 }
 
 .ghostFootWarn {
-  border-color: var(--warning);
+  border-color: var(--promise-change);
 }
 
 .ghostFootText {
   margin: 0;
-  color: var(--warning);
+  color: var(--promise-change);
   font-weight: 700;
 }
 
