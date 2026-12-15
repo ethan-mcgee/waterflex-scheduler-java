@@ -47,8 +47,8 @@ async function removeMetro() {
   await prisma.$executeRaw`DELETE FROM depot WHERE "metroId" IN (${METRO}, ${OTHER_METRO})`;
   await prisma.$executeRaw`DELETE FROM dealership WHERE "clientId" LIKE ${like}`;
   await prisma.$executeRaw`DELETE FROM client_solver_settings WHERE "clientId" LIKE ${like}`;
-  await prisma.$executeRaw`DELETE FROM client WHERE id LIKE ${like}`;
   await prisma.$executeRaw`DELETE FROM service_catalog WHERE id LIKE ${like}`;
+  await prisma.$executeRaw`DELETE FROM client WHERE id LIKE ${like}`;
   await prisma.$executeRaw`DELETE FROM metro WHERE id IN (${METRO}, ${OTHER_METRO})`;
 }
 
@@ -61,8 +61,8 @@ async function setUp() {
   await removeMetro();
   for (const [metro, name] of [[METRO, "API master smoke"], [OTHER_METRO, "API master smoke far"]] as const)
     await prisma.metro.create({ data: { id: metro, name, timezone: ZONE } });
-  await prisma.serviceCatalog.create({ data: { id: id("service"), code: id("service"), name: "API master service", estDurationMin: 45 } });
   for (const client of [clientId, otherClientId]) await prisma.client.create({ data: { id: client, name: client } });
+  await prisma.serviceCatalog.create({ data: { clientId, id: id("service"), code: id("service"), name: "API master service", estDurationMin: 45 } });
   await prisma.dealership.create({ data: { id: id("dealer"), clientId, name: "API master dealer" } });
   // The home depot starts routes at home, next to the visit; the other depots start at the depot, ten minutes away.
   await depot("home-start", METRO, DEPOT_POINT, "HOME");

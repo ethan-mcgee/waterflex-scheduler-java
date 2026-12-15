@@ -61,7 +61,7 @@ export async function loadWorkOrdersDay(clientId: string, metro: { id: string; n
     prisma.job.findMany({ where: { status: "PENDING", appointment: null, customer: { clientId } }, orderBy: { createdAt: "desc" }, take: 50,
       include: { customer: { select: { firstName: true, lastName: true } }, ...WORK_ORDER_INCLUDE,
         address: { select: { city: true, state: true, postalCode: true, lat: true, lng: true } } } }),
-    prisma.serviceCatalog.findMany({ select: { code: true } }),
+    prisma.serviceCatalog.findMany({ where: { clientId }, select: { code: true } }),
   ]);
   const pastels = typePastels(catalog.map(item => item.code));
 

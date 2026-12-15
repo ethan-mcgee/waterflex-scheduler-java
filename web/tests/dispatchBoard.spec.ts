@@ -25,7 +25,7 @@ async function seed(): Promise<Fixture> {
     depotAssignments: { create: { depotId: depot.id, effectiveDate: new Date("1900-01-01T00:00:00Z") } } } });
   const first = await technician("Board First Tech", "#dc2626", 41.3);
   const second = await technician("Board Second Tech", "#059669", 41.2);
-  const service = await prisma.serviceCatalog.create({ data: { code: "UI_BOARD_TEST", name: "Softener service", estDurationMin: 45 } });
+  const service = await prisma.serviceCatalog.create({ data: { clientId: DEFAULT_CLIENT_ID, code: "UI_BOARD_TEST", name: "Softener service", estDurationMin: 45 } });
   const visit = async (lastName: string, lat: number, sequence: number, hour: number, pinned: boolean) => {
     const customer = await prisma.customer.create({ data: { clientId: DEFAULT_CLIENT_ID, firstName: "Board", lastName, email: `${lastName.toLowerCase()}@example.invalid`, phone: "4025550100" } });
     const address = await prisma.address.create({ data: { customerId: customer.id, line1: `${sequence + 1} Main St`, city: "Omaha", state: "NE", postalCode: "68102", lat, lng: -95.9,

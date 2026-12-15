@@ -130,7 +130,7 @@ async function runs() {
         email: `${collisionRecordId}@example.invalid`, phone: "4025550111" } });
       const address = await prisma.address.create({ data: { id: collisionRecordId, customerId: customer.id, line1: collisionLocation.line1,
         city: collisionLocation.city, state: collisionLocation.state, postalCode: collisionLocation.postalCode, lat: collisionLocation.lat, lng: collisionLocation.lng } });
-      const service = await prisma.serviceCatalog.findUniqueOrThrow({ where: { code: "FILTER_SWAP" } });
+      const service = await prisma.serviceCatalog.findUniqueOrThrow({ where: { clientId_code: { clientId: CLIENT, code: "FILTER_SWAP" } } });
       const job = await prisma.job.create({ data: { id: collisionRecordId, customerId: customer.id, addressId: address.id, serviceId: service.id, durationMin: 30 } });
       const technician = await prisma.technician.findFirstOrThrow({ where: { active: true } });
       const start = new Date(`${required(bookingHorizon()[0])}T14:00:00Z`);
@@ -284,7 +284,7 @@ async function runs() {
   await controlTestRun(id, "pause");
   const manualCustomer = await prisma.customer.create({ data: { clientId: DEFAULT_CLIENT_ID, firstName: "Manual", lastName: "Survivor", email: `${randomUUID()}@example.invalid`, phone: "4025550199" } });
   const manualAddress = await prisma.address.create({ data: { customerId: manualCustomer.id, line1: "Manual survivor", city: "Omaha", state: "NE", postalCode: "68102", lat: 41.2524, lng: -95.9980 } });
-  const service = await prisma.serviceCatalog.findFirstOrThrow({ where: { active: true } });
+  const service = await prisma.serviceCatalog.findFirstOrThrow({ where: { clientId: CLIENT, active: true } });
   const manualJob = await prisma.job.create({ data: { customerId: manualCustomer.id, addressId: manualAddress.id, serviceId: service.id, durationMin: 30, status: "SCHEDULED" } });
   // A manual appointment added after the technician's last visit of the day, which the purge must re-time, not drop.
   const last = await prisma.appointment.findFirstOrThrow({ where: { technicianId: first.technicianId, serviceDate: first.serviceDate, cancelledAt: null },

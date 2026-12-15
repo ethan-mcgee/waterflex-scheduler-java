@@ -45,7 +45,7 @@ test("a reason code added, edited and retired in Settings is what the new work o
     await row.getByLabel("Minutes for UI_SET_LEAK").fill("60");
     await row.getByRole("button", { name: "Save" }).click();
     await expect(row.locator("td").nth(4)).toHaveText("66");
-    expect(await prisma.serviceCatalog.findUnique({ where: { code: "UI_SET_LEAK" } })).toMatchObject({ estDurationMin: 60, bufferPct: 0.1, active: true });
+    expect(await prisma.serviceCatalog.findUnique({ where: { clientId_code: { clientId: DEFAULT_CLIENT_ID, code: "UI_SET_LEAK" } } })).toMatchObject({ estDurationMin: 60, bufferPct: 0.1, active: true });
 
     await expect(await reasonCodeMatches(page, metro.metroId, "UI_SET_LEAK")).toHaveCount(1);
     await page.goto("/settings/reason-codes");
@@ -53,7 +53,7 @@ test("a reason code added, edited and retired in Settings is what the new work o
     await expect(page.locator('[data-reason-code="UI_SET_LEAK"]')).toContainText("Retired");
     await expect(await reasonCodeMatches(page, metro.metroId, "UI_SET_LEAK")).toHaveCount(0);
   } finally {
-    await prisma.serviceCatalog.deleteMany({ where: { code: "UI_SET_LEAK" } });
+    await prisma.serviceCatalog.deleteMany({ where: { clientId: DEFAULT_CLIENT_ID, code: "UI_SET_LEAK" } });
     await metro.cleanup();
   }
 });

@@ -25,8 +25,8 @@ async function seed(): Promise<Fixture> {
   const technician = await prisma.technician.create({ data: { clientId: DEFAULT_CLIENT_ID, name: "Panel Tech", color: "#dc2626",
     homeLat: 41.3, homeLng: -95.95, shiftStartMin: 480, shiftEndMin: 1020, availabilityVersions: initialAvailability(480, 1020),
     depotAssignments: { create: { depotId: depot.id, effectiveDate: new Date("1900-01-01T00:00:00Z") } } } });
-  const leak = await prisma.serviceCatalog.create({ data: { code: "UI_PANEL_LEAK", name: "Panel leak", estDurationMin: 45, bufferPct: 0.1 } });
-  const salt = await prisma.serviceCatalog.create({ data: { code: "UI_PANEL_SALT", name: "Panel salt bridge", estDurationMin: 30, bufferPct: 0 } });
+  const leak = await prisma.serviceCatalog.create({ data: { clientId: DEFAULT_CLIENT_ID, code: "UI_PANEL_LEAK", name: "Panel leak", estDurationMin: 45, bufferPct: 0.1 } });
+  const salt = await prisma.serviceCatalog.create({ data: { clientId: DEFAULT_CLIENT_ID, code: "UI_PANEL_SALT", name: "Panel salt bridge", estDurationMin: 30, bufferPct: 0 } });
   const customer = await prisma.customer.create({ data: { clientId: DEFAULT_CLIENT_ID, firstName: "Panel", lastName: "Customer", email: "panel@example.invalid", phone: "4025550100" } });
   const address = await prisma.address.create({ data: { customerId: customer.id, line1: "1 Panel St", city: "Omaha", state: "NE", postalCode: "68102",
     lat: 41.27, lng: -95.9, geocodePrecision: "ROOFTOP" } });

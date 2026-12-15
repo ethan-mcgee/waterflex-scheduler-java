@@ -344,6 +344,8 @@ export async function setApiQualification(clientId: string, input: { technicianI
   await prisma.$transaction(async tx => {
     const technician = await tx.$queryRaw<Array<{ id: string }>>`SELECT id FROM technician WHERE id = ${input.technicianId} AND "clientId" = ${clientId} FOR UPDATE`;
     if (technician.length === 0) throw new TimeOffRefused(404, "Technician not found");
+    // A technician is qualified only for its own client's codes; another client's code is not found here.
+    if (await tx.serviceCatalog.count({ where: { id: input.serviceId, clientId } }) === 0) throw new TimeOffRefused(404, "Reason code not found");
     if (!input.qualified) {
       if (await tx.appointment.count({ where: { technicianId: input.technicianId, cancelledAt: null, job: { serviceId: input.serviceId } } }) > 0)
         throw new TimeOffRefused(409, "Existing schedule requires qualification repair");

@@ -15,7 +15,8 @@ import { buildClientSnapshot } from "../lib/clientSnapshot";
 import { bookApiOffer, searchApiOffers } from "../lib/apiBooking";
 import { proposeApiDay } from "../lib/apiDispatch";
 import { apiDispatchGeometry } from "../lib/apiGeometry";
-import { analyzeApiTimeOff, approveApiTimeOff, submitApiTimeOff } from "../lib/apiTimeOff";
+import { analyzeApiTimeOff, approveApiTimeOff, setApiQualification, submitApiTimeOff } from "../lib/apiTimeOff";
+import { activeReasonCodes } from "../lib/reasonCodes";
 import { currentLastModified } from "../lib/apiReceipt";
 import { servesMetro } from "../lib/clientScope";
 import { metroClientId } from "../lib/metroClient";
@@ -49,21 +50,25 @@ async function removeMetro() {
   await prisma.$executeRaw`DELETE FROM depot WHERE "metroId" = ${METRO}`;
   await prisma.$executeRaw`DELETE FROM dealership WHERE "clientId" LIKE ${like}`;
   await prisma.$executeRaw`DELETE FROM client_solver_settings WHERE "clientId" LIKE ${like}`;
-  await prisma.$executeRaw`DELETE FROM client WHERE id LIKE ${like}`;
   await prisma.$executeRaw`DELETE FROM service_catalog WHERE id LIKE ${like}`;
+  await prisma.$executeRaw`DELETE FROM client WHERE id LIKE ${like}`;
   await prisma.$executeRaw`DELETE FROM metro WHERE id = ${METRO}`;
 }
 
-/** One client's dealership, depot, two technicians and a scheduled visit on DATE for its first technician, all in the shared metro. */
+/**
+ * One client's dealership, depot, reason code, two technicians and a scheduled visit on DATE for its first technician,
+ * all in the shared metro. Both clients' codes have the same code string, each its own row.
+ */
 async function client(clientId: string) {
   await prisma.client.create({ data: { id: clientId, name: clientId } });
+  await prisma.serviceCatalog.create({ data: { id: id(clientId, "service"), clientId, code: `api-shared-${run}-service`, name: "Shared metro service", estDurationMin: 45 } });
   await prisma.dealership.create({ data: { id: id(clientId, "dealer"), clientId, name: `${clientId} dealer` } });
   // Both depots stand at the same point, so the two clients compete for exactly the same roads and customers.
   await prisma.depot.create({ data: { id: id(clientId, "depot"), metroId: METRO, dealershipId: id(clientId, "dealer"), name: `${clientId} depot`, lat: 43.735, lng: 7.420,
     endpointPolicies: { create: { effectiveDate: stamp("1900-01-01"), departure: "DEPOT", returnTo: "DEPOT" } } } });
   for (const name of ["one", "two"])
     await prisma.technician.create({ data: { id: id(clientId, name), clientId, name: `${clientId} ${name}`, color: "#000000", homeLat: 43.738, homeLng: 7.424,
-      shiftStartMin: 480, shiftEndMin: 1020, maxDailyMinutes: 540, qualifications: { create: { serviceId: `api-shared-${run}-service` } },
+      shiftStartMin: 480, shiftEndMin: 1020, maxDailyMinutes: 540, qualifications: { create: { serviceId: id(clientId, "service") } },
       depotAssignments: { create: { depotId: id(clientId, "depot"), effectiveDate: stamp("1900-01-01") } },
       availabilityVersions: { create: { effectiveDate: stamp("1900-01-01"), days: { create: Array.from({ length: 7 }, (_, dayOfWeek) => ({
         dayOfWeek, available: true, shiftStartMin: 480, shiftEndMin: 1020 })) } } } } });
@@ -81,7 +86,7 @@ async function client(clientId: string) {
 async function job(clientId: string, name: string, status: "PENDING" | "SCHEDULED") {
   await prisma.customer.create({ data: { id: id(clientId, `customer-${name}`), clientId, firstName: "Shared", lastName: name, email: `${name}@example.invalid`, phone: "0000000000" } });
   await prisma.address.create({ data: { id: id(clientId, `address-${name}`), customerId: id(clientId, `customer-${name}`), line1: "Fixture address", city: "Monaco", state: "MC", postalCode: "98000", lat: 43.748, lng: 7.438 } });
-  await prisma.job.create({ data: { id: id(clientId, name), customerId: id(clientId, `customer-${name}`), addressId: id(clientId, `address-${name}`), serviceId: `api-shared-${run}-service`, durationMin: 45, status } });
+  await prisma.job.create({ data: { id: id(clientId, name), customerId: id(clientId, `customer-${name}`), addressId: id(clientId, `address-${name}`), serviceId: id(clientId, "service"), durationMin: 45, status } });
   return id(clientId, name);
 }
 
@@ -96,13 +101,25 @@ async function state(clientId: string) {
 async function main() {
   await removeMetro();
   await prisma.metro.create({ data: { id: METRO, name: "Shared metro smoke", timezone: ZONE } });
-  await prisma.serviceCatalog.create({ data: { id: `api-shared-${run}-service`, code: `api-shared-${run}-service`, name: "Shared metro service", estDurationMin: 45 } });
   process.env.SCHEDULER_API_URL = base;
   try {
     await client(A);
     await client(B);
     for (const owner of [A, B]) assert.equal(await servesMetro(owner, METRO), true);
     await assert.rejects(prisma.$transaction(tx => metroClientId(tx, METRO)), /more than one client/, "No single owner is guessed");
+
+    // Both clients use the same code string; each work order and qualification resolves it to the client's own row.
+    for (const owner of [A, B]) {
+      const found = await activeReasonCodes(owner, [`api-shared-${run}-service`]);
+      assert.ok("codes" in found, `${owner} finds its own code`);
+      assert.deepEqual(found.codes.map(code => [code.id, code.clientId]), [[id(owner, "service"), owner]]);
+    }
+    await prisma.serviceCatalog.update({ where: { id: id(B, "service") }, data: { active: false } });
+    assert.ok("error" in await activeReasonCodes(B, [`api-shared-${run}-service`]), "Retiring B's code leaves B without it");
+    assert.ok("codes" in await activeReasonCodes(A, [`api-shared-${run}-service`]), "and leaves A's code alone");
+    await prisma.serviceCatalog.update({ where: { id: id(B, "service") }, data: { active: true } });
+    await assert.rejects(setApiQualification(A, { technicianId: id(A, "two"), serviceId: id(B, "service"), qualified: true }),
+      (error: unknown) => error instanceof Error && "status" in error && error.status === 404, "Another client's code is not found");
 
     // Each snapshot holds only its own client's technicians and appointments.
     for (const [owner, other] of [[A, B], [B, A]] as const) {

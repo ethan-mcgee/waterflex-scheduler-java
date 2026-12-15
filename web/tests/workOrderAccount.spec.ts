@@ -19,8 +19,8 @@ async function seed(): Promise<Fixture> {
   const dealership = await prisma.dealership.create({ data: { clientId: DEFAULT_CLIENT_ID, name: "Account browser dealership" } });
   const depot = await prisma.depot.create({ data: { metroId: metro.id, dealershipId: dealership.id, name: "Account browser depot", lat: 41.25, lng: -95.93,
     endpointPolicies: { create: { effectiveDate: new Date("1900-01-01T00:00:00Z"), departure: "DEPOT", returnTo: "HOME" } } } });
-  const leak = await prisma.serviceCatalog.create({ data: { code: "UI_LEAK", name: "Leaking pipe at the tank", estDurationMin: 45, bufferPct: 0.1 } });
-  const salt = await prisma.serviceCatalog.create({ data: { code: "UI_SALT", name: "Salt bridge", estDurationMin: 30, bufferPct: 0.1 } });
+  const leak = await prisma.serviceCatalog.create({ data: { clientId: DEFAULT_CLIENT_ID, code: "UI_LEAK", name: "Leaking pipe at the tank", estDurationMin: 45, bufferPct: 0.1 } });
+  const salt = await prisma.serviceCatalog.create({ data: { clientId: DEFAULT_CLIENT_ID, code: "UI_SALT", name: "Salt bridge", estDurationMin: 30, bufferPct: 0.1 } });
   const importedAt = new Date("2026-11-01T12:00:00Z");
   const located = await prisma.account.create({ data: { clientId: DEFAULT_CLIENT_ID, accountNumber: "UI-1001", name: "Ana Ruiz", phone: "4025550111",
     email: "ana@example.invalid", line1: "12 Account St", city: "Omaha", state: "NE", postalCode: "68102", lat: 41.26, lng: -95.94,

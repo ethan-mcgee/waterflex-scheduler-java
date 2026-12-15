@@ -25,7 +25,7 @@ test("empty datasets expose no shift mutations and disable time-off submission",
 });
 
 test("malformed booking responses retain entered form data and create no job", async ({ page }) => {
-  const service = await prisma.serviceCatalog.create({ data: { code: "UI_NULL_TEST", name: "UI test service", estDurationMin: 60 } });
+  const service = await prisma.serviceCatalog.create({ data: { clientId: DEFAULT_CLIENT_ID, code: "UI_NULL_TEST", name: "UI test service", estDurationMin: 60 } });
   const metro = await scheduleMetro(prisma, "Malformed booking");
   try {
     await page.route("**/api/book/location", route => route.fulfill({ status: 200, contentType: "application/json", body: "null" }));
@@ -50,7 +50,7 @@ test("shift drafts follow the selected technician and time-off modal preserves f
     depotAssignments: { create: { depotId: depot.id, effectiveDate: new Date("1900-01-01T00:00:00Z") } } } });
   const second = await prisma.technician.create({ data: { clientId: DEFAULT_CLIENT_ID, name: "Ben Shift", color: "#dc2626", availabilityVersions: initialAvailability(540, 1080), homeLat: 41.3, homeLng: -96.0, shiftStartMin: 540, shiftEndMin: 1080, active: false,
     depotAssignments: { create: { depotId: depot.id, effectiveDate: new Date("1900-01-01T00:00:00Z") } } } });
-  const service = await prisma.serviceCatalog.create({ data: { code: "UI_SHIFT_TEST", name: "Shift test service", estDurationMin: 60 } });
+  const service = await prisma.serviceCatalog.create({ data: { clientId: DEFAULT_CLIENT_ID, code: "UI_SHIFT_TEST", name: "Shift test service", estDurationMin: 60 } });
   const override = await prisma.technicianShiftOverride.create({ data: { technicianId: first.id, serviceDate: new Date("2099-10-05T00:00:00Z"), available: true, shiftStartMin: 480, shiftEndMin: 960 } });
   const dateParts = new Intl.DateTimeFormat("en-US", { timeZone: "America/Chicago", year: "numeric", month: "2-digit", day: "2-digit" }).formatToParts(new Date());
   const part = (type: string) => dateParts.find(item => item.type === type)?.value ?? "";
@@ -120,7 +120,7 @@ test("dispatch retains missing-location appointments and shows malformed-history
     endpointPolicies: { create: { effectiveDate: new Date("1900-01-01T00:00:00Z"), departure: "HOME", returnTo: "HOME" } } } });
   const tech = await prisma.technician.create({ data: { clientId: DEFAULT_CLIENT_ID, name: "UI test tech", color: "#059669", availabilityVersions: initialAvailability(480, 1020), homeLat: 41.25, homeLng: -95.93, shiftStartMin: 480, shiftEndMin: 1020,
     depotAssignments: { create: { depotId: depot.id, effectiveDate: new Date("1900-01-01T00:00:00Z") } } } });
-  const service = await prisma.serviceCatalog.create({ data: { code: "UI_LOCATION_TEST", name: "UI location service", estDurationMin: 60 } });
+  const service = await prisma.serviceCatalog.create({ data: { clientId: DEFAULT_CLIENT_ID, code: "UI_LOCATION_TEST", name: "UI location service", estDurationMin: 60 } });
   const customer = await prisma.customer.create({ data: { clientId: DEFAULT_CLIENT_ID, firstName: "Missing", lastName: "Location", email: "missing@example.invalid", phone: "4025550100" } });
   const address = await prisma.address.create({ data: { customerId: customer.id, line1: "Unverified address", city: "Omaha", state: "NE", postalCode: "68102" } });
   const job = await prisma.job.create({ data: { customerId: customer.id, addressId: address.id, serviceId: service.id, durationMin: 60, status: "SCHEDULED" } });

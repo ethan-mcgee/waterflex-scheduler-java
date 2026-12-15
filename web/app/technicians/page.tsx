@@ -24,7 +24,7 @@ export default async function TechniciansPage() {
     prisma.technician.findMany({ where: { clientId }, include: { photo: { select: { updatedAt: true } }, qualifications: true, depotAssignments: { include: { depot: true }, orderBy: { effectiveDate: "asc" } }, availabilityVersions: { include: { days: true }, orderBy: { effectiveDate: "asc" } }, shiftOverrides: {
       where: { serviceDate: { gte: new Date(`${today}T00:00:00Z`) } }, orderBy: { serviceDate: "asc" }, take: 101,
     } }, orderBy: { name: "asc" } }),
-    prisma.serviceCatalog.findMany({ where: { active: true }, orderBy: { sortOrder: "asc" } }),
+    prisma.serviceCatalog.findMany({ where: { clientId, active: true }, orderBy: { sortOrder: "asc" } }),
     prisma.metro.findMany({ where: { depots: { none: { dealership: { clientId: { not: clientId } } } } }, select: { id: true, name: true }, orderBy: { name: "asc" } }),
     prisma.dealership.findMany({ where: { clientId }, select: { id: true, name: true }, orderBy: { name: "asc" } }),
     prisma.depot.findMany({ where: { dealership: { clientId } }, select: { id: true, name: true, dealershipId: true, metroId: true }, orderBy: { name: "asc" } }),

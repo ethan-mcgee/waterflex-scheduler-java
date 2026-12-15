@@ -182,9 +182,10 @@ async function ensureJob(request: Awaited<ReturnType<typeof readTestRun>>["reque
   return prisma.$transaction(async tx => {
     const existing = await tx.job.findUnique({ where: { id: request.id } });
     if (existing) return existing;
-    const service = await tx.serviceCatalog.findUnique({ where: { code: input.serviceCode } });
-    if (!service?.active) throw new Error(`Service ${input.serviceCode} is not active.`);
     const clientId = await runClient(tx, run);
+    // The run's client's own code: another client's code of the same name is not this client's service.
+    const service = await tx.serviceCatalog.findUnique({ where: { clientId_code: { clientId, code: input.serviceCode } } });
+    if (!service?.active) throw new Error(`Service ${input.serviceCode} is not active.`);
     const customer = await tx.customer.create({ data: { id: request.id, clientId, externalId: request.id,
       firstName: "Synthetic", lastName: `Test ${request.ordinal + 1}`, email: `${request.runId}.${request.ordinal}@test.waterflex.invalid`, phone: "402-555-0100" } });
     const { line1, city, state, postalCode, lat, lng } = input.location;

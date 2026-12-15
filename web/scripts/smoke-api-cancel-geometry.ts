@@ -48,15 +48,15 @@ async function removeMetro() {
   await prisma.$executeRaw`DELETE FROM depot WHERE "metroId" = ${METRO}`;
   await prisma.$executeRaw`DELETE FROM dealership WHERE "clientId" LIKE ${like}`;
   await prisma.$executeRaw`DELETE FROM client_solver_settings WHERE "clientId" LIKE ${like}`;
-  await prisma.$executeRaw`DELETE FROM client WHERE id LIKE ${like}`;
   await prisma.$executeRaw`DELETE FROM service_catalog WHERE id LIKE ${like}`;
+  await prisma.$executeRaw`DELETE FROM client WHERE id LIKE ${like}`;
   await prisma.$executeRaw`DELETE FROM metro WHERE id = ${METRO}`;
 }
 
 /** A visit of the client's technician; `name` names its job and appointment alike. */
 async function visit(client: string, name: string, date: string, point: { lat: number; lng: number }, sequence: number, plannedMin: number) {
   await prisma.address.create({ data: { id: of(client, `${name}-address`), customerId: of(client, "customer"), line1: "Fixture address", city: "Monaco", state: "MC", postalCode: "98000", ...point } });
-  await prisma.job.create({ data: { id: of(client, name), customerId: of(client, "customer"), addressId: of(client, `${name}-address`), serviceId: `api-cancel-${run}-service`,
+  await prisma.job.create({ data: { id: of(client, name), customerId: of(client, "customer"), addressId: of(client, `${name}-address`), serviceId: of(client, "service"),
     durationMin: 45, status: "SCHEDULED" } });
   await prisma.appointment.create({ data: { id: of(client, name), jobId: of(client, name), technicianId: of(client, "tech"), serviceDate: stamp(date), sequence,
     windowStart: localMinute(date, 480, false, ZONE), windowEnd: localMinute(date, 720, true, ZONE),
@@ -66,11 +66,13 @@ async function visit(client: string, name: string, date: string, point: { lat: n
 /** A client with one technician working from a depot at DEPOT_POINT, starting and ending there, connected to the scheduler. */
 async function client(clientId: string) {
   await prisma.client.create({ data: { id: clientId, name: clientId } });
+  // Each client has its own reason code row, under the same code string.
+  await prisma.serviceCatalog.create({ data: { id: of(clientId, "service"), clientId, code: `api-cancel-${run}-service`, name: "API cancel service", estDurationMin: 45 } });
   await prisma.dealership.create({ data: { id: of(clientId, "dealer"), clientId, name: `${clientId} dealer` } });
   await prisma.depot.create({ data: { id: of(clientId, "depot"), metroId: METRO, dealershipId: of(clientId, "dealer"), name: `${clientId} depot`, ...DEPOT_POINT,
     endpointPolicies: { create: { effectiveDate: stamp("1900-01-01"), departure: "DEPOT", returnTo: "DEPOT" } } } });
   await prisma.technician.create({ data: { id: of(clientId, "tech"), clientId, name: `${clientId} tech`, color: "#000000", homeLat: DEPOT_POINT.lat, homeLng: DEPOT_POINT.lng,
-    shiftStartMin: 480, shiftEndMin: 1020, maxDailyMinutes: 540, qualifications: { create: { serviceId: `api-cancel-${run}-service` } },
+    shiftStartMin: 480, shiftEndMin: 1020, maxDailyMinutes: 540, qualifications: { create: { serviceId: of(clientId, "service") } },
     depotAssignments: { create: { depotId: of(clientId, "depot"), effectiveDate: stamp("1900-01-01") } },
     availabilityVersions: { create: { effectiveDate: stamp("1900-01-01"), days: { create: Array.from({ length: 7 }, (_, dayOfWeek) => ({
       dayOfWeek, available: true, shiftStartMin: 480, shiftEndMin: 1020 })) } } } } });
@@ -85,7 +87,6 @@ async function client(clientId: string) {
 async function setUp() {
   await removeMetro();
   await prisma.metro.create({ data: { id: METRO, name: "API cancel smoke", timezone: ZONE } });
-  await prisma.serviceCatalog.create({ data: { id: `api-cancel-${run}-service`, code: `api-cancel-${run}-service`, name: "API cancel service", estDurationMin: 45 } });
   process.env.SCHEDULER_API_URL = base;
   await client(A);
   await client(B);

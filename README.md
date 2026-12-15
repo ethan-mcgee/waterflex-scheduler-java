@@ -184,10 +184,10 @@ Reason codes are WaterFlex's complaint codes, kept in the `service_catalog` tabl
 
 WaterFlex accounts are a local copy of WaterFlex's account export (`account`), read only through `web/lib/accountLookup.ts`, so reaching WaterFlex's own databases later replaces that one module. A work order for an account takes the account's address and WaterFlex's coordinates (`geocodePrecision` `WATERFLEX_ACCOUNT`) and checks them against the client's service area. An account without coordinates can only be sent to follow-up, and its work order keeps no location.
 
-Both lists are loaded from CSV files in `web/`. The account export keeps WaterFlex's column names (`account_number`, `house_number`, `street`, `city`, `state`, `postal_code` or `zip`, `lattitude`, `longitude`, and optionally `line2`, `name`, `phone` and `email`); the reason code file has `code`, `label`, `minutes` and optionally `buffer_pct`. Each import adds new rows, updates known ones and lists the rows it skipped.
+Both lists are loaded from CSV files in `web/`. The account export keeps WaterFlex's column names (`account_number`, `house_number`, `street`, `city`, `state`, `postal_code` or `zip`, `lattitude`, `longitude`, and optionally `line2`, `name`, `phone` and `email`); the reason code file has `code`, `label`, `minutes` and optionally `buffer_pct` and `history_count` (how often the code led a visit in the client's history, which the sequential booking test draws by). Reason codes belong to a client, like its accounts: two clients may use the same code for different work, and each import reads and changes only the named client's rows. Each import adds new rows, updates known ones and lists the rows it skipped.
 
 ```powershell
-npx tsx scripts/import-reason-codes.ts --file <reason-codes.csv>
+npx tsx scripts/import-reason-codes.ts --client <client-id> --file <reason-codes.csv>
 npx tsx scripts/import-accounts.ts --client <client-id> --file <accounts.csv>
 ```
 

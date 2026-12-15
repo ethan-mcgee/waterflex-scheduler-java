@@ -48,8 +48,8 @@ async function removeMetro() {
   await prisma.$executeRaw`DELETE FROM depot WHERE "metroId" = ${METRO}`;
   await prisma.$executeRaw`DELETE FROM dealership WHERE "clientId" LIKE ${like}`;
   await prisma.$executeRaw`DELETE FROM client_solver_settings WHERE "clientId" LIKE ${like}`;
-  await prisma.$executeRaw`DELETE FROM client WHERE id LIKE ${like}`;
   await prisma.$executeRaw`DELETE FROM service_catalog WHERE id LIKE ${like}`;
+  await prisma.$executeRaw`DELETE FROM client WHERE id LIKE ${like}`;
   await prisma.$executeRaw`DELETE FROM metro WHERE id = ${METRO}`;
 }
 
@@ -75,8 +75,8 @@ async function visit(name: string, technicianId: string) {
 async function setUp() {
   await removeMetro();
   await prisma.metro.create({ data: { id: METRO, name: "API overnight smoke", timezone: ZONE } });
-  await prisma.serviceCatalog.create({ data: { id: id("service"), code: id("service"), name: "API overnight service", estDurationMin: 45 } });
   for (const client of [clientId, otherClientId]) await prisma.client.create({ data: { id: client, name: client } });
+  await prisma.serviceCatalog.create({ data: { clientId, id: id("service"), code: id("service"), name: "API overnight service", estDurationMin: 45 } });
   await prisma.dealership.create({ data: { id: id("dealer"), clientId, name: "API overnight dealer" } });
   await prisma.depot.create({ data: { id: id("depot"), metroId: METRO, dealershipId: id("dealer"), name: "API overnight depot", lat: 43.735, lng: 7.420,
     endpointPolicies: { create: { effectiveDate: stamp("1900-01-01"), departure: "DEPOT", returnTo: "DEPOT" } } } });

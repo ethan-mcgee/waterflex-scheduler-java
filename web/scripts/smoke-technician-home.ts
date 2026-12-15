@@ -40,7 +40,7 @@ async function main() {
   const dealer = await prisma.dealership.create({ data: { clientId: DEFAULT_CLIENT_ID, name: "Home pin smoke dealer" } });
   const metro = await prisma.metro.create({ data: { name: "Home pin smoke metro", timezone: "America/Chicago" } });
   const depot = await prisma.depot.create({ data: { name: "Home pin smoke depot", dealershipId: dealer.id, metroId: metro.id, lat: 41.16, lng: -96.01 } });
-  const service = await prisma.serviceCatalog.create({ data: { code: `home-pin-${Date.now()}`, name: "Home pin smoke service", estDurationMin: 60 } });
+  const service = await prisma.serviceCatalog.create({ data: { clientId: DEFAULT_CLIENT_ID, code: `home-pin-${Date.now()}`, name: "Home pin smoke service", estDurationMin: 60 } });
   const created: string[] = [];
   const input = { name: "Home pin smoke tech", email: "home-pin@example.com", phone: "4025550100", color: "#2563eb",
     depotId: depot.id, address: { line1: "2125 Crest Ridge Dr", city: "Papillion", state: "NE", postalCode: "68133" },

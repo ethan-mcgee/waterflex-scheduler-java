@@ -24,7 +24,7 @@ async function seed() {
   const tech = await prisma.technician.create({ data: { clientId: DEFAULT_CLIENT_ID, name: "Recurring Tech", color: "#0c59b3", homeLat: DEPOT.lat, homeLng: DEPOT.lng,
     shiftStartMin: 480, shiftEndMin: 1020, availabilityVersions: initialAvailability(480, 1020),
     depotAssignments: { create: { depotId: depot.id, effectiveDate: new Date("1900-01-01T00:00:00Z") } } } });
-  const filter = await prisma.serviceCatalog.create({ data: { code: "UI_RECUR_FILTER", name: "Recurring filter change", estDurationMin: 45, bufferPct: 0 } });
+  const filter = await prisma.serviceCatalog.create({ data: { clientId: DEFAULT_CLIENT_ID, code: "UI_RECUR_FILTER", name: "Recurring filter change", estDurationMin: 45, bufferPct: 0 } });
   const account = (number: string, name: string, offset: number | null) => prisma.account.create({ data: { clientId: DEFAULT_CLIENT_ID,
     accountNumber: number, name, phone: "4025550111", email: `${number.toLowerCase()}@example.invalid`, line1: `${number} Recurring Way`, city: "Albuquerque",
     state: "NM", postalCode: "87102", lat: offset === null ? null : DEPOT.lat + offset, lng: offset === null ? null : DEPOT.lng, source: "WATERFLEX_IMPORT", importedAt: new Date() } });

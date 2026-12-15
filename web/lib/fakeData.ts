@@ -51,14 +51,15 @@ export interface FakeDataClearSummary {
   endDate: string;
 }
 
-async function loadOmahaConfiguration(): Promise<OmahaConfiguration> {
+/** The Omaha setup fake calls need, with the services taken from the booking client's own reason codes. */
+async function loadOmahaConfiguration(clientId: string): Promise<OmahaConfiguration> {
   const today = new Date(`${todayInTz(OMAHA_TIMEZONE)}T00:00:00Z`);
   const [metro, depotCount, technicians, services] = await Promise.all([
     prisma.metro.findUnique({ where: { id: OMAHA_METRO_ID } }),
     prisma.depot.count({ where: { metroId: OMAHA_METRO_ID } }),
     prisma.technician.findMany({ where: { active: true }, select: { depotAssignments: { where: { effectiveDate: { lte: today } },
       include: { depot: { select: { metroId: true } } }, orderBy: { effectiveDate: "desc" }, take: 1 } } }),
-    prisma.serviceCatalog.findMany({ where: { code: { in: [...FAKE_SERVICE_CODES] }, active: true } }),
+    prisma.serviceCatalog.findMany({ where: { clientId, code: { in: [...FAKE_SERVICE_CODES] }, active: true } }),
   ]);
   const technicianCount = technicians.filter(technician => technician.depotAssignments[0]?.depot.metroId === OMAHA_METRO_ID).length;
   if (!metro || metro.timezone !== OMAHA_TIMEZONE || depotCount === 0 || technicianCount === 0) {
@@ -290,7 +291,7 @@ export async function generateFakeData(rawInput: FakeDataInput, client?: string)
   const input = validateFakeDataInput(rawInput);
   await ensureOmahaConfiguration(prisma);
   const clientId = await fakeDataClient(client);
-  const configuration = await loadOmahaConfiguration();
+  const configuration = await loadOmahaConfiguration(clientId);
   const seed = input.seed ?? randomBytes(4).readUInt32LE(0);
   const random = createSeededRandom(seed);
   const plans = buildCallPlans(input, random);

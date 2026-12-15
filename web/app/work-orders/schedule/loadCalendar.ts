@@ -62,13 +62,13 @@ export async function loadCalendar(clientId: string, metro: CalendarMetro, date:
   }));
 
   // Jobs waiting to be placed, newest first, and the services a new job can be for.
-  // Every service, retired ones too, is given its color from the whole catalog, so a service's color never shifts.
+  // Every service, retired ones too, is given its color from the client's whole catalog, so a service's color never shifts.
   const [pendingJobs, services, catalog, accountCount] = await Promise.all([
     prisma.job.findMany({ where: { status: "PENDING", appointment: null, customer: { clientId } }, orderBy: { createdAt: "desc" }, take: 50,
       include: { customer: { select: { firstName: true, lastName: true } }, ...WORK_ORDER_INCLUDE,
         address: { select: { line1: true, city: true, state: true, postalCode: true, lat: true, lng: true } } } }),
-    prisma.serviceCatalog.findMany({ where: { active: true }, orderBy: [{ sortOrder: "asc" }, { name: "asc" }], select: { code: true, name: true, estDurationMin: true, bufferPct: true } }),
-    prisma.serviceCatalog.findMany({ select: { code: true } }),
+    prisma.serviceCatalog.findMany({ where: { clientId, active: true }, orderBy: [{ sortOrder: "asc" }, { name: "asc" }], select: { code: true, name: true, estDurationMin: true, bufferPct: true } }),
+    prisma.serviceCatalog.findMany({ where: { clientId }, select: { code: true } }),
     prisma.account.count({ where: { clientId } }),
   ]);
   const colors = serviceColors(catalog.map(item => item.code));

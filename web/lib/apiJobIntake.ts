@@ -81,7 +81,7 @@ export async function intakeJob(clientId: string, input: WorkOrderInput): Promis
   if (job && job.status !== "PENDING") return refuse(409, "This booking request has already been completed.");
   if (job) return { job };
 
-  const found = await activeReasonCodes([input.serviceCode, ...(input.extraReasonCodes ?? [])]);
+  const found = await activeReasonCodes(clientId, [input.serviceCode, ...(input.extraReasonCodes ?? [])]);
   if ("error" in found) return refuse(400, found.error);
   const { codes } = found;
   const [first, ...extra] = codes;
