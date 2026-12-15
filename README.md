@@ -194,6 +194,32 @@ npx tsx scripts/import-reason-codes.ts --client <client-id> --file <reason-codes
 npx tsx scripts/import-accounts.ts --client <client-id> --file <accounts.csv>
 ```
 
+### Second client: Hurst Water
+
+Hurst Water, a dealership in Paso Robles, California, is the portal's second client, with its own clock (Pacific), branches (Paso Robles and Santa Maria), technicians, reason codes and accounts. Its region is the Central Coast map (`metro-paso-robles`), served beside Omaha's. Its accounts and reason codes come from the dealer's work order history, which holds customer addresses: keep the history file and everything made from it under the gitignored `.scratch/`, and never commit them.
+
+Serve the Central Coast map first. Prepare and validate version `<version>` with `./infra/prepare-map.ps1 -Version <version> -Region central-coast-ca -CoverageCircle 35.29,-120.563,90` and `./infra/validate-map.ps1 -Version <version> -SkipDepotCoverage`, never activate it, and remove the preview services, whose Nominatim volume the overlay takes over. Then add the overlay to `.env` (`COMPOSE_FILE` gains `;docker-compose.metro-paso-robles.yml`, and `PASO_ROBLES_MAP_VERSION=<version>`) and restart the stack:
+
+```powershell
+docker compose -f docker-compose.yml -f docker-compose.map-preview.yml rm -sf nominatim-preview routing-preview tiles-preview
+docker compose up -d
+```
+
+Then, with `DATABASE_URL` set to the portal database, create the client and its branches and technicians from [web/scripts/clients/hurst-water.json](web/scripts/clients/hurst-water.json), turn the history into account and reason code files, import them, and run the setup again to qualify the technicians for the imported codes. The setup can be rerun at any time: it keeps a branch pin confirmed in the portal and the client's own settings.
+
+```powershell
+npx tsx scripts/setup-client.ts --spec scripts/clients/hurst-water.json
+docker compose exec -T -u postgres nominatim-paso-robles psql -d nominatim -c "\copy (select p.name->'name' as street, t.startnumber, t.endnumber, t.step, t.postcode, round(ST_Y(ST_Centroid(t.linegeo))::numeric, 6) as lat, round(ST_X(ST_Centroid(t.linegeo))::numeric, 6) as lng from location_property_tiger t join placex p on p.place_id = t.parent_place_id where t.postcode ~ '^[0-9]{5}' and length(t.postcode) = 5 and p.name ? 'name') to stdout with csv header" > ../.scratch/hurst/tiger-ranges.csv
+npx tsx scripts/prepare-waterflex-history.ts --history ../wohistory.csv --out ../.scratch/hurst --nominatim http://localhost:8092 --tiger ../.scratch/hurst/tiger-ranges.csv
+npx tsx scripts/import-reason-codes.ts --client hurst-water --file ../.scratch/hurst/reason-codes.csv
+npx tsx scripts/import-accounts.ts --client hurst-water --file ../.scratch/hurst/accounts.csv
+npx tsx scripts/setup-client.ts --spec scripts/clients/hurst-water.json
+docker compose run --rm portal-clients
+docker compose run --rm token-bootstrap
+```
+
+The history has no customer names or ZIP codes. Each account gets a generated, fictional name, a phone number in the reserved 805-555-01xx range and an `example.invalid` email, the same on every run. Its ZIP is that of the house at its pin, or of its street address when it has no pin, from the Central Coast Nominatim, or failing that from the TIGER address range holding the house. An account whose ZIP cannot be found is left out and listed in `problems.txt`, never given a guessed one. A reason code's minutes are its usual scheduled duration in the history and its `history_count` is how many visits it led. The last two commands issue the client's scheduler token. Choose Hurst Water in the sidebar's client menu.
+
 ### Recurring demand
 
 A recurring series (`recurring_series`) is a WaterFlex account's repeating service: its reason codes (the first in `serviceId`, the second and third in `recurring_reason_code`), work order type, interval in weeks or months, start date and last visit. Its next due date is worked out, never stored: the last visit plus the interval, or the start date before any visit. Its branch is the nearest depot whose metro's service radius reaches the account, the rule booking uses; an account without coordinates has no branch.
