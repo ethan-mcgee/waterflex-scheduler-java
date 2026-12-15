@@ -154,7 +154,7 @@ test("sequential runs default to a fixed 30-mile radius and submit the selected 
     const parsed = z.object({ count: z.number(), seed: z.number().nullable(), policy: z.string(), weights: z.array(z.number()), radiusMi: z.number() })
       .parse(submittedConfig);
     const run = { id, status: "STOPPED", createdAt: "2026-09-21T12:00:00Z", config: { ...parsed, seed: parsed.seed ?? 123 },
-      purgedAt: null, purgedCount: null, generation: null, revision: 1, error: null, horizon: ["2026-10-05"], currentHorizon: { mode: "DYNAMIC", dates: ["2026-10-05"] }, timeZone: "America/Chicago",
+      purgedAt: null, purgedCount: null, generation: null, revision: 1, error: null, horizon: ["2026-10-05"], currentHorizon: { mode: "DYNAMIC", dates: ["2026-10-05"] }, timeZone: "America/Chicago", technicians: [],
       requests: [], previews: [] };
     return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(run) });
   });
@@ -193,7 +193,7 @@ test("each request shows the days its search covered and its stage times, and wh
     { ...bookedRequestFixture(id, 2), attempts: [{ ...attempt(undefined), horizon: ["2026-10-05", "2026-10-06", "2026-10-07"] }] },
   ];
   const run = { id, status: "COMPLETED", createdAt: "2026-09-21T12:00:00Z", config: { count: 3, seed: 42, policy: "earliest", weights: [1, 1, 1, 1], radiusMi: 30 },
-    purgedAt: null, purgedCount: null, generation: null, revision: 2, error: null, horizon: ["2026-10-05"], currentHorizon: { mode: "DYNAMIC", dates: ["2026-10-05", "2026-10-06"] }, timeZone: "America/Chicago",
+    purgedAt: null, purgedCount: null, generation: null, revision: 2, error: null, horizon: ["2026-10-05"], currentHorizon: { mode: "DYNAMIC", dates: ["2026-10-05", "2026-10-06"] }, timeZone: "America/Chicago", technicians: [],
     requests, previews: [] };
   await page.route("http://localhost:8083/**", route => route.fulfill({ status: 404 }));
   await page.route("**/api/dispatch/geometry**", route => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({
@@ -225,9 +225,11 @@ test("an unavailable booking horizon is named, not shown as an empty list", asyn
 
 test("running sequential polling retains each booked day's route map and does not refetch roads", async ({ page }) => {
   const id = "22222222-2222-4222-8222-222222222222";
-  // Two bookings on one day share one route map; a run has no proposals.
+  // Two bookings on one day share one route map; a run has no proposals. The run names the technician whose route the
+  // map draws, so the route is drawn rather than refused as an unknown technician's.
+  const technician = { id: "tech-route", name: "Route Tech", color: "#2563eb", photoUrl: null, homeLat: 41.3, homeLng: -95.95, shiftStartMin: 480, shiftEndMin: 1020 };
   const run = { id, status: "RUNNING", createdAt: "2026-09-21T12:00:00Z", config: { count: 2, seed: 42, policy: "earliest", weights: [1, 1, 1, 1], radiusMi: 30 },
-    purgedAt: null, purgedCount: null, generation: null, revision: 2, error: null, horizon: ["2026-10-05"], currentHorizon: { mode: "DYNAMIC", dates: ["2026-10-05"] }, timeZone: "America/Chicago",
+    purgedAt: null, purgedCount: null, generation: null, revision: 2, error: null, horizon: ["2026-10-05"], currentHorizon: { mode: "DYNAMIC", dates: ["2026-10-05"] }, timeZone: "America/Chicago", technicians: [technician],
     requests: [bookedRequestFixture(id, 0), bookedRequestFixture(id, 1)], previews: [] };
   let runReads = 0;
   const geometryQueries: string[] = [];
@@ -235,7 +237,9 @@ test("running sequential polling retains each booked day's route map and does no
   await page.route("**/api/dispatch/geometry**", route => {
     geometryQueries.push(new URL(route.request().url()).search);
     return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({
-      type: "FeatureCollection", routingIdentity: "routing-test", serviceDate: "2026-10-05", phase: "current", features: [], stops: [],
+      type: "FeatureCollection", routingIdentity: "routing-test", serviceDate: "2026-10-05", phase: "current", stops: [],
+      features: [{ type: "Feature", properties: { technicianId: technician.id, interval: `${technician.id}:0`, legIndex: 0, seconds: 1200, meters: 10729 },
+        geometry: { type: "LineString", coordinates: [[-95.95, 41.3], [-95.9, 41.28]] } }],
     }) });
   });
   await page.route("**/api/dispatch/testing**", route => {
@@ -250,6 +254,7 @@ test("running sequential polling retains each booked day's route map and does no
   await expect(page.getByRole("heading", { name: "Saved proposals" })).toHaveCount(0);
   await expect.poll(() => geometryQueries.length).toBe(1);
   expect(geometryQueries).toEqual(["?metroId=metro-omaha&date=2026-10-05"]);
+  await expect(page.getByText(/Unknown route technician/)).toHaveCount(0);
   const canvas = page.locator(".maplibregl-canvas");
   await expect(canvas).toHaveCount(1);
   await canvas.evaluate(element => { element.dataset.pollingMap = "retained"; });
@@ -268,7 +273,7 @@ test("address generation progress survives pause, reload, and resume into bookin
   const advanceGate = new Promise<void>(resolve => { releaseAdvance = resolve; });
   const responseRun = () => ({ id, status, createdAt: "2026-09-21T12:00:00Z",
     config: { count: 3, seed: 42, policy: "earliest", weights: [1, 1, 1, 1], radiusMi: 30 }, purgedAt: null, purgedCount: null,
-    generation: { ...progress }, revision: status === "RUNNING" ? 3 : 4, error: null, horizon: ["2026-10-05"], currentHorizon: { mode: "DYNAMIC", dates: ["2026-10-05"] }, timeZone: "America/Chicago",
+    generation: { ...progress }, revision: status === "RUNNING" ? 3 : 4, error: null, horizon: ["2026-10-05"], currentHorizon: { mode: "DYNAMIC", dates: ["2026-10-05"] }, timeZone: "America/Chicago", technicians: [],
     requests: [], previews: [] });
   await page.route("**/api/dispatch/testing**", async route => {
     const url = new URL(route.request().url());
@@ -309,7 +314,7 @@ test("older runs' saved engine previews and unresolved proposals cannot be appli
   const unresolved = proposalFixture({ proposalId: "proposal-unresolved", serviceDate: "2026-10-06", decision: "REJECTED_BY_POLICY",
     reason: "Some appointments could not be placed", state: "NOT_COMMITTABLE", unresolvedAppointmentIds: ["unplaced"] });
   const run = { id, status: "COMPLETED", createdAt: "2026-09-21T12:00:00Z", config: { count: 1, seed: 42, policy: "earliest", weights: [1, 1, 1, 1], radiusMi: 30 },
-    purgedAt: null, purgedCount: null, generation: null, revision: 2, error: null, horizon: ["2026-10-05", "2026-10-06"], currentHorizon: { mode: "DYNAMIC", dates: ["2026-10-05", "2026-10-06"] }, timeZone: "America/Chicago", requests: [],
+    purgedAt: null, purgedCount: null, generation: null, revision: 2, error: null, horizon: ["2026-10-05", "2026-10-06"], currentHorizon: { mode: "DYNAMIC", dates: ["2026-10-05", "2026-10-06"] }, timeZone: "America/Chicago", technicians: [], requests: [],
     previews: [{ id: "engine", serviceDate: "2026-10-05", optimizationId: "engine-preview", result: engine, error: null },
       { id: "unresolved", serviceDate: "2026-10-06", optimizationId: unresolved.proposalId, result: unresolved, error: null }] };
   await page.route("http://localhost:8083/**", route => route.fulfill({ status: 404 }));
@@ -330,7 +335,7 @@ test("an older run's saved proposal confirms guarded apply, reports conflicts, a
   const id = "11111111-1111-4111-8111-111111111111";
   const proposal = proposalFixture();
   const baseRun = { id, status: "COMPLETED", createdAt: "2026-09-21T12:00:00Z", config: { count: 1, seed: 42, policy: "earliest", weights: [1, 1, 1, 1], radiusMi: 30 },
-    purgedAt: null, purgedCount: null, generation: null, revision: 2, error: null, horizon: ["2026-10-05"], currentHorizon: { mode: "DYNAMIC", dates: ["2026-10-05"] }, timeZone: "America/Chicago", requests: [] };
+    purgedAt: null, purgedCount: null, generation: null, revision: 2, error: null, horizon: ["2026-10-05"], currentHorizon: { mode: "DYNAMIC", dates: ["2026-10-05"] }, timeZone: "America/Chicago", technicians: [], requests: [] };
   let applied = false, purged = false, applyCalls = 0, runReads = 0;
   const committed = () => ({ ...proposal, state: "COMMITTED", committedAt: "2026-09-21T13:00:00Z" });
   await page.route("http://localhost:8083/**", route => route.fulfill({ status: 404 }));

@@ -355,6 +355,15 @@ async function accountRuns() {
     assert.equal(new Set(accountNumbers).size, 2, "Each request books a different account");
     const historyCodes: readonly string[] = [mostly, rarely];
     assert.ok(requests.every(request => historyCodes.includes(request.input.serviceCode)), "Only the history's codes are asked for");
+    // The run's route maps can name every route: each booked visit's technician is among the run's technicians, which
+    // are all the client's own.
+    const mapTechnicians = new Set(wire(run).technicians.map(technician => technician.id));
+    const ownTechnicians = new Set((await prisma.technician.findMany({ where: { clientId: CLIENT }, select: { id: true } })).map(technician => technician.id));
+    assert.ok([...mapTechnicians].every(id => ownTechnicians.has(id)), "A run's map names only the client's technicians");
+    const bookedTechnicians = (await prisma.appointment.findMany({ where: { jobId: { in: requests.map(request => request.id) } }, select: { technicianId: true } }))
+      .map(appointment => appointment.technicianId);
+    assert.equal(bookedTechnicians.length, 2, "Both requests have an appointment");
+    assert.ok(bookedTechnicians.every(id => mapTechnicians.has(id)), "Every booked visit's technician is on the run's route maps");
     for (const request of requests) {
       const job = await prisma.job.findUniqueOrThrow({ where: { id: request.id }, include: { customer: { include: { account: true } }, address: true } });
       assert.equal(job.customer.account?.accountNumber, request.input.location.accountNumber, "The job is the account's own customer's");

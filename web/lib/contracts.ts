@@ -371,9 +371,14 @@ export const testGeneration = z.object({ acceptedCount: z.int().nonnegative(), t
   batches: z.int().nonnegative(), elapsedMs: z.int().nonnegative(), completedAt: instant.nullable(), consecutiveNoProgressBatches: z.int().nonnegative() });
 export const runSummary = z.object({ id: text, status: text, createdAt: instant, config: testConfig,
   purgedAt: instant.nullable(), purgedCount: z.int().nonnegative().nullable(), generation: testGeneration.nullable() });
+/** A technician as the route map draws them. */
+export const boardTechnician = z.object({ id: text, name: text, color: text, photoUrl: text.nullable(), homeLat: finite, homeLng: finite,
+  shiftStartMin: z.int().nonnegative(), shiftEndMin: z.int().nonnegative() });
 export const testRun = runSummary.extend({ revision: z.int().nonnegative(), error: z.string().nullable(), horizon: z.array(date), currentHorizon: testHorizon,
   /** The run's metro's clock, which its offered windows and dates are read on. */
   timeZone: text,
+  /** The client's technicians in the run's metro on its days, so its route maps can name and color every route. */
+  technicians: z.array(boardTechnician),
   requests: z.array(z.object({ id: text, ordinal: z.int().nonnegative(), input: testInput, status: text, offers: z.array(offer),
     selected: offer.nullable(), elapsedMs: finite.nonnegative(), serviceDate: date.nullable(), startedAt: instant.nullable(),
     error: z.string().nullable(), attempts: z.array(testAttempt) })),

@@ -16,6 +16,8 @@ import { bookApiOffer, BookingRefused, searchApiOffersMeasured } from "./apiBook
 import { clientHorizon } from "./bookingHorizon";
 import { loadSolverSettings } from "./clientSettingsStore";
 import { todayInTz } from "./date";
+import { metroBoardTechnicians } from "./boardTechnicians";
+import { dayStart } from "./boardTechniciansCore";
 import { view } from "./apiDispatch";
 import { purgeApiJobs } from "./apiPurge";
 import { ChangeRefused } from "./apiMasterDataCore";
@@ -141,8 +143,11 @@ export async function readTestRun(id: string) {
   const previews = run.previews.map(preview => ({ ...preview, result: (preview.optimizationId === null ? undefined : proposals.get(preview.optimizationId)) ?? preview.result }));
   const { generation, ...visible } = run;
   const config = validateTestConfig(run.config);
+  const clientId = await runClient(prisma, run);
+  // The route maps show the days the run searched and booked; every route on them belongs to one of these technicians.
+  const days = [...new Set([...z.array(date).parse(run.horizon), ...run.requests.flatMap(request => request.serviceDate === null ? [] : [request.serviceDate])])].map(dayStart);
   return { ...visible, previews, config, generation: publicGeneration(generation, run.config), timeZone: await metroTimeZone(config.metroId),
-    currentHorizon: await testClientHorizon(await runClient(prisma, run), config.metroId) };
+    currentHorizon: await testClientHorizon(clientId, config.metroId), technicians: await metroBoardTechnicians(clientId, config.metroId, days) };
 }
 
 /** Refuses a run another client started: each client sees and drives only its own runs. */

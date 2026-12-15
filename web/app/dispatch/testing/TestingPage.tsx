@@ -15,7 +15,6 @@ import { PageHeader } from "@/app/portal/ui";
 import styles from "./testing.module.css";
 
 const DispatchMap = dynamic(() => import("@/app/dispatch/DispatchMap"), { ssr: false, loading: () => <p>Loading road routes...</p> });
-const NO_TECHNICIANS: BoardTechnician[] = [];
 const NO_APPOINTMENTS: BoardAppointment[] = [];
 interface GenerationProgress { acceptedCount: number; targetCount: number; candidatesTried: number; batches: number; elapsedMs: number;
   completedAt: string | null; consecutiveNoProgressBatches: number }
@@ -25,7 +24,7 @@ type Attempt = z.infer<typeof testAttempt>;
 type Horizon = z.infer<typeof testHorizon>;
 type Setup = z.infer<typeof testSetup>;
 interface Run extends RunSummary {
-  revision: number; error: string | null; horizon: string[]; currentHorizon: Horizon; timeZone: string;
+  revision: number; error: string | null; horizon: string[]; currentHorizon: Horizon; timeZone: string; technicians: BoardTechnician[];
   requests: Array<{ id: string; ordinal: number; input: z.infer<typeof testInput>; status: string;
     offers: SlotOffer[]; selected: SlotOffer | null; elapsedMs: number; serviceDate: string | null;
     startedAt: string | null; error: string | null; attempts: Attempt[] }>;
@@ -191,7 +190,7 @@ export default function TestingPage() {
         <h2>Routes</h2><p>Each booked day&apos;s current road routes, as the booking search placed every visit. They follow the live schedule.</p>
         {!routeDates.length && <p>Routes appear after requests are booked.</p>}
         {routeDates.map(date => <article key={date} className={styles.preview} aria-label={`Routes for ${date}`}><h3>{date}</h3>
-          <div className={styles.testMap}><DispatchMap technicians={NO_TECHNICIANS} appointments={NO_APPOINTMENTS} timezone={run.timeZone} metroId={run.config.metroId} date={date} /></div>
+          <div className={styles.testMap}><DispatchMap technicians={run.technicians} appointments={NO_APPOINTMENTS} timezone={run.timeZone} metroId={run.config.metroId} date={date} /></div>
           <Link href={`/work-orders/schedule?date=${date}`}>View schedule</Link>{" | "}<Link href={`/work-orders/optimize?date=${date}`}>Open the day in Optimize</Link>
         </article>)}
         {run.previews.length > 0 && <><h2>Saved proposals</h2><p>This run predates booking-only tests and saved a daily optimization proposal per day.</p>
