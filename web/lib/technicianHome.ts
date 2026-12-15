@@ -1,4 +1,6 @@
+import { NextResponse } from "next/server";
 import { GeocoderError, searchAddress, type AddressInput } from "./geocode";
+import { nominatimUrlFor } from "./metroServices";
 import { prisma } from "./prisma";
 import { isWithinMetroServiceArea } from "./serviceArea";
 import { confirmedHomePin } from "./technicianHomePin";
@@ -23,6 +25,18 @@ export function geocoderStatus(error: GeocoderError): number {
   return error.kind === "timeout" ? 504 : error.kind === "malformed" ? 502 : 503;
 }
 
+/** The address lookup API's answer: the candidates, a miss (404), or the lookup's own failure; null means no lookup. */
+export async function addressLookupResponse(address: AddressInput, nominatim: string | null): Promise<NextResponse> {
+  try {
+    const candidates = await searchAddress(address, nominatim);
+    return candidates.length ? NextResponse.json({ candidates }) :
+      NextResponse.json({ error: "No matching address found. Check the street, city, state, and ZIP." }, { status: 404 });
+  } catch (error) {
+    if (!(error instanceof GeocoderError)) throw error;
+    return NextResponse.json({ error: error.message }, { status: geocoderStatus(error) });
+  }
+}
+
 // Geocodes the address, checks the confirmed pin against the candidates, and requires the pin to be
 // inside the metro service area. Shared by technician creation and profile edits.
 export async function resolveHomeLocation(input: {
@@ -32,7 +46,7 @@ export async function resolveHomeLocation(input: {
   metroId: string;
 }): Promise<HomeLocationResult> {
   let candidates;
-  try { candidates = await searchAddress(input.address); }
+  try { candidates = await searchAddress(input.address, nominatimUrlFor(input.metroId)); }
   catch (error) {
     if (!(error instanceof GeocoderError)) throw error;
     return { ok: false, status: geocoderStatus(error), error: error.message };

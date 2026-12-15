@@ -59,17 +59,18 @@ The main components run at these versions:
 
 Every published Compose port binds to `127.0.0.1`.
 
-|                  Port | Service                                                                                                           |
-| --------------------: | ----------------------------------------------------------------------------------------------------------------- |
-|                  3001 | Portal (`web`)                                                                                                    |
-|           8000 / 9000 | Scheduler API / management (`/actuator/health`, `/actuator/prometheus`)                                           |
-|                  8001 | Routing service                                                                                                   |
-|                  8082 | Nominatim                                                                                                         |
-|                  8083 | PMTiles                                                                                                           |
-|                  5433 | Portal database (`db`)                                                                                            |
-|                  5434 | Scheduler database (`scheduler-db`)                                                                               |
-| 18082 / 18001 / 18083 | Map preview Nominatim, routing and tiles (`docker-compose.map-preview.yml`, while a new map version is validated) |
-|                 18080 | The VM rehearsal stack's API, when it runs beside this one ([deploy/vm/README.md](deploy/vm/README.md))           |
+|                  Port | Service                                                                                                                   |
+| --------------------: | ------------------------------------------------------------------------------------------------------------------------- |
+|                  3001 | Portal (`web`)                                                                                                            |
+|           8000 / 9000 | Scheduler API / management (`/actuator/health`, `/actuator/prometheus`)                                                   |
+|                  8001 | Routing service                                                                                                           |
+|                  8082 | Nominatim                                                                                                                 |
+|                  8083 | PMTiles                                                                                                                   |
+|                  5433 | Portal database (`db`)                                                                                                    |
+|                  5434 | Scheduler database (`scheduler-db`)                                                                                       |
+|    8011 / 8092 / 8093 | Second metro's routing, Nominatim and tiles (`docker-compose.metro-paso-robles.yml`, when Hurst Water's region is served) |
+| 18082 / 18001 / 18083 | Map preview Nominatim, routing and tiles (`docker-compose.map-preview.yml`, while a new map version is validated)         |
+|                 18080 | The VM rehearsal stack's API, when it runs beside this one ([deploy/vm/README.md](deploy/vm/README.md))                   |
 
 ## First local setup
 
@@ -110,6 +111,8 @@ Each map is an immutable dated version with its own Nominatim volume, so the ser
 3. Pause booking, then run `./infra/activate-map.ps1 -Version <version>`. It checks the artifacts and report (`map-import check-activation`), removes the preview containers, records `ACTIVE_MAP_VERSION` and `COMPOSE_FILE=docker-compose.yml;docker-compose.map-active.yml` in `.env` so later plain `docker compose` commands keep serving the version, and restarts `nominatim`, `routing-service` and `tiles` on it.
 
 To roll back, restore the `.env.before-<version>` backup the script made (or delete `.env` when there was none) and run `docker compose up -d --no-deps nominatim routing-service tiles`. Keep the previous version and its Nominatim volume until bookings have gone through on the new one, then delete them with `docker volume rm <name>`. The [operations runbook](docs/operations-runbook.md) records which version is active.
+
+A second region, such as Hurst Water's Central Coast, is served beside the active map rather than activated over it: prepare and validate its version with `-Region <name> -Metro <metro-id>`, add `docker-compose.metro-<metro>.yml` to `COMPOSE_FILE`, and set its version (`PASO_ROBLES_MAP_VERSION` for the Central Coast) in `.env`. Its routing, Nominatim and tiles then run as their own services, the scheduler routes each metro on its own graph, and the portal looks up addresses and draws maps with each metro's own services ([docs/address-and-location.md](docs/address-and-location.md#more-than-one-region)).
 
 The TIGER ranges let Nominatim place a house number OpenStreetMap lacks; a match still needs the house number, street and ZIP to agree. Never set `IMPORT_TIGER_ADDRESSES=true`, which makes the image download TIGER data from a third-party server.
 

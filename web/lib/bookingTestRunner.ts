@@ -7,6 +7,7 @@ import { Prisma, type BookingTestGeneration } from "@prisma/client";
 import { prisma } from "./prisma";
 import { bookingHorizon, chooseTestOffer, generateTestInputPlans, validateTestConfig, validateTestConfigInput, type TestConfig, type TestConfigInput } from "./bookingTestCore";
 import { OMAHA_METRO_ID, OMAHA_TIMEZONE } from "./fakeDataCore";
+import { nominatimUrlFor } from "./metroServices";
 import { metroClientId } from "./metroClient";
 import { bookApiOffer, BookingRefused, searchApiOffersMeasured } from "./apiBooking";
 import { clientHorizon } from "./bookingHorizon";
@@ -44,11 +45,18 @@ export function apiTestEngine(clientId: string): TestEngine {
     select: (jobId, offerId) => bookApiOffer(clientId, jobId, offerId),
   };
 }
-// Every reverse-geocoded address is tried: one the scheduler cannot reach gets no offer.
-export const apiGenerationDependencies: AddressGenerationDependencies = {
-  reverse: reverseTestAddress,
-  routable: async candidates => new Set(candidates.map(candidate => candidate.id)),
-};
+/**
+ * Addresses come from the metro's own Nominatim; a metro this portal serves no lookup for cannot generate any. Every
+ * reverse-geocoded address is tried: one the scheduler cannot reach gets no offer.
+ */
+export function apiGenerationDependencies(metroId: string): AddressGenerationDependencies {
+  const nominatim = nominatimUrlFor(metroId);
+  if (nominatim === null) throw new TestRunError("This portal serves no address lookup for the client's region.", 503);
+  return {
+    reverse: (lat, lng, signal) => reverseTestAddress(nominatim, lat, lng, signal),
+    routable: async candidates => new Set(candidates.map(candidate => candidate.id)),
+  };
+}
 /** A preview saved by an older run: a daily proposal, or an engine optimization run from before the public API. New runs save none. */
 const previewResult = z.union([optimization, apiProposal]);
 /** Only an explicit conflict discards a chosen offer; anything else may have booked it and is retried as is. */
@@ -300,7 +308,7 @@ async function advanceGeneration(id: string, config: TestConfig, generation: Ret
 export async function advanceTestRun(id: string, revision: number, dependencies?: AdvanceDependencies) {
   return exclusively(async () => {
     const run = await readTestRun(id);
-    const engine: AdvanceDependencies = dependencies ?? { ...apiTestEngine(await runClient(prisma, run)), generation: apiGenerationDependencies };
+    const engine: AdvanceDependencies = dependencies ?? { ...apiTestEngine(await runClient(prisma, run)), generation: apiGenerationDependencies(OMAHA_METRO_ID) };
     if (run.status !== "RUNNING" || run.revision !== revision) return run;
     const raw = await prisma.bookingTestRun.findUnique({ where: { id }, include });
     if (!raw) throw new TestRunError("Test run not found.", 404);
@@ -325,7 +333,7 @@ export async function advanceTestRun(id: string, revision: number, dependencies?
     if (!claim.count) return readTestRun(id);
     if (raw.generation && !raw.generation.completedAt) {
       if (!generation) throw new Error("Validated generation journal is missing.");
-      await advanceGeneration(id, validateTestConfig(run.config), generation, engine.generation ?? apiGenerationDependencies);
+      await advanceGeneration(id, validateTestConfig(run.config), generation, engine.generation ?? apiGenerationDependencies(OMAHA_METRO_ID));
       return readTestRun(id);
     }
     const request = run.requests.find(r => !["BOOKED", "NO_OFFER"].includes(r.status));

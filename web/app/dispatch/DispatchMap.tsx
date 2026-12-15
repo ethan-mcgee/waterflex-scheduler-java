@@ -61,7 +61,7 @@ export default function DispatchMap({ technicians, appointments, timezone, metro
   const homes = useMemo(() => technicians.map(tech => ({ lng: tech.homeLng, lat: tech.homeLat })), [technicians]);
   // Before any plan has loaded, the fit button would frame the homes and visits, so the map opens there.
   const [openingBox] = useState<FitBox | null>(() => fitBox(dayFitPoints({ plans: [], homes, visits: appointments })));
-  const { map, loaded } = useMapInstance(element, openingBox);
+  const { map, loaded, streets } = useMapInstance(element, openingBox, metroId);
   // Each fetched plan is stored with the request it answers, so a new metro day, revision or proposal starts empty
   // without a reset inside the effect.
   const currentKey = `${metroId}|${date}|${revision}`, proposalKey = proposalId === null ? null : `${proposalId}|${date}`;
@@ -115,7 +115,8 @@ export default function DispatchMap({ technicians, appointments, timezone, metro
     ...(geometry?.features ?? []).map(feature => feature.properties.technicianId),
     ...(geometry?.endpoints ?? []).map(endpoint => endpoint.technicianId),
   ]).find(technicianId => !techById.has(technicianId)) ?? null, [current, proposal, techById]);
-  const error = unknownTechnician !== null ? `Unknown route technician ${unknownTechnician}.` : fetchError;
+  const error = unknownTechnician !== null ? `Unknown route technician ${unknownTechnician}.`
+    : fetchError ?? (streets ? null : "This portal serves no street map for this region; routes are drawn without streets.");
   // The fit button frames what the map shows now: the optimized routes too while they are drawn.
   const shownBox = useMemo(() => fitBox(dayFitPoints({ plans: [current, proposal !== null && view !== "current" ? proposal : null], homes, visits: appointments })),
     [current, proposal, view, homes, appointments]);

@@ -86,7 +86,7 @@ test("malformed or incomplete Nominatim responses are rejected", async () => {
   try {
     for (const body of [null, {}, { lat: "NaN", lon: "-95", address: {} }, { lat: "41", lon: "-95", address: { house_number: "1", road: "Main", state: "Nebraska", postcode: "68102", country_code: "us" } }]) {
       globalThis.fetch = async () => new Response(JSON.stringify(body), { status: 200 });
-      assert.equal(await reverseTestAddress(41, -95, new AbortController().signal), null);
+      assert.equal(await reverseTestAddress("http://nominatim.test", 41, -95, new AbortController().signal), null);
     }
   } finally { globalThis.fetch = original; }
 });
@@ -96,7 +96,7 @@ async function reverseWith(body: unknown) {
   const original = globalThis.fetch;
   try {
     globalThis.fetch = async () => new Response(JSON.stringify(body), { status: 200 });
-    return await reverseTestAddress(41.25, -95.96, new AbortController().signal);
+    return await reverseTestAddress("http://nominatim.test", 41.25, -95.96, new AbortController().signal);
   } finally { globalThis.fetch = original; }
 }
 const omaha = { lat: "41.2526", lon: "-95.9605", address: { house_number: "3206", road: "Leavenworth Street", city: "Omaha", postcode: "68105", country_code: "us" } };

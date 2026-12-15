@@ -23,11 +23,19 @@ export async function metroTimeZone(metroId: string, db: Db = prisma): Promise<s
   return checked(metro.timezone, `Metro ${metroId}`);
 }
 
+/**
+ * The client's main branch: the first depot of its first dealership, or null while the client has none. Its metro sets
+ * the client's clock, address lookup and map.
+ */
+export async function clientMainDepot(clientId: string, db: Db = prisma) {
+  return db.depot.findFirst({ where: { dealership: { clientId } },
+    orderBy: [{ dealership: { createdAt: "asc" } }, { dealership: { id: "asc" } }, { createdAt: "asc" }, { id: "asc" }],
+    select: { id: true, lat: true, lng: true, metro: { select: { id: true, timezone: true } } } });
+}
+
 /** The client's time zone, or null while the client has no depot (and so no technicians or schedule). */
 export async function clientTimeZone(clientId: string, db: Db = prisma): Promise<string | null> {
-  const main = await db.depot.findFirst({ where: { dealership: { clientId } },
-    orderBy: [{ dealership: { createdAt: "asc" } }, { dealership: { id: "asc" } }, { createdAt: "asc" }, { id: "asc" }],
-    select: { metro: { select: { id: true, timezone: true } } } });
+  const main = await clientMainDepot(clientId, db);
   return main === null ? null : checked(main.metro.timezone, `Metro ${main.metro.id}`);
 }
 

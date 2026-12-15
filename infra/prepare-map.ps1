@@ -1,10 +1,12 @@
 # Prepares one map version: the region's extracts (infra/map-import/regions/<Region>.json, default omaha), the depot
-# coverage (the portal's depots through DATABASE_URL, or one circle given as -CoverageCircle lat,lng,radiusMi for a
-# study region that has no portal depot), the tiles and both road graphs, then the preview services.
+# coverage (the portal's depots through DATABASE_URL, only those of -Metro <metro-id> when given, or one circle given as
+# -CoverageCircle lat,lng,radiusMi for a region that has no portal depot yet), the tiles and both road graphs, then the
+# preview services.
 param(
     [Parameter(Mandatory=$true)][ValidatePattern('^[A-Za-z0-9._-]+$')][string]$Version,
     [ValidatePattern('^[a-z0-9][a-z0-9-]{0,59}$')][string]$Region = 'omaha',
     [ValidatePattern('^(-?\d+(\.\d+)?,-?\d+(\.\d+)?,\d+(\.\d+)?)?$')][string]$CoverageCircle = '',
+    [ValidatePattern('^([A-Za-z0-9][A-Za-z0-9._-]{0,99})?$')][string]$Metro = '',
     # Threads for the contraction hierarchy preparation; Planetiler already uses every core Docker gives it.
     [ValidateRange(1, 64)][int]$ChThreads = 4
 )
@@ -24,7 +26,8 @@ if ($CoverageCircle -ne '') {
         bounds = @{ south = $lat - $deltaLat; north = $lat + $deltaLat; west = $lng - $deltaLng; east = $lng + $deltaLng } } | ConvertTo-Json -Compress -Depth 4
 } else {
     if (-not $env:DATABASE_URL) { throw 'Set DATABASE_URL to read current depot coverage before preparation, or pass -CoverageCircle' }
-    $coverageJson = & node --import ./web/node_modules/tsx/dist/loader.mjs ./web/scripts/map-coverage.ts
+    $metroArgs = if ($Metro -ne '') { @('--metro', $Metro) } else { @() }
+    $coverageJson = & node --import ./web/node_modules/tsx/dist/loader.mjs ./web/scripts/map-coverage.ts @metroArgs
     if ($LASTEXITCODE -ne 0) { throw 'Could not read current coverage' }
 }
 $coverage = $coverageJson | ConvertFrom-Json

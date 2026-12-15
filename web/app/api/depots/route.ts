@@ -3,6 +3,7 @@ import { activeClient } from "@/lib/activeClient";
 import { notFound, ownsDealership } from "@/lib/clientScope";
 import { depotSetup, readBody } from "@/lib/contracts";
 import { GeocoderError, searchAddress } from "@/lib/geocode";
+import { nominatimUrlFor } from "@/lib/metroServices";
 import { prisma } from "@/lib/prisma";
 import { nearbyCandidate } from "@/lib/depotPin";
 import { depotZoneProblem } from "@/lib/clientTimeZone";
@@ -22,7 +23,7 @@ export async function POST(request: NextRequest) {
   const zoneProblem = await depotZoneProblem(clientId, metro.id, input.confirmedPin.lat, input.confirmedPin.lng, null);
   if (zoneProblem !== null) return NextResponse.json({ error: zoneProblem }, { status: 422 });
   let candidates;
-  try { candidates = await searchAddress(input.address); }
+  try { candidates = await searchAddress(input.address, nominatimUrlFor(metro.id)); }
   catch (error) {
     if (!(error instanceof GeocoderError)) throw error;
     return NextResponse.json({ error: error.message }, { status: error.kind === "timeout" ? 504 : error.kind === "malformed" ? 502 : 503 });

@@ -83,6 +83,8 @@ test("time-off travel retains unavailable history and rejects malformed accounti
 });
 import { nearbyCandidate } from "./depotPin";
 
+const NOMINATIM = "http://nominatim.test";
+
 test("road travel and buffer reporting rejects missing or inconsistent components", () => {
   const valid = { road_seconds: 180, configured_buffer_seconds: 636, rounding_seconds: 84, modeled_travel_minutes: 15, leg_count: 2 };
   assert.deepEqual(travelBreakdown.parse(valid), valid);
@@ -160,10 +162,10 @@ test("geocoder rejects null, blank, nonfinite and out-of-range strings but retai
   try {
     for (const lat of [null, "", " ", "abc", "Infinity", "91", "0x10", 0]) {
       globalThis.fetch = async () => Response.json([{ lat, lon: "0", address: detail }]);
-      await assert.rejects(searchAddress(address));
+      await assert.rejects(searchAddress(address, NOMINATIM));
     }
     globalThis.fetch = async () => Response.json([{ lat: "0", lon: "0", address: detail }]);
-    assert.deepEqual(await searchAddress(address), [{ lat: 0, lng: 0, precision: "ROOFTOP" }]);
+    assert.deepEqual(await searchAddress(address, NOMINATIM), [{ lat: 0, lng: 0, precision: "ROOFTOP" }]);
   } finally { globalThis.fetch = original; }
 });
 

@@ -51,8 +51,8 @@ export function coordinateKey(location: Pick<GeneratedTestLocation, "lat" | "lng
  * Nominatim does give must agree with it, and an address whose state cannot be established is rejected, never
  * labeled with the metro's state.
  */
-export async function reverseTestAddress(lat: number, lng: number, signal: AbortSignal): Promise<GeneratedTestLocation | null> {
-  const url = new URL("/reverse", process.env.NOMINATIM_URL ?? "http://localhost:8082");
+export async function reverseTestAddress(nominatim: string, lat: number, lng: number, signal: AbortSignal): Promise<GeneratedTestLocation | null> {
+  const url = new URL("/reverse", nominatim);
   url.searchParams.set("lat", String(lat)); url.searchParams.set("lon", String(lng));
   url.searchParams.set("format", "jsonv2"); url.searchParams.set("addressdetails", "1"); url.searchParams.set("zoom", "18");
   try {
