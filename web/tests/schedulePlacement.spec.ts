@@ -146,6 +146,16 @@ const cell = (page: Page, technicianId: string) => grid(page).locator(`[data-dro
 const place = (page: Page, technicianId: string, after: string | undefined, before: string | undefined, plannedStart: string, date = DATE) =>
   grid(page).locator(`[data-place-window="${technicianId}|${date}|${after ?? "start"}|${before ?? "end"}|${plannedStart}"]`);
 const card = (page: Page, technicianId: string, appointmentId: string) => cell(page, technicianId).locator(`[data-appointment-id="${appointmentId}"]`);
+/**
+ * A moved visit's picked place, as its Save and any foot say it: a clean pick's Save inside the visit's own time, a
+ * warning with its tick and Save in the foot below it.
+ */
+const foot = (page: Page) => grid(page).locator("[data-ghost-foot], [data-ghost-save]");
+const footSave = (page: Page) => foot(page).getByRole("button", { name: "Save" });
+/** The promise a move to the second route at 3:30 PM breaks, as its foot says it. */
+const breaksPromise = (page: Page) => foot(page).getByRole("alert").filter({ hasText: "Breaks the 1:00 PM to 3:00 PM promise" });
+/** The Details button on the card of the visit being moved. */
+const details = (page: Page) => grid(page).getByRole("button", { name: /^Details for / });
 
 /** The hour height the day grid chose to fit its space. */
 async function hourPx(page: Page): Promise<number> {
@@ -412,7 +422,7 @@ test.describe("placing and moving on the schedule", () => {
     expect(sent.searches).toEqual([{ jobId: fixture.job }]);
   });
 
-  test("clicking a visit asks once for every place it could go and lists the best ones, moving nothing until one is picked", async ({ page }) => {
+  test("clicking a visit asks once for every place it could go and draws them on the calendar, the sidebar left as it is", async ({ page }) => {
     const sent = await mockPlacement(page, movePreview(fixture), { status: 200, body: { saved: true, appointmentId: fixture.south, kind: "KEEPS_PROMISE", undoId: "undo-1" } });
     await page.goto(`/work-orders/schedule?metroId=${fixture.metroId}&date=${DATE}`);
     // A click straight after the page loads can land while the grid is still hydrating, and the visit it opens is lost;
@@ -421,40 +431,66 @@ test.describe("placing and moving on the schedule", () => {
     await settledBox(page, south);
     await south.click();
     await expect(page.getByRole("dialog")).toHaveCount(0);
-    await expect(panel(page)).toContainText("Promised Mon, Oct 5, 1:00 PM to 3:00 PM");
-    // Places that keep the promised window, one start each. Its own place (after North, booked at 1:15 PM) is not one,
-    // at 1:00 or 1:30 PM: putting it back where it is moves nothing, and could not be saved.
-    const options = panel(page).getByRole("list", { name: "Places to choose" }).getByRole("button");
-    await expect(options).toHaveCount(1);
-    await expect(options.nth(0)).toContainText("Place Second Tech, 1:00 PM");
-    await expect(options.nth(0)).toContainText("+9 min");
-    await expect(panel(page)).not.toContainText("where it is now");
+    // The Unassigned column says nothing of the move: no places, no promise, no Save, and the waiting jobs as they were.
+    await expect(panel(page)).not.toContainText("Promised");
+    await expect(panel(page).getByRole("list", { name: "Places to choose" })).toHaveCount(0);
+    await expect(panel(page).getByRole("button", { name: "Save" })).toHaveCount(0);
+    await expect(panel(page).getByRole("button", { name: "New work order" })).toBeEnabled();
+    await expect(panel(page).locator(`[data-job-id="${fixture.job}"]`)).toBeVisible();
     expect(placementPreviewRequest.parse(sent.previews[0])).toEqual({ metroId: fixture.metroId, monday: DATE, appointmentId: fixture.south,
       timedDates: [DATE], withRestOfWeek: true });
     await expect(grid(page).locator("[data-placement-ghost]")).toHaveCount(0);
-    // South stays where it is at full strength, ringed, and the rest dim. Its place is a window on the second route;
-    // none is drawn on its own route, so South keeps its column to itself.
+    // South stays where it is at full strength, ringed, and the rest dim. Its place is a window on the second route
+    // that says its time, Best and the drive it adds, and nothing of the window it keeps. None is drawn on its own
+    // route: its own place (after North, booked at 1:15 PM) moves nothing and could not be saved.
     await expect(south).toHaveAttribute("data-emphasis", "selected");
     await expect(south).toHaveCSS("opacity", "1");
     await expect(card(page, fixture.first, fixture.north)).toHaveCSS("opacity", "0.5");
-    await expect(place(page, fixture.second, undefined, undefined, utc(18))).toHaveText("1:00 PM Best, +9 min drive");
+    const best = place(page, fixture.second, undefined, undefined, utc(18));
+    await expect(best).toHaveText("1:00 PM Best +9 min drive");
+    await expect(best).toHaveAttribute("data-place-best", "true");
+    await expect(best).not.toContainText("window");
+    await expect(grid(page).locator("[data-place-window]")).toHaveCount(1);
     await expect(cell(page, fixture.first).locator("[data-place-window]")).toHaveCount(0);
     await expect(south).not.toHaveAttribute("data-lanes");
+    await expect(foot(page)).toHaveCount(0);
 
-    await options.nth(0).click();
+    await best.click();
     await expect(cell(page, fixture.second).locator("[data-placement-ghost]")).toHaveAttribute("data-placement-ghost", "KEEPS_PROMISE");
-    // The slot it leaves stays at full strength: it is the visit being moved.
+    // The slot it leaves stays at full strength, with no caption, and Save sits on the picked place alone.
     await expect(south).toHaveAttribute("data-emphasis", "selected");
     await expect(south).toHaveCSS("opacity", "1");
-    // A start that is not among the options is listed above them as the pick.
-    await panel(page).getByRole("radio", { name: "3:30 PM" }).check();
-    await expect(options).toHaveCount(2);
-    await expect(options.nth(0)).toContainText("Your pick");
-    await expect(options.nth(0)).toHaveAttribute("aria-pressed", "true");
-    // The visit's details are a click away.
-    await panel(page).getByRole("button", { name: "Details" }).click();
+    await expect(south.locator("[data-subject-caption]")).toHaveCount(0);
+    await expect(footSave(page)).toBeEnabled();
+    await expect(foot(page).getByRole("alert")).toHaveCount(0);
+    await expect(foot(page)).not.toContainText("Compare");
+    await expect(grid(page).getByRole("button", { name: "Put back" })).toHaveCount(0);
+    // No other place to pick a start from: the window and the drop pick it.
+    await expect(page.getByRole("radio")).toHaveCount(0);
+    // The visit's details are a click away, on its own card.
+    await details(page).click();
     await expect(page.getByRole("dialog")).toContainText("Appointment details");
     expect(sent.previews).toHaveLength(1);
+  });
+
+  test("a visit being moved leaves the Unassigned column as it is, its message and New work order button too", async ({ page }) => {
+    await mockPlacement(page, movePreview(fixture), { status: 200, body: { saved: true, appointmentId: fixture.south, kind: "KEEPS_PROMISE", undoId: "undo-1" } });
+    await page.goto(`/work-orders/schedule?metroId=${fixture.metroId}&date=${DATE}`);
+    const south = grid(page).locator(`[data-appointment-id="${fixture.south}"]`);
+    await settledBox(page, south);
+    await page.getByLabel("Status", { exact: true }).selectOption({ label: "Scheduled" });
+    await expect(panel(page)).toContainText("No waiting jobs match these filters.");
+
+    await south.click();
+    await expect(place(page, fixture.second, undefined, undefined, utc(18))).toBeVisible();
+    await expect(panel(page)).toContainText("No waiting jobs match these filters.");
+    await expect(panel(page).getByRole("button", { name: "New work order" })).toBeEnabled();
+
+    // With a place picked, the New work order button waits until the move is saved, put back or cancelled.
+    await place(page, fixture.second, undefined, undefined, utc(18)).click();
+    await expect(panel(page).getByRole("button", { name: "New work order" })).toBeDisabled();
+    await page.keyboard.press("Escape");
+    await expect(panel(page).getByRole("button", { name: "New work order" })).toBeEnabled();
   });
 
   test("the preview is asked as a visit is pressed, and the click it becomes takes that answer over", async ({ page }) => {
@@ -471,13 +507,16 @@ test.describe("placing and moving on the schedule", () => {
     await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
     await page.mouse.down();
     // Asked before the button comes up, and nothing is shown for a press alone.
+    const south = grid(page).locator(`[data-appointment-id="${fixture.south}"]`);
     await expect.poll(() => previews.length).toBe(1);
-    await expect(panel(page)).not.toContainText("Moving");
+    await expect(south).not.toHaveAttribute("data-emphasis");
     await page.mouse.up();
-    await expect(panel(page)).toContainText("Moving");
-    await expect(panel(page)).toContainText("Finding the best times this week");
+    // The visit's own card says its places are on the way; the sidebar says nothing.
+    await expect(south.locator("[data-subject-caption]")).toHaveText("Finding places...");
+    await expect(panel(page)).not.toContainText("Finding");
     release();
-    await expect(panel(page).getByRole("list", { name: "Places to choose" }).getByRole("button")).toHaveCount(1);
+    await expect(place(page, fixture.second, undefined, undefined, utc(18))).toBeVisible();
+    await expect(south.locator("[data-subject-caption]")).toHaveCount(0);
     expect(previews).toHaveLength(1);
   });
 
@@ -500,7 +539,7 @@ test.describe("placing and moving on the schedule", () => {
     await settledBox(page, north);
     await north.click();
     const best = place(page, fixture.second, undefined, undefined, utc(15, 30));
-    await expect(best).toHaveText("10:30 AM Best, +9 min drive");
+    await expect(best).toHaveText("10:30 AM Best +9 min drive");
     // North's places are shaded in its reason code color: the edge in the service color, the text in its ink.
     const edge = await north.evaluate(element => getComputedStyle(element).borderLeftColor);
     await expect(best).toHaveCSS("border-top-color", edge);
@@ -550,7 +589,6 @@ test.describe("placing and moving on the schedule", () => {
     const best = place(page, fixture.second, undefined, undefined, utc(18));
     await expect(best).toBeVisible();
     await clickEmpty();
-    await expect(panel(page)).not.toContainText("Moving");
     await expect(grid(page).locator("[data-place-window]")).toHaveCount(0);
     await expect(south).not.toHaveAttribute("data-emphasis");
 
@@ -560,19 +598,17 @@ test.describe("placing and moving on the schedule", () => {
     await expect(ghost).toBeVisible();
     await clickEmpty();
     await expect(ghost).toBeVisible();
-    await expect(panel(page)).toContainText("Moving");
+    await expect(south).toHaveAttribute("data-emphasis", "selected");
   });
 
-  test("clicking another visit moves the selection and the sidebar to it", async ({ page }) => {
+  test("clicking another visit moves the selection to it", async ({ page }) => {
     await mockPlacement(page, movePreview(fixture), { status: 200, body: { saved: true, appointmentId: fixture.south, kind: "KEEPS_PROMISE", undoId: "undo-1" } });
     await page.goto(`/work-orders/schedule?metroId=${fixture.metroId}&date=${DATE}`);
     const north = card(page, fixture.first, fixture.north), south = card(page, fixture.first, fixture.south);
     await settledBox(page, south);
     await south.click();
-    await expect(panel(page).getByRole("heading", { name: "Place South, Softener install" })).toBeVisible();
     await expect(south).toHaveAttribute("data-emphasis", "selected");
     await north.click();
-    await expect(panel(page).getByRole("heading", { name: "Place North, Softener install" })).toBeVisible();
     await expect(north).toHaveAttribute("data-emphasis", "selected");
     await expect(south).toHaveAttribute("data-emphasis", "dimmed");
   });
@@ -582,21 +618,20 @@ test.describe("placing and moving on the schedule", () => {
     await page.goto(`/work-orders/schedule?metroId=${fixture.metroId}&date=${DATE}`);
     const north = card(page, fixture.first, fixture.north), south = card(page, fixture.first, fixture.south);
     await settledBox(page, south);
-    const heading = (name: string) => panel(page).getByRole("heading", { name: `Place ${name}, Softener install` });
     const ghost = cell(page, fixture.second).locator("[data-placement-ghost]");
     await south.click();
     const best = place(page, fixture.second, undefined, undefined, utc(18));
     await best.click();
     await expect(ghost).toBeVisible();
-    await expect(panel(page)).toContainText("Click its old slot to put it back. Esc cancels the move.");
 
     // Held: another visit cannot be picked, nor a waiting job, and empty space lets go of nothing.
     await expect(north).toHaveAttribute("data-stand", "held");
     await north.click();
-    await expect(heading("South")).toBeVisible();
+    await expect(south).toHaveAttribute("data-emphasis", "selected");
     await expect(ghost).toBeVisible();
     await panel(page).locator(`[data-job-id="${fixture.job}"]`).click();
-    await expect(heading("South")).toBeVisible();
+    await expect(south).toHaveAttribute("data-emphasis", "selected");
+    await expect(panel(page).locator("[data-placing-job]")).toHaveCount(0);
     await grid(page).locator("[data-day-corner]").click();
     await expect(ghost).toBeVisible();
 
@@ -607,13 +642,13 @@ test.describe("placing and moving on the schedule", () => {
     await expect(best).toBeVisible();
     await expect(south).toHaveAttribute("data-emphasis", "selected");
     await expect(north).not.toHaveAttribute("data-stand");
-    await expect(heading("South")).toBeVisible();
+    await expect(south.locator("[data-subject-caption]")).toHaveCount(0);
 
     // Now another visit is picked up at a click, and a click anywhere on the calendar, the time column too, lets go.
     await north.click();
-    await expect(heading("North")).toBeVisible();
+    await expect(north).toHaveAttribute("data-emphasis", "selected");
     await grid(page).locator("[data-day-corner]").click();
-    await expect(panel(page)).not.toContainText("Moving");
+    await expect(grid(page).locator("[data-emphasis]")).toHaveCount(0);
     await expect(grid(page).locator("[data-place-window]")).toHaveCount(0);
   });
 
@@ -628,7 +663,7 @@ test.describe("placing and moving on the schedule", () => {
     await south.click();
     await expect(best).toBeVisible();
     await page.keyboard.press("Escape");
-    await expect(panel(page)).not.toContainText("Moving");
+    await expect(best).toHaveCount(0);
     await expect(south).not.toHaveAttribute("data-emphasis");
 
     // A place picked: Escape cancels it too, and every visit is drawn as booked.
@@ -636,20 +671,19 @@ test.describe("placing and moving on the schedule", () => {
     await best.click();
     await expect(cell(page, fixture.second).locator("[data-placement-ghost]")).toBeVisible();
     await page.keyboard.press("Escape");
-    await expect(panel(page)).not.toContainText("Moving");
-    await expect(grid(page).locator("[data-placement-ghost], [data-place-window]")).toHaveCount(0);
+    await expect(grid(page).locator("[data-placement-ghost], [data-place-window], [data-ghost-foot]")).toHaveCount(0);
     await expect(grid(page).locator("[data-emphasis]")).toHaveCount(0);
 
     // The details open over the move take the first Escape; the second lets go of the move.
     await south.click();
-    await panel(page).getByRole("button", { name: "Details" }).click();
+    await details(page).click();
     const close = page.getByRole("button", { name: "Close details" });
     await expect(close).toBeVisible();
     await page.keyboard.press("Escape");
     await expect(close).toHaveCount(0);
-    await expect(panel(page)).toContainText("Moving");
+    await expect(south).toHaveAttribute("data-emphasis", "selected");
     await page.keyboard.press("Escape");
-    await expect(panel(page)).not.toContainText("Moving");
+    await expect(south).not.toHaveAttribute("data-emphasis");
   });
 
   test("back-to-back places share the column in two lanes, calendar style", async ({ page }) => {
@@ -712,17 +746,16 @@ test.describe("placing and moving on the schedule", () => {
     expect(previews).toHaveLength(2);
   });
 
-  test("dragging a visit to another technician inside its window compares it with where it was, and saves without acknowledgement", async ({ page }) => {
+  test("dragging a visit to another technician inside its window saves from the picked place, without acknowledgement", async ({ page }) => {
     const sent = await mockPlacement(page, movePreview(fixture), { status: 200, body: { saved: true, appointmentId: fixture.south, kind: "KEEPS_PROMISE", undoId: "undo-1" } });
     await page.goto(`/work-orders/schedule?metroId=${fixture.metroId}&date=${DATE}`);
     await dragTo(page, grid(page).locator(`[data-appointment-id="${fixture.south}"]`), fixture.second, 13 * 60 + 5);
-    await expect(panel(page).locator("[data-placement-state]")).toHaveAttribute("data-placement-state", "KEEPS_PROMISE");
-    await expect(panel(page).locator("[data-placement-comparison]")).toHaveAttribute("data-placement-comparison", "NEW");
-    await expect(panel(page)).toContainText("The new assignment is better: with the move, the routes drive 5 minutes less");
-    await expect(panel(page).getByRole("alert")).toHaveCount(0);
+    await expect(foot(page)).toHaveAttribute("data-placement-state", "KEEPS_PROMISE");
+    await expect(foot(page).getByRole("alert")).toHaveCount(0);
+    await expect(foot(page).getByRole("checkbox")).toHaveCount(0);
     expect(placementPreviewRequest.parse(sent.previews[0])).toEqual({ metroId: fixture.metroId, monday: DATE, appointmentId: fixture.south,
       timedDates: [DATE], withRestOfWeek: true });
-    await panel(page).getByRole("button", { name: "Save" }).click();
+    await footSave(page).click();
     await expect(page.locator("[data-placement-saved]")).toContainText("moved");
     expect(placementSaveRequest.parse(sent.saves[0])).toMatchObject({ appointmentId: fixture.south, acknowledged: false, plannedStart: utc(18) });
   });
@@ -739,6 +772,13 @@ test.describe("placing and moving on the schedule", () => {
     const hover = cell(page, fixture.second).locator("[data-hover-ghost]");
     await expect(hover).toHaveAttribute("data-hover-ghost", "KEEPS_PROMISE");
     await expect(hover).toContainText("1:00 PM: Best, +9 min drive");
+    // Drawn in South's reason code color, as the visit is, not the brand blue: its edge and its tint.
+    const south = grid(page).locator(`[data-appointment-id="${fixture.south}"]`);
+    await expect(hover).toHaveCSS("border-top-color", await south.evaluate(element => getComputedStyle(element).borderLeftColor));
+    await expect(hover).toHaveCSS("background-color", await south.evaluate(element => getComputedStyle(element).backgroundColor));
+    // So is the outline of the column under the pointer.
+    const edge = await south.evaluate(element => getComputedStyle(element).borderLeftColor);
+    expect(await cell(page, fixture.second).evaluate(element => getComputedStyle(element).boxShadow)).toContain(edge);
     // Later the same route only offers a start outside the window, which is said on the preview.
     await pointAt(page, fixture.second, 15 * 60 + 30);
     await expect(hover).toHaveAttribute("data-hover-ghost", "CHANGES_PROMISE");
@@ -746,6 +786,8 @@ test.describe("placing and moving on the schedule", () => {
     // Before North on the first route nothing fits: the preview turns into the problem it would be.
     await pointAt(page, fixture.first, 9 * 60);
     await expect(cell(page, fixture.first).locator("[data-hover-ghost]")).toHaveAttribute("data-hover-ghost", "CANNOT_HOLD");
+    // A place that cannot hold stays red, whatever the reason code.
+    await expect(cell(page, fixture.first).locator("[data-hover-ghost]")).toHaveCSS("border-top-color", "rgb(198, 40, 40)");
     await expect(cell(page, fixture.first).locator("[data-hover-ghost]")).toContainText("No start fits here");
     await expect(hover).toHaveCount(0);
     await expect(grid(page).locator("[data-placement-ghost]")).toHaveCount(0);
@@ -756,7 +798,7 @@ test.describe("placing and moving on the schedule", () => {
     await page.mouse.up();
     await expect(grid(page).locator("[data-hover-ghost]")).toHaveCount(0);
     await expect(cell(page, fixture.second).locator('[data-placement-ghost="KEEPS_PROMISE"]')).toBeVisible();
-    await expect(panel(page).getByRole("radio", { name: "1:00 PM" })).toBeChecked();
+    await expect(foot(page)).toHaveAttribute("data-placement-state", "KEEPS_PROMISE");
     expect(sent.previews).toHaveLength(1);
   });
 
@@ -772,42 +814,108 @@ test.describe("placing and moving on the schedule", () => {
     const northAfter = cell(page, fixture.first).locator(`[data-appointment-id="${fixture.north}"] [data-drive="after"]`);
     await expect(northAfter).toHaveAttribute("title", "12 min to next stop");
 
+    // A selected visit's Details button sits over its own time, between the drive drawn above it and below it, and is
+    // the same size on a short visit as on a long one.
+    const north = card(page, fixture.first, fixture.north);
+    const northBefore = north.locator('[data-drive="before"]');
+    await north.click();
+    const [button, above, below] = await Promise.all([details(page), northBefore, northAfter].map(item => settledBox(page, item)));
+    if (button === undefined || above === undefined || below === undefined) throw new Error("A box is missing");
+    expect(button.y).toBeGreaterThanOrEqual(above.y + above.height);
+    expect(button.y + button.height).toBeLessThanOrEqual(below.y);
+    expect(Math.round(button.height)).toBe(18);
+    await page.keyboard.press("Escape");
+    await expect(details(page)).toHaveCount(0);
+    // North's own places were asked for; from here on, South's one answer serves every move.
+    const asked = sent.previews.length;
+
     // First move, to the second route's empty day: it drives from that route's depot and back to it.
     await dragTo(page, grid(page).locator(`[data-appointment-id="${fixture.south}"]`), fixture.second, 13 * 60 + 5);
     const onSecond = cell(page, fixture.second).locator("[data-placement-ghost]");
     await expect(onSecond).toHaveAttribute("data-placement-ghost", "KEEPS_PROMISE");
     await expect(onSecond.locator('[data-drive="before"]')).toHaveText("9 min from depot");
     await expect(onSecond.locator('[data-drive="after"]')).toHaveText("8 min to depot");
+    // Save sits inside the visit's own time on the preview, never on its drive and never below it, with no foot.
+    await expect(grid(page).locator("[data-ghost-foot]")).toHaveCount(0);
+    const [save, driveIn, driveOut] = await Promise.all([footSave(page), onSecond.locator('[data-drive="before"]'),
+      onSecond.locator('[data-drive="after"]')].map(item => settledBox(page, item)));
+    if (save === undefined || driveIn === undefined || driveOut === undefined) throw new Error("A box is missing");
+    expect(save.y).toBeGreaterThanOrEqual(driveIn.y + driveIn.height);
+    expect(save.y + save.height).toBeLessThanOrEqual(driveOut.y);
     // Nothing on the grid moves until Save: North keeps its booked leg, and South's old place keeps its own.
     await expect(northAfter).toHaveAttribute("title", "12 min to next stop");
     await expect(cell(page, fixture.first).locator(`[data-appointment-id="${fixture.south}"] [data-drive="after"]`)).toHaveAttribute("title", "15 min to home");
 
-    // Second move: the preview itself is picked up and dropped back after North at 1:30 PM.
+    // Second move: the preview itself is picked up and dropped back on its own place, after North. That puts the visit
+    // back: no preview is left on either route, it is selected where it is booked and its places are offered again.
     await dragTo(page, onSecond, fixture.first, 13 * 60 + 30);
-    const onFirst = cell(page, fixture.first).locator("[data-placement-ghost]");
-    await expect(onFirst).toHaveAttribute("data-placement-ghost", "KEEPS_PROMISE");
-    await expect(panel(page).getByRole("radio", { name: "1:30 PM" })).toBeChecked();
+    const south = card(page, fixture.first, fixture.south);
+    await expect(grid(page).locator("[data-placement-ghost]")).toHaveCount(0);
+    await expect(south).toHaveAttribute("data-emphasis", "selected");
+    await expect(place(page, fixture.second, undefined, undefined, utc(18))).toBeVisible();
+    await expect(foot(page)).toHaveCount(0);
     await expect(northAfter).toHaveAttribute("title", "12 min to next stop");
-    // Dropped back on its own place, which is never offered as a window: the preview shares the column with its old slot.
-    await expect(onFirst).toHaveAttribute("data-lanes", "2");
-    await expect(cell(page, fixture.first).locator(`[data-appointment-id="${fixture.south}"]`)).toHaveAttribute("data-lanes", "2");
-    await expect(cell(page, fixture.first).locator("[data-place-window]")).toHaveCount(0);
-    await expect(onFirst.locator('[data-drive="before"]')).toHaveCount(0);
-    await expect(onFirst.locator('[data-drive="after"]')).toHaveText("8 min to home");
-    await expect(cell(page, fixture.second).locator("[data-placement-ghost]")).toHaveCount(0);
+    await expect(south.locator('[data-drive="after"]')).toHaveAttribute("title", "15 min to home");
+
+    // Picked again, then dropped on its old slot itself: put back the same way. Nothing is drawn over the slot meanwhile.
+    await dragTo(page, south, fixture.second, 13 * 60 + 5);
+    await expect(onSecond).toHaveAttribute("data-placement-ghost", "KEEPS_PROMISE");
+    const picked = await settledBox(page, onSecond);
+    await page.mouse.move(picked.x + picked.width / 2, picked.y + picked.height / 2);
+    await page.mouse.down();
+    await pointAt(page, fixture.first, 13 * 60 + 15, 12);
+    await expect(cell(page, fixture.first).locator("[data-hover-ghost]")).toHaveCount(0);
+    await expect(grid(page)).not.toContainText("Drop to put it back");
+    // The old slot stays in view as the place to drop it, not faded like a visit in hand.
+    await expect(south).toHaveAttribute("data-emphasis", "selected");
+    await page.mouse.up();
+    await expect(grid(page).locator("[data-placement-ghost]")).toHaveCount(0);
+    await expect(south).toHaveAttribute("data-emphasis", "selected");
 
     // Third move, outside the promised window: the violation comes back, and still nothing is asked again.
-    await dragTo(page, onFirst, fixture.second, 15 * 60 + 30);
+    await dragTo(page, south, fixture.second, 15 * 60 + 30);
     await expect(cell(page, fixture.second).locator("[data-placement-ghost]")).toHaveAttribute("data-placement-ghost", "CHANGES_PROMISE");
-    await expect(panel(page).getByRole("alert").filter({ hasText: "Dealership policy violation" })).toBeVisible();
-    expect(sent.previews).toHaveLength(1);
+    await expect(breaksPromise(page)).toBeVisible();
+    expect(sent.previews).toHaveLength(asked + 1);
 
-    // Cancel puts every leg back as it is booked and saves nothing.
-    await panel(page).getByRole("button", { name: "Cancel" }).click();
+    // Escape cancels: every leg is put back as it is booked and nothing is saved.
+    await blur(page);
+    await page.keyboard.press("Escape");
     await expect(grid(page).locator("[data-placement-ghost]")).toHaveCount(0);
     await expect(northAfter).toHaveAttribute("title", "12 min to next stop");
     await expect(cell(page, fixture.first).locator(`[data-appointment-id="${fixture.south}"] [data-drive="after"]`)).toHaveAttribute("title", "15 min to home");
     expect(sent.saves).toHaveLength(0);
+  });
+
+  test("a picked place dropped back on the old slot puts the visit back, even where its gap offers only a start outside the window", async ({ page }) => {
+    // South's own gap, after North, offers only 3:30 PM, outside its 1:00 to 3:00 PM promise: by the starts alone, a drop
+    // there would be a move that breaks the promise. Over the old slot itself, it is the visit put back.
+    const late = movePreview(fixture);
+    const lateAnswer = { ...late.answer, technicianDays: late.answer.technicianDays.map(day => day.technicianId !== fixture.first ? day
+      : { ...day, gaps: day.gaps.map(item => item.afterAppointmentId !== fixture.north ? item : { ...item, starts: [start(20, 30, totals(54, 13700), 20, false)] }) }) };
+    const sent = await mockPlacement(page, placementPreview.parse({ ...late, answer: lateAnswer }),
+      { status: 200, body: { saved: true, appointmentId: fixture.south, kind: "KEEPS_PROMISE", undoId: "undo-1" } });
+    await page.goto(`/work-orders/schedule?metroId=${fixture.metroId}&date=${DATE}`);
+    const south = card(page, fixture.first, fixture.south);
+    await dragTo(page, south, fixture.second, 13 * 60 + 5);
+    const ghost = cell(page, fixture.second).locator("[data-placement-ghost]");
+    await expect(ghost).toHaveAttribute("data-placement-ghost", "KEEPS_PROMISE");
+
+    // Dropped near the bottom of the old slot (booked 1:15 to 2:00 PM), and near its top.
+    for (const minute of [13 * 60 + 55, 13 * 60 + 18]) {
+      await dragTo(page, ghost, fixture.first, minute);
+      await expect(grid(page).locator("[data-placement-ghost], [data-ghost-foot]")).toHaveCount(0);
+      await expect(south).toHaveAttribute("data-emphasis", "selected");
+      await expect(place(page, fixture.second, undefined, undefined, utc(18))).toBeVisible();
+      await dragTo(page, south, fixture.second, 13 * 60 + 5);
+      await expect(ghost).toBeVisible();
+    }
+    // Just below the old slot is the same gap, and there it is still a move, one that breaks the promise.
+    await dragTo(page, ghost, fixture.first, 14 * 60 + 20);
+    await expect(cell(page, fixture.first).locator("[data-placement-ghost]")).toHaveAttribute("data-placement-ghost", "CHANGES_PROMISE");
+    await expect(breaksPromise(page)).toBeVisible();
+    expect(sent.saves).toHaveLength(0);
+    expect(sent.previews).toHaveLength(1);
   });
 
   test("a picked place says the time it gives every later visit, from the one answer, without moving them, and Cancel clears it", async ({ page }) => {
@@ -873,7 +981,10 @@ test.describe("placing and moving on the schedule", () => {
     await pointAt(page, fixture.first, 12 * 60);
     await expect(cell(page, fixture.first).locator("[data-hover-ghost]")).toContainText("12:00 PM");
     await expect(hand).toBeVisible();
-    await expect(hand).toContainText("To ");
+    // The card in hand is small, the customer and the minutes alone; the place under the pointer says where it lands.
+    await expect(hand).toContainText("60 min");
+    await expect(hand).not.toContainText("To ");
+    expect((await hand.boundingBox())?.width).toBeLessThanOrEqual(140);
     // The place under the pointer would push South later, but it stays where it is booked, dimmed, until the drop.
     await expect(south).toHaveCSS("opacity", "0.5");
     await expect(south).not.toHaveAttribute("data-retimed");
@@ -892,15 +1003,45 @@ test.describe("placing and moving on the schedule", () => {
     const sent = await mockPlacement(page, movePreview(fixture), { status: 200, body: { saved: true, appointmentId: fixture.south, kind: "CHANGES_PROMISE", undoId: "undo-1" } });
     await page.goto(`/work-orders/schedule?metroId=${fixture.metroId}&date=${DATE}`);
     await dragTo(page, grid(page).locator(`[data-appointment-id="${fixture.south}"]`), fixture.second, 15 * 60 + 30);
-    const violation = panel(page).getByRole("alert").filter({ hasText: "Dealership policy violation" });
-    await expect(violation).toContainText("from Mon, Oct 5, 1:00 PM to 3:00 PM to Mon, Oct 5, 3:00 PM to 5:00 PM");
+    // The warning hangs under the picked place, short, with its tick; Save shares the tick's line and waits for it.
+    const violation = breaksPromise(page);
+    await expect(violation).toBeVisible();
+    await expect(violation).not.toContainText("Dealership policy");
+    await expect(foot(page)).not.toContainText("Compare");
     await expect(grid(page).locator('[data-placement-ghost="CHANGES_PROMISE"]')).toBeVisible();
-    const save = panel(page).getByRole("button", { name: "Save" });
+    const save = footSave(page);
     await expect(save).toBeDisabled();
+    const tick = await settledBox(page, violation.getByText("I acknowledge"));
+    const button = await settledBox(page, save);
+    expect(Math.abs((tick.y + tick.height / 2) - (button.y + button.height / 2))).toBeLessThan(6);
     await violation.getByRole("checkbox").check();
     await save.click();
     await expect(page.locator("[data-placement-saved]")).toContainText("Place South's appointment has been moved. Notify the customer.");
     expect(placementSaveRequest.parse(sent.saves[0])).toMatchObject({ appointmentId: fixture.south, acknowledged: true, plannedStart: utc(20, 30) });
+  });
+
+  test("a place that changes the promised window is offered only when none keeps it, and is drawn red, not a reason code's orange", async ({ page }) => {
+    // Every start that fits leaves South's 1:00 to 3:00 PM promise: the second route takes it only at 3:30 PM.
+    const late = movePreview(fixture);
+    const answer = { ...late.answer, technicianDays: late.answer.technicianDays.map(day => ({ ...day,
+      gaps: day.gaps.map(item => ({ ...item, starts: item.starts.filter(each => each.keepsWindow === false) })) })) };
+    await mockPlacement(page, placementPreview.parse({ ...late, answer }),
+      { status: 200, body: { saved: true, appointmentId: fixture.south, kind: "CHANGES_PROMISE", undoId: "undo-1" } });
+    await page.goto(`/work-orders/schedule?metroId=${fixture.metroId}&date=${DATE}`);
+    const south = card(page, fixture.first, fixture.south);
+    await settledBox(page, south);
+    await south.click();
+    const window = place(page, fixture.second, undefined, undefined, utc(20, 30));
+    await expect(window).toHaveAttribute("data-place-changes", "true");
+    await expect(window).toContainText("Changes the window");
+    const red = "rgb(194, 54, 43)";
+    await expect(window).toHaveCSS("border-top-color", red);
+    await expect(window.getByText("Changes the window")).toHaveCSS("color", red);
+    // Picked, its warning and the edge of the foot under it are the same red.
+    await window.click();
+    await expect(breaksPromise(page)).toBeVisible();
+    await expect(grid(page).locator("[data-ghost-foot]")).toHaveCSS("border-top-color", red);
+    await expect(breaksPromise(page).getByText("Breaks the 1:00 PM to 3:00 PM promise")).toHaveCSS("color", red);
   });
 
   test("a recommended place clicked, then Enter, saves the move; the note names the customer and counts down five seconds", async ({ page }) => {
@@ -912,8 +1053,8 @@ test.describe("placing and moving on the schedule", () => {
     await settledBox(page, south);
     await south.click();
     await place(page, fixture.second, undefined, undefined, utc(18)).click();
-    await expect(panel(page).locator("[data-placement-state]")).toHaveAttribute("data-placement-state", "KEEPS_PROMISE");
-    await expect(panel(page).locator("[data-placement-hint]")).toContainText("Enter saves the move.");
+    await expect(foot(page)).toHaveAttribute("data-placement-state", "KEEPS_PROMISE");
+    await expect(footSave(page)).toHaveAttribute("aria-keyshortcuts", "Enter");
     await page.keyboard.press("Enter");
 
     const note = page.locator("[data-placement-saved]");
@@ -938,7 +1079,7 @@ test.describe("placing and moving on the schedule", () => {
     const sent = await mockPlacement(page, movePreview(fixture), { status: 200, body: { saved: true, appointmentId: fixture.south, kind: "KEEPS_PROMISE", undoId: "undo-1" } });
     await page.goto(`/work-orders/schedule?metroId=${fixture.metroId}&date=${DATE}`);
     await dragTo(page, grid(page).locator(`[data-appointment-id="${fixture.south}"]`), fixture.second, 13 * 60 + 5);
-    await expect(panel(page).locator("[data-placement-state]")).toHaveAttribute("data-placement-state", "KEEPS_PROMISE");
+    await expect(foot(page)).toHaveAttribute("data-placement-state", "KEEPS_PROMISE");
     await page.keyboard.press("Enter");
     await expect(page.locator("[data-placement-saved]")).toContainText("Place South's appointment has been moved.");
     expect(sent.saves).toHaveLength(1);
@@ -948,16 +1089,16 @@ test.describe("placing and moving on the schedule", () => {
     const sent = await mockPlacement(page, movePreview(fixture), { status: 200, body: { saved: true, appointmentId: fixture.south, kind: "CHANGES_PROMISE", undoId: "undo-1" } });
     await page.goto(`/work-orders/schedule?metroId=${fixture.metroId}&date=${DATE}`);
     await dragTo(page, grid(page).locator(`[data-appointment-id="${fixture.south}"]`), fixture.second, 15 * 60 + 30);
-    const violation = panel(page).getByRole("alert").filter({ hasText: "Dealership policy violation" });
+    const violation = breaksPromise(page);
     await expect(violation).toBeVisible();
-    await expect(panel(page).locator("[data-placement-hint]")).not.toContainText("Enter");
+    await expect(footSave(page)).not.toHaveAttribute("aria-keyshortcuts");
     await page.keyboard.press("Enter");
     await violation.getByRole("checkbox").check();
     await blur(page);
     await page.keyboard.press("Enter");
     await expect(page.locator("[data-placement-saved]")).toHaveCount(0);
     // Save is still the way, and it is the only save sent.
-    await panel(page).getByRole("button", { name: "Save" }).click();
+    await footSave(page).click();
     await expect(page.locator("[data-placement-saved]")).toContainText("Place South's appointment has been moved. Notify the customer.");
     expect(sent.saves).toHaveLength(1);
   });
@@ -966,21 +1107,23 @@ test.describe("placing and moving on the schedule", () => {
     const sent = await mockPlacement(page, movePreview(fixture), { status: 200, body: { saved: true, appointmentId: fixture.south, kind: "KEEPS_PROMISE", undoId: "undo-1" } });
     await page.goto(`/work-orders/schedule?metroId=${fixture.metroId}&date=${DATE}`);
     await dragTo(page, grid(page).locator(`[data-appointment-id="${fixture.south}"]`), fixture.first, 9 * 60);
-    await expect(panel(page).locator("[data-placement-state]")).toHaveAttribute("data-placement-state", "CANNOT_HOLD");
+    // No start fits before North, so there is no preview and no Save: the reason is said above the calendar.
+    await expect(page.locator("[data-move-status]")).toContainText("It can be dropped here, but not saved.");
+    await expect(foot(page)).toHaveCount(0);
     await blur(page);
     await page.keyboard.press("Enter");
-    await expect(panel(page).getByRole("button", { name: "Save" })).toBeDisabled();
+    await expect(page.locator("[data-placement-saved]")).toHaveCount(0);
 
     await place(page, fixture.second, undefined, undefined, utc(18)).click();
-    await expect(panel(page).locator("[data-placement-state]")).toHaveAttribute("data-placement-state", "KEEPS_PROMISE");
-    await panel(page).getByRole("button", { name: "Details" }).click();
+    await expect(foot(page)).toHaveAttribute("data-placement-state", "KEEPS_PROMISE");
+    await details(page).click();
     await expect(page.getByRole("dialog")).toContainText("Appointment details");
     await blur(page);
     await page.keyboard.press("Enter");
     await page.keyboard.press("Escape");
     await expect(page.getByRole("dialog")).toHaveCount(0);
     // Still being placed, so nothing was saved under the dialog.
-    await expect(panel(page).locator("[data-placement-state]")).toHaveAttribute("data-placement-state", "KEEPS_PROMISE");
+    await expect(foot(page)).toHaveAttribute("data-placement-state", "KEEPS_PROMISE");
     expect(sent.saves).toHaveLength(0);
     // With the details closed, the same place saves by Enter.
     await page.keyboard.press("Enter");
@@ -992,8 +1135,8 @@ test.describe("placing and moving on the schedule", () => {
     await mockPlacement(page, movePreview(fixture), { status: 409, body: { error: "That place no longer fits. The schedule changed since the preview; preview it again." } });
     await page.goto(`/work-orders/schedule?metroId=${fixture.metroId}&date=${DATE}`);
     await dragTo(page, grid(page).locator(`[data-appointment-id="${fixture.south}"]`), fixture.second, 13 * 60 + 5);
-    await panel(page).getByRole("button", { name: "Save" }).click();
-    await expect(panel(page).getByRole("alert")).toContainText("That place no longer fits.");
+    await footSave(page).click();
+    await expect(foot(page).getByRole("alert")).toContainText("That place no longer fits.");
     await expect(cell(page, fixture.first).locator(`[data-appointment-id="${fixture.south}"]`)).toBeVisible();
   });
 
@@ -1268,7 +1411,7 @@ test.describe("following the schedule and undoing a save", () => {
     });
     await page.goto(`/work-orders/schedule?metroId=${fixture.metroId}&date=${DATE}`);
     await dragTo(page, grid(page).locator(`[data-appointment-id="${fixture.south}"]`), fixture.second, 13 * 60 + 5);
-    await panel(page).getByRole("button", { name: "Save" }).click();
+    await footSave(page).click();
     await expect(page.locator("[data-placement-saved]")).toContainText("moved");
     await expect(cell(page, fixture.second).locator(`[data-appointment-id="${fixture.south}"]`)).toBeVisible();
   }

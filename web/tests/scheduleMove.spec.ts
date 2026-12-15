@@ -72,7 +72,7 @@ const cell = (page: Page, technicianId: string, date = DATE) => grid(page).locat
 async function checkFromDetails(page: Page, appointmentId: string, technicianName: string) {
   await card(page, appointmentId).focus();
   await page.keyboard.press("Enter");
-  await page.getByRole("complementary", { name: "Place a job" }).getByRole("button", { name: "Details" }).click();
+  await grid(page).getByRole("button", { name: /^Details for / }).click();
   const dialog = page.getByRole("dialog");
   await dialog.getByLabel("Check a move to").selectOption({ label: technicianName });
   await dialog.getByRole("button", { name: "Check move" }).click();
@@ -130,12 +130,14 @@ test.describe("checking a move on the day calendar", () => {
       await route.fulfill({ status: 503, contentType: "application/json", body: JSON.stringify({ error: "Scheduling is not connected for this client." }) });
     });
     await dragTo(page, fixture.north, fixture.second.id);
-    await expect(page.getByRole("complementary", { name: "Place a job" })).toContainText("Scheduling is not connected for this client.");
+    // A move says why its places could not be found above the calendar; the Unassigned column says nothing of it.
+    await expect(page.locator("[data-move-status]")).toContainText("Scheduling is not connected for this client.");
+    await expect(page.getByRole("complementary", { name: "Place a job" })).not.toContainText("Scheduling is not connected");
     expect(sent).toHaveLength(0);
     // The calendar shows one day, so that day's stops come timed, in the one request the press already sent.
     expect(previews).toEqual([{ metroId: fixture.metroId, monday: DATE, appointmentId: fixture.north, timedDates: [DATE], withRestOfWeek: true }]);
     await card(page, fixture.north).click();
-    await page.getByRole("complementary", { name: "Place a job" }).getByRole("button", { name: "Details" }).click();
+    await grid(page).getByRole("button", { name: /^Details for / }).click();
     await expect(page.getByRole("dialog")).toContainText("Appointment details");
   });
 
@@ -143,7 +145,7 @@ test.describe("checking a move on the day calendar", () => {
     const sent = await mockMoveCheck(page, [{ status: 200, body: answer("FEASIBLE", "Every arrival window, shift and paid limit still holds.") }]);
     await card(page, fixture.south).focus();
     await page.keyboard.press("Enter");
-    await page.getByRole("complementary", { name: "Place a job" }).getByRole("button", { name: "Details" }).click();
+    await grid(page).getByRole("button", { name: /^Details for / }).click();
     const dialog = page.getByRole("dialog");
     await dialog.getByLabel("Check a move to").selectOption({ label: "Move Second Tech" });
     await dialog.getByRole("button", { name: "Check move" }).click();

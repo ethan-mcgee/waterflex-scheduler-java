@@ -515,6 +515,12 @@
  * axis kept in view.
  */
 .dayGrid {
+  /*
+   * A place that changes the promised window, and the warning under one picked: a red, so it never reads as the orange
+   * of a reason code such as a softener install, and not the danger red of a place that cannot hold.
+   */
+  --promise-change: #c2362b;
+  --promise-change-wash: #fcebe9;
   position: relative;
   display: grid;
   min-height: 0;
@@ -672,23 +678,14 @@
   transform: rotate(-1.5deg);
 }
 
-.handDetail {
-  margin: var(--space-2) calc(var(--space-3) * -1) calc(var(--space-2) * -1);
-  padding: var(--space-2) var(--space-3);
-  border-radius: 0 0 4px 4px;
-  background: var(--ink);
-  color: var(--surface);
-  font-size: var(--text-xs);
-  white-space: normal;
-}
-
+/* The columns a dragged card can go to, and the one under the pointer, in the subject's reason code color (`--drop`). */
 .dropTarget {
-  box-shadow: inset 0 0 0 2px var(--brand-soft);
+  box-shadow: inset 0 0 0 2px var(--drop-soft, var(--brand-soft));
 }
 
 .dropOver {
-  box-shadow: inset 0 0 0 3px var(--brand);
-  background: var(--brand-highlight);
+  box-shadow: inset 0 0 0 3px var(--drop, var(--brand));
+  background: var(--drop-wash, var(--brand-highlight));
 }
 
 .moveBanner {
@@ -779,17 +776,6 @@
 .placementPanel h3 {
   margin: var(--space-5) 0 var(--space-2);
   font-size: var(--text-md);
-}
-
-.placementCard {
-  padding-bottom: var(--space-5);
-  border-bottom: 1px solid var(--line);
-}
-
-/* A job being placed has the column to itself, so its card ends the column without a rule. */
-.placementCard:last-child {
-  padding-bottom: 0;
-  border-bottom: 0;
 }
 
 .jobList {
@@ -883,24 +869,6 @@
   font-weight: 600;
 }
 
-.comparisonTable {
-  width: 100%;
-  border-collapse: collapse;
-  color: var(--ink);
-}
-
-.comparisonTable th,
-.comparisonTable td {
-  padding: var(--space-1) var(--space-2);
-  border-bottom: 1px solid var(--line);
-  text-align: right;
-}
-
-.comparisonTable th[scope="row"] {
-  text-align: left;
-  font-weight: 500;
-}
-
 /*
  * A place the subject could go, over the time it would take there: striped so it never reads as a visit, at full
  * strength while the visits step back, and clicked to pick it. The best place has a solid border.
@@ -939,6 +907,186 @@
 
 .placeWindowTime {
   font-weight: 700;
+}
+
+/* A move's window: its time and Best on the first line, the drive it adds under them. */
+.placeWindowStack {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 1px;
+}
+
+.placeWindowLine {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.placeWindowTag {
+  padding: 0 var(--space-2);
+  border-radius: 999px;
+  background: var(--place, var(--brand));
+  color: var(--surface);
+  font-size: var(--text-2xs);
+  font-weight: 700;
+}
+
+/* A place whose start leaves the promised window, offered only when none keeps it. */
+.placeWindowChanges {
+  border-color: var(--promise-change);
+  background: repeating-linear-gradient(135deg, var(--promise-change-wash) 0 5px, var(--surface) 5px 10px);
+}
+
+.placeWindowChanges .placeWindowTag {
+  background: var(--promise-change);
+}
+
+.placeWindowNote {
+  color: var(--promise-change);
+  font-weight: 700;
+}
+
+/*
+ * A moved visit's picked place, its foot: Save, and any policy the place breaks with the tick that acknowledges it. It
+ * hangs under the preview, or over it near the end of the day, and covers what is there until the move is saved.
+ */
+.ghostFoot {
+  position: absolute;
+  right: 4px;
+  left: 4px;
+  z-index: 6;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-3);
+  border: 2px solid var(--svc, var(--brand));
+  border-top-width: 0;
+  border-radius: 0 0 5px 5px;
+  background: var(--surface);
+  box-shadow: 0 6px 14px rgba(24, 33, 30, 0.18);
+  color: var(--ink);
+  font-size: var(--text-xs);
+}
+
+.ghostFootAbove {
+  border-top-width: 2px;
+  border-bottom-width: 0;
+  border-radius: 5px 5px 0 0;
+}
+
+.ghostFootWarn {
+  border-color: var(--promise-change);
+}
+
+.ghostFootText {
+  margin: 0;
+  color: var(--promise-change);
+  font-weight: 700;
+}
+
+.ghostWarning {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+/* The tick and Save on one line when the column has room for both; Save wraps under the tick when it has not. */
+.ghostActions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--space-2) var(--space-3);
+}
+
+.ghostAcknowledge {
+  display: inline-flex;
+  flex: 1 1 auto;
+  align-items: center;
+  gap: var(--space-2);
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.ghostAcknowledge input {
+  margin: 0;
+}
+
+/* A clean pick's Save, inside the visit's own time on the preview, at its bottom right. */
+.ghostSaveFrame {
+  position: absolute;
+  right: 4px;
+  left: 4px;
+  z-index: 6;
+  pointer-events: none;
+}
+
+.ghostSaveFrame .ghostSave {
+  position: absolute;
+  right: 4px;
+  bottom: 4px;
+}
+
+/* One size wherever it sits: a fixed height and type. */
+.ghostSave {
+  box-sizing: border-box;
+  height: 22px;
+  margin: 0;
+  padding: 0 var(--space-5);
+  line-height: 20px;
+  white-space: nowrap;
+  pointer-events: auto;
+  border: 0;
+  border-radius: 5px;
+  background: var(--brand);
+  color: var(--surface);
+  font-family: inherit;
+  font-size: var(--text-xs);
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.ghostSave:disabled {
+  background: var(--muted);
+  cursor: not-allowed;
+}
+
+.ghostFootError {
+  margin: 0;
+  color: var(--danger);
+  font-weight: 600;
+}
+
+/* The visit being moved keeps its details a click away: a small button in its card's corner. */
+.subjectFrame {
+  position: absolute;
+  right: 4px;
+  left: 4px;
+  z-index: 5;
+  pointer-events: none;
+}
+
+/* One size on every visit, however long: a fixed height and type, nothing taken from the card it sits on. */
+.subjectDetails {
+  position: absolute;
+  top: 3px;
+  right: 3px;
+  box-sizing: border-box;
+  height: 18px;
+  margin: 0;
+  padding: 0 var(--space-2);
+  border: 1px solid var(--line-strong);
+  border-radius: 4px;
+  background: var(--surface);
+  color: var(--ink);
+  font-family: inherit;
+  font-size: var(--text-2xs);
+  font-weight: 600;
+  line-height: 16px;
+  white-space: nowrap;
+  pointer-events: auto;
+  cursor: pointer;
 }
 
 .placementGhost {
@@ -1183,25 +1331,14 @@
   justify-content: space-between;
   gap: var(--space-4);
 }
-.placeTitle {
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-}
-.placeTitle h2 {
-  overflow-wrap: anywhere;
-}
-.placeEyebrow {
-  color: var(--muted);
-  font-size: var(--text-xs);
-  font-weight: 700;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-}
 .placeHeaderActions {
   display: flex;
   flex: none;
   gap: var(--space-2);
+}
+/* Details and Cancel keep to the right, even when nothing visible precedes them. */
+.placeHeaderActions:last-child {
+  margin-left: auto;
 }
 .placeHeaderActions .button {
   padding: var(--space-2) var(--space-4);
@@ -1218,76 +1355,6 @@
   font-size: var(--text-sm);
   letter-spacing: 0.04em;
   text-transform: uppercase;
-}
-.optionList {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-2);
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-.option {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  gap: var(--space-1) var(--space-4);
-  width: 100%;
-  padding: var(--space-3) var(--space-4);
-  border: 1px solid var(--line);
-  border-radius: 6px;
-  background: var(--surface);
-  color: var(--ink);
-  font: inherit;
-  text-align: left;
-  cursor: pointer;
-}
-.option:hover {
-  border-color: var(--brand-soft);
-}
-.optionOn,
-.optionOn:hover {
-  border-color: var(--brand);
-  background: var(--brand-highlight);
-  box-shadow: inset 3px 0 0 var(--brand);
-}
-.optionMain {
-  overflow: hidden;
-  font-size: var(--text-md);
-  font-weight: 700;
-  font-variant-numeric: tabular-nums;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.optionDrive {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-2);
-  color: var(--ink);
-  font-size: var(--text-sm);
-  font-weight: 600;
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-}
-.optionTag,
-.optionTagPick {
-  padding: var(--space-1) var(--space-3);
-  border-radius: 999px;
-  background: var(--brand);
-  color: var(--surface);
-  font-size: var(--text-2xs);
-  font-weight: 700;
-}
-.optionTagPick {
-  background: var(--line);
-  color: var(--ink);
-}
-.optionMeta {
-  grid-column: 1 / -1;
-  overflow: hidden;
-  color: var(--muted);
-  font-size: var(--text-xs);
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 .optionSkeleton {
   height: 38px;
@@ -1313,12 +1380,6 @@
 }
 .choice p {
   margin: 0;
-}
-.compare summary {
-  color: var(--brand);
-  font-size: var(--text-sm);
-  font-weight: 600;
-  cursor: pointer;
 }
 .primaryButton {
   padding: var(--space-3) var(--space-7);
