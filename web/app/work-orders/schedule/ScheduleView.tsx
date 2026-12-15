@@ -33,6 +33,7 @@ import type { PlacementPreview, PlacementSaved } from "@/lib/contracts";
 import type { ScheduleAbsence, ScheduleAppointment, ScheduleJob, ScheduleService, ScheduleTechnician } from "./types";
 import { cardAccountLine, hasFilters, initials, itemMatches, workOrderLabel, type CardFilters } from "@/lib/workOrdersDayCore";
 import WorkOrderPanel from "./WorkOrderPanel";
+import EditWorkOrderDialog from "./EditWorkOrderDialog";
 import NewWorkOrderDialog, { type SavedWorkOrder } from "./NewWorkOrderDialog";
 import { useNewWorkOrderOpener } from "./NewWorkOrderLauncher";
 import { scheduleHref } from "./scheduleHref";
@@ -1044,6 +1045,10 @@ export default function ScheduleView({
   const router = useRouter();
   const [selected, setSelected] = useState<ScheduleAppointment | null>(null);
   const [creating, setCreating] = useState(startNew);
+  /** The waiting job whose work order is open in the edit window, over the placement it was opened from. */
+  const [editing, setEditing] = useState<ScheduleJob | null>(null);
+  // Either window over the schedule takes the keys and clicks the calendar would otherwise act on.
+  const overWindow = creating || editing !== null;
   /** Closes the new work order form; a `?new=1` link that opened it is dropped, so a reload does not open it again. */
   const closeNew = () => {
     setCreating(false);
@@ -1502,13 +1507,13 @@ export default function ScheduleView({
    * finds the times. While anything is being placed it does nothing, so a click there still only lets go of it.
    */
   const emptyDoubleClick = () => {
-    if (placingAtFirstClick.current || placement !== null || drag !== null || creating || selected !== null) return;
+    if (placingAtFirstClick.current || placement !== null || drag !== null || overWindow || selected !== null) return;
     openNew();
   };
 
   // Escape lets go of the subject at any time, picked place and all, unless a save is on its way or a dialog over the
-  // schedule (the visit's details, the new work order form) takes the key itself.
-  const escapes = placement !== null && !saving && selected === null && !creating;
+  // schedule (the visit's details, the new or edit work order window) takes the key itself.
+  const escapes = placement !== null && !saving && selected === null && !overWindow;
   useEffect(() => {
     if (!escapes) return;
     const onKey = (event: KeyboardEvent) => {
@@ -1526,12 +1531,12 @@ export default function ScheduleView({
   // While a place is picked, Enter on the schedule is this shortcut's alone: one that may not save does nothing, rather
   // than clicking the focused card or place again and letting go of the pick.
   const enterHeld = placement !== null && placement.status === "ready" && placement.chosen !== null && drag === null
-    && selected === null && !creating;
+    && selected === null && !overWindow;
   const picked = placement !== null && placement.status === "ready" ? placement.chosen : null;
   const enterSaves = enterHeld && placement !== null && placement.status === "ready" && picked !== null && saveGate({ verdict: chosenVerdict,
     plannedStart: picked.plannedStart, onToday: picked.spot.serviceDate === today, acknowledged: placement.acknowledged,
     sameDayAcknowledged: placement.sameDayAcknowledged, saving: placement.saving }).byEnter;
-  const undoesByKey = placement === null && drag === null && selected === null && !creating && notice.canUndo;
+  const undoesByKey = placement === null && drag === null && selected === null && !overWindow && notice.canUndo;
   const { undo: undoLastSave } = notice;
   useEffect(() => {
     if (!enterHeld && !undoesByKey) return;
@@ -1582,7 +1587,7 @@ export default function ScheduleView({
       {technicians.length > 0 && <DriveNotice drive={drive} technicians={technicians} />}
 
       <div className={styles.scheduleBody}>
-      <PlacementPanel jobs={shownJobs} waitingCount={jobs.length} view={compact ? "dual" : "day"} services={services} placement={placement?.subject.kind === "job" ? placement : null} technicians={technicians} timezone={timezone}
+      <PlacementPanel jobs={shownJobs} waitingCount={jobs.length} view={compact ? "dual" : "day"} placement={placement?.subject.kind === "job" ? placement : null} timezone={timezone}
         onPlaceJob={subject => { if (subject.kind === "job" && !holding) placeJob(subject); }}
         onPressJob={(job, event) => { if (!holding) press({ kind: "job", job }, event); }} clickSuppressed={clickSuppressed}
         onChoose={(spot, plannedStart) => {
@@ -1592,7 +1597,7 @@ export default function ScheduleView({
         }}
         onAcknowledgeSameDay={acknowledgeSameDay} onSave={save} onCancel={deselect}
         placingJob={placement?.subject.kind === "job" ? jobs.find(job => job.id === placement.subject.id) ?? null : null}
-        onWorkOrderSaved={() => { ownChange.current = performance.now(); router.refresh(); refreshPlacement(); }}
+        onEditWorkOrder={setEditing}
         offers={jobOffers} offersNow={offersNow} onBookOffer={offerId => { void bookOffer(offerId).then(booked => { if (booked === null) return; ownChange.current = performance.now(); afterBooking(booked); }); }} onSearchOffers={searchOffers} />
       <div className={styles.scheduleMain}>
       {technicians.length === 0 ? (
@@ -1635,6 +1640,16 @@ export default function ScheduleView({
       </div>
       </div>
       <SaveToast toast={notice.toast} undoable={notice.toastUndoable} undoing={notice.undoing} onUndo={notice.undo} onClose={notice.dismiss} />
+      {editing !== null && <EditWorkOrderDialog job={editing} services={services} onClose={() => setEditing(null)}
+        onSaved={timingChanged => {
+          const jobId = editing.id;
+          setEditing(null);
+          ownChange.current = performance.now();
+          router.refresh();
+          refreshPlacement();
+          // New codes or a new time change how long the visit is, so the times held for the old length are found again.
+          if (timingChanged && jobOffers !== null && jobOffers.jobId === jobId) searchOffers(jobId);
+        }} />}
       {creating && <NewWorkOrderDialog services={services} accountsAvailable={accountsAvailable} timezone={timezone}
         offers={jobOffers} offersNow={offersNow} onSearch={searchOffers} onBook={bookOffer} onRelease={releaseOffers} onClose={closeNew}
         onFollowUp={customerName => { taken(); notice.announce(`${customerName}'s work order has been sent to follow-up.`); }}

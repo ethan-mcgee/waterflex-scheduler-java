@@ -3,11 +3,12 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type FormEvent } from "react";
 import { bookingLocationResponse, errorMessage, newWorkOrderResponse, readResponse, workOrderDiscarded, workOrderSaved } from "@/lib/contracts";
 import { formatTenDigitPhone, tenDigitPhone } from "@/lib/phone";
-import { MAX_DURATION_MIN, MIN_DURATION_MIN, suggestedMinutes } from "@/lib/reasonCodesCore";
+import { suggestedMinutes } from "@/lib/reasonCodesCore";
 import { useAbortOnUnmount } from "@/app/portal/useAbortOnUnmount";
 import AccountPicker, { accountAddress, type AccountView } from "./AccountPicker";
 import AddressPinMap, { type MapFocus, type MapStatus, type PinCandidate, type ServiceArea } from "./AddressPinMap";
-import ReasonCodePicker, { type ReasonCodeOption } from "./ReasonCodePicker";
+import type { ReasonCodeOption } from "./ReasonCodePicker";
+import { allottedTime, RequestNote, WorkOrderColumn, type WorkOrderDraft } from "./WorkOrderColumns";
 import { dayText, heldFor, offerWindow } from "./offerText";
 import type { JobOffer, JobOffers } from "./useJobOffers";
 import styles from "./workOrderForm.module.css";
@@ -15,7 +16,7 @@ import styles from "./workOrderForm.module.css";
 /** A work order for a WaterFlex account, or for an address typed in and located here. */
 type Mode = "account" | "address";
 
-interface FormState {
+interface FormState extends WorkOrderDraft {
   firstName: string;
   lastName: string;
   email: string;
@@ -26,15 +27,6 @@ interface FormState {
   city: string;
   state: string;
   postalCode: string;
-  /** The reason codes in order; "" is a place not chosen yet. */
-  reasonCodes: string[];
-  /** The dispatcher's time allotted as typed, or null to follow the codes' suggestion. */
-  allotted: string | null;
-  workOrderType: string;
-  purchaseOrder: string;
-  /** The one note: what the customer asked for and anything the technician should know. */
-  customerRequest: string;
-  callFirst: boolean;
 }
 
 const EMPTY_FORM: FormState = {
@@ -76,28 +68,13 @@ interface Located {
 
 const addressKey = (form: FormState) => JSON.stringify([form.line1.trim(), form.city.trim(), form.state.trim(), form.postalCode.trim()]);
 
-/** The time allotted the form would send, or why it cannot be sent. */
-type Allotted = { minutes: number; overridden: boolean } | { problem: string } | null;
-
-function allottedTime(form: FormState, suggested: number | null): Allotted {
-  if (form.allotted === null) {
-    if (suggested === null) return null;
-    if (suggested > MAX_DURATION_MIN) return { problem: `These reason codes add up to ${suggested} minutes, more than a day can hold. Enter a shorter time allotted.` };
-    return { minutes: suggested, overridden: false };
-  }
-  const minutes = /^\d+$/.test(form.allotted.trim()) ? Number(form.allotted.trim()) : Number.NaN;
-  if (!Number.isSafeInteger(minutes) || minutes < MIN_DURATION_MIN || minutes > MAX_DURATION_MIN)
-    return { problem: `Time allotted must be a whole number of minutes from ${MIN_DURATION_MIN} to ${MAX_DURATION_MIN}.` };
-  return { minutes, overridden: true };
-}
-
 /** What every new work order says beyond its customer and place; empty fields are left out rather than sent blank. */
 function workOrderDetails(form: FormState, allotted: { minutes: number; overridden: boolean }) {
   const [first, ...extra] = form.reasonCodes.filter(code => code !== "");
   const optional = (key: string, value: string) => value.trim() === "" ? {} : { [key]: value.trim() };
   return { serviceCode: first, ...(extra.length > 0 ? { extraReasonCodes: extra } : {}), ...(allotted.overridden ? { durationMin: allotted.minutes } : {}),
     ...optional("workOrderType", form.workOrderType), ...optional("purchaseOrder", form.purchaseOrder),
-    ...optional("customerRequest", form.customerRequest), callFirst: form.callFirst };
+    ...optional("customerRequest", form.customerRequest), callFirst: form.callFirst === true };
 }
 
 /** The saved work order's details as edited since. An empty field clears what was saved. */
@@ -106,7 +83,7 @@ function workOrderChange(form: FormState, allotted: { minutes: number; overridde
   return { workOrderType: orNull(form.workOrderType), purchaseOrder: orNull(form.purchaseOrder),
     // The form no longer asks for a message to the technician, so a work order taken in here never has one.
     technicianMessage: null,
-    customerRequest: orNull(form.customerRequest), callFirst: form.callFirst,
+    customerRequest: orNull(form.customerRequest), callFirst: form.callFirst === true,
     timing: { reasonCodes: form.reasonCodes.filter(code => code !== ""), durationMin: allotted.overridden ? allotted.minutes : null } };
 }
 
@@ -257,6 +234,13 @@ export default function NewWorkOrderDialog({ services, accountsAvailable, timezo
   }
 
   function updateField<K extends keyof FormState>(field: K, value: FormState[K]) {
+    const patch: Partial<FormState> = {};
+    patch[field] = value;
+    applyChange(field, patch);
+  }
+
+  /** One field changed: answers on their way are stale, and held times no longer hold if it is the customer, place or timing. */
+  function applyChange(field: keyof FormState, patch: Partial<FormState>) {
     revision.current++; submittedMode.current = null;
     if (ADDRESS_FIELDS.has(field)) {
       lookupRevision.current++;
@@ -265,7 +249,7 @@ export default function NewWorkOrderDialog({ services, accountsAvailable, timezo
     }
     if (CUSTOMER_FIELDS.has(field) || TIMING_FIELDS.has(field)) invalidateTimes();
     setRequestId(newRequestId()); setError(null);
-    setForm(current => ({ ...current, [field]: value }));
+    setForm(current => ({ ...current, ...patch }));
   }
 
   function chooseAccount(next: AccountView | null) {
@@ -493,45 +477,14 @@ export default function NewWorkOrderDialog({ services, accountsAvailable, timezo
     </div>
   </fieldset>;
 
-  const workOrder = <fieldset className={styles.column} aria-label="Work order" disabled={locked}>
-    <p className={styles.columnTitle}>2. Work order</p>
-    <ReasonCodePicker options={services} value={form.reasonCodes} disabled={locked} onChange={codes => updateField("reasonCodes", codes)} />
-    <div className={styles.timingRow}>
-      <div className={styles.field}>
-        <label className={styles.label} htmlFor={`${fieldId}-allotted`}>Time allotted (min)</label>
-        <input id={`${fieldId}-allotted`} className={styles.input} inputMode="numeric"
-          value={form.allotted ?? (suggested === null ? "" : String(suggested))}
-          onChange={event => updateField("allotted", event.target.value)} aria-describedby={`${fieldId}-allotted-hint`} />
-      </div>
-      <div className={styles.field}>
-        <label className={styles.label} htmlFor={`${fieldId}-type`}>Work order type</label>
-        <input id={`${fieldId}-type`} className={styles.input} maxLength={80} value={form.workOrderType}
-          onChange={event => updateField("workOrderType", event.target.value)} />
-      </div>
-      <div className={styles.field}>
-        <label className={styles.label} htmlFor={`${fieldId}-po`}>Purchase order</label>
-        <input id={`${fieldId}-po`} className={styles.input} maxLength={80} placeholder="Optional" value={form.purchaseOrder}
-          onChange={event => updateField("purchaseOrder", event.target.value)} />
-      </div>
-    </div>
-    <div id={`${fieldId}-allotted-hint`} className={styles.fieldHint}>
-      {suggested === null ? "Choose a reason code to see the suggested time." : `Suggested from the reason codes: ${suggested} min.`}
-      {form.allotted !== null && suggested !== null && <> <button type="button" className={styles.inlineButton}
-        onClick={() => updateField("allotted", null)}>Use the suggested time</button></>}
-    </div>
-    {allotted !== null && "problem" in allotted && <div role="alert" className={styles.error}>{allotted.problem}</div>}
-    <label className={styles.checkField} style={{ marginTop: "var(--gap)" }}>
-      <input type="checkbox" checked={form.callFirst} onChange={event => updateField("callFirst", event.target.checked)} />
-      Call the customer before arriving
-    </label>
-  </fieldset>;
-
-  const notes = <fieldset className={`${styles.column} ${styles.notes}`} aria-label="Notes" disabled={locked}>
-    <label className={styles.label} htmlFor={`${fieldId}-request`}>Customer request</label>
-    <textarea id={`${fieldId}-request`} className={styles.input} rows={2} maxLength={1000} value={form.customerRequest}
-      placeholder="What the customer asked for, and anything the technician should know"
-      onChange={event => updateField("customerRequest", event.target.value)} />
-  </fieldset>;
+  const changeDraft = <K extends keyof WorkOrderDraft>(field: K, value: WorkOrderDraft[K]) => {
+    const patch: Partial<WorkOrderDraft> = {};
+    patch[field] = value;
+    applyChange(field, patch);
+  };
+  const workOrder = <WorkOrderColumn fieldId={fieldId} services={services} draft={form} suggested={suggested} allotted={allotted} locked={locked}
+    onChange={changeDraft} />;
+  const notes = <RequestNote fieldId={fieldId} value={form.customerRequest} locked={locked} onChange={changeDraft} />;
 
   const accountFocus = useMemo<MapFocus | null>(() => accountLocation === null ? null : { key: 0, pin: accountLocation, bounds: null }, [accountLocation]);
   const mapUnavailable = mapStatus === "unavailable";
@@ -647,7 +600,7 @@ export default function NewWorkOrderDialog({ services, accountsAvailable, timezo
             {saved !== null && stale && findButton}
             {saved !== null && !stale && hasTimes && <button type="button" className={styles.footButton} disabled={selected === null || locked}
               onClick={() => void book()}>
-              {booking ? "Booking..." : selected === null ? "Choose a time" : `Book ${dayText(selected.date)}, ${offerWindow(selected, timezone)}`}</button>}
+              {booking ? "Booking..." : selected === null ? "Choose a time" : "Book appointment"}</button>}
           </div>
         </form>
         {closing && saved !== null && <div className={styles.confirmVeil}>

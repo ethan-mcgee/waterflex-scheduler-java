@@ -64,7 +64,7 @@ export default function WorkOrderPanel({ jobId, workOrder, codeOptions, onSaved 
  * The form that edits a work order, opened on its saved fields each time it mounts. Saved, it calls `onSaved`; it
  * stays open with the reason when the save is refused.
  */
-export function WorkOrderForm({ jobId, workOrder, codeOptions, onSaved, onCancel }: WorkOrderProps & { onCancel: () => void }) {
+function WorkOrderForm({ jobId, workOrder, codeOptions, onSaved, onCancel }: WorkOrderProps & { onCancel: () => void }) {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [type, setType] = useState(workOrder.workOrderType ?? "");
