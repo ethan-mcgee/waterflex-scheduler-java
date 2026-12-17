@@ -1,5 +1,6 @@
 import type { StyleSpecification } from "maplibre-gl";
 import { SATELLITE_TILE_PATH } from "./satelliteTilesCore";
+import type { FitBox } from "./mapFitCore";
 
 /** The tiles' credit, shown by every map's "i" button. */
 export const MAP_CREDIT = "© OpenMapTiles © OpenStreetMap contributors";
@@ -47,13 +48,16 @@ export const STREET_LAYER_IDS = ["parks", "water", "roads"] as const;
  */
 const SATELLITE_MAX_ZOOM = 19;
 
+/** Google's imagery for one map: its tile size, and the coverage box outside which no tile is asked for. */
+export interface SatelliteLayer { tileSize: number; bounds: FitBox }
+
 /**
  * A map's style: the metro's streets (or the background alone when this portal serves none) and, when `satellite` is
  * set, Google's imagery above them through the portal's relay at `origin`, with the street layers hidden. Hidden layers
- * load no tiles, so the streets cost nothing until a fallback shows them. Without satellite this is exactly
- * `localMapStyle` or `NO_STREETS_STYLE`.
+ * load no tiles, so the streets cost nothing until a fallback shows them, and the imagery asks for no tile outside its
+ * bounds. Without satellite this is exactly `localMapStyle` or `NO_STREETS_STYLE`.
  */
-export function mapStyle(tilesUrl: string | null, satellite: { tileSize: number } | null, origin: string): StyleSpecification {
+export function mapStyle(tilesUrl: string | null, satellite: SatelliteLayer | null, origin: string): StyleSpecification {
   const streets = tilesUrl === null ? NO_STREETS_STYLE : localMapStyle(tilesUrl);
   if (satellite === null) return streets;
   const hidden = new Set<string>(STREET_LAYER_IDS);
@@ -61,7 +65,8 @@ export function mapStyle(tilesUrl: string | null, satellite: { tileSize: number 
     ...streets,
     sources: {
       ...streets.sources,
-      [SATELLITE_ID]: { type: "raster", tiles: [`${origin}${SATELLITE_TILE_PATH}`], tileSize: satellite.tileSize, minzoom: 0, maxzoom: SATELLITE_MAX_ZOOM },
+      [SATELLITE_ID]: { type: "raster", tiles: [`${origin}${SATELLITE_TILE_PATH}`], tileSize: satellite.tileSize, minzoom: 0, maxzoom: SATELLITE_MAX_ZOOM,
+        bounds: [satellite.bounds.west, satellite.bounds.south, satellite.bounds.east, satellite.bounds.north] },
     },
     layers: [
       ...streets.layers.map(layer => hidden.has(layer.id) ? { ...layer, layout: { ...layer.layout, visibility: "none" as const } } : layer),

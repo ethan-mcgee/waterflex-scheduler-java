@@ -2,6 +2,8 @@ import { test, expect, type Page } from "@playwright/test";
 import { createPrismaClient } from "../../lib/portalDatabase";
 import { initialAvailability } from "../../lib/technicianAvailability";
 import { DEFAULT_CLIENT_ID } from "../../lib/clients";
+import { coverageBounds } from "../../lib/coverage";
+import { AREA_MARGIN_MI } from "../../lib/mapLimitsCore";
 import { mockBookingLocation } from "../bookingLocationFixture";
 import { chooseReasonCode, field, openNewWorkOrder, scheduleMetro } from "../newWorkOrderPage";
 
@@ -85,6 +87,57 @@ test.describe("the route map", () => {
     await expect.poll(() => asked.streets).toBeGreaterThan(0);
     // The day's anchors are still drawn on the street map.
     await expect(map.getByRole("img", { name: "Depot" })).toHaveCount(1);
+  });
+});
+
+test.describe("the route map's limits", () => {
+  let day: Awaited<ReturnType<typeof routeMapDay>>;
+  test.afterEach(async () => { await day.cleanup(); });
+
+  test("stops zooming out where the coverage fills it, cannot be dragged off it, and asks for no imagery outside it", async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 1000 });
+    const tiles: Array<{ z: number; x: number; y: number }> = [];
+    page.on("request", request => {
+      const match = /\/api\/map\/satellite\/(\d+)\/(\d+)\/(\d+)$/.exec(request.url());
+      if (match !== null) tiles.push({ z: Number(match[1]), x: Number(match[2]), y: Number(match[3]) });
+    });
+    await watchTiles(page);
+    day = await routeMapDay(page);
+    await page.goto(`/work-orders/schedule?metroId=${day.metroId}&view=map`);
+    const map = page.locator("[data-work-orders-map]");
+    const camera = map.locator("[data-map-zoom]");
+    await expect(map.getByRole("img", { name: "Google Maps" })).toBeVisible();
+    const zoomOut = map.getByRole("button", { name: "Zoom out" });
+    // Zooming out stops at the coverage; the button then says it can go no further.
+    for (let press = 0; press < 12 && await zoomOut.getAttribute("aria-disabled") !== "true"; press++) {
+      const before = await camera.getAttribute("data-map-zoom");
+      await zoomOut.click();
+      await expect(camera).not.toHaveAttribute("data-map-zoom", before ?? "");
+    }
+    await expect(zoomOut).toHaveAttribute("aria-disabled", "true");
+    const limit = Number(await camera.getAttribute("data-map-zoom"));
+    expect(limit).toBeGreaterThan(6);
+    // At that zoom the coverage fills the map's width, so a drag sideways cannot move the depot off where it is.
+    const depot = map.getByRole("img", { name: "Depot" });
+    const at = await depot.boundingBox();
+    const canvas = await map.locator("canvas.maplibregl-canvas").boundingBox();
+    if (at === null || canvas === null) throw new Error("The map and its depot must be drawn");
+    await page.mouse.move(canvas.x + canvas.width / 2, canvas.y + canvas.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(canvas.x + canvas.width / 2 + 500, canvas.y + canvas.height / 2, { steps: 10 });
+    await page.mouse.up();
+    await page.waitForTimeout(500);
+    const after = await depot.boundingBox();
+    expect(Math.abs((after?.x ?? Number.NaN) - at.x)).toBeLessThan(3);
+    // Every tile asked for touches the coverage box: none was asked for past it.
+    const area = coverageBounds([{ lat: 41.25, lng: -95.93, radiusMi: 65 }], AREA_MARGIN_MI);
+    const lng = (x: number, z: number) => x / 2 ** z * 360 - 180;
+    const lat = (y: number, z: number) => Math.atan(Math.sinh(Math.PI * (1 - 2 * y / 2 ** z))) * 180 / Math.PI;
+    expect(tiles.length).toBeGreaterThan(0);
+    for (const { z, x, y } of tiles) {
+      const touches = lng(x + 1, z) >= area.west && lng(x, z) <= area.east && lat(y, z) >= area.south && lat(y + 1, z) <= area.north;
+      expect(touches, `tile ${z}/${x}/${y}`).toBe(true);
+    }
   });
 });
 

@@ -1,5 +1,6 @@
 import type { ErrorEvent as MapErrorEvent, Map as MapLibreMap } from "maplibre-gl";
-import { SATELLITE_ID, STREET_LAYER_IDS } from "@/lib/localMapStyle";
+import { SATELLITE_ID, STREET_LAYER_IDS, type SatelliteLayer } from "@/lib/localMapStyle";
+import type { FitBox } from "@/lib/mapFitCore";
 import type { MapView } from "@/lib/mapView";
 
 /**
@@ -14,9 +15,12 @@ const FAILURES_BEFORE_FALLBACK = 3;
 /** Once a map in this tab has fallen back, maps opened after it start on streets and ask for no imagery until a reload. */
 let pausedInThisTab = false;
 
-/** The satellite setting a new map should use: the portal's, unless this tab has already fallen back. */
-export function satelliteForNewMap(view: MapView): { tileSize: number } | null {
-  return pausedInThisTab ? null : view.satellite;
+/**
+ * The imagery a new map should draw: the portal's, inside the metro's coverage box, unless this tab has already fallen
+ * back. A metro with no coverage yet (no depot) draws none.
+ */
+export function satelliteForNewMap(view: MapView, area: FitBox | null): SatelliteLayer | null {
+  return pausedInThisTab || view.satellite === null || area === null ? null : { tileSize: view.satellite.tileSize, bounds: area };
 }
 
 /** Whether a map error came from the satellite source, so the maps' own error handling can leave it to the fallback. */

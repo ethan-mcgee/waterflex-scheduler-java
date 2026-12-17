@@ -10,6 +10,8 @@ import { syncRouteLayers } from "@/app/dispatch/map/routeLayers";
 import { depotMarkerElement, homeMarkerElement, stopMarkerElement } from "@/app/dispatch/map/markers";
 import { boxBounds, boxKey, dayFitPoints, FIT_MAX_ZOOM, FIT_PADDING, fitBox, type FitBox } from "@/lib/mapFitCore";
 import MapControls from "@/app/dispatch/map/MapControls";
+import { allowBox } from "@/app/dispatch/map/mapLimits";
+import { pointBox } from "@/lib/mapLimitsCore";
 import { initials } from "@/lib/workOrdersDayCore";
 import MapCredit from "@/app/dispatch/MapCredit";
 import styles from "@/app/dispatch/dispatch.module.css";
@@ -17,6 +19,12 @@ import styles from "@/app/dispatch/dispatch.module.css";
 export type MapView = "current" | "proposal" | "compare";
 /** A plan's road geometry, or why it could not be drawn; `status` is the HTTP status when the server refused. */
 export type GeometryResult = { geometry: GeometryResponse } | { error: string; status: number | null };
+
+/** Widens the map's limit to take in the day's box, with room around its outermost markers. */
+function fitLimit(map: maplibregl.Map, box: FitBox): void {
+  allowBox(map, pointBox([box.west, box.south]));
+  allowBox(map, pointBox([box.east, box.north]));
+}
 
 /** Marks the camera moves that frame the day, so they are not taken for the user moving the map. */
 const FITTED = "waterflexFitted";
@@ -143,7 +151,9 @@ export default function DispatchMap({ technicians, appointments, timezone, metro
     };
     const resized = () => {
       const { shownBox: box, dayKey: day } = latest.current;
-      if (box !== null && userMoved.current !== day) map.fitBounds(boxBounds(box), { padding: FIT_PADDING, maxZoom: FIT_MAX_ZOOM, duration: 0 }, { [FITTED]: true });
+      if (box === null || userMoved.current === day) return;
+      fitLimit(map, box);
+      map.fitBounds(boxBounds(box), { padding: FIT_PADDING, maxZoom: FIT_MAX_ZOOM, duration: 0 }, { [FITTED]: true });
     };
     frame.current?.setAttribute("data-map-zoom", map.getZoom().toFixed(3));
     map.on("movestart", started);
@@ -154,7 +164,10 @@ export default function DispatchMap({ technicians, appointments, timezone, metro
 
   useEffect(() => {
     const box = latest.current.shownBox;
-    if (map === null || box === null || userMoved.current === dayKey) return;
+    if (map === null || box === null) return;
+    // What the map shows is always reachable, even routes reaching past the coverage.
+    fitLimit(map, box);
+    if (userMoved.current === dayKey) return;
     map.fitBounds(boxBounds(box), { padding: FIT_PADDING, maxZoom: FIT_MAX_ZOOM, duration: 0 }, { [FITTED]: true });
   }, [map, shownKey, dayKey]);
 
@@ -162,6 +175,7 @@ export default function DispatchMap({ technicians, appointments, timezone, metro
   const fitToDay = useCallback(() => {
     if (map === null || shownBox === null) return;
     userMoved.current = null;
+    fitLimit(map, shownBox);
     map.fitBounds(boxBounds(shownBox), { padding: FIT_PADDING, maxZoom: FIT_MAX_ZOOM }, { [FITTED]: true });
   }, [map, shownBox]);
 

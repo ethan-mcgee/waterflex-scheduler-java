@@ -6,7 +6,10 @@ import MapControls from "@/app/dispatch/map/MapControls";
 import MapCredit from "@/app/dispatch/MapCredit";
 import { z } from "zod";
 import { mapStyle } from "@/lib/localMapStyle";
-import { tilesOf } from "@/lib/mapView";
+import { areaOf, tilesOf } from "@/lib/mapView";
+import { boxKey } from "@/lib/mapFitCore";
+import { limitBox, pointBox } from "@/lib/mapLimitsCore";
+import { allowBox, limitMap, releaseMap } from "@/app/dispatch/map/mapLimits";
 import { useMapView } from "@/app/portal/MapViewContext";
 import { isSatelliteError, satelliteForNewMap, watchSatellite } from "@/app/dispatch/map/satelliteFallback";
 
@@ -27,10 +30,15 @@ export default function DepotPinMap({ lat, lng, metroId, onDrag, requireInteract
 }) {
   const view = useMapView();
   const tilesUrl = tilesOf(view, metroId ?? view.mainMetroId);
-  // Google's imagery when the portal offers it, read once so a fallback or a refreshed shell never rebuilds the map.
-  // Whether the map is available still depends on the street tiles' coverage, never on the imagery.
-  const [satelliteTileSize] = useState(() => satelliteForNewMap(view)?.tileSize ?? null);
-  const [satelliteShown, setSatelliteShown] = useState(satelliteTileSize !== null);
+  // The metro's coverage, which the map stays inside (widened for a pin past it) and outside which it asks for no
+  // imagery. The map is rebuilt only for another metro's coverage, keyed by value, so a fallback or a refreshed shell
+  // never rebuilds it; Google's imagery is read when the map is made. Whether the map is available still depends on
+  // the street tiles' coverage, never on the imagery.
+  const area = areaOf(view, metroId ?? view.mainMetroId);
+  const areaKey = boxKey(area);
+  const latestView = useRef({ view, area });
+  useLayoutEffect(() => { latestView.current = { view, area }; });
+  const [satelliteShown, setSatelliteShown] = useState(false);
   const element = useRef<HTMLDivElement>(null);
   const mapRef = useRef<maplibregl.Map | null>(null);
   const markerRef = useRef<maplibregl.Marker | null>(null);
@@ -59,7 +67,8 @@ export default function DepotPinMap({ lat, lng, metroId, onDrag, requireInteract
 
   useEffect(() => {
     if (!element.current || !mapAvailable || tilesUrl === null) return;
-    const satellite = satelliteTileSize === null ? null : { tileSize: satelliteTileSize };
+    const { view: shownView, area: shownArea } = latestView.current;
+    const satellite = satelliteForNewMap(shownView, shownArea);
     const map = new maplibregl.Map({ container: element.current, style: mapStyle(tilesUrl, satellite, window.location.origin),
       center: [initialPosition.current.lng, initialPosition.current.lat], zoom: 15,
       // The frame draws the tile credit as the portal's folding "i", closed at the start like every other map.
@@ -68,6 +77,8 @@ export default function DepotPinMap({ lat, lng, metroId, onDrag, requireInteract
     // Imagery that fails falls back to the streets (watchSatellite); only the streets failing makes the map unavailable.
     map.on("error", event => { if (!isSatelliteError(event)) availableRef.current?.(false); });
     const unwatch = satellite === null ? () => {} : watchSatellite(map, () => setSatelliteShown(false));
+    limitMap(map, shownArea === null ? null : limitBox(shownArea, [pointBox([initialPosition.current.lng, initialPosition.current.lat])]));
+    setSatelliteShown(satellite !== null);
     const marker = new maplibregl.Marker({ color: "#1558a6", draggable: true }).setLngLat([initialPosition.current.lng, initialPosition.current.lat]).addTo(map);
     marker.on("dragend", () => {
       const position = marker.getLngLat();
@@ -78,6 +89,8 @@ export default function DepotPinMap({ lat, lng, metroId, onDrag, requireInteract
     setShownMap(map);
     return () => {
       unwatch();
+      releaseMap(map);
+      setSatelliteShown(false);
       setShownMap(null);
       availableRef.current?.(false);
       marker.remove();
@@ -85,13 +98,14 @@ export default function DepotPinMap({ lat, lng, metroId, onDrag, requireInteract
       mapRef.current = null;
       markerRef.current = null;
     };
-  }, [mapAvailable, tilesUrl, satelliteTileSize]);
+  }, [mapAvailable, tilesUrl, areaKey]);
 
   useEffect(() => {
     const map = mapRef.current, marker = markerRef.current;
     if (!map || !marker) return;
     marker.setLngLat([lng, lat]);
     // A pin nudged within view glides there; a new address elsewhere jumps, so no tiles are loaded along the way.
+    allowBox(map, pointBox([lng, lat]));
     if (map.getBounds().contains([lng, lat])) map.easeTo({ center: [lng, lat] });
     else map.jumpTo({ center: [lng, lat] });
   }, [lat, lng]);

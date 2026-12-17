@@ -67,8 +67,19 @@ These choices keep the tile count low:
 - Tiles are 512 pixels at twice the density, so a view needs a quarter of the tiles that 256-pixel tiles would.
 - Tile addresses on the portal never change, so the browser serves a view it has seen from its own cache for as long as Google's headers allow.
 - Hidden street layers load nothing, and a branch or home pin jumps to a new address instead of gliding across the map.
+- Imagery is asked for only inside the metro's coverage (see the next section).
 
 `GET /api/map/satellite/usage` answers the month, the tiles used and the cap.
+
+### Where a map can go
+
+Every map, on imagery or streets, stays within its metro's coverage: the box around the depots' service circles plus the 10 mile margin the street tiles are prepared with, the same box `infra/prepare-map.ps1` uses (`web/lib/mapLimitsCore.ts`). The portal works it out from the depots and `serviceRadiusMi`, so it follows new branches. Within it:
+
+- **Dragging:** the map cannot be moved outside the box.
+- **Zooming out:** stops where the box fills the map; the zoom-out button is then marked unavailable. The limit follows the map's size.
+- **Imagery:** the satellite source asks Google for no tile outside the box.
+
+The box widens to take in what a map must show past it: the technicians' homes and visits a route map opens on, the day's routes when the map fits to them, a depot or home pin, or an address the new work order window finds. A metro with no depot yet has no box, so its maps are not limited and draw no imagery.
 
 ### When imagery is unavailable
 
@@ -104,4 +115,4 @@ The settings the `web` service reads:
 - `web/scripts/smoke-booking-location.ts` and `smoke-booking-geography.ts`: read-only lookup, manual search, booking, release, concurrent retry, changed-ID conflicts, provenance and typed failures, the second against a prepared road graph.
 - Browser regressions cover no-match placement, exact-match correction, explicit confirmation, stale requests, tile outage, follow-up and search failures.
 - `npm run test:satellite-tiles:integration`: the satellite relay against a stand-in for Google and `waterflex_test`; checks the cap under parallel requests, refunds, session renewal, relayed cache headers and that the key and session never reach a response or a log.
-- `npm run test:ui:satellite`: the maps with a key against a stand-in Google (`web/playwright.satellite.config.ts`): imagery and Google's credit on the route map, and the fallback to streets on the route, home and new work order maps, with pins still confirmable. The main browser suite runs without a key.
+- `npm run test:ui:satellite`: the maps with a key against a stand-in Google (`web/playwright.satellite.config.ts`): imagery and Google's credit on the route map, its zoom, drag and imagery limits, and the fallback to streets on the route, home and new work order maps, with pins still confirmable. The main browser suite runs without a key.

@@ -7,7 +7,9 @@ import MapControls from "@/app/dispatch/map/MapControls";
 import { z } from "zod";
 import { bookingLocationResponse } from "@/lib/contracts";
 import { mapStyle } from "@/lib/localMapStyle";
-import { tilesOf } from "@/lib/mapView";
+import { areaOf, tilesOf } from "@/lib/mapView";
+import { limitBox, pointBox } from "@/lib/mapLimitsCore";
+import { allowBox, limitMap, releaseMap } from "@/app/dispatch/map/mapLimits";
 import { useMapView } from "@/app/portal/MapViewContext";
 import { isSatelliteError, satelliteForNewMap, watchSatellite } from "@/app/dispatch/map/satelliteFallback";
 
@@ -60,8 +62,11 @@ export default function AddressPinMap({ area, pin, focus, onPlace, onStatusChang
   const tilesUrl = tilesOf(view, view.mainMetroId);
   // Google's imagery when the portal offers it, read once so a fallback or a refreshed shell never rebuilds the map.
   // Whether the pin can be placed still depends on the street tiles' coverage below, never on the imagery.
-  const [satelliteTileSize] = useState(() => satelliteForNewMap(view)?.tileSize ?? null);
-  const [satelliteShown, setSatelliteShown] = useState(satelliteTileSize !== null);
+  // The client's coverage, which the map stays inside (widened for an address found past it) and outside which it asks
+  // for no imagery. Read once, like the imagery, since the window's metro does not change while it is open.
+  const [mapArea] = useState(() => areaOf(view, view.mainMetroId));
+  const [satellite] = useState(() => satelliteForNewMap(view, mapArea));
+  const [satelliteShown, setSatelliteShown] = useState(satellite !== null);
   // The map once made, for its zoom buttons; the handlers below keep using the ref.
   const [shownMap, setShownMap] = useState<maplibregl.Map | null>(null);
   const latest = useRef({ onPlace, onStatusChange, pin, area, focus });
@@ -103,11 +108,11 @@ export default function AddressPinMap({ area, pin, focus, onPlace, onStatusChang
           ? first.bounds !== null ? { bounds: box(first.bounds), fitBoundsOptions: { padding: 40, maxZoom: PIN_ZOOM } } : { center: [first.pin.lng, first.pin.lat] as [number, number], zoom: PIN_ZOOM }
           : { bounds: box(shown?.bounds ?? { west, south, east, north }), fitBoundsOptions: { padding: 20 } };
         jumped.current = first?.key ?? null;
-        const satellite = satelliteTileSize === null ? null : { tileSize: satelliteTileSize };
         map = new maplibregl.Map({ container: element.current, style: mapStyle(tilesUrl, satellite, window.location.origin), attributionControl: false, ...initial });
         mapRef.current = map;
         setShownMap(map);
         if (satellite !== null) unwatch = watchSatellite(map, () => setSatelliteShown(false));
+        limitMap(map, mapArea === null ? null : limitBox(mapArea, [first === null ? null : first.bounds ?? pointBox([first.pin.lng, first.pin.lat])]));
         let failed = false;
         // Imagery that fails falls back to the streets (watchSatellite); only the streets failing makes the map unavailable.
         map.on("error", event => { if (isSatelliteError(event)) return; failed = true; report("unavailable"); });
@@ -133,9 +138,9 @@ export default function AddressPinMap({ area, pin, focus, onPlace, onStatusChang
     void initialize();
     return () => {
       controller.abort(); unwatch(); loaded.current = false;
-      markerRef.current?.remove(); markerRef.current = null; map?.remove(); mapRef.current = null; setShownMap(null);
+      markerRef.current?.remove(); markerRef.current = null; if (map !== null) releaseMap(map); map?.remove(); mapRef.current = null; setShownMap(null);
     };
-  }, [tilesUrl, satelliteTileSize]);
+  }, [tilesUrl, satellite, mapArea]);
 
   // A newly found service area redraws its circles on the map already up.
   useEffect(() => {
@@ -154,6 +159,8 @@ export default function AddressPinMap({ area, pin, focus, onPlace, onStatusChang
     const map = mapRef.current;
     if (map === null || focus === null || jumped.current === focus.key) return;
     jumped.current = focus.key;
+    // An address found past the coverage widens the map's limit, so the map can always show it.
+    allowBox(map, focus.bounds ?? pointBox([focus.pin.lng, focus.pin.lat]));
     if (focus.bounds !== null) map.fitBounds(box(focus.bounds), { padding: 40, maxZoom: PIN_ZOOM, animate: false });
     else map.jumpTo({ center: [focus.pin.lng, focus.pin.lat], zoom: PIN_ZOOM });
   }, [focus]);
