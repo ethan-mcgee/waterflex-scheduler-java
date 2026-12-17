@@ -4,6 +4,7 @@ node_modules
 .scratch
 test-results
 playwright-report
+playwright-report-satellite
 blob-report
 coverage
 tsconfig.tsbuildinfo

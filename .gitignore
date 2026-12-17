@@ -9,6 +9,7 @@ web/.next/
 web/.data/
 web/test-results/
 web/playwright-report/
+web/playwright-report-satellite/
 web/blob-report/
 web/coverage/
 web/tsconfig.tsbuildinfo

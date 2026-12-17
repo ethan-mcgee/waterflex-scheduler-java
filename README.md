@@ -17,6 +17,8 @@ The portal and other hosts call the scheduler over `/api/v1`; the scheduler owns
                    +-- routing-service (GraphHopper), one per metro
                    +-- nominatim (address lookup, optional on the VM)
  portal map UI ------- tiles (PMTiles)
+   |
+   +-- web /api/map/satellite --> Google Map Tiles API, when GOOGLE_MAPS_API_KEY is set
 ```
 
 The scheduler owns its database and nothing else connects to it. On the VM it runs as two pools, `scheduler-booking` and `scheduler-daily`, behind the nginx `scheduler-proxy` ([deploy/vm/README.md](deploy/vm/README.md)). The design and its decisions are in [docs/stateless-api-design.md](docs/stateless-api-design.md).

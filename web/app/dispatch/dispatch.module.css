@@ -485,6 +485,52 @@
 }
 
 /*
+ * Google's credit over satellite imagery, in the "i"'s place: the Google Maps logo, unaltered at its own 18px height with
+ * the clear space Google asks for, then Google's imagery credit on one line. A long credit opens in full on a click.
+ */
+.googleCredit {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  padding: 5px 10px 5px 10px;
+  border-radius: 12px;
+  background: #ffffff;
+}
+
+.googleLogo {
+  flex: none;
+  width: 98px;
+  height: 18px;
+  background: url("/google/google-maps-logo.svg") no-repeat center / contain;
+}
+
+.googleCopyright {
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--ink);
+  font: 400 11px/16px "Aptos", "Segoe UI", sans-serif;
+  text-align: left;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  cursor: pointer;
+}
+
+.googleCopyright:focus-visible { outline: 2px solid var(--ink); outline-offset: 1px; border-radius: 2px; }
+
+.googleCredit[data-expanded] { align-items: flex-start; }
+
+.googleCredit[data-expanded] .googleCopyright { white-space: normal; }
+
+/* Google's credit is taller than the "i" (its 18px logo and clear space), so the zoom buttons above it stand higher. */
+:has(> .creditShadow .googleCredit) > .mapControls { bottom: 50px; }
+
+:has(> .creditShadow .googleCredit) > .mapControlsCompact { bottom: 48px; }
+
+/*
  * The zoom and fit buttons: white pills in the lower right, on the legend's and credit's drop shadow. They stack 10px
  * above the credit's "i" and share its center line, 22px in from the edge (its 10px inset plus half its 24px width), so
  * the column stays lined up at either size. Pin maps use the compact size.

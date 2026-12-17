@@ -303,6 +303,9 @@ jobs:
       - name: Technician home pin smoke
         working-directory: web
         run: node ../infra/run-check.mjs test:technician-home:integration npm run test:technician-home:integration
+      - name: Satellite tile relay smoke
+        working-directory: web
+        run: node ../infra/run-check.mjs test:satellite-tiles:integration npm run test:satellite-tiles:integration
       - name: Sequential booking test runner smoke
         working-directory: web
         run: node ../infra/run-check.mjs test:booking-tests:integration npm run test:booking-tests:integration
@@ -469,9 +472,16 @@ jobs:
       - name: Browser regressions in an isolated schema
         working-directory: web
         run: npx prisma migrate deploy && npm run test:ui
+      # The maps on Google satellite imagery, with a key against a stand-in for Google (web/playwright.satellite.config.ts).
+      - name: Satellite map browser regressions
+        if: success() || failure()
+        working-directory: web
+        run: npm run test:ui:satellite
       - name: Summarize browser tests
         if: always()
-        run: python3 infra/summarize-tests.py 'web/test-results/browser.xml' --label Browser
+        run: |
+          python3 infra/summarize-tests.py 'web/test-results/browser.xml' --label Browser
+          python3 infra/summarize-tests.py 'web/test-results/browser-satellite.xml' --label 'Satellite browser'
       - name: Upload browser diagnostics
         if: failure()
         uses: actions/upload-artifact@v7
@@ -479,5 +489,6 @@ jobs:
           name: playwright-report
           path: |
             web/playwright-report/
+            web/playwright-report-satellite/
             web/test-results/
           retention-days: 7

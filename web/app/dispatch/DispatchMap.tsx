@@ -10,6 +10,8 @@ import { syncRouteLayers } from "@/app/dispatch/map/routeLayers";
 import { depotMarkerElement, homeMarkerElement, stopMarkerElement } from "@/app/dispatch/map/markers";
 import { boxBounds, boxKey, dayFitPoints, FIT_MAX_ZOOM, FIT_PADDING, fitBox, type FitBox } from "@/lib/mapFitCore";
 import MapControls from "@/app/dispatch/map/MapControls";
+import { allowBox } from "@/app/dispatch/map/mapLimits";
+import { pointBox } from "@/lib/mapLimitsCore";
 import { initials } from "@/lib/workOrdersDayCore";
 import MapCredit from "@/app/dispatch/MapCredit";
 import styles from "@/app/dispatch/dispatch.module.css";
@@ -17,6 +19,12 @@ import styles from "@/app/dispatch/dispatch.module.css";
 export type MapView = "current" | "proposal" | "compare";
 /** A plan's road geometry, or why it could not be drawn; `status` is the HTTP status when the server refused. */
 export type GeometryResult = { geometry: GeometryResponse } | { error: string; status: number | null };
+
+/** Widens the map's limit to take in the day's box, with room around its outermost markers. */
+function fitLimit(map: maplibregl.Map, box: FitBox): void {
+  allowBox(map, pointBox([box.west, box.south]));
+  allowBox(map, pointBox([box.east, box.north]));
+}
 
 /** Marks the camera moves that frame the day, so they are not taken for the user moving the map. */
 const FITTED = "waterflexFitted";
@@ -61,7 +69,7 @@ export default function DispatchMap({ technicians, appointments, timezone, metro
   const homes = useMemo(() => technicians.map(tech => ({ lng: tech.homeLng, lat: tech.homeLat })), [technicians]);
   // Before any plan has loaded, the fit button would frame the homes and visits, so the map opens there.
   const [openingBox] = useState<FitBox | null>(() => fitBox(dayFitPoints({ plans: [], homes, visits: appointments })));
-  const { map, loaded, streets } = useMapInstance(element, openingBox, metroId);
+  const { map, loaded, streets, satellite, fellBack } = useMapInstance(element, openingBox, metroId);
   // Each fetched plan is stored with the request it answers, so a new metro day, revision or proposal starts empty
   // without a reset inside the effect.
   const currentKey = `${metroId}|${date}|${revision}`, proposalKey = proposalId === null ? null : `${proposalId}|${date}`;
@@ -116,7 +124,8 @@ export default function DispatchMap({ technicians, appointments, timezone, metro
     ...(geometry?.endpoints ?? []).map(endpoint => endpoint.technicianId),
   ]).find(technicianId => !techById.has(technicianId)) ?? null, [current, proposal, techById]);
   const error = unknownTechnician !== null ? `Unknown route technician ${unknownTechnician}.`
-    : fetchError ?? (streets ? null : "This portal serves no street map for this region; routes are drawn without streets.");
+    : fetchError ?? (streets || satellite ? null : "This portal serves no street map for this region; routes are drawn without streets.")
+    ?? (fellBack ? "Satellite imagery is unavailable; the street map is shown." : null);
   // The fit button frames what the map shows now: the optimized routes too while they are drawn.
   const shownBox = useMemo(() => fitBox(dayFitPoints({ plans: [current, proposal !== null && view !== "current" ? proposal : null], homes, visits: appointments })),
     [current, proposal, view, homes, appointments]);
@@ -142,7 +151,9 @@ export default function DispatchMap({ technicians, appointments, timezone, metro
     };
     const resized = () => {
       const { shownBox: box, dayKey: day } = latest.current;
-      if (box !== null && userMoved.current !== day) map.fitBounds(boxBounds(box), { padding: FIT_PADDING, maxZoom: FIT_MAX_ZOOM, duration: 0 }, { [FITTED]: true });
+      if (box === null || userMoved.current === day) return;
+      fitLimit(map, box);
+      map.fitBounds(boxBounds(box), { padding: FIT_PADDING, maxZoom: FIT_MAX_ZOOM, duration: 0 }, { [FITTED]: true });
     };
     frame.current?.setAttribute("data-map-zoom", map.getZoom().toFixed(3));
     map.on("movestart", started);
@@ -153,7 +164,10 @@ export default function DispatchMap({ technicians, appointments, timezone, metro
 
   useEffect(() => {
     const box = latest.current.shownBox;
-    if (map === null || box === null || userMoved.current === dayKey) return;
+    if (map === null || box === null) return;
+    // What the map shows is always reachable, even routes reaching past the coverage.
+    fitLimit(map, box);
+    if (userMoved.current === dayKey) return;
     map.fitBounds(boxBounds(box), { padding: FIT_PADDING, maxZoom: FIT_MAX_ZOOM, duration: 0 }, { [FITTED]: true });
   }, [map, shownKey, dayKey]);
 
@@ -161,13 +175,14 @@ export default function DispatchMap({ technicians, appointments, timezone, metro
   const fitToDay = useCallback(() => {
     if (map === null || shownBox === null) return;
     userMoved.current = null;
+    fitLimit(map, shownBox);
     map.fitBounds(boxBounds(shownBox), { padding: FIT_PADDING, maxZoom: FIT_MAX_ZOOM }, { [FITTED]: true });
   }, [map, shownBox]);
 
   useEffect(() => {
     if (map === null || !loaded || unknownTechnician !== null) return;
     const showProposal = proposal !== null && view !== "current";
-    const base = { colorByTech, focusTechnicianId, dimmed };
+    const base = { colorByTech, focusTechnicianId, dimmed, casing: satellite };
     syncRouteLayers(map, "current", current, { ...base, visible: !showProposal || view === "compare", ghost: showProposal,
       only: showProposal ? changedTechnicianIds ?? new Set<string>() : null });
     syncRouteLayers(map, "proposal", proposal, { ...base, visible: showProposal, ghost: false, only: null });
@@ -218,13 +233,13 @@ export default function DispatchMap({ technicians, appointments, timezone, metro
       }
     }
     return () => markers.forEach(marker => marker.remove());
-  }, [map, loaded, unknownTechnician, current, proposal, view, focusTechnicianId, changedAppointmentIds, changedTechnicianIds, dimmed, appointments, timezone, colorByTech, nameByTech, techById]);
+  }, [map, loaded, unknownTechnician, current, proposal, view, focusTechnicianId, changedAppointmentIds, changedTechnicianIds, dimmed, satellite, appointments, timezone, colorByTech, nameByTech, techById]);
 
   return <div ref={frame} className={styles.mapFrame}>
     <div ref={element} className={styles.mapCanvas} />
     {overlay}
     <MapControls map={map} onFit={fitToDay} fitDisabled={shownBox === null} />
-    <MapCredit />
+    <MapCredit map={map} satellite={satellite} />
     {notice && <div className={styles.mapNotice} role="status">{notice}</div>}
     {error && <div role="status" className={styles.mapError}>{error}</div>}
   </div>;

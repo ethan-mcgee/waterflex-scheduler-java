@@ -11,7 +11,7 @@
     "prebuild": "tsx scripts/copy-maplibre-worker.ts",
     "build": "next build",
     "start": "next start",
-    "lint": "next typegen && eslint app lib scripts prisma tests timing playwright.config.ts playwright.timing.config.ts --max-warnings 0",
+    "lint": "next typegen && eslint app lib scripts prisma tests timing playwright.config.ts playwright.timing.config.ts playwright.satellite.config.ts --max-warnings 0",
     "typecheck": "next typegen && tsc --noEmit",
     "test:schema-contract": "tsx scripts/check-schema-contract.ts",
     "test:client-boundaries:integration": "tsx scripts/check-client-boundaries.ts",
@@ -38,6 +38,7 @@
     "overnight:worker": "tsx scripts/overnight-worker.ts",
     "test:depot-setup:integration": "tsx scripts/smoke-depot-setup.ts",
     "test:technician-home:integration": "tsx scripts/smoke-technician-home.ts",
+    "test:satellite-tiles:integration": "tsx scripts/smoke-satellite-tiles.ts",
     "addresses:regeocode": "tsx scripts/regeocode-approximate-addresses.ts",
     "dispatch:seed-demo": "tsx scripts/seed-dispatch-demo.ts",
     "prisma:generate": "prisma generate",
@@ -45,6 +46,7 @@
     "prisma:seed": "tsx prisma/seed.ts",
     "test:nullability": "tsx --test lib/nullability.test.ts",
     "test:ui": "playwright test",
+    "test:ui:satellite": "playwright test --config playwright.satellite.config.ts",
     "test:unit": "tsx scripts/run-unit-tests.ts"
   },
   "dependencies": {
