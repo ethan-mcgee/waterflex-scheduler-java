@@ -37,13 +37,17 @@ if ($LASTEXITCODE -ne 0) { throw 'Could not remove the preview services' }
 if (Test-Path $envFile) { Copy-Item $envFile "$envFile.before-$Version" -Force }
 $managed = '^(ACTIVE_MAP_VERSION|COMPOSE_FILE|COMPOSE_PATH_SEPARATOR)='
 $kept = @($lines | Where-Object { $_ -notmatch $managed })
-$content = ($kept + @("ACTIVE_MAP_VERSION=$Version", 'COMPOSE_FILE=docker-compose.yml;docker-compose.map-active.yml', 'COMPOSE_PATH_SEPARATOR=;')) -join "`n"
+# Further metros (docker-compose.metro-*.yml) already listed stay listed: activation swaps only the active map.
+$previousFiles = ($lines | Where-Object { $_ -match '^COMPOSE_FILE=' } | Select-Object -First 1) -replace '^COMPOSE_FILE=', ''
+$metroFiles = @($previousFiles -split '[;:]' | Where-Object { $_ -match '^docker-compose\.metro-[a-z0-9-]+\.yml$' })
+$composeFiles = (@('docker-compose.yml', 'docker-compose.map-active.yml') + $metroFiles) -join ';'
+$content = ($kept + @("ACTIVE_MAP_VERSION=$Version", "COMPOSE_FILE=$composeFiles", 'COMPOSE_PATH_SEPARATOR=;')) -join "`n"
 [IO.File]::WriteAllText($envFile, "$content`n", [Text.UTF8Encoding]::new($false))
 Write-Host "Previous map: $previous"
 Write-Host "Rollback: restore $envFile.before-$Version (or delete $envFile if none), then: docker compose up -d --no-deps nominatim routing-service tiles"
 
 $env:ACTIVE_MAP_VERSION = $Version
-$env:COMPOSE_FILE = 'docker-compose.yml;docker-compose.map-active.yml'
+$env:COMPOSE_FILE = $composeFiles
 $env:COMPOSE_PATH_SEPARATOR = ';'
 docker compose up -d --no-deps nominatim routing-service tiles
 if ($LASTEXITCODE -ne 0) { throw 'Active map services failed to start; see the rollback above' }

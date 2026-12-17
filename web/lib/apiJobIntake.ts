@@ -3,6 +3,7 @@ import type { z } from "zod";
 import type { accountBookingRequest, bookingRequest, workOrderRequest } from "./contracts";
 import { prisma } from "./prisma";
 import { GeocoderError, searchAddress, type GeocodeResult } from "./geocode";
+import { clientNominatimUrl } from "./clientMapView";
 import { bookingServiceArea, resolveMetroForLocation } from "./serviceArea";
 import { ownsJob } from "./clientScope";
 import { bookingFingerprint } from "./bookingIdentity";
@@ -45,7 +46,7 @@ async function typedLocation(clientId: string, input: BookingInput): Promise<{ t
   else {
     const area = await bookingServiceArea(clientId);
     if (area == null) return refuse(422, "This client has no service area yet.", "OUTSIDE_COVERAGE");
-    const candidates = await searchAddress(input, area.bounds);
+    const candidates = await searchAddress(input, await clientNominatimUrl(clientId), area.bounds);
     selected = candidates.find(c => c.precision === "ROOFTOP" && (!pin ||
       (Math.abs(c.lat - pin.lat) < 0.0001 && Math.abs(c.lng - pin.lng) < 0.0001))) ?? null;
   }
@@ -81,7 +82,7 @@ export async function intakeJob(clientId: string, input: WorkOrderInput): Promis
   if (job && job.status !== "PENDING") return refuse(409, "This booking request has already been completed.");
   if (job) return { job };
 
-  const found = await activeReasonCodes([input.serviceCode, ...(input.extraReasonCodes ?? [])]);
+  const found = await activeReasonCodes(clientId, [input.serviceCode, ...(input.extraReasonCodes ?? [])]);
   if ("error" in found) return refuse(400, found.error);
   const { codes } = found;
   const [first, ...extra] = codes;

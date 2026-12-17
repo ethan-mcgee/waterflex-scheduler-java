@@ -1,4 +1,5 @@
 import { prisma } from "@/lib/prisma";
+import { photoUrl } from "@/lib/technicianPhotoCore";
 import { scheduleVersion } from "@/lib/scheduleVersion";
 import { addCalendarDays, mondayOfWeek, weekDates } from "@/lib/date";
 import { resolveWeeklyDay, validateVersions } from "@/lib/technicianAvailability";
@@ -37,7 +38,7 @@ export async function loadCalendar(clientId: string, metro: CalendarMetro, date:
   const technicians = await prisma.technician.findMany({
     where: { clientId, active: true },
     orderBy: { name: "asc" },
-    include: { availabilityVersions: { include: { days: true }, orderBy: { effectiveDate: "asc" } },
+    include: { photo: { select: { updatedAt: true } }, availabilityVersions: { include: { days: true }, orderBy: { effectiveDate: "asc" } },
       depotAssignments: { where: { effectiveDate: { lt: weekEnd } }, include: { depot: { select: { metroId: true } } }, orderBy: { effectiveDate: "asc" } },
       shiftOverrides: { where: { serviceDate: { gte: weekStart, lt: weekEnd } } } },
   });
@@ -61,13 +62,13 @@ export async function loadCalendar(clientId: string, metro: CalendarMetro, date:
   }));
 
   // Jobs waiting to be placed, newest first, and the services a new job can be for.
-  // Every service, retired ones too, is given its color from the whole catalog, so a service's color never shifts.
+  // Every service, retired ones too, is given its color from the client's whole catalog, so a service's color never shifts.
   const [pendingJobs, services, catalog, accountCount] = await Promise.all([
     prisma.job.findMany({ where: { status: "PENDING", appointment: null, customer: { clientId } }, orderBy: { createdAt: "desc" }, take: 50,
       include: { customer: { select: { firstName: true, lastName: true } }, ...WORK_ORDER_INCLUDE,
         address: { select: { line1: true, city: true, state: true, postalCode: true, lat: true, lng: true } } } }),
-    prisma.serviceCatalog.findMany({ where: { active: true }, orderBy: [{ sortOrder: "asc" }, { name: "asc" }], select: { code: true, name: true, estDurationMin: true, bufferPct: true } }),
-    prisma.serviceCatalog.findMany({ select: { code: true } }),
+    prisma.serviceCatalog.findMany({ where: { clientId, active: true }, orderBy: [{ sortOrder: "asc" }, { name: "asc" }], select: { code: true, name: true, estDurationMin: true, bufferPct: true } }),
+    prisma.serviceCatalog.findMany({ where: { clientId }, select: { code: true } }),
     prisma.account.count({ where: { clientId } }),
   ]);
   const colors = serviceColors(catalog.map(item => item.code));
@@ -96,7 +97,6 @@ export async function loadCalendar(clientId: string, metro: CalendarMetro, date:
       workOrder: workOrderFields(appointment.job),
       addressLine: [address.line1, address.line2, address.city, address.state, address.postalCode].filter(Boolean).join(", "),
       place: placeLine(address.city, address.state, address.postalCode),
-      city: address.city,
       postalCode: address.postalCode,
       windowStart: appointment.windowStart.toISOString(),
       windowEnd: appointment.windowEnd.toISOString(),
@@ -115,7 +115,7 @@ export async function loadCalendar(clientId: string, metro: CalendarMetro, date:
       return [day, override ? { member, available: override.available, shiftStartMin: override.shiftStartMin, shiftEndMin: override.shiftEndMin }
         : { member, available: standard.available, shiftStartMin: standard.shiftStartMin, shiftEndMin: standard.shiftEndMin }];
     }));
-    return { id: technician.id, name: technician.name, color: technician.color,
+    return { id: technician.id, name: technician.name, color: technician.color, photoUrl: photoUrl(technician.id, technician.photo?.updatedAt ?? null),
       shiftStartMin: technician.shiftStartMin, shiftEndMin: technician.shiftEndMin, days };
   });
 

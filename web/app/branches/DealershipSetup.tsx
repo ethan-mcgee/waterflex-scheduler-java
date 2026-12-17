@@ -68,7 +68,7 @@ export default function DealershipSetup({ metros, depots, dealerships }: {
     const controller = new AbortController();
     const timer = setTimeout(() => {
       setLookup("loading");
-      fetch("/api/technicians/geocode", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(address), signal: controller.signal })
+      fetch("/api/technicians/geocode", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...address, metroId }), signal: controller.signal })
         .then(response => readResponse(response, pinsResponse))
         .then(result => {
           if (controller.signal.aborted || version !== lookupVersion.current) return;
@@ -79,7 +79,7 @@ export default function DealershipSetup({ metros, depots, dealerships }: {
         .catch(failure => { if (!controller.signal.aborted && version === lookupVersion.current) { setPin(null); setLookup("error"); setLookupError(errorMessage(failure)); } });
     }, LOOKUP_DEBOUNCE_MS);
     return () => { clearTimeout(timer); controller.abort(); };
-  }, [depotFieldsReady, address]);
+  }, [depotFieldsReady, address, metroId]);
 
   function updateAddress(field: keyof Address, value: string) {
     ++lookupVersion.current; setLookupError(""); setError(null);
@@ -221,7 +221,7 @@ export default function DealershipSetup({ metros, depots, dealerships }: {
           <div className={styles.mapBoxWrap}>
             {pin ? (
               <>
-                <DepotPinMap lat={pin.lat} lng={pin.lng} onDrag={(lat, lng) => setPin({ lat, lng })} />
+                <DepotPinMap lat={pin.lat} lng={pin.lng} metroId={metroId} onDrag={(lat, lng) => setPin({ lat, lng })} />
                 <span className={styles.mapHint}>
                   <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><path d="M8 9l-4 4 4 4M16 9l4 4-4 4M14 4l-4 16" /></svg>
                   Drag pin to adjust
@@ -339,7 +339,7 @@ function DepotDetailsEditor({ depot, busy, error, onCancel, onSave, onAddressCha
     const controller = new AbortController();
     const timer = setTimeout(() => {
       setLookup("loading");
-      fetch("/api/technicians/geocode", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(address), signal: controller.signal })
+      fetch("/api/technicians/geocode", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...address, metroId: depot.metroId }), signal: controller.signal })
         .then(response => readResponse(response, pinsResponse))
         .then(result => {
           if (controller.signal.aborted || version !== lookupVersion.current) return;
@@ -349,7 +349,7 @@ function DepotDetailsEditor({ depot, busy, error, onCancel, onSave, onAddressCha
         }).catch(failure => { if (!controller.signal.aborted && version === lookupVersion.current) { setLookup("error"); setLookupError(errorMessage(failure)); } });
     }, LOOKUP_DEBOUNCE_MS);
     return () => { clearTimeout(timer); controller.abort(); };
-  }, [address, addressChanged, complete]);
+  }, [address, addressChanged, complete, depot.metroId]);
   function changeAddress(field: keyof Address, value: string) {
     ++lookupVersion.current; setLookupError(""); onAddressChange();
     setAddress(current => ({ ...current, [field]: value })); setPin(null); setConfirmed(false); setLookup("idle");
@@ -364,7 +364,7 @@ function DepotDetailsEditor({ depot, busy, error, onCancel, onSave, onAddressCha
       <p className={ui.sectionLabel}>Confirm new depot pin</p>
       {lookup === "loading" && <p>Locating address...</p>}
       {lookup === "error" && <p role="alert">{lookupError || "No verified pin found for this address."}</p>}
-      {pin && <><div className={styles.mapBoxWrap}><DepotPinMap lat={pin.lat} lng={pin.lng} onDrag={(lat, lng) => { setPin({ lat, lng }); setConfirmed(false); }} /></div>
+      {pin && <><div className={styles.mapBoxWrap}><DepotPinMap lat={pin.lat} lng={pin.lng} metroId={depot.metroId} onDrag={(lat, lng) => { setPin({ lat, lng }); setConfirmed(false); }} /></div>
         <button type="button" className={ui.button} onClick={() => setConfirmed(true)}>Confirm pin</button>
         {confirmed && <span className={styles.mapStatus}>Pin confirmed</span>}</>}
     </div>}

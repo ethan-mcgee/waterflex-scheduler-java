@@ -49,11 +49,18 @@ test("reason codes need a code, a label and whole minutes; a buffer may be a fra
   const parsed = parseReasonCodes(["code,label,minutes,buffer_pct", "LEAK,Leaking pipe at the tank,45,0.1", "SALT,Salt bridge,30,",
     "PRES,Low pressure,20,15%", "BAD,Bad minutes,0,", "HALF,Half minutes,12.5,", "BUF,Bad buffer,30,2", "LEAK,Again,10,"].join("\n"));
   assert.deepEqual(parsed.codes, [
-    { code: "LEAK", name: "Leaking pipe at the tank", estDurationMin: 45, bufferPct: 0.1 },
-    { code: "SALT", name: "Salt bridge", estDurationMin: 30, bufferPct: null },
-    { code: "PRES", name: "Low pressure", estDurationMin: 20, bufferPct: 0.15 },
+    { code: "LEAK", name: "Leaking pipe at the tank", estDurationMin: 45, bufferPct: 0.1, historyCount: null },
+    { code: "SALT", name: "Salt bridge", estDurationMin: 30, bufferPct: null, historyCount: null },
+    { code: "PRES", name: "Low pressure", estDurationMin: 20, bufferPct: 0.15, historyCount: null },
   ]);
   assert.deepEqual(parsed.problems.map(problem => problem.line), [5, 6, 7, 8]);
+});
+
+test("a reason code may say how often it led a visit in the client's history", () => {
+  const parsed = parseReasonCodes(["code,label,minutes,history_count", "X01,OTHER - SALES CALL,60,2310", "S11,SOFTENER INSTALL,180,0",
+    "R15,RO - CHANGE FILTER,60,", "BAD,Negative,60,-1", "HALF,Fraction,60,2.5"].join("\n"));
+  assert.deepEqual(parsed.codes.map(code => [code.code, code.historyCount]), [["X01", 2310], ["S11", 0], ["R15", null]]);
+  assert.deepEqual(parsed.problems.map(problem => problem.line), [5, 6]);
 });
 
 test("recurring series are read with their codes, interval and dates, and unreadable rows are reported", () => {

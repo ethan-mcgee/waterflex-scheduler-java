@@ -1,6 +1,7 @@
 import type { Prisma } from "@prisma/client";
 import { prisma } from "./prisma";
-import { STORED_MINUTES_TIME_ZONE, type DepotFacts } from "./clientSnapshot";
+import { type DepotFacts } from "./clientSnapshot";
+import { depotZoneProblem, metroTimeZone, requireClientTimeZone } from "./clientTimeZone";
 import { frozen } from "./apiTimeOffCore";
 import { bookingHorizon } from "./apiBookingCore";
 import { StaleReceipt } from "./apiReceipt";
@@ -17,7 +18,6 @@ import { ChangeRefused, policyEffectiveDate, withAssignment, withDepotLocation, 
 
 export { ChangeRefused } from "./apiMasterDataCore";
 
-const ZONE = STORED_MINUTES_TIME_ZONE;
 const day = (value: string) => new Date(`${value}T00:00:00Z`);
 const dateKey = (value: Date) => value.toISOString().slice(0, 10);
 
@@ -38,15 +38,16 @@ async function depotBookedDays(db: Prisma.TransactionClient, depotId: string, fr
   return result;
 }
 
-function todayAndFrozen(): { today: string; todayFrozen: boolean } {
+/** Today and whether its routes are frozen, on the clock of `zone` (the metro's, which is the client's). */
+function todayAndFrozen(zone: string): { today: string; todayFrozen: boolean } {
   const now = new Date();
-  const today = todayInTz(ZONE, now);
-  return { today, todayFrozen: frozen(today, now, ZONE) };
+  const today = todayInTz(zone, now);
+  return { today, todayFrozen: frozen(today, now, zone) };
 }
 
 /** Checked again as the change is written: today's routes freeze at 6 a.m. even while a change is being checked. */
-function refuseFrozen(date: string, touchesDate: boolean): void {
-  if (touchesDate && frozen(date, new Date(), ZONE)) throw new ChangeRefused(409, "Today's route passed the 6 a.m. cutoff");
+function refuseFrozen(date: string, touchesDate: boolean, zone: string): void {
+  if (touchesDate && frozen(date, new Date(), zone)) throw new ChangeRefused(409, "Today's route passed the 6 a.m. cutoff");
 }
 
 async function depotOf(clientId: string, depotId: string) {
@@ -58,14 +59,15 @@ async function depotOf(clientId: string, depotId: string) {
 /** Changes a depot's route endpoints from the scheduler's effective date on, re-timing the booked days that use them. */
 export async function setApiDepotPolicy(clientId: string, depotId: string, departure: Anchor, returnTo: Anchor): Promise<{ success: true; effectiveDate: string }> {
   const depot = await depotOf(clientId, depotId);
-  const { today, todayFrozen } = todayAndFrozen();
+  const zone = await metroTimeZone(depot.metroId);
+  const { today, todayFrozen } = todayAndFrozen(zone);
   const next = await prisma.depotEndpointPolicy.findFirst({ where: { depotId, effectiveDate: { gt: day(today) } }, orderBy: { effectiveDate: "asc" }, select: { effectiveDate: true } });
   const effectiveDate = policyEffectiveDate(today, todayFrozen, next === null ? null : dateKey(next.effectiveDate));
   const affected = await depotBookedDays(prisma, depotId, effectiveDate);
   await retimeAndWrite(clientId, depot.metroId, affected, facts => withPolicy(facts, depotId, { effectiveDate, departure, returnTo }),
     tx => depotBookedDays(tx, depotId, effectiveDate),
     async tx => {
-      refuseFrozen(effectiveDate, effectiveDate === today);
+      refuseFrozen(effectiveDate, effectiveDate === today, zone);
       await tx.depotEndpointPolicy.upsert({ where: { depotId_effectiveDate: { depotId, effectiveDate: day(effectiveDate) } },
         create: { depotId, effectiveDate: day(effectiveDate), departure, returnTo }, update: { departure, returnTo } });
     });
@@ -82,13 +84,16 @@ export async function setApiDepotDetails(clientId: string, depotId: string, name
     await prisma.depot.update({ where: { id: depotId }, data: { name } });
     return { success: true };
   }
-  const { today, todayFrozen } = todayAndFrozen();
+  const zoneProblem = await depotZoneProblem(clientId, depot.metroId, location.confirmedPin.lat, location.confirmedPin.lng, depotId);
+  if (zoneProblem !== null) throw new ChangeRefused(422, zoneProblem);
+  const zone = await metroTimeZone(depot.metroId);
+  const { today, todayFrozen } = todayAndFrozen(zone);
   const affected = await depotBookedDays(prisma, depotId, today);
   if (todayFrozen && affected.has(today)) throw new ChangeRefused(409, "Today's route passed the 6 a.m. cutoff");
   await retimeAndWrite(clientId, depot.metroId, affected, facts => withDepotLocation(facts, depotId, location.confirmedPin),
     tx => depotBookedDays(tx, depotId, today),
     async tx => {
-      refuseFrozen(today, (await depotBookedDays(tx, depotId, today)).has(today));
+      refuseFrozen(today, (await depotBookedDays(tx, depotId, today)).has(today), zone);
       await tx.depot.update({ where: { id: depotId }, data: { name, lat: location.confirmedPin.lat, lng: location.confirmedPin.lng,
         addressLine1: location.address.line1, addressCity: location.address.city, addressState: location.address.state, addressPostalCode: location.address.postalCode,
         geocodeLat: location.candidate.lat, geocodeLng: location.candidate.lng, geocodePrecision: location.candidate.precision, pinConfirmedAt: new Date() } });
@@ -102,10 +107,12 @@ export async function setApiDepotDetails(clientId: string, depotId: string, name
  * and after the technician's last booked day, as the scheduler requires.
  */
 export async function assignApiTechnicianDepot(clientId: string, technicianId: string, depotId: string, effectiveDate: string): Promise<{ success: true }> {
-  const { today, todayFrozen } = todayAndFrozen();
-  if (effectiveDate < (todayFrozen ? addCalendarDays(today, 1) : today)) throw new ChangeRefused(409, "Assignment date is frozen");
+  // The tenant check comes first: another client's technician is not found, whatever that client's clock.
   const technician = await prisma.technician.findFirst({ where: { id: technicianId, clientId }, select: { id: true } });
   if (technician === null) throw new ChangeRefused(404, "Technician not found");
+  const zone = await requireClientTimeZone(clientId);
+  const { today, todayFrozen } = todayAndFrozen(zone);
+  if (effectiveDate < (todayFrozen ? addCalendarDays(today, 1) : today)) throw new ChangeRefused(409, "Assignment date is frozen");
   const target = await depotOf(clientId, depotId);
   const prior = await prisma.technicianDepotAssignment.findFirst({ where: { technicianId, effectiveDate: { lte: day(effectiveDate) } }, orderBy: { effectiveDate: "desc" },
     select: { depot: { select: { id: true, metroId: true, dealershipId: true } } } });
@@ -116,7 +123,7 @@ export async function assignApiTechnicianDepot(clientId: string, technicianId: s
     throw new ChangeRefused(409, "A later depot assignment already exists");
   const crossMetro = prior.depot.metroId !== target.metroId;
   const insert = async (tx: Prisma.TransactionClient) => {
-    if (effectiveDate === today && frozen(today, new Date(), ZONE)) throw new ChangeRefused(409, "Assignment date is frozen");
+    if (effectiveDate === today && frozen(today, new Date(), zone)) throw new ChangeRefused(409, "Assignment date is frozen");
     if (await tx.technicianDepotAssignment.count({ where: { technicianId, effectiveDate: { gte: day(effectiveDate) } } }) > 0)
       throw new StaleReceipt("A later depot assignment was added meanwhile");
     await tx.technicianDepotAssignment.create({ data: { technicianId, depotId, effectiveDate: day(effectiveDate) } });

@@ -1,7 +1,9 @@
 import { randomUUID } from "node:crypto";
+import { reasonCodeGroup } from "./reasonCodeGroups";
 import type { Prisma } from "@prisma/client";
 import { prisma } from "./prisma";
-import { buildClientSnapshot, SnapshotError, STORED_MINUTES_TIME_ZONE } from "./clientSnapshot";
+import { buildClientSnapshot, SnapshotError } from "./clientSnapshot";
+import { clientTimeZone } from "./clientTimeZone";
 import { commitAtScheduler, DispatchRefused, markRefused, proposeApiRepair, recordReceipt, view } from "./apiDispatch";
 import { currentLastModified, StaleReceipt, writeReceipts, type ReceiptWrite } from "./apiReceipt";
 import { absenceWindow, analysisProgress, apiTimeOffReport, automaticallyApproved, AWAITING_ANALYSIS, feasible, frozen, initialApiReport,
@@ -28,6 +30,13 @@ const REANALYZE = "The schedule changed since this request was analyzed. It will
 type Loaded = { id: string; technicianId: string; status: string; firstDate: string; intervals: Interval[];
   reportStatus: string; report: ApiTimeOffReport };
 
+/** The client's clock, which time-off dates and the 6 a.m. cutoff are judged on; refused while the client has no branch. */
+async function zoneOf(clientId: string, db: Prisma.TransactionClient = prisma): Promise<string> {
+  const zone = await clientTimeZone(clientId, db);
+  if (zone === null) throw new TimeOffRefused(409, "This client has no branch yet, so its time zone is unknown; add a branch first");
+  return zone;
+}
+
 async function load(clientId: string, id: string): Promise<Loaded> {
   const request = await prisma.timeOffRequest.findFirst({ where: { id, technician: { clientId } },
     include: { intervals: { orderBy: { serviceDate: "asc" } }, report: true } });
@@ -53,7 +62,9 @@ async function metroOn(technicianId: string, serviceDate: string): Promise<{ id:
 /** Records a new request and its days, to be analyzed through the API. Checks match the scheduler's own submission. */
 export async function submitApiTimeOff(clientId: string, input: { technicianId: string; firstDate: string; lastDate: string; startMin: number; endMin: number;
   category: string; reason: string }): Promise<{ requestId: string; status: "PENDING" }> {
-  const problem = submissionProblem(input, new Date(), STORED_MINUTES_TIME_ZONE);
+  // Another client's technician is not found, whatever that client's clock: the tenant check comes before the zone.
+  if (await prisma.technician.count({ where: { id: input.technicianId, clientId, active: true } }) === 0) throw new TimeOffRefused(404, "Technician not found");
+  const problem = submissionProblem(input, new Date(), await zoneOf(clientId));
   if (problem !== null) throw new TimeOffRefused(400, problem);
   const intervals = requestDates(input.firstDate, input.lastDate).map(date => ({ date, startMin: input.startMin, endMin: input.endMin }));
   return prisma.$transaction(async tx => {
@@ -154,7 +165,7 @@ export async function analyzeApiTimeOff(clientId: string, id: string): Promise<{
   }
   const ready = feasible(report);
   if (!await saveReport(id, ready ? "READY" : "NEEDS_COORDINATION", report, ready ? "READY" : undefined)) return settledResult(clientId, id);
-  if (ready && automaticallyApproved(request.firstDate, todayInTz(STORED_MINUTES_TIME_ZONE))) {
+  if (ready && automaticallyApproved(request.firstDate, todayInTz(await zoneOf(clientId)))) {
     try { return { ...(await approveApiTimeOff(clientId, id)), progress: 100, done: true }; }
     catch (error) { if (!(error instanceof TimeOffRefused)) throw error; }
   }
@@ -285,7 +296,7 @@ export async function removeApiTimeOff(clientId: string, id: string): Promise<{ 
     if (current.status === "REMOVED") return { requestId: id, status: "REMOVED" as const };
     const last = await tx.timeOffInterval.findFirst({ where: { requestId: id }, orderBy: { serviceDate: "desc" }, select: { serviceDate: true } });
     if (last === null) throw new TimeOffRefused(409, "This request has no requested days");
-    const problem = removalProblem(current.status, isoDate(last.serviceDate), todayInTz(STORED_MINUTES_TIME_ZONE));
+    const problem = removalProblem(current.status, isoDate(last.serviceDate), todayInTz(await zoneOf(clientId, tx)));
     if (problem !== null) throw new TimeOffRefused(409, problem);
     await tx.timeOffRequest.update({ where: { id }, data: { status: "REMOVED" } });
     return { requestId: id, status: "REMOVED" as const };
@@ -294,9 +305,10 @@ export async function removeApiTimeOff(clientId: string, id: string): Promise<{ 
 
 /** Locks the client's technician and the technician-day, refusing a frozen day or one that has appointments. */
 async function lockEditableDay(tx: Prisma.TransactionClient, clientId: string, technicianId: string, serviceDate: string): Promise<void> {
-  if (frozen(serviceDate, new Date(), STORED_MINUTES_TIME_ZONE)) throw new TimeOffRefused(409, "Frozen date requires CSR coordination");
+  // The tenant check comes first: another client's technician is not found, whatever that client's clock.
   const technician = await tx.$queryRaw<Array<{ id: string }>>`SELECT id FROM technician WHERE id = ${technicianId} AND "clientId" = ${clientId} FOR UPDATE`;
   if (technician.length === 0) throw new TimeOffRefused(404, "Technician not found");
+  if (frozen(serviceDate, new Date(), await zoneOf(clientId, tx))) throw new TimeOffRefused(409, "Frozen date requires CSR coordination");
   await tx.$executeRaw`INSERT INTO schedule_day (id, "technicianId", "serviceDate", version) VALUES (${randomUUID()}, ${technicianId}, ${stamp(serviceDate)}, 0)
     ON CONFLICT ("technicianId", "serviceDate") DO NOTHING`;
   await tx.$queryRaw`SELECT version FROM schedule_day WHERE "technicianId" = ${technicianId} AND "serviceDate" = ${stamp(serviceDate)} FOR UPDATE`;
@@ -328,18 +340,25 @@ export async function deleteApiAvailability(clientId: string, input: { technicia
   return { success: true };
 }
 
-/** A technician's qualification; removing one is refused while the technician has appointments for that service. */
-export async function setApiQualification(clientId: string, input: { technicianId: string; serviceId: string; qualified: boolean }): Promise<{ success: true }> {
+/**
+ * Qualifies a technician for a whole reason code group, or takes the group away: every code of the group, retired ones
+ * included, so a technician never holds part of a group. A group is taken away only when none of its codes is on the
+ * technician's schedule.
+ */
+export async function setApiQualification(clientId: string, input: { technicianId: string; group: string; qualified: boolean }): Promise<{ success: true }> {
   await prisma.$transaction(async tx => {
     const technician = await tx.$queryRaw<Array<{ id: string }>>`SELECT id FROM technician WHERE id = ${input.technicianId} AND "clientId" = ${clientId} FOR UPDATE`;
     if (technician.length === 0) throw new TimeOffRefused(404, "Technician not found");
+    // Only the technician's own client's codes form the group; another client's codes are not found here.
+    const catalog = await tx.serviceCatalog.findMany({ where: { clientId }, select: { id: true, code: true } });
+    const serviceIds = catalog.filter(item => reasonCodeGroup(item.code) === input.group.toUpperCase()).map(item => item.id);
+    if (serviceIds.length === 0) throw new TimeOffRefused(404, "Reason code group not found");
     if (!input.qualified) {
-      if (await tx.appointment.count({ where: { technicianId: input.technicianId, cancelledAt: null, job: { serviceId: input.serviceId } } }) > 0)
+      if (await tx.appointment.count({ where: { technicianId: input.technicianId, cancelledAt: null, job: { serviceId: { in: serviceIds } } } }) > 0)
         throw new TimeOffRefused(409, "Existing schedule requires qualification repair");
-      await tx.technicianQualification.deleteMany({ where: { technicianId: input.technicianId, serviceId: input.serviceId } });
+      await tx.technicianQualification.deleteMany({ where: { technicianId: input.technicianId, serviceId: { in: serviceIds } } });
     } else {
-      await tx.technicianQualification.upsert({ where: { technicianId_serviceId: { technicianId: input.technicianId, serviceId: input.serviceId } },
-        create: { technicianId: input.technicianId, serviceId: input.serviceId }, update: {} });
+      await tx.technicianQualification.createMany({ data: serviceIds.map(serviceId => ({ technicianId: input.technicianId, serviceId })), skipDuplicates: true });
     }
   });
   return { success: true };

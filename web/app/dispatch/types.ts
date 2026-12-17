@@ -2,6 +2,8 @@ export interface BoardTechnician {
   id: string;
   name: string;
   color: string;
+  /** The photo's versioned address; null when the technician has none, and their initials show. */
+  photoUrl: string | null;
   homeLat: number;
   homeLng: number;
   shiftStartMin: number;

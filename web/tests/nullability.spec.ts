@@ -3,7 +3,7 @@ import { createPrismaClient } from "../lib/portalDatabase";
 import { z } from "zod";
 import { initialAvailability } from "../lib/technicianAvailability";
 import { DEFAULT_CLIENT_ID } from "../lib/clients";
-import { openNewWorkOrder, scheduleMetro } from "./newWorkOrderPage";
+import { chooseReasonCode, openNewWorkOrder, scheduleMetro } from "./newWorkOrderPage";
 
 const prisma = createPrismaClient();
 test.afterAll(async () => { await prisma.$disconnect(); });
@@ -13,10 +13,11 @@ test("empty datasets expose no shift mutations and disable time-off submission",
   const metro = await scheduleMetro(prisma, "Empty dataset");
   try {
     const drawer = await openNewWorkOrder(page, metro.metroId);
-    await expect(drawer.getByRole("button", { name: /review service location/i })).toBeDisabled();
+    await expect(drawer.getByRole("button", { name: "Find times" })).toBeDisabled();
   } finally { await metro.cleanup(); }
   await page.goto("/technicians");
-  await expect(page.getByText("No technicians found", { exact: true })).toBeVisible();
+  // A client with no branch has no technicians and no clock yet: the roster asks for a branch first.
+  await expect(page.getByRole("heading", { name: "Add a branch first" })).toBeVisible();
   await expect(page.getByRole("button", { name: /add exception|save day|edit .*exception|delete .*exception/i })).toHaveCount(0);
   await page.goto("/technicians/time-off");
   await page.getByRole("button", { name: /new request/i }).click();
@@ -24,16 +25,16 @@ test("empty datasets expose no shift mutations and disable time-off submission",
 });
 
 test("malformed booking responses retain entered form data and create no job", async ({ page }) => {
-  const service = await prisma.serviceCatalog.create({ data: { code: "UI_NULL_TEST", name: "UI test service", estDurationMin: 60 } });
+  const service = await prisma.serviceCatalog.create({ data: { clientId: DEFAULT_CLIENT_ID, code: "UI_NULL_TEST", name: "UI test service", estDurationMin: 60 } });
   const metro = await scheduleMetro(prisma, "Malformed booking");
   try {
     await page.route("**/api/book/location", route => route.fulfill({ status: 200, contentType: "application/json", body: "null" }));
     const drawer = await openNewWorkOrder(page, metro.metroId);
-    await drawer.getByLabel("Reason code", { exact: true }).selectOption(service.code);
+    await chooseReasonCode(drawer, service.code);
     for (const [label, value] of Object.entries({ "First name": "UI", "Last name": "Test", Email: "ui@example.invalid", Phone: "4025550100", City: "Omaha", State: "NE", ZIP: "68102" }))
       await drawer.locator("label").filter({ hasText: new RegExp(`^${label}$`) }).locator("..").locator("input").fill(value);
+    // The complete address is looked up on its own.
     await page.getByPlaceholder("Street address").fill("1 Main St");
-    await page.getByRole("button", { name: /review service location/i }).click();
     await expect(page.getByText("Invalid response. Reload before continuing.", { exact: true })).toBeVisible();
     await expect(page.getByPlaceholder("Street address")).toHaveValue("1 Main St");
     expect(await prisma.job.count()).toBe(0);
@@ -49,7 +50,7 @@ test("shift drafts follow the selected technician and time-off modal preserves f
     depotAssignments: { create: { depotId: depot.id, effectiveDate: new Date("1900-01-01T00:00:00Z") } } } });
   const second = await prisma.technician.create({ data: { clientId: DEFAULT_CLIENT_ID, name: "Ben Shift", color: "#dc2626", availabilityVersions: initialAvailability(540, 1080), homeLat: 41.3, homeLng: -96.0, shiftStartMin: 540, shiftEndMin: 1080, active: false,
     depotAssignments: { create: { depotId: depot.id, effectiveDate: new Date("1900-01-01T00:00:00Z") } } } });
-  const service = await prisma.serviceCatalog.create({ data: { code: "UI_SHIFT_TEST", name: "Shift test service", estDurationMin: 60 } });
+  const service = await prisma.serviceCatalog.create({ data: { clientId: DEFAULT_CLIENT_ID, code: "UI_SHIFT_TEST", name: "Shift test service", estDurationMin: 60 } });
   const override = await prisma.technicianShiftOverride.create({ data: { technicianId: first.id, serviceDate: new Date("2099-10-05T00:00:00Z"), available: true, shiftStartMin: 480, shiftEndMin: 960 } });
   const dateParts = new Intl.DateTimeFormat("en-US", { timeZone: "America/Chicago", year: "numeric", month: "2-digit", day: "2-digit" }).formatToParts(new Date());
   const part = (type: string) => dateParts.find(item => item.type === type)?.value ?? "";
@@ -119,7 +120,7 @@ test("dispatch retains missing-location appointments and shows malformed-history
     endpointPolicies: { create: { effectiveDate: new Date("1900-01-01T00:00:00Z"), departure: "HOME", returnTo: "HOME" } } } });
   const tech = await prisma.technician.create({ data: { clientId: DEFAULT_CLIENT_ID, name: "UI test tech", color: "#059669", availabilityVersions: initialAvailability(480, 1020), homeLat: 41.25, homeLng: -95.93, shiftStartMin: 480, shiftEndMin: 1020,
     depotAssignments: { create: { depotId: depot.id, effectiveDate: new Date("1900-01-01T00:00:00Z") } } } });
-  const service = await prisma.serviceCatalog.create({ data: { code: "UI_LOCATION_TEST", name: "UI location service", estDurationMin: 60 } });
+  const service = await prisma.serviceCatalog.create({ data: { clientId: DEFAULT_CLIENT_ID, code: "UI_LOCATION_TEST", name: "UI location service", estDurationMin: 60 } });
   const customer = await prisma.customer.create({ data: { clientId: DEFAULT_CLIENT_ID, firstName: "Missing", lastName: "Location", email: "missing@example.invalid", phone: "4025550100" } });
   const address = await prisma.address.create({ data: { customerId: customer.id, line1: "Unverified address", city: "Omaha", state: "NE", postalCode: "68102" } });
   const job = await prisma.job.create({ data: { customerId: customer.id, addressId: address.id, serviceId: service.id, durationMin: 60, status: "SCHEDULED" } });
@@ -147,13 +148,13 @@ test("sequential runs default to a fixed 30-mile radius and submit the selected 
   let submittedConfig: unknown;
   await page.route("**/api/dispatch/testing**", async route => {
     if (route.request().method() === "GET") return route.fulfill({ status: 200, contentType: "application/json",
-      body: JSON.stringify({ runs: [], horizon: { mode: "FIXED", dates: ["2026-10-05"] } }) });
+      body: JSON.stringify({ runs: [], horizon: { mode: "FIXED", dates: ["2026-10-05"] }, setup: { metroId: "metro-omaha", timeZone: "America/Chicago", source: "GENERATED", locatedAccounts: 0 } }) });
     const body = z.object({ action: z.string(), config: z.unknown().optional() }).parse(route.request().postDataJSON() as unknown);
     if (body.action === "create") submittedConfig = body.config;
     const parsed = z.object({ count: z.number(), seed: z.number().nullable(), policy: z.string(), weights: z.array(z.number()), radiusMi: z.number() })
       .parse(submittedConfig);
     const run = { id, status: "STOPPED", createdAt: "2026-09-21T12:00:00Z", config: { ...parsed, seed: parsed.seed ?? 123 },
-      purgedAt: null, purgedCount: null, generation: null, revision: 1, error: null, horizon: ["2026-10-05"], currentHorizon: { mode: "DYNAMIC", dates: ["2026-10-05"] },
+      purgedAt: null, purgedCount: null, generation: null, revision: 1, error: null, horizon: ["2026-10-05"], currentHorizon: { mode: "DYNAMIC", dates: ["2026-10-05"] }, timeZone: "America/Chicago", technicians: [],
       requests: [], previews: [] };
     return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(run) });
   });
@@ -192,13 +193,13 @@ test("each request shows the days its search covered and its stage times, and wh
     { ...bookedRequestFixture(id, 2), attempts: [{ ...attempt(undefined), horizon: ["2026-10-05", "2026-10-06", "2026-10-07"] }] },
   ];
   const run = { id, status: "COMPLETED", createdAt: "2026-09-21T12:00:00Z", config: { count: 3, seed: 42, policy: "earliest", weights: [1, 1, 1, 1], radiusMi: 30 },
-    purgedAt: null, purgedCount: null, generation: null, revision: 2, error: null, horizon: ["2026-10-05"], currentHorizon: { mode: "DYNAMIC", dates: ["2026-10-05", "2026-10-06"] },
+    purgedAt: null, purgedCount: null, generation: null, revision: 2, error: null, horizon: ["2026-10-05"], currentHorizon: { mode: "DYNAMIC", dates: ["2026-10-05", "2026-10-06"] }, timeZone: "America/Chicago", technicians: [],
     requests, previews: [] };
   await page.route("http://localhost:8083/**", route => route.fulfill({ status: 404 }));
   await page.route("**/api/dispatch/geometry**", route => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({
     type: "FeatureCollection", routingIdentity: "routing-test", serviceDate: "2026-10-05", phase: "current", features: [], stops: [] }) }));
   await page.route("**/api/dispatch/testing**", route => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(
-    new URL(route.request().url()).searchParams.has("id") ? run : { runs: [run], horizon: null }) }));
+    new URL(route.request().url()).searchParams.has("id") ? run : { runs: [run], horizon: null, setup: { metroId: "metro-omaha", timeZone: "America/Chicago", source: "GENERATED", locatedAccounts: 0 } }) }));
 
   await page.goto(`/dispatch/testing?run=${id}`);
   await expect(page.getByText("Booking horizon today: 2026-10-05, 2026-10-06 (dynamic horizon, America/Chicago).")).toBeVisible();
@@ -215,16 +216,20 @@ test("each request shows the days its search covered and its stage times, and wh
 
 test("an unavailable booking horizon is named, not shown as an empty list", async ({ page }) => {
   await page.route("**/api/dispatch/testing**", route => route.fulfill({ status: 200, contentType: "application/json",
-    body: JSON.stringify({ runs: [], horizon: null }) }));
+    body: JSON.stringify({ runs: [], horizon: null, setup: null }) }));
   await page.goto("/dispatch/testing");
   await expect(page.getByText(/Booking horizon today: unavailable/)).toBeVisible();
+  // A client without a branch has no area to test, and the page says so rather than offering a run.
+  await expect(page.getByText("The active client has no branch yet, so it has no service area to test. Add a branch first.")).toBeVisible();
 });
 
 test("running sequential polling retains each booked day's route map and does not refetch roads", async ({ page }) => {
   const id = "22222222-2222-4222-8222-222222222222";
-  // Two bookings on one day share one route map; a run has no proposals.
+  // Two bookings on one day share one route map; a run has no proposals. The run names the technician whose route the
+  // map draws, so the route is drawn rather than refused as an unknown technician's.
+  const technician = { id: "tech-route", name: "Route Tech", color: "#2563eb", photoUrl: null, homeLat: 41.3, homeLng: -95.95, shiftStartMin: 480, shiftEndMin: 1020 };
   const run = { id, status: "RUNNING", createdAt: "2026-09-21T12:00:00Z", config: { count: 2, seed: 42, policy: "earliest", weights: [1, 1, 1, 1], radiusMi: 30 },
-    purgedAt: null, purgedCount: null, generation: null, revision: 2, error: null, horizon: ["2026-10-05"], currentHorizon: { mode: "DYNAMIC", dates: ["2026-10-05"] },
+    purgedAt: null, purgedCount: null, generation: null, revision: 2, error: null, horizon: ["2026-10-05"], currentHorizon: { mode: "DYNAMIC", dates: ["2026-10-05"] }, timeZone: "America/Chicago", technicians: [technician],
     requests: [bookedRequestFixture(id, 0), bookedRequestFixture(id, 1)], previews: [] };
   let runReads = 0;
   const geometryQueries: string[] = [];
@@ -232,14 +237,16 @@ test("running sequential polling retains each booked day's route map and does no
   await page.route("**/api/dispatch/geometry**", route => {
     geometryQueries.push(new URL(route.request().url()).search);
     return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({
-      type: "FeatureCollection", routingIdentity: "routing-test", serviceDate: "2026-10-05", phase: "current", features: [], stops: [],
+      type: "FeatureCollection", routingIdentity: "routing-test", serviceDate: "2026-10-05", phase: "current", stops: [],
+      features: [{ type: "Feature", properties: { technicianId: technician.id, interval: `${technician.id}:0`, legIndex: 0, seconds: 1200, meters: 10729 },
+        geometry: { type: "LineString", coordinates: [[-95.95, 41.3], [-95.9, 41.28]] } }],
     }) });
   });
   await page.route("**/api/dispatch/testing**", route => {
     const url = new URL(route.request().url());
     if (route.request().method() === "GET" && url.searchParams.has("id")) runReads++;
     return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(
-      route.request().method() === "GET" && !url.searchParams.has("id") ? { runs: [run], horizon: { mode: "FIXED", dates: ["2026-10-05"] } } : run) });
+      route.request().method() === "GET" && !url.searchParams.has("id") ? { runs: [run], horizon: { mode: "FIXED", dates: ["2026-10-05"] }, setup: { metroId: "metro-omaha", timeZone: "America/Chicago", source: "GENERATED", locatedAccounts: 0 } } : run) });
   });
 
   await page.goto(`/dispatch/testing?run=${id}`);
@@ -247,6 +254,7 @@ test("running sequential polling retains each booked day's route map and does no
   await expect(page.getByRole("heading", { name: "Saved proposals" })).toHaveCount(0);
   await expect.poll(() => geometryQueries.length).toBe(1);
   expect(geometryQueries).toEqual(["?metroId=metro-omaha&date=2026-10-05"]);
+  await expect(page.getByText(/Unknown route technician/)).toHaveCount(0);
   const canvas = page.locator(".maplibregl-canvas");
   await expect(canvas).toHaveCount(1);
   await canvas.evaluate(element => { element.dataset.pollingMap = "retained"; });
@@ -265,12 +273,12 @@ test("address generation progress survives pause, reload, and resume into bookin
   const advanceGate = new Promise<void>(resolve => { releaseAdvance = resolve; });
   const responseRun = () => ({ id, status, createdAt: "2026-09-21T12:00:00Z",
     config: { count: 3, seed: 42, policy: "earliest", weights: [1, 1, 1, 1], radiusMi: 30 }, purgedAt: null, purgedCount: null,
-    generation: { ...progress }, revision: status === "RUNNING" ? 3 : 4, error: null, horizon: ["2026-10-05"], currentHorizon: { mode: "DYNAMIC", dates: ["2026-10-05"] },
+    generation: { ...progress }, revision: status === "RUNNING" ? 3 : 4, error: null, horizon: ["2026-10-05"], currentHorizon: { mode: "DYNAMIC", dates: ["2026-10-05"] }, timeZone: "America/Chicago", technicians: [],
     requests: [], previews: [] });
   await page.route("**/api/dispatch/testing**", async route => {
     const url = new URL(route.request().url());
     if (route.request().method() === "GET") return route.fulfill({ status: 200, contentType: "application/json",
-      body: JSON.stringify(url.searchParams.has("id") ? responseRun() : { runs: [responseRun()], horizon: { mode: "FIXED", dates: ["2026-10-05"] } }) });
+      body: JSON.stringify(url.searchParams.has("id") ? responseRun() : { runs: [responseRun()], horizon: { mode: "FIXED", dates: ["2026-10-05"] }, setup: { metroId: "metro-omaha", timeZone: "America/Chicago", source: "GENERATED", locatedAccounts: 0 } }) });
     const body = z.object({ action: z.string() }).parse(route.request().postDataJSON() as unknown);
     if (body.action === "resume") status = "RUNNING";
     if (body.action === "pause") { status = "PAUSED"; releaseAdvance(); }
@@ -306,7 +314,7 @@ test("older runs' saved engine previews and unresolved proposals cannot be appli
   const unresolved = proposalFixture({ proposalId: "proposal-unresolved", serviceDate: "2026-10-06", decision: "REJECTED_BY_POLICY",
     reason: "Some appointments could not be placed", state: "NOT_COMMITTABLE", unresolvedAppointmentIds: ["unplaced"] });
   const run = { id, status: "COMPLETED", createdAt: "2026-09-21T12:00:00Z", config: { count: 1, seed: 42, policy: "earliest", weights: [1, 1, 1, 1], radiusMi: 30 },
-    purgedAt: null, purgedCount: null, generation: null, revision: 2, error: null, horizon: ["2026-10-05", "2026-10-06"], currentHorizon: { mode: "DYNAMIC", dates: ["2026-10-05", "2026-10-06"] }, requests: [],
+    purgedAt: null, purgedCount: null, generation: null, revision: 2, error: null, horizon: ["2026-10-05", "2026-10-06"], currentHorizon: { mode: "DYNAMIC", dates: ["2026-10-05", "2026-10-06"] }, timeZone: "America/Chicago", technicians: [], requests: [],
     previews: [{ id: "engine", serviceDate: "2026-10-05", optimizationId: "engine-preview", result: engine, error: null },
       { id: "unresolved", serviceDate: "2026-10-06", optimizationId: unresolved.proposalId, result: unresolved, error: null }] };
   await page.route("http://localhost:8083/**", route => route.fulfill({ status: 404 }));
@@ -314,7 +322,7 @@ test("older runs' saved engine previews and unresolved proposals cannot be appli
     type: "FeatureCollection", routingIdentity: "routing-test", serviceDate: new URL(route.request().url()).searchParams.get("date"), phase: "current", features: [], stops: [],
   }) }));
   await page.route("**/api/dispatch/testing**", route => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(
-    new URL(route.request().url()).searchParams.has("id") ? run : { runs: [run], horizon: { mode: "FIXED", dates: ["2026-10-05", "2026-10-06"] } }) }));
+    new URL(route.request().url()).searchParams.has("id") ? run : { runs: [run], horizon: { mode: "FIXED", dates: ["2026-10-05", "2026-10-06"] }, setup: { metroId: "metro-omaha", timeZone: "America/Chicago", source: "GENERATED", locatedAccounts: 0 } }) }));
   await page.goto(`/dispatch/testing?run=${id}`);
   await expect(page.getByRole("heading", { name: "Saved proposals" })).toBeVisible();
   await expect(page.getByText(/Saved engine preview engine-preview: preview, 2 appointment\(s\) moved. Engine previews can no longer be applied./)).toBeVisible();
@@ -327,7 +335,7 @@ test("an older run's saved proposal confirms guarded apply, reports conflicts, a
   const id = "11111111-1111-4111-8111-111111111111";
   const proposal = proposalFixture();
   const baseRun = { id, status: "COMPLETED", createdAt: "2026-09-21T12:00:00Z", config: { count: 1, seed: 42, policy: "earliest", weights: [1, 1, 1, 1], radiusMi: 30 },
-    purgedAt: null, purgedCount: null, generation: null, revision: 2, error: null, horizon: ["2026-10-05"], currentHorizon: { mode: "DYNAMIC", dates: ["2026-10-05"] }, requests: [] };
+    purgedAt: null, purgedCount: null, generation: null, revision: 2, error: null, horizon: ["2026-10-05"], currentHorizon: { mode: "DYNAMIC", dates: ["2026-10-05"] }, timeZone: "America/Chicago", technicians: [], requests: [] };
   let applied = false, purged = false, applyCalls = 0, runReads = 0;
   const committed = () => ({ ...proposal, state: "COMMITTED", committedAt: "2026-09-21T13:00:00Z" });
   await page.route("http://localhost:8083/**", route => route.fulfill({ status: 404 }));
@@ -349,7 +357,7 @@ test("an older run's saved proposal confirms guarded apply, reports conflicts, a
       previews: [{ id: `${id}:2026-10-05`, serviceDate: "2026-10-05", optimizationId: proposal.proposalId, result: applied ? committed() : proposal, error: null }] };
     const url = new URL(route.request().url());
     if (route.request().method() === "GET" && url.searchParams.has("id")) runReads++;
-    return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(route.request().method() === "GET" && !url.searchParams.has("id") ? { runs: [run], horizon: { mode: "FIXED", dates: ["2026-10-05"] } } : run) });
+    return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(route.request().method() === "GET" && !url.searchParams.has("id") ? { runs: [run], horizon: { mode: "FIXED", dates: ["2026-10-05"] }, setup: { metroId: "metro-omaha", timeZone: "America/Chicago", source: "GENERATED", locatedAccounts: 0 } } : run) });
   });
   await page.goto(`/dispatch/testing?run=${id}`);
   await expect(page.getByRole("button", { name: "Apply proposal" })).toBeVisible();

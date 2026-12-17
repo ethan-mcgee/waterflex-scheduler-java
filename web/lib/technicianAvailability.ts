@@ -20,11 +20,12 @@ export function dayOfWeek(date: string): number { return new Date(`${date}T00:00
 /**
  * The first date a weekly availability change takes effect: the day after the furthest weekday a customer can already
  * book, so no offered date changes underneath a booking. `capWeekdays` is the client's booking horizon cap
- * (`bookingHorizonWeekdays`, the fixed length or the dynamic horizon's limit), 1 to 15 weekdays from tomorrow.
+ * (`bookingHorizonWeekdays`, the fixed length or the dynamic horizon's limit), 1 to 15 weekdays from tomorrow in the
+ * client's time zone.
  */
-export function nextTemplateEffectiveDate(capWeekdays: number, now = new Date()): string {
+export function nextTemplateEffectiveDate(capWeekdays: number, timeZone: string, now = new Date()): string {
   if (!Number.isInteger(capWeekdays) || capWeekdays < 1 || capWeekdays > 15) throw new Error("Invalid booking horizon cap");
-  let date = addCalendarDays(todayInTz("America/Chicago", now), 1);
+  let date = addCalendarDays(todayInTz(timeZone, now), 1);
   let weekdays = 0;
   while (weekdays < capWeekdays) {
     const weekday = dayOfWeek(date);

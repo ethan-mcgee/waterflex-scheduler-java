@@ -212,6 +212,17 @@ export const workOrderUpdate = z.object({
     .refine(value => new Set(value.reasonCodes).size === value.reasonCodes.length, "A reason code can be given once").optional(),
 }).strict();
 export const workOrderSaved = z.object({ saved: z.literal(true) }).strict();
+/** A waiting work order discarded from the new work order form: it is cancelled and leaves the Unassigned column. */
+export const workOrderDiscarded = z.object({ discarded: z.literal(true) }).strict();
+/**
+ * Who a work order is for and where, as the edit window shows them. The address's pin is null until it has one; a
+ * customer taken in from a WaterFlex account names that account.
+ */
+export const workOrderContact = z.object({
+  firstName: z.string(), lastName: z.string(), email: z.string(), phone: z.string(), accountNumber: z.string().nullable(),
+  address: z.object({ line1: z.string(), line2: z.string().nullable(), city: z.string(), state: z.string(), postalCode: z.string(),
+    pin: z.object({ lat: z.number().finite().min(-90).max(90), lng: z.number().finite().min(-180).max(180) }).nullable() }).strict(),
+}).strict();
 /** A reason code as Settings edits it: its label, its minutes (1 to 720) and its buffer (0 to 1, so 0.15 is +15%). */
 const reasonCodeTiming = { name: text.max(120), estDurationMin: z.int().min(MIN_DURATION_MIN).max(MAX_DURATION_MIN), bufferPct: finite.min(0).max(1) };
 export const reasonCodeCreate = z.object({ code: text.max(40), ...reasonCodeTiming }).strict();
@@ -256,7 +267,8 @@ export const previewRequest = z.object({ metroId: text, date, requestId: hostReq
 export const cancelRequestBody = z.object({ requestId: hostRequestId }).strict();
 /** What the cancel route answers: the scheduler is stopping the optimization, or it was not running there. */
 export const cancelOutcome = z.object({ outcome: z.enum(["CANCELLING", "NOT_RUNNING"]) }).strict();
-export const qualificationRequest = z.object({ technicianId: text, serviceId: text, qualified: z.boolean() });
+/** A technician qualified, or not, for a whole reason code group: the first character of its codes (lib/reasonCodeGroups). */
+export const qualificationRequest = z.object({ technicianId: text, group: z.string().length(1), qualified: z.boolean() }).strict();
 export const availabilityRequest = z.object({ technicianId: text, date, available: z.boolean(),
   shiftStartMin: minute.nullish(), shiftEndMin: minute.nullish() }).refine(v => !v.available ||
     (v.shiftStartMin != null && v.shiftEndMin != null && v.shiftStartMin < v.shiftEndMin), "Invalid shift hours");
@@ -280,6 +292,8 @@ export const technicianProfileRequest = technicianProfileFields.extend({ address
   if (supplied !== 0 && supplied !== 3)
     context.addIssue({ code: "custom", message: "Address, confirmed pin and manual confirmation must be supplied together" });
 });
+// A saved photo's versioned address, which the editor shows at once in place of the old one.
+export const technicianPhotoResponse = z.object({ photoUrl: z.string().regex(/^\/api\/technicians\/[^/]+\/photo\?v=\d+$/) }).strict();
 export const createTechnicianRequest = technicianProfileFields.extend({ depotId: text,
   email: z.email(), phone: technicianPhone,
   address: homeAddress,
@@ -296,8 +310,16 @@ export const timeOffRequest = z.object({ technicianId: text, firstDate: date, la
 export const testRadiusMi = z.union([z.literal(10), z.literal(20), z.literal(30), z.literal(45), z.literal(65)]);
 const testConfigFields = { count: z.int().min(1).max(100), policy: z.enum(["earliest", "first", "random"]),
   weights: z.array(finite.min(0).max(100)).length(4).refine(v => v.some(w => w > 0)), radiusMi: testRadiusMi } as const;
-// Runs saved before radius selection existed used the full 65-mile metro service area.
-export const testConfig = z.object({ ...testConfigFields, seed: z.int().min(0).max(0xffffffff), radiusMi: testRadiusMi.default(65) });
+export const testSources = ["GENERATED", "ACCOUNTS"] as const;
+/**
+ * A saved run. Runs saved before radius selection existed used the full 65-mile metro service area; runs saved before
+ * runs were regional booked generated Omaha addresses. An accounts run keeps the code mix it was created with, so
+ * resuming it later replays the same plan.
+ */
+export const testConfig = z.object({ ...testConfigFields, seed: z.int().min(0).max(0xffffffff), radiusMi: testRadiusMi.default(65),
+  metroId: text.default("metro-omaha"), source: z.enum(testSources).default("GENERATED"),
+  codes: z.array(z.object({ code: text, weight: finite.positive() })).min(1).optional() })
+  .refine(config => (config.source === "ACCOUNTS") === (config.codes !== undefined), "An accounts run needs its code mix, and only it has one");
 export const testConfigInput = z.object({ ...testConfigFields, seed: z.int().min(0).max(0xffffffff).nullish() });
 export const testOperation = z.discriminatedUnion("action", [
   z.object({ id: text, action: z.literal("create"), config: testConfigInput }),
@@ -306,7 +328,9 @@ export const testOperation = z.discriminatedUnion("action", [
   z.object({ id: text, action: z.literal("advance"), revision: z.int().nonnegative() }),
 ]);
 export const testInput = z.object({ ordinal: z.int().nonnegative(), serviceCode: text, selectionUnit: finite.min(0).lt(1),
-  location: point.extend({ slug: text, neighborhood: text, line2: z.string().optional(), line1: text, city: text, state: text, postalCode: text }) });
+  location: point.extend({ slug: text, neighborhood: text, line2: z.string().optional(), line1: text, city: text, state: text, postalCode: text,
+    // Set when the request books a WaterFlex account rather than a generated address.
+    accountNumber: text.optional() }) });
 export function errorMessage(value: unknown, fallback = "Request failed"): string {
   if (value instanceof Error) return value.message;
   const parsed = z.object({ error: text.optional(), detail: text.optional() }).safeParse(value);
@@ -348,14 +372,26 @@ export const testGeneration = z.object({ acceptedCount: z.int().nonnegative(), t
   batches: z.int().nonnegative(), elapsedMs: z.int().nonnegative(), completedAt: instant.nullable(), consecutiveNoProgressBatches: z.int().nonnegative() });
 export const runSummary = z.object({ id: text, status: text, createdAt: instant, config: testConfig,
   purgedAt: instant.nullable(), purgedCount: z.int().nonnegative().nullable(), generation: testGeneration.nullable() });
+/** A technician as the route map draws them. */
+export const boardTechnician = z.object({ id: text, name: text, color: text, photoUrl: text.nullable(), homeLat: finite, homeLng: finite,
+  shiftStartMin: z.int().nonnegative(), shiftEndMin: z.int().nonnegative() });
 export const testRun = runSummary.extend({ revision: z.int().nonnegative(), error: z.string().nullable(), horizon: z.array(date), currentHorizon: testHorizon,
+  /** The run's metro's clock, which its offered windows and dates are read on. */
+  timeZone: text,
+  /** The client's technicians in the run's metro on its days, so its route maps can name and color every route. */
+  technicians: z.array(boardTechnician),
   requests: z.array(z.object({ id: text, ordinal: z.int().nonnegative(), input: testInput, status: text, offers: z.array(offer),
     selected: offer.nullable(), elapsedMs: finite.nonnegative(), serviceDate: date.nullable(), startedAt: instant.nullable(),
     error: z.string().nullable(), attempts: z.array(testAttempt) })),
   // Only older runs saved previews: the client's daily proposal for the day, or before the public API an engine optimization run.
   previews: z.array(z.object({ id: text, serviceDate: date, optimizationId: text.nullable(), result: z.union([optimization, apiProposal]).nullable(), error: z.string().nullable() })),
 });
-export const testHistory = z.object({ runs: z.array(runSummary), horizon: testHorizon });
+/**
+ * What a new run for the active client would be: its main branch's metro and clock, and whether it books the client's
+ * located accounts or generated addresses. Null while the client has no branch.
+ */
+export const testSetup = z.object({ metroId: text, timeZone: text, source: z.enum(testSources), locatedAccounts: z.int().nonnegative() }).nullable();
+export const testHistory = z.object({ runs: z.array(runSummary), horizon: testHorizon, setup: testSetup });
 export async function readResponse<T>(response: Response, schema: z.ZodType<T>): Promise<T> {
   let raw: unknown;
   try {

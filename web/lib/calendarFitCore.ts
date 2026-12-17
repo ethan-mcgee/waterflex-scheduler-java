@@ -7,14 +7,25 @@ export const MIN_HOUR_PX = 29;
 /** The tallest hour, so a short day on a tall screen does not draw visits as towers. */
 export const MAX_HOUR_PX = 128;
 
+/** The browser lays out in 64ths of a pixel; an hour rounded down to one never adds up past the space it was fitted to. */
+const LAYOUT_UNITS_PER_PX = 64;
+
 /**
- * The whole-pixel hour height that fits `hourSpan` hours into `availablePx` of grid under the column heads, within the
- * readable range. Null when the grid has not been laid out (hidden, or not measured yet), so the caller keeps what it
+ * The hour height that fits `hourSpan` hours into `availablePx` of grid under the column heads, within the readable
+ * range. Inside that range the day fills the space, its last hour ending on the frame's bottom edge rather than a few
+ * pixels above it, so the hour is not rounded to a whole pixel: only down to the browser's layout unit, so the day
+ * never overflows. Null when the grid has not been laid out (hidden, or not measured yet), so the caller keeps what it
  * has rather than drawing from a made-up size.
  */
 export function fittedHourPx(availablePx: number, hourSpan: number): number | null {
   if (!Number.isFinite(availablePx) || !Number.isFinite(hourSpan) || availablePx <= 0 || hourSpan <= 0) return null;
-  return Math.min(MAX_HOUR_PX, Math.max(MIN_HOUR_PX, Math.floor(availablePx / hourSpan)));
+  const filling = Math.floor((availablePx / hourSpan) * LAYOUT_UNITS_PER_PX) / LAYOUT_UNITS_PER_PX;
+  return Math.min(MAX_HOUR_PX, Math.max(MIN_HOUR_PX, filling));
+}
+
+/** Whether a day of `hourSpan` hours at `hourPx` reaches the bottom of `availablePx`, rather than stopping short of it. */
+export function dayFillsSpace(availablePx: number, hourSpan: number, hourPx: number): boolean {
+  return hourSpan * hourPx > availablePx - 1;
 }
 
 /** The shortest a visit card is drawn, so a short visit stays legible: 32 px at the default hour, less on short hours. */

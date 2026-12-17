@@ -18,18 +18,53 @@ function allottedLine(workOrder: WorkOrderFields): string {
 const callFirstText = (value: boolean | null) => value === null ? "Not recorded" : value ? "Yes" : "No";
 const shown = (value: string | null) => value ?? "None";
 
+interface WorkOrderProps {
+  jobId: string;
+  workOrder: WorkOrderFields;
+  /** Given only while the work order waits for the calendar: then its reason codes and time allotted can change too. */
+  codeOptions: readonly ReasonCodeChoice[] | null;
+  onSaved: () => void;
+}
+
 /**
  * A work order's fields, and a form to edit them. `codeOptions` is given only while the work order waits for the
  * calendar: then its reason codes and time allotted can change too. A booked visit's day was planned with them.
  */
-export default function WorkOrderPanel({ jobId, workOrder, codeOptions, onSaved }: {
-  jobId: string;
-  workOrder: WorkOrderFields;
-  codeOptions: readonly ReasonCodeChoice[] | null;
-  onSaved: () => void;
-}) {
+export default function WorkOrderPanel({ jobId, workOrder, codeOptions, onSaved }: WorkOrderProps) {
   const id = useId();
   const [editing, setEditing] = useState(false);
+
+  if (editing) return <WorkOrderForm jobId={jobId} workOrder={workOrder} codeOptions={codeOptions}
+    onSaved={() => { setEditing(false); onSaved(); }} onCancel={() => setEditing(false)} />;
+  return <section className={styles.workOrder} aria-labelledby={`${id}-title`} data-work-order={jobId}>
+    <div className={styles.workOrderHead}>
+      <h3 id={`${id}-title`}>Work order</h3>
+      <button type="button" className={styles.textButton} onClick={() => setEditing(true)}>Edit work order</button>
+    </div>
+    <dl className={styles.detailList}>
+      <dt>Reason codes</dt>
+      <dd><ol className={styles.codeList}>{workOrder.reasonCodes.map(code => <li key={code.code}>{code.name} <small>({code.code})</small></li>)}</ol></dd>
+      <dt>Time allotted</dt>
+      <dd>{allottedLine(workOrder)}</dd>
+      <dt>Work order type</dt>
+      <dd>{shown(workOrder.workOrderType)}</dd>
+      <dt>Purchase order</dt>
+      <dd>{shown(workOrder.purchaseOrder)}</dd>
+      <dt>Call first</dt>
+      <dd>{callFirstText(workOrder.callFirst)}</dd>
+      <dt>Customer request</dt>
+      <dd>{shown(workOrder.customerRequest)}</dd>
+      <dt>Message to the technician</dt>
+      <dd>{shown(workOrder.technicianMessage)}</dd>
+    </dl>
+  </section>;
+}
+
+/**
+ * The form that edits a work order, opened on its saved fields each time it mounts. Saved, it calls `onSaved`; it
+ * stays open with the reason when the save is refused.
+ */
+function WorkOrderForm({ jobId, workOrder, codeOptions, onSaved, onCancel }: WorkOrderProps & { onCancel: () => void }) {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [type, setType] = useState(workOrder.workOrderType ?? "");
@@ -39,13 +74,6 @@ export default function WorkOrderPanel({ jobId, workOrder, codeOptions, onSaved 
   const [callFirst, setCallFirst] = useState<"" | "yes" | "no">(workOrder.callFirst === null ? "" : workOrder.callFirst ? "yes" : "no");
   const [codes, setCodes] = useState<string[]>(workOrder.reasonCodes.map(code => code.code));
   const [allotted, setAllotted] = useState<string | null>(workOrder.durationOverridden ? String(workOrder.durationMin) : null);
-
-  function open() {
-    setType(workOrder.workOrderType ?? ""); setPurchaseOrder(workOrder.purchaseOrder ?? ""); setRequest(workOrder.customerRequest ?? "");
-    setMessage(workOrder.technicianMessage ?? ""); setCallFirst(workOrder.callFirst === null ? "" : workOrder.callFirst ? "yes" : "no");
-    setCodes(workOrder.reasonCodes.map(code => code.code)); setAllotted(workOrder.durationOverridden ? String(workOrder.durationMin) : null);
-    setError(null); setEditing(true);
-  }
 
   const chosen = codeOptions === null ? [] : codes.flatMap(code => codeOptions.find(option => option.code === code) ?? []);
   const suggested = chosen.length > 0 && chosen.length === codes.length ? suggestedMinutes(chosen) : null;
@@ -68,38 +96,12 @@ export default function WorkOrderPanel({ jobId, workOrder, codeOptions, onSaved 
     try {
       await readResponse(await fetch(`/api/work-orders/${encodeURIComponent(jobId)}`, { method: "PATCH", headers: { "Content-Type": "application/json" },
         body: JSON.stringify(body) }), workOrderSaved);
-      setEditing(false);
       onSaved();
     } catch (failure) {
       setError(errorMessage(failure, "The work order could not be saved. Try again."));
     } finally {
       setSaving(false);
     }
-  }
-
-  if (!editing) {
-    return <section className={styles.workOrder} aria-labelledby={`${id}-title`} data-work-order={jobId}>
-      <div className={styles.workOrderHead}>
-        <h3 id={`${id}-title`}>Work order</h3>
-        <button type="button" className={styles.textButton} onClick={open}>Edit work order</button>
-      </div>
-      <dl className={styles.detailList}>
-        <dt>Reason codes</dt>
-        <dd><ol className={styles.codeList}>{workOrder.reasonCodes.map(code => <li key={code.code}>{code.name} <small>({code.code})</small></li>)}</ol></dd>
-        <dt>Time allotted</dt>
-        <dd>{allottedLine(workOrder)}</dd>
-        <dt>Work order type</dt>
-        <dd>{shown(workOrder.workOrderType)}</dd>
-        <dt>Purchase order</dt>
-        <dd>{shown(workOrder.purchaseOrder)}</dd>
-        <dt>Call first</dt>
-        <dd>{callFirstText(workOrder.callFirst)}</dd>
-        <dt>Customer request</dt>
-        <dd>{shown(workOrder.customerRequest)}</dd>
-        <dt>Message to the technician</dt>
-        <dd>{shown(workOrder.technicianMessage)}</dd>
-      </dl>
-    </section>;
   }
 
   return <form className={styles.workOrderForm} onSubmit={save} aria-label="Edit work order">
@@ -144,7 +146,7 @@ export default function WorkOrderPanel({ jobId, workOrder, codeOptions, onSaved 
     {error !== null && <p className={styles.deleteError} role="alert">{error}</p>}
     <div className={styles.panelActions}>
       <button className={styles.button} type="submit" disabled={saving || timingProblem !== null}>{saving ? "Saving..." : "Save work order"}</button>
-      <button className={styles.button} type="button" disabled={saving} onClick={() => setEditing(false)}>Cancel</button>
+      <button className={styles.button} type="button" disabled={saving} onClick={onCancel}>Cancel</button>
     </div>
   </form>;
 }

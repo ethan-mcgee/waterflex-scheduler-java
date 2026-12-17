@@ -3,8 +3,10 @@ import { activeClient } from "@/lib/activeClient";
 import { notFound, ownsDealership } from "@/lib/clientScope";
 import { depotSetup, readBody } from "@/lib/contracts";
 import { GeocoderError, searchAddress } from "@/lib/geocode";
+import { nominatimUrlFor } from "@/lib/metroServices";
 import { prisma } from "@/lib/prisma";
 import { nearbyCandidate } from "@/lib/depotPin";
+import { depotZoneProblem } from "@/lib/clientTimeZone";
 
 export async function POST(request: NextRequest) {
   const parsed = await readBody(request, depotSetup);
@@ -15,9 +17,13 @@ export async function POST(request: NextRequest) {
     prisma.dealership.findUnique({ where: { id: input.dealershipId } }),
   ]);
   if (!metro || !dealership) return NextResponse.json({ error: "Metro or dealership not found" }, { status: 404 });
-  if (!(await ownsDealership((await activeClient(request)).id, dealership.id))) return NextResponse.json({ error: "Metro or dealership not found" }, { status: 404 });
+  const clientId = (await activeClient(request)).id;
+  if (!(await ownsDealership(clientId, dealership.id))) return NextResponse.json({ error: "Metro or dealership not found" }, { status: 404 });
+  // Every branch of a client keeps the client's clock, which is also its metro's.
+  const zoneProblem = await depotZoneProblem(clientId, metro.id, input.confirmedPin.lat, input.confirmedPin.lng, null);
+  if (zoneProblem !== null) return NextResponse.json({ error: zoneProblem }, { status: 422 });
   let candidates;
-  try { candidates = await searchAddress(input.address); }
+  try { candidates = await searchAddress(input.address, nominatimUrlFor(metro.id)); }
   catch (error) {
     if (!(error instanceof GeocoderError)) throw error;
     return NextResponse.json({ error: error.message }, { status: error.kind === "timeout" ? 504 : error.kind === "malformed" ? 502 : 503 });

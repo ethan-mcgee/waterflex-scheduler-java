@@ -4,6 +4,7 @@ import { initialAvailability } from "../lib/technicianAvailability";
 import { DEFAULT_CLIENT_ID } from "../lib/clients";
 import { cancelRequestBody, previewRequest } from "../lib/contracts";
 import { longDate } from "../app/dispatch/format";
+import { halvesJpeg } from "./technicianPhotoFixture";
 
 const prisma = createPrismaClient();
 test.afterAll(async () => { await prisma.$disconnect(); });
@@ -24,7 +25,7 @@ async function seed(): Promise<Fixture> {
     depotAssignments: { create: { depotId: depot.id, effectiveDate: new Date("1900-01-01T00:00:00Z") } } } });
   const first = await technician("Board First Tech", "#dc2626", 41.3);
   const second = await technician("Board Second Tech", "#059669", 41.2);
-  const service = await prisma.serviceCatalog.create({ data: { code: "UI_BOARD_TEST", name: "Softener service", estDurationMin: 45 } });
+  const service = await prisma.serviceCatalog.create({ data: { clientId: DEFAULT_CLIENT_ID, code: "UI_BOARD_TEST", name: "Softener service", estDurationMin: 45 } });
   const visit = async (lastName: string, lat: number, sequence: number, hour: number, pinned: boolean) => {
     const customer = await prisma.customer.create({ data: { clientId: DEFAULT_CLIENT_ID, firstName: "Board", lastName, email: `${lastName.toLowerCase()}@example.invalid`, phone: "4025550100" } });
     const address = await prisma.address.create({ data: { customerId: customer.id, line1: `${sequence + 1} Main St`, city: "Omaha", state: "NE", postalCode: "68102", lat, lng: -95.9,
@@ -96,6 +97,9 @@ async function mockApis(page: Page, fixture: Fixture, options: { currentCost?: n
 test("the board optimizes, compares and commits a metro day on the map", async ({ page }) => {
   const fixture = await seed();
   try {
+    // The second technician has a profile photo, which their home and their changes show in place of their initials.
+    await page.goto("about:blank");
+    await prisma.technicianPhoto.create({ data: { technicianId: fixture.second.id, contentType: "image/jpeg", bytes: new Uint8Array(await halvesJpeg(page)) } });
     const calls = await mockApis(page, fixture);
     await page.goto(`/work-orders/optimize?metroId=${fixture.metroId}&date=${DATE}`);
     await expect(page.getByRole("heading", { name: "Ready to optimize" })).toBeVisible();
@@ -145,6 +149,11 @@ test("the board optimizes, compares and commits a metro day on the map", async (
     await expect(firstHome).toHaveAttribute("data-home-marker", "BT");
     await expect(firstHome).toHaveCSS("background-color", "rgb(220, 38, 38)");
     await expect(secondHome).toHaveCSS("background-color", "rgb(5, 150, 105)");
+    await expect(firstHome).not.toHaveAttribute("data-home-photo");
+    // A home with a photo shows it, ringed in the technician's color, and keeps the initials only as its text.
+    await expect(secondHome).toHaveAttribute("data-home-photo", "");
+    await expect(secondHome).toHaveCSS("background-image", new RegExp(`/api/technicians/${fixture.second.id}/photo\\?v=\\d+`));
+    await expect(secondHome).toHaveCSS("color", "rgba(0, 0, 0, 0)");
     // The name shows in a pill with no close button: a second click, or Enter again, closes it.
     const homePopup = page.locator(".maplibregl-popup");
     await firstHome.click();
@@ -178,6 +187,8 @@ test("the board optimizes, compares and commits a metro day on the map", async (
     const gaining = panel.getByRole("region", { name: "Board Second Tech's changes" });
     const losing = panel.getByRole("region", { name: "Board First Tech's changes" });
     await expect(gaining).toContainText("1 moved in");
+    await expect(gaining.getByRole("button", { name: "Highlight Board Second Tech's route" }).locator("[data-avatar-photo] img")).toBeVisible();
+    await expect(losing.getByRole("button", { name: "Highlight Board First Tech's route" })).toHaveText("BT");
     await expect(gaining.getByRole("button", { name: /Board South/ })).toContainText("Moved in");
     await expect(gaining.getByRole("button", { name: /Board South/ })).toContainText("with Board First Tech");
     await expect(losing.getByRole("button", { name: /Board South/ })).toContainText("Moved out");

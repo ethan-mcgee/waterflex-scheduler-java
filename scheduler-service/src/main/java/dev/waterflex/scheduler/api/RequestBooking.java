@@ -12,6 +12,7 @@ import dev.waterflex.scheduler.api.PublicTypes.TechnicianDay;
 import dev.waterflex.scheduler.optimizer.TechRoute;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -113,7 +114,7 @@ public final class RequestBooking {
         var bookingRates = new BookingSnapshot.Rates(rates.regularHourly(), rates.overtimeHourly(), rates.mileagePerMile(), rates.travelBufferPct(),
                 rates.travelBufferMinutes(), rates.arrival());
         String configuration = DailyProposals.sha256(dev.waterflex.scheduler.CalculationJson.write(snapshot));
-        var built = new BookingSnapshot(snapshot.metroId(), capturedAt, configuration, routingIdentity,
+        var built = new BookingSnapshot(snapshot.metroId(), Required.value(ZoneId.of(snapshot.timeZone())), capturedAt, configuration, routingIdentity,
                 snapshot.policy().rules(), bookingRates, days, Required.value(days.keySet()));
         var job = request.job();
         return new Built(built, new BoundedBookingSearch.Request(job.id(), job.serviceId(), job.durationMinutes(),

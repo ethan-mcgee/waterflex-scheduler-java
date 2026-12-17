@@ -10,21 +10,24 @@ import dev.waterflex.scheduler.optimizer.SchedulingPolicy;
 import dev.waterflex.scheduler.optimizer.TechRoute;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.time.ZoneId;
 import java.math.BigDecimal;
 import com.fasterxml.jackson.databind.annotation.JsonSerialize;
 import java.util.*;
 
 /**
  * Immutable search facts. Creating mutable evaluator plans never mutates this snapshot. {@code horizon} is every date
- * the search covers, as the host's request declares it, and {@code days} has exactly those dates.
+ * the search covers, as the host's request declares it, and {@code days} has exactly those dates. {@code zone} is the
+ * metro's time zone, whose clock the offered windows start on.
  */
-public record BookingSnapshot(String metroId, Instant capturedAt, String configurationFingerprint,
+public record BookingSnapshot(String metroId, ZoneId zone, Instant capturedAt, String configurationFingerprint,
         String routingIdentity, SchedulingPolicy.Rules policy, Rates rates, Map<LocalDate, Day> days, Set<LocalDate> horizon) {
     /** The most dates one search may cover. */
     public static final int MAX_HORIZON_DAYS = 32;
 
     public BookingSnapshot {
         text(metroId); text(configurationFingerprint); text(routingIdentity);
+        Objects.requireNonNull(zone, "zone");
         days = Required.value(Map.copyOf(days));
         horizon = Required.value(Set.copyOf(horizon));
         if (horizon.isEmpty() || horizon.size() > MAX_HORIZON_DAYS) throw new IllegalArgumentException("A booking horizon covers 1 to " + MAX_HORIZON_DAYS + " dates");

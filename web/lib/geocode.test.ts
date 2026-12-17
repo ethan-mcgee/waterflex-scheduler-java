@@ -2,10 +2,11 @@ import assert from "node:assert/strict";
 import { afterEach, test } from "node:test";
 import { geocodeAddress, GeocoderError, searchAddress } from "./geocode";
 import { confirmedHomePin } from "./technicianHomePin";
-import { NextRequest } from "next/server";
-import { POST as lookupRoute } from "../app/api/technicians/geocode/route";
+import { addressLookupResponse } from "./technicianHome";
 import { z } from "zod";
 import { normalizeStreet, parseStreetLine, STREET_SUFFIX_PAIRS, STREET_SUFFIX_VARIANTS } from "./streetNormalization";
+
+const NOMINATIM = "http://nominatim.test";
 
 test("all 206 USPS primary suffix pairs work only in suffix position", () => {
   assert.equal(STREET_SUFFIX_PAIRS.length, 206);
@@ -38,18 +39,18 @@ test("Omaha direction and plaza spellings agree, with strict ZIP and road checks
     house_number: "2825", road: "South 170th Plaza", city: "Omaha", state: "Nebraska", postcode: "68130", country_code: "us",
   } }]);
   for (const line1 of ["2825 S 170th Plz", "2825 S 170th Plaza", "2825 South 170th Plaza", " 2825  s.  170TH  plz. "]) {
-    assert.equal((await geocodeAddress({ line1, city: "Omaha", state: "NE", postalCode: "68130" }))?.precision, "ROOFTOP");
-    assert.equal(await geocodeAddress({ line1, city: "Omaha", state: "NE", postalCode: "68103" }), null);
+    assert.equal((await geocodeAddress({ line1, city: "Omaha", state: "NE", postalCode: "68130" }, NOMINATIM))?.precision, "ROOFTOP");
+    assert.equal(await geocodeAddress({ line1, city: "Omaha", state: "NE", postalCode: "68103" }, NOMINATIM), null);
   }
   for (const line1 of ["2825 N 170th Plz", "2825 170th Plz", "2826 S 170th Plz", "2825 S 170th Cir", "2825 S 171st Plz"]) {
-    assert.equal(await geocodeAddress({ line1, city: "Omaha", state: "NE", postalCode: "68130" }), null);
+    assert.equal(await geocodeAddress({ line1, city: "Omaha", state: "NE", postalCode: "68130" }, NOMINATIM), null);
   }
 });
 
 test("invalid coordinates and null address data remain malformed", async () => {
   for (const changed of [{ address: null }, { lat: null }, { lat: "NaN" }, { lon: "181" }, { boundingbox: ["42", "41", "-97", "-96"] }]) {
     globalThis.fetch = async () => Response.json([{ ...street, ...changed }]);
-    await assert.rejects(searchAddress(address), error => error instanceof GeocoderError && error.kind === "malformed");
+    await assert.rejects(searchAddress(address, NOMINATIM), error => error instanceof GeocoderError && error.kind === "malformed");
   }
 });
 const address = { line1: "2125 Crest Ridge Dr", city: "Papillion", state: "NE", postalCode: "68133" };
@@ -63,7 +64,7 @@ test("retries without state and labels the Papillion street result approximate",
     const url = new URL(input.toString()); queries.push(url);
     return Response.json(url.searchParams.has("state") ? [] : [street]);
   };
-  const results = await searchAddress(address);
+  const results = await searchAddress(address, NOMINATIM);
   assert.equal(queries.length, 4);
   assert.equal(queries[0]?.searchParams.get("state"), "NE");
   assert.equal(queries[1]?.searchParams.has("state"), false);
@@ -87,18 +88,18 @@ test("rejects conflicting address details", async () => {
     { address: { ...street.address, road: "Other Drive" } },
   ]) {
     globalThis.fetch = async () => Response.json([{ ...street, ...changed }]);
-    assert.deepEqual(await searchAddress(address), []);
+    assert.deepEqual(await searchAddress(address, NOMINATIM), []);
   }
 });
 
 test("rejects a street response without usable bounds as malformed", async () => {
   globalThis.fetch = async () => Response.json([{ ...street, boundingbox: undefined }]);
-  await assert.rejects(searchAddress(address), error => error instanceof GeocoderError && error.kind === "malformed");
+  await assert.rejects(searchAddress(address, NOMINATIM), error => error instanceof GeocoderError && error.kind === "malformed");
 });
 
 test("accepts an exact matching house without manual confirmation", async () => {
   globalThis.fetch = async () => Response.json([{ ...street, address: { ...street.address, house_number: "2125", state: "Nebraska" } }]);
-  const result = await geocodeAddress(address);
+  const result = await geocodeAddress(address, NOMINATIM);
   assert.deepEqual(result, { lat: 41.1637462, lng: -96.0079032, precision: "ROOFTOP",
     bounds: { south: 41.1623576, north: 41.1654397, west: -96.0109311, east: -96.0046578 } });
   assert.equal(confirmedHomePin({ lat: 41.1637462, lng: -96.0079032 }, result ? [result] : [], false)?.precision, "ROOFTOP");
@@ -109,17 +110,16 @@ test("accepts an exact matching house without manual confirmation", async () => 
 
 test("separates transport, timeout, malformed response, and genuine miss", async () => {
   globalThis.fetch = async () => { throw new Error("offline"); };
-  await assert.rejects(searchAddress(address), error => error instanceof GeocoderError && error.kind === "unavailable");
+  await assert.rejects(searchAddress(address, NOMINATIM), error => error instanceof GeocoderError && error.kind === "unavailable");
   globalThis.fetch = async () => { throw new DOMException("timeout", "TimeoutError"); };
-  await assert.rejects(searchAddress(address), error => error instanceof GeocoderError && error.kind === "timeout");
+  await assert.rejects(searchAddress(address, NOMINATIM), error => error instanceof GeocoderError && error.kind === "timeout");
   globalThis.fetch = async () => Response.json({ results: null });
-  await assert.rejects(searchAddress(address), error => error instanceof GeocoderError && error.kind === "malformed");
+  await assert.rejects(searchAddress(address, NOMINATIM), error => error instanceof GeocoderError && error.kind === "malformed");
   globalThis.fetch = async () => Response.json([]);
-  assert.deepEqual(await searchAddress(address), []);
+  assert.deepEqual(await searchAddress(address, NOMINATIM), []);
 });
 
 test("technician lookup API reports misses and geocoder failures separately", async () => {
-  const request = () => new NextRequest("http://localhost/api/technicians/geocode", { method: "POST", body: JSON.stringify(address) });
   for (const [reply, expectedStatus] of [
     [async () => Response.json([]), 404],
     [async () => { throw new DOMException("timeout", "TimeoutError"); }, 504],
@@ -127,17 +127,19 @@ test("technician lookup API reports misses and geocoder failures separately", as
     [async () => Response.json({ candidates: null }), 502],
   ] as const) {
     globalThis.fetch = reply;
-    const response = await lookupRoute(request());
+    const response = await addressLookupResponse(address, NOMINATIM);
     assert.equal(response.status, expectedStatus);
     const body: unknown = await response.json();
     assert.equal(z.object({ error: z.string() }).safeParse(body).success, true);
   }
+  // A region this portal serves no lookup for is the lookup being unavailable, not a miss.
+  assert.equal((await addressLookupResponse(address, null)).status, 503);
 });
 
 
 test("street abbreviations never normalize locality names", async () => {
   globalThis.fetch = async () => Response.json([{ ...street, address: { ...street.address, postcode: undefined, town: "Circle" } }]);
-  assert.deepEqual(await searchAddress({ ...address, city: "Cir" }), []);
+  assert.deepEqual(await searchAddress({ ...address, city: "Cir" }, NOMINATIM), []);
 });
 
 test("every USPS common spelling of a street type matches its standard abbreviation", () => {
@@ -184,13 +186,13 @@ test("ZIP, house number and street decide; a mailing city is accepted when the Z
   const ralston = { ...street, address: { ...street.address, house_number: "2125", town: "Ralston", postcode: "68133-4410" } };
   globalThis.fetch = async () => Response.json([ralston]);
   for (const line1 of ["2125 Crest Ridge Dr", "2125 Crest Ridge Drive Apt 4", "2125 Crest Ridge Dr #4"])
-    assert.equal((await geocodeAddress({ ...address, line1, city: "Papillion", postalCode: "68133" }))?.precision, "ROOFTOP", line1);
-  assert.equal((await geocodeAddress({ ...address, postalCode: "68133-1234" }))?.precision, "ROOFTOP");
-  assert.equal(await geocodeAddress({ ...address, line1: "2127 Crest Ridge Dr" }), null);
-  assert.equal(await geocodeAddress({ ...address, postalCode: "68046" }), null);
+    assert.equal((await geocodeAddress({ ...address, line1, city: "Papillion", postalCode: "68133" }, NOMINATIM))?.precision, "ROOFTOP", line1);
+  assert.equal((await geocodeAddress({ ...address, postalCode: "68133-1234" }, NOMINATIM))?.precision, "ROOFTOP");
+  assert.equal(await geocodeAddress({ ...address, line1: "2127 Crest Ridge Dr" }, NOMINATIM), null);
+  assert.equal(await geocodeAddress({ ...address, postalCode: "68046" }, NOMINATIM), null);
   globalThis.fetch = async () => Response.json([{ ...ralston, address: { ...ralston.address, postcode: undefined } }]);
-  assert.equal(await geocodeAddress(address), null);
+  assert.equal(await geocodeAddress(address, NOMINATIM), null);
   globalThis.fetch = async () => Response.json([{ ...ralston, address: { ...ralston.address, house_number: "123 1/2", road: "Main Street" } }]);
-  assert.equal((await geocodeAddress({ ...address, line1: "123½ Main St" }))?.precision, "ROOFTOP");
-  assert.equal(await geocodeAddress({ ...address, line1: "123 Main St" }), null);
+  assert.equal((await geocodeAddress({ ...address, line1: "123½ Main St" }, NOMINATIM))?.precision, "ROOFTOP");
+  assert.equal(await geocodeAddress({ ...address, line1: "123 Main St" }, NOMINATIM), null);
 });

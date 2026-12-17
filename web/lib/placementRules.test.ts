@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import type { InsertionGap, InsertionStart, InsertionTechnicianDay, RouteInsertions, RouteTotals } from "./insertionContract";
-import { bestOptions, comparisonSentence, previewTimes, rankedFits, recommendation, relativeToBest, saveGate, spotAt, spotKey, verdict, whyNot, withTimedDays, type Original, type Verdict } from "./placementRules";
+import { bestOptions, comparisonSentence, placeKey, placeNamed, previewTimes, putsBack, rankedFits, recommendation, relativeToBest, saveGate, spotAt, spotKey, verdict, whyNot, withTimedDays, type Original, type Verdict } from "./placementRules";
 
 const DATE = "2026-11-18";
 const totals = (driveMinutes: number, costCents: number, meters = driveMinutes * 1000, bufferSeconds = 0): RouteTotals =>
@@ -130,6 +130,32 @@ test("a drop lands in the gap after every stop that starts before it, at the nea
   assert.deepEqual(spotAt(answer, "z", DATE, 10 * 60, stopMinute, startMinute), { spot: { technicianId: "z", serviceDate: DATE }, plannedStart: null },
     "a technician the answer does not list");
   assert.equal(verdict(answer, original, { technicianId: "z", serviceDate: DATE }, null).kind, "CANNOT_HOLD");
+});
+
+test("a place window's key names its gap and start, and only a start the answer lists is found", () => {
+  assert.equal(placeKey(endOfB, at(18, 0)), `b|${DATE}|b1|end|${at(18, 0)}`);
+  assert.deepEqual(placeNamed(answer, placeKey(endOfB, at(18, 0))), { spot: endOfB, plannedStart: at(18, 0) });
+  assert.equal(placeNamed(answer, placeKey(endOfB, at(17, 0))), undefined, "a start the gap does not offer");
+  assert.equal(placeNamed(answer, placeKey({ technicianId: "a", serviceDate: DATE, afterAppointmentId: "a2" }, at(15, 0))), undefined,
+    "a start from another gap of the same day");
+  assert.equal(placeNamed(answer, "not a place"), undefined);
+});
+
+test("a visit dropped where it is booked is put back; another route, a start outside its window and a new job are not", () => {
+  const own = { technicianId: "a", serviceDate: DATE, afterAppointmentId: "a1", beforeAppointmentId: "a2" };
+  assert.equal(putsBack(answer, original, own, at(15, 0)), true, "its own gap, at the start nearest where it is booked");
+  assert.equal(putsBack(answer, original, own, at(15, 30)), true, "its own gap, at another start inside the promised window");
+  assert.equal(putsBack(answer, original, own, null), true, "its own gap with no start named takes the first, which keeps the window");
+  assert.equal(putsBack(answer, original, endOfB, at(15, 30)), false, "another route, inside the window");
+  assert.equal(putsBack(answer, original, endOfB, at(18, 0)), false, "a start that changes the promise");
+  assert.equal(putsBack(answer, original, own, at(16, 0)), false, "a start its own gap does not offer cannot hold, and is said");
+  assert.equal(putsBack(answer, original, { technicianId: "a", serviceDate: DATE, afterAppointmentId: "a2" }, null), false, "another gap on its own route");
+  // The same gap, with a start past the promised window: still a move, saved once acknowledged.
+  const late: RouteInsertions = { ...answer, technicianDays: answer.technicianDays.map(item => item.technicianId !== "a" ? item
+    : { ...item, gaps: item.gaps.map(each => each.afterAppointmentId !== "a1" ? each : { ...each, starts: [...each.starts, start(17, 30, totals(97, 21900), false)] }) }) };
+  assert.equal(verdict(late, original, own, at(17, 30)).kind, "CHANGES_PROMISE");
+  assert.equal(putsBack(late, original, own, at(17, 30)), false, "its own gap, outside the promised window");
+  assert.equal(putsBack(answer, null, endOfB, at(15, 30)), false, "a job that is not scheduled has nowhere to go back to");
 });
 
 test("a preview takes every later stop's times from the answer: the moved visit's day without it, the chosen day with it", () => {

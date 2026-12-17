@@ -112,15 +112,16 @@ export async function ensureOmahaConfiguration(prisma: PrismaClient): Promise<vo
       update: {}, create: { technicianId: technician.id, effectiveDate: new Date("1900-01-01T00:00:00Z"), depotId: depot.id } });
   }
 
+  // The Omaha demo services are the default client's own codes, and its technicians are qualified for each of them.
   for (const service of OMAHA_SERVICES) {
     await prisma.serviceCatalog.upsert({
-      where: { code: service.code },
+      where: { clientId_code: { clientId: dealership.clientId, code: service.code } },
       update: { ...service, active: true },
-      create: { ...service, active: true },
+      create: { ...service, clientId: dealership.clientId, active: true },
     });
   }
 
-  const serviceIds = await prisma.serviceCatalog.findMany({ select: { id: true } });
+  const serviceIds = await prisma.serviceCatalog.findMany({ where: { clientId: dealership.clientId }, select: { id: true } });
   await prisma.technicianQualification.createMany({
     data: OMAHA_TECHNICIANS.flatMap((technician) => serviceIds.map((service) => ({
       technicianId: technician.id, serviceId: service.id,

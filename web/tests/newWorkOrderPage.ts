@@ -1,4 +1,4 @@
-import { expect, type Page } from "@playwright/test";
+import { expect, type Locator, type Page } from "@playwright/test";
 import type { createPrismaClient } from "../lib/portalDatabase";
 import { DEFAULT_CLIENT_ID } from "../lib/clients";
 
@@ -21,7 +21,7 @@ export async function scheduleMetro(prisma: Prisma, name: string): Promise<{ met
   } };
 }
 
-/** Opens the new work order form on the schedule, the way `/work-orders/new` and `/book` now lead there. */
+/** Opens the new work order window on the schedule, the way `/work-orders/new` and `/book` now lead there. */
 export async function openNewWorkOrder(page: Page, metroId: string) {
   await page.goto(`/work-orders/schedule?metroId=${metroId}&new=1`);
   const drawer = page.getByRole("dialog");
@@ -30,8 +30,8 @@ export async function openNewWorkOrder(page: Page, metroId: string) {
 }
 
 /**
- * Answers what "Create and place" starts once a job is taken in: its places by hand and the booking service's
- * recommended times. No scheduler answers in the browser tests, so both say so; the bodies sent are kept.
+ * Answers what "Find times" and "Place it myself" start once a job is taken in: the booking service's recommended times
+ * and the places a drag can land. No scheduler answers in the browser tests, so both say so; the bodies sent are kept.
  */
 export async function noScheduler(page: Page) {
   const previews: unknown[] = [], searches: unknown[] = [];
@@ -48,3 +48,11 @@ export async function noScheduler(page: Page) {
 
 /** A field of the new work order form by its visible label (the schedule's filter bar has fields of its own). */
 export const field = (page: Page, label: string) => page.getByRole("dialog").locator("label").filter({ hasText: new RegExp(`^${label}$`) }).locator("..").locator("input");
+
+/** Chooses a reason code the way a dispatcher does: types its code into the search, then picks the match from the list below. */
+export async function chooseReasonCode(scope: Page | Locator, code: string, label = "Reason code") {
+  const search = scope.getByRole("combobox", { name: label, exact: true });
+  await search.click();
+  await search.fill(code);
+  await scope.getByRole("option", { name: new RegExp(`\\(${code.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\)`) }).click();
+}

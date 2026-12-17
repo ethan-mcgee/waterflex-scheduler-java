@@ -19,6 +19,11 @@ test("seeded generation uses weights and stable order", () => {
   assert.equal(DEFAULT_TEST_CONFIG.radiusMi, 30);
   for (const radiusMi of TEST_RADIUS_PRESETS) assert.equal(validateTestConfigInput({ ...config, radiusMi }).radiusMi, radiusMi);
   assert.equal(validateTestConfig({ count: 1, seed: 1, policy: "first", weights: [1, 0, 0, 0] }).radiusMi, 65);
+  // A run saved before runs were regional booked generated Omaha addresses.
+  const older = validateTestConfig(config);
+  assert.equal(older.metroId, "metro-omaha");
+  assert.equal(older.source, "GENERATED");
+  assert.equal(older.codes, undefined);
   assert.throws(() => validateTestConfigInput({ count: 1, seed: 1, policy: "first", weights: [1, 0, 0, 0] }));
 });
 test("offer policies choose only returned windows without mutating scheduler order", () => {
@@ -30,11 +35,27 @@ test("offer policies choose only returned windows without mutating scheduler ord
   assert.equal(offers[0]?.offerId, "0");
   assert.equal(chooseTestOffer([], "earliest", 0), null);
 });
-test("horizon follows Chicago tomorrow plus ten weekdays across weekends and DST", () => {
-  const horizon = bookingHorizon(new Date("2026-10-31T02:00:00Z"));
+test("horizon follows the run's clock: tomorrow plus ten weekdays across weekends and DST", () => {
+  const horizon = bookingHorizon("America/Chicago", new Date("2026-10-31T02:00:00Z"));
   assert.equal(horizon[0], "2026-11-02");
   assert.equal(horizon[9], "2026-11-13");
-  assert.equal(bookingHorizon(new Date("2026-09-22T03:00:00Z"))[0], "2026-09-22");
+  assert.equal(bookingHorizon("America/Chicago", new Date("2026-09-22T03:00:00Z"))[0], "2026-09-22");
+  // 04:30 UTC on a Tuesday is still Monday evening in Paso Robles, so its first day is Tuesday, not Wednesday.
+  assert.equal(bookingHorizon("America/Los_Angeles", new Date("2026-09-22T04:30:00Z"))[0], "2026-09-22");
+  assert.equal(bookingHorizon("America/New_York", new Date("2026-09-22T04:30:00Z"))[0], "2026-09-23");
+});
+
+test("an accounts run plans the codes of its saved mix in their shares, and only an accounts run has a mix", () => {
+  const codes = [{ code: "X01", weight: 300 }, { code: "P11", weight: 100 }, { code: "R15", weight: 0.0001 }];
+  const accounts = validateTestConfig({ ...config, count: 100, metroId: "metro-paso-robles", source: "ACCOUNTS", codes });
+  const plans = generateTestInputPlans(accounts);
+  assert.deepEqual(plans, generateTestInputPlans(accounts), "the same seed gives the same plan");
+  assert.ok(plans.every(plan => codes.some(code => code.code === plan.serviceCode)));
+  const sales = plans.filter(plan => plan.serviceCode === "X01").length;
+  assert.ok(sales > 60 && sales < 90, `about three in four requests are X01, got ${sales}`);
+  assert.throws(() => validateTestConfig({ ...config, source: "ACCOUNTS" }), /code mix/);
+  assert.throws(() => validateTestConfig({ ...config, codes }), /code mix/);
+  assert.throws(() => validateTestConfig({ ...config, source: "ACCOUNTS", codes: [{ code: "X01", weight: 0 }] }));
 });
 test("test APIs require explicit enablement and local same-origin requests", () => {
   const before = process.env.LOCAL_BOOKING_TESTS;

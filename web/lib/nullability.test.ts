@@ -10,7 +10,8 @@ import { POST as absence } from "../app/api/time-off/route";
 import { POST as availability } from "../app/api/dispatch/availability/route";
 import { POST as qualification } from "../app/api/dispatch/qualification/route";
 import { GET as connectionStatus } from "../app/api/clients/connection/route";
-import { availabilityRequest, readResponse, offersResponse, testInput, testAttempt, timeOffRequest, depotSetup, createTechnicianRequest, technicianDepotAssignment, travelBreakdown, solverAnalysis } from "./contracts";
+import { availabilityRequest, readResponse, offersResponse, testInput, testAttempt, timeOffRequest, depotSetup, createTechnicianRequest, technicianDepotAssignment, travelBreakdown, solverAnalysis, technicianPhotoResponse } from "./contracts";
+import { photoUrl } from "./technicianPhotoCore";
 import { addCalendarDays, mondayOfWeek, todayInTz } from "./date";
 import { searchAddress } from "./geocode";
 import { parseTimeOffReport, timeOffIntervalView, additionalRepairOvertime, repairOvertimeMinutes } from "./timeOffView";
@@ -43,7 +44,7 @@ test("another client's booking is not found and never reaches the scheduling eng
     const responses = [
       await refresh(new NextRequest("http://localhost/api/book/refresh", body({ jobId: "other-client-job" }))),
       await select(new NextRequest("http://localhost/api/book/select", body({ jobId: "other-client-job", offerId: "offer" }))),
-      await qualification(new NextRequest("http://localhost/api/dispatch/qualification", body({ technicianId: "other-client-tech", serviceId: "service", qualified: true }))),
+      await qualification(new NextRequest("http://localhost/api/dispatch/qualification", body({ technicianId: "other-client-tech", group: "S", qualified: true }))),
     ];
     assert.deepEqual(responses.map(response => response.status), [404, 404, 404]);
     assert.equal(calls, 0);
@@ -81,6 +82,8 @@ test("time-off travel retains unavailable history and rejects malformed accounti
   if (parsed.kind === "complete") assert.deepEqual(parsed.summary.travel_after, travel);
 });
 import { nearbyCandidate } from "./depotPin";
+
+const NOMINATIM = "http://nominatim.test";
 
 test("road travel and buffer reporting rejects missing or inconsistent components", () => {
   const valid = { road_seconds: 180, configured_buffer_seconds: 636, rounding_seconds: 84, modeled_travel_minutes: 15, leg_count: 2 };
@@ -159,10 +162,10 @@ test("geocoder rejects null, blank, nonfinite and out-of-range strings but retai
   try {
     for (const lat of [null, "", " ", "abc", "Infinity", "91", "0x10", 0]) {
       globalThis.fetch = async () => Response.json([{ lat, lon: "0", address: detail }]);
-      await assert.rejects(searchAddress(address));
+      await assert.rejects(searchAddress(address, NOMINATIM));
     }
     globalThis.fetch = async () => Response.json([{ lat: "0", lon: "0", address: detail }]);
-    assert.deepEqual(await searchAddress(address), [{ lat: 0, lng: 0, precision: "ROOFTOP" }]);
+    assert.deepEqual(await searchAddress(address, NOMINATIM), [{ lat: 0, lng: 0, precision: "ROOFTOP" }]);
   } finally { globalThis.fetch = original; }
 });
 
@@ -222,4 +225,11 @@ test("repair approval sums increases by day without cancelling them against anot
     { service_date: "2026-10-03", start_min: 480, end_min: 1020, status: "NO_SHIFT" },
   ] });
   assert.equal(additionalRepairOvertime(report), 30);
+});
+
+test("a technician without a photo has no photo address, never an empty one, and a saved photo must answer with one", () => {
+  assert.equal(photoUrl("tech", null), null, "No photo must stay null so the initials show, not become an empty image address");
+  for (const value of [{}, { photoUrl: null }, { photoUrl: "" }, { photoUrl: "/api/technicians/tech/photo" }])
+    assert.equal(technicianPhotoResponse.safeParse(value).success, false, JSON.stringify(value));
+  assert.equal(technicianPhotoResponse.safeParse({ photoUrl: "/api/technicians/tech/photo?v=1" }).success, true);
 });

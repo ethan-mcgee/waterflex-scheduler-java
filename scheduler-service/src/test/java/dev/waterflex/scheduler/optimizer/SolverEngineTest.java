@@ -155,7 +155,8 @@ class SolverEngineTest {
         List<java.nio.file.Path> poms;
         try (var files = java.nio.file.Files.walk(root, 2)) {
             poms = files.filter(path -> path.getFileName().toString().equals("pom.xml"))
-                    .filter(path -> !path.toString().contains(java.io.File.separator + ".")).toList();
+                    // Hidden folders below the checkout only: the checkout itself may sit in one, such as .claude/worktrees.
+                    .filter(path -> { for (var part : root.relativize(path)) if (part.toString().startsWith(".")) return false; return true; }).toList();
         }
         var declared = new java.util.TreeMap<String, String>();
         for (var pom : poms) {

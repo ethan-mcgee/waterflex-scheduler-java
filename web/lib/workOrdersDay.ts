@@ -1,4 +1,5 @@
 import { prisma } from "./prisma";
+import { photoUrl } from "./technicianPhotoCore";
 import { resolveWeeklyDay, validateVersions } from "./technicianAvailability";
 import { WORK_ORDER_INCLUDE, workOrderFields } from "./workOrderFields";
 import {
@@ -34,6 +35,7 @@ export async function loadWorkOrdersDay(clientId: string, metro: { id: string; n
     where: { clientId, active: true },
     orderBy: { name: "asc" },
     include: {
+      photo: { select: { updatedAt: true } },
       availabilityVersions: { include: { days: true }, orderBy: { effectiveDate: "asc" } },
       depotAssignments: { where: { effectiveDate: { lte: dayStart } }, include: { depot: { select: { metroId: true } } }, orderBy: { effectiveDate: "desc" }, take: 1 },
       shiftOverrides: { where: { serviceDate: dayStart } },
@@ -44,7 +46,7 @@ export async function loadWorkOrdersDay(clientId: string, metro: { id: string; n
   const technicians: WorkOrderTechnician[] = members.map(tech => {
     const override = tech.shiftOverrides[0];
     const day = override ?? resolveWeeklyDay(validateVersions(tech.availabilityVersions.map(version => ({ effectiveDate: version.effectiveDate, days: version.days }))), date);
-    return { id: tech.id, name: tech.name, color: tech.color, initials: initials(tech.name), homeLat: tech.homeLat, homeLng: tech.homeLng,
+    return { id: tech.id, name: tech.name, color: tech.color, initials: initials(tech.name), photoUrl: photoUrl(tech.id, tech.photo?.updatedAt ?? null), homeLat: tech.homeLat, homeLng: tech.homeLng,
       shift: dayShift(tech.name, date, day),
       usualShift: { startMin: tech.shiftStartMin, endMin: tech.shiftEndMin } };
   });
@@ -59,7 +61,7 @@ export async function loadWorkOrdersDay(clientId: string, metro: { id: string; n
     prisma.job.findMany({ where: { status: "PENDING", appointment: null, customer: { clientId } }, orderBy: { createdAt: "desc" }, take: 50,
       include: { customer: { select: { firstName: true, lastName: true } }, ...WORK_ORDER_INCLUDE,
         address: { select: { city: true, state: true, postalCode: true, lat: true, lng: true } } } }),
-    prisma.serviceCatalog.findMany({ select: { code: true } }),
+    prisma.serviceCatalog.findMany({ where: { clientId }, select: { code: true } }),
   ]);
   const pastels = typePastels(catalog.map(item => item.code));
 
