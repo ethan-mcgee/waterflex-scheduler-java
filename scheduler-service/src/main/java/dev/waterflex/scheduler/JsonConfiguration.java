@@ -13,7 +13,7 @@ import tools.jackson.databind.type.LogicalType;
 @Configuration
 public class JsonConfiguration {
     @Bean
-    public JacksonJsonHttpMessageConverter strictJsonConverter() {
+    JacksonJsonHttpMessageConverter strictJsonConverter() {
         return new JacksonJsonHttpMessageConverter(Required.value(JsonMapper.builder()
                 .disable(MapperFeature.ALLOW_COERCION_OF_SCALARS)
                 .disable(DeserializationFeature.ACCEPT_FLOAT_AS_INT)
