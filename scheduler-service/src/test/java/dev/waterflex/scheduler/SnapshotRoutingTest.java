@@ -3,6 +3,7 @@ package dev.waterflex.scheduler;
 import dev.waterflex.scheduler.BookingSnapshot.*;
 import dev.waterflex.scheduler.optimizer.SchedulingPolicy;
 import java.time.Instant;
+import java.time.ZoneId;
 import java.time.LocalDate;
 import java.util.*;
 import org.junit.jupiter.api.Test;
@@ -139,6 +140,6 @@ class SnapshotRoutingTest {
         Day empty = new Day(Required.value(Map.of()), Required.value(Map.of()), new Arrangement(Required.value(Map.of())), 0, emptyRoads);
         Map<LocalDate, Day> days = new TreeMap<>();
         for (LocalDate date : BookingCalendar.bookingDates(CAPTURED)) days.put(date, date.equals(DATE) ? populated : empty);
-        return new BookingSnapshot("metro", CAPTURED, "config", "roads", SchedulingPolicy.Rules.defaults(), RATES, days, Required.value(Set.copyOf(days.keySet())));
+        return new BookingSnapshot("metro", Required.value(ZoneId.of("America/Chicago")), CAPTURED, "config", "roads", SchedulingPolicy.Rules.defaults(), RATES, days, Required.value(Set.copyOf(days.keySet())));
     }
 }

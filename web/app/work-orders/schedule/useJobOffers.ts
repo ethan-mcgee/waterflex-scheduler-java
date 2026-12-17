@@ -11,10 +11,11 @@ export type JobOffer = z.infer<typeof offer>;
 /**
  * The booking service's recommended times for one waiting job: searching, the offers it holds (each until its
  * `expiresAt`), or why there are none. `booking` is the offer being booked; `error` says why the last step failed.
+ * `noCandidate` is true when a finished search found no time at all, as opposed to one that could not finish.
  */
 export type JobOffers =
   | { jobId: string; status: "searching" }
-  | { jobId: string; status: "ready"; offers: JobOffer[]; message: string | null; booking: string | null; error: string | null }
+  | { jobId: string; status: "ready"; offers: JobOffer[]; message: string | null; noCandidate: boolean; booking: string | null; error: string | null }
   | { jobId: string; status: "failed"; message: string };
 
 const post = (path: string, body: unknown, signal?: AbortSignal) =>
@@ -72,8 +73,8 @@ export function useJobOffers() {
         setNow(Date.now());
         setState(current => current?.jobId !== jobId ? current
           : { jobId, status: "ready", offers: found.offers, message: found.search.outcome === "NO_CANDIDATE_FOUND"
-            ? "The booking service found no time within the dealer's booking horizon. Place it yourself below." : appointmentSearchMessage(found.search),
-            booking: null, error: null });
+            ? "The booking service found no time within the dealer's booking horizon. Drag the job onto a technician." : appointmentSearchMessage(found.search),
+            noCandidate: found.search.outcome === "NO_CANDIDATE_FOUND", booking: null, error: null });
       })
       .catch((error: unknown) => {
         if (controller.signal.aborted) return;

@@ -8,6 +8,8 @@ import type { LucideIcon } from "lucide-react";
 import type { ClientSummary } from "@/lib/clients";
 import { locate, sectionHome, visibleSections, type SectionKey } from "@/lib/portalSections";
 import DealershipMenu from "./DealershipMenu";
+import { MapViewProvider } from "./MapViewContext";
+import type { MapView } from "@/lib/mapView";
 import theme from "./theme.module.css";
 import styles from "./portal.module.css";
 
@@ -23,8 +25,8 @@ const ICONS: Readonly<Record<SectionKey, LucideIcon>> = {
  * The portal's one frame, in the WaterFlex developers' layout: an icon rail of sections, a top bar with the dealership
  * menu and the scheduling API's status, the open section's menu, and the page.
  */
-export default function PortalShell({ clients, activeClientId, showBookingTests, children }: {
-  clients: ClientSummary[]; activeClientId: string; showBookingTests: boolean; children: ReactNode;
+export default function PortalShell({ clients, activeClientId, showBookingTests, mapView, children }: {
+  clients: ClientSummary[]; activeClientId: string; showBookingTests: boolean; mapView: MapView; children: ReactNode;
 }) {
   const pathname = usePathname();
   const sections = visibleSections(showBookingTests);
@@ -75,7 +77,7 @@ export default function PortalShell({ clients, activeClientId, showBookingTests,
         })}
       </nav>
 
-      <main className={styles.content}>{children}</main>
+      <main className={styles.content}><MapViewProvider value={mapView}>{children}</MapViewProvider></main>
     </div>
   );
 }

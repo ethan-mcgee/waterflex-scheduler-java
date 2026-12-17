@@ -12,6 +12,7 @@ import { issueToken } from "./smokeTokens";
 import { storeSolverSettings } from "../lib/clientSettingsStore";
 import { addCalendarDays, todayInTz } from "../lib/date";
 import { localMinute } from "../lib/zonedTime";
+import { reasonCodeGroup } from "../lib/reasonCodeGroups";
 import { analyzeApiTimeOff, approveApiTimeOff, deleteApiAvailability, denyApiTimeOff, removeApiTimeOff, setApiAvailability, setApiQualification,
   submitApiTimeOff, TimeOffRefused } from "../lib/apiTimeOff";
 import { currentLastModified } from "../lib/apiReceipt";
@@ -50,8 +51,8 @@ async function removeMetro() {
   await prisma.$executeRaw`DELETE FROM depot WHERE "metroId" = ${METRO}`;
   await prisma.$executeRaw`DELETE FROM dealership WHERE "clientId" LIKE ${like}`;
   await prisma.$executeRaw`DELETE FROM client_solver_settings WHERE "clientId" LIKE ${like}`;
-  await prisma.$executeRaw`DELETE FROM client WHERE id LIKE ${like}`;
   await prisma.$executeRaw`DELETE FROM service_catalog WHERE id LIKE ${like}`;
+  await prisma.$executeRaw`DELETE FROM client WHERE id LIKE ${like}`;
   await prisma.$executeRaw`DELETE FROM metro WHERE id = ${METRO}`;
 }
 
@@ -66,8 +67,8 @@ async function technician(name: string) {
 async function setUp() {
   await removeMetro();
   await prisma.metro.create({ data: { id: METRO, name: "API repair smoke", timezone: ZONE } });
-  await prisma.serviceCatalog.create({ data: { id: id("service"), code: id("service"), name: "API repair service", estDurationMin: 45 } });
   for (const client of [clientId, otherClientId]) await prisma.client.create({ data: { id: client, name: client } });
+  await prisma.serviceCatalog.create({ data: { clientId, id: id("service"), code: id("service"), name: "API repair service", estDurationMin: 45 } });
   await prisma.dealership.create({ data: { id: id("dealer"), clientId, name: "API repair dealer" } });
   await prisma.depot.create({ data: { id: id("depot"), metroId: METRO, dealershipId: id("dealer"), name: "API repair depot", lat: 43.735, lng: 7.420,
     endpointPolicies: { create: { effectiveDate: stamp("1900-01-01"), departure: "DEPOT", returnTo: "DEPOT" } } } });
@@ -107,7 +108,7 @@ async function main() {
   try {
     // Edits the portal now makes itself.
     await assert.rejects(setApiAvailability(clientId, { technicianId: id("a"), date: DATE, available: false }), refusedWith(409), "A day with appointments needs repair first");
-    await assert.rejects(setApiQualification(clientId, { technicianId: id("a"), serviceId: id("service"), qualified: false }), refusedWith(409));
+    await assert.rejects(setApiQualification(clientId, { technicianId: id("a"), group: reasonCodeGroup(id("service")), qualified: false }), refusedWith(409));
     await assert.rejects(setApiAvailability(otherClientId, { technicianId: id("b"), date: LATER, available: false }), refusedWith(404), "Another client's technician");
     await setApiAvailability(clientId, { technicianId: id("b"), date: LATER, available: false });
     assert.equal((await prisma.technicianShiftOverride.findUniqueOrThrow({ where: { technicianId_serviceDate: { technicianId: id("b"), serviceDate: stamp(LATER) } } })).available, false);

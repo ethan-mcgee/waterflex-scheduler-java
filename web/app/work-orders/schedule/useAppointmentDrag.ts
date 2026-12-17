@@ -7,9 +7,11 @@ const DRAG_THRESHOLD_PX = 5;
 
 /**
  * A schedule cell under the pointer, from its `data-drop-technician` and `data-drop-date` attributes, and the minute of
- * the day the pointer is at, from the cell's `data-drop-start-minute` and `data-drop-hour-px`.
+ * the day the pointer is at, from the cell's `data-drop-start-minute` and `data-drop-hour-px`. `place` is the place
+ * window under the pointer, from its `data-place-window`, or null over anything else: a window shares the column in
+ * lanes with what it overlaps, so the minute alone cannot say whether the pointer is on it.
  */
-export interface DropCell { technicianId: string; date: string; minute: number | null }
+export interface DropCell { technicianId: string; date: string; minute: number | null; place: string | null }
 
 /**
  * Where the card was held: the pointer's offset into it and its width, so the copy in the user's hand keeps the same
@@ -20,14 +22,17 @@ export interface Grip { dx: number; dy: number; width: number }
 export interface DragState<T> { item: T; x: number; y: number; over: DropCell | null; grip: Grip | null }
 
 function cellAt(x: number, y: number): DropCell | null {
-  const element = document.elementFromPoint(x, y)?.closest<HTMLElement>("[data-drop-technician]");
+  const hit = document.elementFromPoint(x, y);
+  const element = hit?.closest<HTMLElement>("[data-drop-technician]");
   const technicianId = element?.dataset.dropTechnician;
   const date = element?.dataset.dropDate;
   if (element == null || !technicianId || !date) return null;
   const start = Number(element.dataset.dropStartMinute), hourPx = Number(element.dataset.dropHourPx);
   const minute = Number.isFinite(start) && Number.isFinite(hourPx) && hourPx > 0
     ? Math.round(start + ((y - element.getBoundingClientRect().top) / hourPx) * 60) : null;
-  return { technicianId, date, minute };
+  const placeWindow = hit?.closest<HTMLElement>("[data-place-window]");
+  const place = placeWindow != null && element.contains(placeWindow) ? placeWindow.dataset.placeWindow || null : null;
+  return { technicianId, date, minute, place };
 }
 
 /**

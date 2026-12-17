@@ -5,10 +5,10 @@ import { localMinute } from "./zonedTime";
 
 /**
  * The pure rules of the portal's overnight optimization, safe for the browser: a client's run times, when a scheduled
- * run is due, and which days a run proposes. Run times are wall-clock minutes in the same zone as shift minutes.
+ * run is due, and which days a run proposes. Run times are wall-clock minutes of the client's own time zone, the same
+ * zone as its shift minutes (lib/clientTimeZone.ts).
  */
 
-export const OVERNIGHT_TIME_ZONE = "America/Chicago";
 export const MAX_RUN_TIMES = 8;
 /**
  * A running run whose worker has not reported for this long is abandoned. The worker reports after every metro day, and
@@ -64,12 +64,12 @@ export const runTimes = z.object({
  * The latest scheduled run time at or before `now` that is no more than the grace period old, or null. Times are
  * local; in a repeated hour a time runs once, at its first occurrence, and in a skipped hour it moves forward.
  */
-export function dueSlot(minutes: readonly number[], now: Date, graceMs = SCHEDULE_GRACE_MS): Date | null {
-  const today = todayInTz(OVERNIGHT_TIME_ZONE, now);
+export function dueSlot(minutes: readonly number[], now: Date, zone: string, graceMs = SCHEDULE_GRACE_MS): Date | null {
+  const today = todayInTz(zone, now);
   let due: Date | null = null;
   for (const date of [addCalendarDays(today, -1), today])
     for (const minute of minutes) {
-      const slot = localMinute(date, minute, false, OVERNIGHT_TIME_ZONE);
+      const slot = localMinute(date, minute, false, zone);
       const age = now.getTime() - slot.getTime();
       if (age >= 0 && age <= graceMs && (due === null || slot > due)) due = slot;
     }
@@ -85,12 +85,12 @@ function weekday(date: string): boolean {
  * The days an overnight run proposes: from today, every day not yet frozen by the 6 a.m. cutoff, until ten weekdays
  * are covered, or through `through` when the client's horizon follows its schedule. Weekend days in between are included.
  */
-export function overnightDates(now: Date, through?: string): string[] {
+export function overnightDates(now: Date, zone: string, through?: string): string[] {
   const dates: string[] = [];
-  let date = todayInTz(OVERNIGHT_TIME_ZONE, now);
+  let date = todayInTz(zone, now);
   let weekdays = 0;
   while (through === undefined ? weekdays < OVERNIGHT_WEEKDAYS : date <= through) {
-    if (!frozen(date, now, OVERNIGHT_TIME_ZONE)) {
+    if (!frozen(date, now, zone)) {
       dates.push(date);
       if (weekday(date)) weekdays++;
     }

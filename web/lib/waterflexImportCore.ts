@@ -124,19 +124,26 @@ export interface ReasonCodeRow {
   estDurationMin: number;
   /** Null when the file does not say: a new code takes the catalog's default and an existing one keeps its own. */
   bufferPct: number | null;
+  /** How often the code led a visit in the client's imported history; null when the file does not say. */
+  historyCount: number | null;
 }
 
-/** Reason codes: each code with its label, its minutes (a whole number above zero) and optionally its buffer. */
+/**
+ * Reason codes: each code with its label, its minutes (a whole number above zero) and optionally its buffer and its
+ * history count (a whole number, zero or more).
+ */
 export function parseReasonCodes(text: string): { codes: ReasonCodeRow[]; problems: ImportProblem[] } {
   const table = readCsv(text);
   const missing: string[] = [];
   const column = (names: readonly string[], required = true) => locate(table.header, names, required, missing);
   const at = { code: column(["code", "complaint_c"]), name: column(["label", "name", "description"]),
-    minutes: column(["minutes", "est_duration_min"]), buffer: column(["buffer_pct", "buffer"], false) };
+    minutes: column(["minutes", "est_duration_min"]), buffer: column(["buffer_pct", "buffer"], false),
+    historyCount: column(["history_count"], false) };
   refuseMissing(missing);
   const codes: ReasonCodeRow[] = [], problems: ImportProblem[] = [], seen = new Set<string>();
   for (const { line, values } of table.rows) {
     const code = cell(values, at.code), name = cell(values, at.name), minutesText = cell(values, at.minutes), bufferText = cell(values, at.buffer);
+    const historyText = cell(values, at.historyCount);
     if (code === null || name === null) { problems.push({ line, message: "A reason code needs its code and label" }); continue; }
     if (seen.has(code)) { problems.push({ line, message: `Reason code ${code} appears more than once; the first row is kept` }); continue; }
     const minutes = minutesText === null ? Number.NaN : Number(minutesText);
@@ -148,8 +155,12 @@ export function parseReasonCodes(text: string): { codes: ReasonCodeRow[]; proble
       if (!Number.isFinite(fraction) || fraction < 0 || fraction > 1) { problems.push({ line, message: `Reason code ${code} has a buffer that cannot be read` }); continue; }
       bufferPct = fraction;
     }
+    const historyCount = historyText === null ? null : Number(historyText);
+    if (historyCount !== null && (!Number.isSafeInteger(historyCount) || historyCount < 0)) {
+      problems.push({ line, message: `Reason code ${code} needs its history count as a whole number, zero or more` }); continue;
+    }
     seen.add(code);
-    codes.push({ code, name, estDurationMin: minutes, bufferPct });
+    codes.push({ code, name, estDurationMin: minutes, bufferPct, historyCount });
   }
   return { codes, problems };
 }

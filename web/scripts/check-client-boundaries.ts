@@ -58,6 +58,29 @@ async function main() {
       await run("INSERT INTO depot (id,\"metroId\",\"dealershipId\",name,lat,lng) VALUES (?,?,?,?,41.26,-95.94)", `${acme}-second`, acme, acme, acme);
       await run("INSERT INTO technician_depot_assignment (\"technicianId\",\"depotId\",\"effectiveDate\") VALUES (?,?,'2000-01-01')", acme, `${acme}-second`);
       assert.equal(await run("UPDATE technician SET \"clientId\"=?, name='Renamed' WHERE id=?", acme, acme), 1);
+
+      // Reason codes are each client's own. Two clients may use the same code string, each as its own row, but one client
+      // never has the same code twice, a code never changes client, and no row names another client's code.
+      for (const client of [acme, brook]) {
+        await run("INSERT INTO service_catalog (id,\"clientId\",code,name,\"estDurationMin\",\"updatedAt\") VALUES (?,?,'SHARED',?,60,CURRENT_TIMESTAMP)", client, client, client);
+        await run("INSERT INTO address (id,\"customerId\",line1,city,state,\"postalCode\") VALUES (?,?,'1 Main St','Omaha','NE','68102')", client, client);
+        await run("INSERT INTO account (id,\"clientId\",\"accountNumber\",line1,city,state,\"postalCode\",source,\"importedAt\") VALUES (?,?,'1','1 Main St','Omaha','NE','68102','WATERFLEX_IMPORT',CURRENT_TIMESTAMP)", client, client);
+      }
+      await rejects("service_catalog_clientId_code_key", "INSERT INTO service_catalog (id,\"clientId\",code,name,\"estDurationMin\",\"updatedAt\") VALUES (?,?,'SHARED','Again',60,CURRENT_TIMESTAMP)", `${acme}-again`, acme);
+      await rejects("clientId cannot change", "UPDATE service_catalog SET \"clientId\"=? WHERE id=?", brook, acme);
+      await rejects("qualified for a reason code of its own client", "INSERT INTO technician_qualification (\"technicianId\",\"serviceId\") VALUES (?,?)", acme, brook);
+      await run("INSERT INTO technician_qualification (\"technicianId\",\"serviceId\") VALUES (?,?)", acme, acme);
+      await rejects("qualified for a reason code of its own client", "UPDATE technician_qualification SET \"serviceId\"=? WHERE \"technicianId\"=?", brook, acme);
+      const job = "INSERT INTO job (id,\"customerId\",\"addressId\",\"serviceId\",\"durationMin\",\"updatedAt\") VALUES (?,?,?,?,60,CURRENT_TIMESTAMP)";
+      await rejects("use a reason code of its own client", job, `${acme}-job-crossed`, acme, acme, brook);
+      await run(job, acme, acme, acme, acme);
+      await rejects("use a reason code of its own client", "UPDATE job SET \"serviceId\"=? WHERE id=?", brook, acme);
+      await run("INSERT INTO service_catalog (id,\"clientId\",code,name,\"estDurationMin\",\"updatedAt\") VALUES (?,?,'SECOND',?,30,CURRENT_TIMESTAMP)", `${brook}-second-code`, brook, brook);
+      await rejects("use a reason code of its own client", "INSERT INTO job_reason_code (\"jobId\",position,\"reasonCodeId\") VALUES (?,2,?)", acme, `${brook}-second-code`);
+      const series = "INSERT INTO recurring_series (id,\"clientId\",\"accountId\",\"serviceId\",\"intervalUnit\",\"intervalCount\",\"startDate\") VALUES (?,?,?,?,'MONTH',3,'2026-01-05')";
+      await rejects("recurring series can only use a reason code of its own client", series, `${acme}-series-crossed`, acme, acme, brook);
+      await run(series, acme, acme, acme, acme);
+      await rejects("recurring series can only use a reason code of its own client", "INSERT INTO recurring_reason_code (\"seriesId\",position,\"reasonCodeId\") VALUES (?,2,?)", acme, `${brook}-second-code`);
       throw new RolledBack();
     }, { timeout: 60_000 });
   } catch (error) {

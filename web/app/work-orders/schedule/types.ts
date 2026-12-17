@@ -5,6 +5,8 @@ export interface ScheduleTechnician {
   id: string;
   name: string;
   color: string;
+  /** The photo's versioned address; null when the technician has none, and their initials show. */
+  photoUrl: string | null;
   shiftStartMin: number;
   shiftEndMin: number;
   days: Record<string, { member: boolean; available: boolean; shiftStartMin: number | null; shiftEndMin: number | null }>;
@@ -29,8 +31,7 @@ export interface ScheduleAppointment {
   addressLine: string;
   /** City, state and ZIP, which the City / ZIP filter searches. */
   place: string;
-  /** The city and ZIP the card names on its first line. */
-  city: string;
+  /** The ZIP the card names on its first line. */
   postalCode: string;
   windowStart: string;
   windowEnd: string;

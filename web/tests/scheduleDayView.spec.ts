@@ -27,7 +27,7 @@ async function seed(): Promise<Fixture> {
     depotAssignments: { create: { depotId: depot.id, effectiveDate: new Date("1900-01-01T00:00:00Z") } } } });
   const first = await technician("Day First Tech", "#dc2626");
   const second = await technician("Day Second Tech", "#059669");
-  const service = await prisma.serviceCatalog.create({ data: { code: "UI_DAY_VIEW_TEST", name: "Softener service", estDurationMin: 45 } });
+  const service = await prisma.serviceCatalog.create({ data: { clientId: DEFAULT_CLIENT_ID, code: "UI_DAY_VIEW_TEST", name: "Softener service", estDurationMin: 45 } });
   const visit = async (lastName: string, technicianId: string, date: string) => {
     const customer = await prisma.customer.create({ data: { clientId: DEFAULT_CLIENT_ID, firstName: "Day", lastName, email: `${lastName.toLowerCase()}@example.invalid`, phone: "4025550100" } });
     const address = await prisma.address.create({ data: { customerId: customer.id, line1: `1 ${lastName} St`, city: "Omaha", state: "NE", postalCode: "68102", lat: 41.27, lng: -95.9,
@@ -73,8 +73,21 @@ test.describe("the daily schedule", () => {
     await expect(page.getByRole("link", { name: "Week" })).toHaveCount(0);
 
     const firstHeader = dayGrid(page).locator(`[data-technician-column="${fixture.first.id}"]`);
-    await expect(firstHeader).toContainText("Day First Tech");
-    await expect(firstHeader).toContainText("8 AM to 5 PM");
+    // The head is the technician alone, on one line: no shift, visit count, driving or load bar, and the corner over
+    // the time axis is blank, so the calendar gets the height.
+    // The avatar is the first and last names' initials in the technician's color, as the map draws them.
+    await expect(firstHeader).toHaveText("DTDay First Tech");
+    const avatar = firstHeader.locator("[data-technician-avatar]");
+    await expect(avatar).toHaveCSS("background-color", "rgb(220, 38, 38)");
+    await expect(avatar).toHaveCSS("color", "rgb(255, 255, 255)");
+    await expect(dayGrid(page).locator(`[data-technician-column="${fixture.second.id}"] [data-technician-avatar]`))
+      .toHaveCSS("background-color", "rgb(5, 150, 105)");
+    await expect(firstHeader.locator(":scope > *")).toHaveCount(1);
+    await expect(dayGrid(page).locator("[data-day-corner]")).toHaveText("");
+    const head = await firstHeader.boundingBox(), corner = await dayGrid(page).locator("[data-day-corner]").boundingBox();
+    if (head === null || corner === null) throw new Error("Expected the column head and the corner on screen");
+    expect(head.height).toBeLessThanOrEqual(36);
+    expect(Math.abs(corner.height - head.height)).toBeLessThan(0.5);
     await expect(firstHeader).toHaveCSS("border-top-color", "rgb(220, 38, 38)");
 
     const east = await card(page, fixture.east).boundingBox(), west = await card(page, fixture.west).boundingBox();

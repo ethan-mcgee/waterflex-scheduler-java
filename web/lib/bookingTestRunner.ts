@@ -6,12 +6,18 @@ import { appointmentSearchMessage } from "./appointmentSearch";
 import { Prisma, type BookingTestGeneration } from "@prisma/client";
 import { prisma } from "./prisma";
 import { bookingHorizon, chooseTestOffer, generateTestInputPlans, validateTestConfig, validateTestConfigInput, type TestConfig, type TestConfigInput } from "./bookingTestCore";
-import { OMAHA_METRO_ID, OMAHA_TIMEZONE } from "./fakeDataCore";
+import { OMAHA_METRO_ID } from "./fakeDataCore";
+import { nominatimUrlFor } from "./metroServices";
+import { clientMainDepot, metroTimeZone } from "./clientTimeZone";
+import { DEFAULT_CLIENT_ID } from "./clients";
+import { drawTestAccounts, historyCodeWeights } from "./bookingTestAccounts";
 import { metroClientId } from "./metroClient";
 import { bookApiOffer, BookingRefused, searchApiOffersMeasured } from "./apiBooking";
 import { clientHorizon } from "./bookingHorizon";
 import { loadSolverSettings } from "./clientSettingsStore";
 import { todayInTz } from "./date";
+import { metroBoardTechnicians } from "./boardTechnicians";
+import { dayStart } from "./boardTechniciansCore";
 import { view } from "./apiDispatch";
 import { purgeApiJobs } from "./apiPurge";
 import { ChangeRefused } from "./apiMasterDataCore";
@@ -44,11 +50,18 @@ export function apiTestEngine(clientId: string): TestEngine {
     select: (jobId, offerId) => bookApiOffer(clientId, jobId, offerId),
   };
 }
-// Every reverse-geocoded address is tried: one the scheduler cannot reach gets no offer.
-export const apiGenerationDependencies: AddressGenerationDependencies = {
-  reverse: reverseTestAddress,
-  routable: async candidates => new Set(candidates.map(candidate => candidate.id)),
-};
+/**
+ * Addresses come from the metro's own Nominatim; a metro this portal serves no lookup for cannot generate any. Every
+ * reverse-geocoded address is tried: one the scheduler cannot reach gets no offer.
+ */
+export function apiGenerationDependencies(metroId: string): AddressGenerationDependencies {
+  const nominatim = nominatimUrlFor(metroId);
+  if (nominatim === null) throw new TestRunError("This portal serves no address lookup for the client's region.", 503);
+  return {
+    reverse: (lat, lng, signal) => reverseTestAddress(nominatim, lat, lng, signal),
+    routable: async candidates => new Set(candidates.map(candidate => candidate.id)),
+  };
+}
 /** A preview saved by an older run: a daily proposal, or an engine optimization run from before the public API. New runs save none. */
 const previewResult = z.union([optimization, apiProposal]);
 /** Only an explicit conflict discards a chosen offer; anything else may have booked it and is retried as is. */
@@ -58,12 +71,35 @@ function sameRequestedConfig(saved: TestConfig, requested: TestConfigInput): boo
   return saved.count === requested.count && saved.policy === requested.policy && JSON.stringify(saved.weights) === JSON.stringify(requested.weights)
     && saved.radiusMi === requested.radiusMi && (requested.seed == null || saved.seed === requested.seed);
 }
-/** The client a run books for: the one named when it was created, or for older runs the Omaha metro's only client. */
+/** The client a run books for: the one named when it was created, or for runs from before clients the Omaha metro's only client. */
 async function runClient(db: Prisma.TransactionClient, run: { clientId: string | null }): Promise<string> {
   return run.clientId ?? metroClientId(db, OMAHA_METRO_ID);
 }
 
-/** Creates a run that books for `clientId`, which must serve Omaha. */
+/** The client's located WaterFlex accounts: with any, a run books them rather than generated addresses. */
+function locatedAccounts(clientId: string) {
+  return prisma.account.count({ where: { clientId, lat: { not: null }, lng: { not: null } } });
+}
+
+/** What a new run for the client would be (`testSetup`), or null while the client has no branch. */
+export async function testSetupFor(clientId: string) {
+  const main = await clientMainDepot(clientId);
+  if (main === null) return null;
+  const accounts = await locatedAccounts(clientId);
+  return { metroId: main.metro.id, timeZone: await metroTimeZone(main.metro.id), source: accounts > 0 ? "ACCOUNTS" as const : "GENERATED" as const,
+    locatedAccounts: accounts };
+}
+
+/** The client's depots in the metro: a run's service area. Another client's depots in a shared metro are not its own. */
+function runDepots(clientId: string, metroId: string) {
+  return prisma.depot.findMany({ where: { metroId, dealership: { clientId } }, select: { lat: true, lng: true } });
+}
+
+/**
+ * Creates a run that books for `clientId` in its main branch's metro, on that metro's clock. A client with located
+ * WaterFlex accounts books them, with reason codes in the proportions of its history; any other books generated
+ * addresses.
+ */
 export async function createTestRun(id: string, value: unknown, clientId: string) {
   if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(id)) throw new TestRunError("A UUID run identity is required.", 400);
   let requested: TestConfigInput;
@@ -73,14 +109,22 @@ export async function createTestRun(id: string, value: unknown, clientId: string
     if (!sameRequestedConfig(validateTestConfig(existing.config), requested)) throw new TestRunError("Run identity already used with different settings.");
     return readTestRun(id);
   }
-  const config = validateTestConfig({ ...requested, seed: requested.seed ?? resolvedSeed() });
-  if (!(await servesMetro(clientId, OMAHA_METRO_ID))) throw new TestRunError("The active client has no depot in the Omaha metro.", 422);
-  const metro = await prisma.metro.findUnique({ where: { id: OMAHA_METRO_ID }, include: { depots: { select: { lat: true, lng: true } } } });
-  if (metro?.timezone !== OMAHA_TIMEZONE) throw new TestRunError("Configure the existing Omaha metro first.", 422);
-  if (!Number.isFinite(metro.serviceRadiusMi) || metro.serviceRadiusMi <= 0 || !metro.depots.length) throw new TestRunError("Configure the Omaha service area first.", 422);
-  if (config.radiusMi > metro.serviceRadiusMi) throw new TestRunError("Test radius cannot exceed the configured Omaha service radius.", 422);
+  const setup = await testSetupFor(clientId);
+  if (setup === null) throw new TestRunError("The active client has no branch yet. Add a branch first.", 422);
+  if (!(await servesMetro(clientId, setup.metroId))) throw new TestRunError("The active client has no depot in its main metro.", 422);
+  const metro = await prisma.metro.findUnique({ where: { id: setup.metroId } });
+  if (metro === null || !Number.isFinite(metro.serviceRadiusMi) || metro.serviceRadiusMi <= 0)
+    throw new TestRunError(`Configure the ${metro?.name ?? setup.metroId} service area first.`, 422);
+  if (requested.radiusMi > metro.serviceRadiusMi) throw new TestRunError(`Test radius cannot exceed the configured ${metro.name} service radius.`, 422);
+  let codes: { code: string; weight: number }[] | undefined;
+  if (setup.source === "ACCOUNTS") {
+    codes = historyCodeWeights(await prisma.serviceCatalog.findMany({ where: { clientId }, select: { code: true, active: true, historyCount: true } }));
+    if (!codes.length) throw new TestRunError("None of the client's active reason codes has a history count. Import its reason codes with history_count first.", 422);
+  }
+  const config = validateTestConfig({ ...requested, seed: requested.seed ?? resolvedSeed(), metroId: setup.metroId, source: setup.source,
+    ...(codes === undefined ? {} : { codes }) });
   const saved = await prisma.bookingTestRun.upsert({ where: { id }, update: {}, create: {
-    id, clientId, config: json(config), horizon: bookingHorizon(),
+    id, clientId, config: json(config), horizon: bookingHorizon(setup.timeZone),
     generation: { create: { acceptedInputs: [], randomState: BigInt(initialAddressRandomState(config)) } },
   }, include }).catch(async error => {
     // Prisma's nested upsert may lose a concurrent create race; read its winner.
@@ -98,27 +142,41 @@ export async function readTestRun(id: string) {
     .map(row => [row.id, view(row, null)]));
   const previews = run.previews.map(preview => ({ ...preview, result: (preview.optimizationId === null ? undefined : proposals.get(preview.optimizationId)) ?? preview.result }));
   const { generation, ...visible } = run;
-  return { ...visible, previews, config: validateTestConfig(run.config), generation: publicGeneration(generation, run.config),
-    currentHorizon: await testClientHorizon(await runClient(prisma, run)) };
+  const config = validateTestConfig(run.config);
+  const clientId = await runClient(prisma, run);
+  // The route maps show the days the run searched and booked; every route on them belongs to one of these technicians.
+  const days = [...new Set([...z.array(date).parse(run.horizon), ...run.requests.flatMap(request => request.serviceDate === null ? [] : [request.serviceDate])])].map(dayStart);
+  return { ...visible, previews, config, generation: publicGeneration(generation, run.config), timeZone: await metroTimeZone(config.metroId),
+    currentHorizon: await testClientHorizon(clientId, config.metroId), technicians: await metroBoardTechnicians(clientId, config.metroId, days) };
+}
+
+/** Refuses a run another client started: each client sees and drives only its own runs. */
+export async function requireOwnTestRun(id: string, clientId: string): Promise<void> {
+  const run = await prisma.bookingTestRun.findUnique({ where: { id }, select: { clientId: true } });
+  if (run === null || (run.clientId ?? DEFAULT_CLIENT_ID) !== clientId) throw new TestRunError("Test run not found.", 404);
 }
 
 /**
- * The dates a booking search for `clientId` in Omaha would cover today: the client's own horizon, fixed or dynamic.
- * Null when it cannot be worked out (no solver settings, or the schedule refused), which the page shows as unavailable.
+ * The dates a booking search for `clientId` in the metro (by default its main branch's) would cover today, on the
+ * metro's clock: the client's own horizon, fixed or dynamic. Null when it cannot be worked out (no branch, no solver
+ * settings, or the schedule refused), which the page shows as unavailable.
  */
-export async function testClientHorizon(clientId: string): Promise<z.infer<typeof testHorizon>> {
+export async function testClientHorizon(clientId: string, metroId?: string): Promise<z.infer<typeof testHorizon>> {
   try {
     const settings = await loadSolverSettings(clientId);
-    if (settings === null) return null;
-    const horizon = await clientHorizon(clientId, OMAHA_METRO_ID, todayInTz(OMAHA_TIMEZONE), settings);
+    const metro = metroId ?? (await clientMainDepot(clientId))?.metro.id ?? null;
+    if (settings === null || metro === null) return null;
+    const horizon = await clientHorizon(clientId, metro, todayInTz(await metroTimeZone(metro)), settings);
     return { mode: horizon.mode, dates: horizon.dates };
   } catch (error) {
     console.error("Booking test horizon unavailable", clientId, error instanceof Error ? error.message : error);
     return null;
   }
 }
-export async function listTestRuns() {
-  const runs = await prisma.bookingTestRun.findMany({ orderBy: { createdAt: "desc" }, select: { id: true, status: true, config: true, createdAt: true,
+/** The client's runs, newest first; runs from before clients belong to the default client. */
+export async function listTestRuns(clientId: string) {
+  const runs = await prisma.bookingTestRun.findMany({ where: clientId === DEFAULT_CLIENT_ID ? { OR: [{ clientId }, { clientId: null }] } : { clientId },
+    orderBy: { createdAt: "desc" }, select: { id: true, status: true, config: true, createdAt: true,
     purgedAt: true, purgedCount: true, generation: { select: { acceptedInputs: true, candidatesTried: true, batches: true, elapsedMs: true,
       completedAt: true, consecutiveNoProgressBatches: true } } } });
   return runs.map(run => { const { generation, ...visible } = run;
@@ -170,7 +228,7 @@ export async function purgeTestRun(id: string) {
     const jobIds = jobs.map(job => job.id);
     // The open days the run leaves are re-timed with the purge; frozen days keep their times.
     const appointments = await prisma.appointment.count({ where: { jobId: { in: jobIds } } });
-    try { await purgeApiJobs(await runClient(prisma, run), OMAHA_METRO_ID, jobIds); }
+    try { await purgeApiJobs(await runClient(prisma, run), validateTestConfig(run.config).metroId, jobIds); }
     catch (error) { if (error instanceof ChangeRefused) throw new TestRunError(error.message, error.status); throw error; }
     await prisma.bookingTestRun.update({ where: { id }, data: { status: "PURGED", purgedAt: new Date(), purgedCount: appointments, error: null, revision: { increment: 1 } } });
     return readTestRun(id);
@@ -182,15 +240,36 @@ async function ensureJob(request: Awaited<ReturnType<typeof readTestRun>>["reque
   return prisma.$transaction(async tx => {
     const existing = await tx.job.findUnique({ where: { id: request.id } });
     if (existing) return existing;
-    const service = await tx.serviceCatalog.findUnique({ where: { code: input.serviceCode } });
-    if (!service?.active) throw new Error(`Service ${input.serviceCode} is not active.`);
     const clientId = await runClient(tx, run);
-    const customer = await tx.customer.create({ data: { id: request.id, clientId, externalId: request.id,
-      firstName: "Synthetic", lastName: `Test ${request.ordinal + 1}`, email: `${request.runId}.${request.ordinal}@test.waterflex.invalid`, phone: "402-555-0100" } });
+    // The run's client's own code: another client's code of the same name is not this client's service.
+    const service = await tx.serviceCatalog.findUnique({ where: { clientId_code: { clientId, code: input.serviceCode } } });
+    if (!service?.active) throw new Error(`Service ${input.serviceCode} is not active.`);
+    const durationMin = Math.round(service.estDurationMin * (1 + service.bufferPct));
+    const synthetic = { firstName: "Synthetic", lastName: `Test ${request.ordinal + 1}`, email: `${request.runId}.${request.ordinal}@test.waterflex.invalid` };
+    const { accountNumber } = input.location;
+    if (accountNumber !== undefined) {
+      // As work order intake books an account: its one customer, at the account's address and WaterFlex pin.
+      const account = await tx.account.findUnique({ where: { clientId_accountNumber: { clientId, accountNumber } } });
+      if (account === null) throw new Error(`Account ${accountNumber} is no longer this client's.`);
+      if (account.lat === null || account.lng === null) throw new Error(`Account ${accountNumber} no longer has coordinates.`);
+      const name = account.name?.trim().split(/\s+/) ?? [];
+      const lastName = name.length > 1 ? name.pop() : undefined;
+      const contact = { firstName: lastName === undefined ? synthetic.firstName : name.join(" "), lastName: lastName ?? synthetic.lastName,
+        email: account.email ?? synthetic.email, phone: account.phone ?? "555-555-0100" };
+      // A customer the account already has keeps the contact details a dispatcher confirmed.
+      const customer = await tx.customer.upsert({ where: { accountId: account.id }, update: {}, create: { clientId, accountId: account.id, ...contact } });
+      const place = { line1: account.line1, line2: account.line2, city: account.city, state: account.state, postalCode: account.postalCode,
+        lat: account.lat, lng: account.lng };
+      const address = await tx.address.findFirst({ where: { customerId: customer.id, ...place } })
+        ?? await tx.address.create({ data: { customerId: customer.id, ...place, geocodePrecision: "WATERFLEX_ACCOUNT", geocodedAt: account.importedAt } });
+      return tx.job.create({ data: { id: request.id, customerId: customer.id, addressId: address.id, serviceId: service.id, durationMin,
+        bookingRequestId: request.id, externalId: request.id } });
+    }
+    const customer = await tx.customer.create({ data: { id: request.id, clientId, externalId: request.id, ...synthetic, phone: "402-555-0100" } });
     const { line1, city, state, postalCode, lat, lng } = input.location;
     await tx.address.create({ data: { id: request.id, customerId: customer.id, line1, city, state, postalCode, lat, lng, geocodePrecision: "OSM_HOUSE", geocodedAt: new Date() } });
-    return tx.job.create({ data: { id: request.id, customerId: customer.id, addressId: request.id, serviceId: service.id,
-      durationMin: Math.round(service.estDurationMin * (1 + service.bufferPct)), bookingRequestId: request.id, externalId: request.id } });
+    return tx.job.create({ data: { id: request.id, customerId: customer.id, addressId: request.id, serviceId: service.id, durationMin,
+      bookingRequestId: request.id, externalId: request.id } });
   });
 }
 
@@ -241,12 +320,26 @@ function parseGeneration(generation: BookingTestGeneration, config: TestConfig) 
 
 type AdvanceDependencies = TestEngine & { generation?: AddressGenerationDependencies };
 
-async function advanceGeneration(id: string, config: TestConfig, generation: ReturnType<typeof parseGeneration>, dependencies: AddressGenerationDependencies) {
-  const metro = await prisma.metro.findUnique({ where: { id: OMAHA_METRO_ID }, include: { depots: { select: { lat: true, lng: true } } } });
-  if (metro?.timezone !== OMAHA_TIMEZONE) throw new Error("Configure the existing Omaha metro first.");
-  const area: TestServiceArea = { radiusMi: config.radiusMi, depots: metro.depots };
+/** An accounts run's requests, all at once: the plans' ordinals still missing, each given a drawn account. */
+async function drawAccountInputs(clientId: string, config: TestConfig, generation: ReturnType<typeof parseGeneration>, depots: TestServiceArea["depots"]) {
+  const missing = generateTestInputPlans(config).filter(plan => !generation.accepted.some(input => input.ordinal === plan.ordinal));
+  const taken = await activeAddressCollisions();
+  for (const input of generation.accepted) { taken.addresses.add(addressKey(input.location)); taken.coordinates.add(coordinateKey(input.location)); }
+  const accounts = (await prisma.account.findMany({ where: { clientId, lat: { not: null }, lng: { not: null } },
+    select: { accountNumber: true, line1: true, line2: true, city: true, state: true, postalCode: true, lat: true, lng: true } }))
+    .flatMap(account => account.lat === null || account.lng === null ? [] : [{ ...account, lat: account.lat, lng: account.lng }]);
+  const draw = drawTestAccounts(accounts, missing, config.seed, config.radiusMi, depots, taken);
+  if ("shortfall" in draw) throw new Error(`Only ${draw.shortfall.eligible} of the client's located accounts within ${config.radiusMi} miles of its branches are free `
+    + `to book, and ${draw.shortfall.needed} more are needed. Choose fewer requests or a larger radius.`);
+  return draw.inputs.map(input => testInput.parse(input));
+}
+
+async function advanceGeneration(id: string, clientId: string, config: TestConfig, generation: ReturnType<typeof parseGeneration>,
+  dependencies: () => AddressGenerationDependencies) {
+  const area: TestServiceArea = { radiusMi: config.radiusMi, depots: await runDepots(clientId, config.metroId) };
   let pending: PendingAddressCandidate[];
-  if (generation.pending) pending = generation.pending;
+  if (config.source === "ACCOUNTS") pending = [];
+  else if (generation.pending) pending = generation.pending;
   else if (generation.accepted.length < config.count) {
     const batch = createAddressCandidateBatch(config, area, new Set(generation.accepted.map(input => input.ordinal)), generation.state, generation.cursor);
     pending = batch.candidates;
@@ -257,10 +350,11 @@ async function advanceGeneration(id: string, config: TestConfig, generation: Ret
   const started = Date.now();
   let found: z.infer<typeof testInput>[] = [];
   try {
-    if (pending.length) {
+    if (config.source === "ACCOUNTS") found = await drawAccountInputs(clientId, config, generation, area.depots);
+    else if (pending.length) {
       const active = await activeAddressCollisions();
       for (const input of generation.accepted) { active.addresses.add(addressKey(input.location)); active.coordinates.add(coordinateKey(input.location)); }
-      found = await evaluateAddressCandidateBatch(pending, area, active, dependencies);
+      found = await evaluateAddressCandidateBatch(pending, area, active, dependencies());
     }
   } catch (error) {
     const elapsedMs = Date.now() - started;
@@ -299,7 +393,8 @@ async function advanceGeneration(id: string, config: TestConfig, generation: Ret
 export async function advanceTestRun(id: string, revision: number, dependencies?: AdvanceDependencies) {
   return exclusively(async () => {
     const run = await readTestRun(id);
-    const engine: AdvanceDependencies = dependencies ?? { ...apiTestEngine(await runClient(prisma, run)), generation: apiGenerationDependencies };
+    const clientId = await runClient(prisma, run);
+    const engine: AdvanceDependencies = dependencies ?? apiTestEngine(clientId);
     if (run.status !== "RUNNING" || run.revision !== revision) return run;
     const raw = await prisma.bookingTestRun.findUnique({ where: { id }, include });
     if (!raw) throw new TestRunError("Test run not found.", 404);
@@ -324,7 +419,9 @@ export async function advanceTestRun(id: string, revision: number, dependencies?
     if (!claim.count) return readTestRun(id);
     if (raw.generation && !raw.generation.completedAt) {
       if (!generation) throw new Error("Validated generation journal is missing.");
-      await advanceGeneration(id, validateTestConfig(run.config), generation, engine.generation ?? apiGenerationDependencies);
+      const config = validateTestConfig(run.config);
+      // Only a generated run looks addresses up; an accounts run needs no lookup for its region.
+      await advanceGeneration(id, clientId, config, generation, () => engine.generation ?? apiGenerationDependencies(config.metroId));
       return readTestRun(id);
     }
     const request = run.requests.find(r => !["BOOKED", "NO_OFFER"].includes(r.status));

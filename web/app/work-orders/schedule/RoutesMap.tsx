@@ -11,6 +11,7 @@ import {
   clockLabel, durationLabel, routeOf, type WaitingWorkOrder, type WorkOrderCard, type WorkOrderTechnician, type WorkOrdersDay,
 } from "@/lib/workOrdersDayCore";
 import { StatusIcon } from "@/app/portal/ui";
+import AvatarPhoto from "@/app/components/AvatarPhoto";
 import styles from "./schedule.module.css";
 import { usePanelFold } from "./usePanelFold";
 
@@ -20,7 +21,7 @@ const DispatchMap = dynamic(() => import("@/app/dispatch/DispatchMap"), { ssr: f
 
 function boardTechnician(tech: WorkOrderTechnician): BoardTechnician {
   const shift = tech.shift ?? tech.usualShift;
-  return { id: tech.id, name: tech.name, color: tech.color, homeLat: tech.homeLat, homeLng: tech.homeLng, shiftStartMin: shift.startMin, shiftEndMin: shift.endMin };
+  return { id: tech.id, name: tech.name, color: tech.color, photoUrl: tech.photoUrl, homeLat: tech.homeLat, homeLng: tech.homeLng, shiftStartMin: shift.startMin, shiftEndMin: shift.endMin };
 }
 
 function boardAppointment(card: WorkOrderCard): BoardAppointment {
@@ -77,14 +78,16 @@ function UnassignedList({ waiting, metroId, date }: { waiting: readonly WaitingW
 
 /**
  * The design's map view: a routes panel that folds to technician avatars, beside the day's road routes. Every route is
- * drawn; choosing an avatar brings one technician forward and fades the others.
+ * drawn; choosing an avatar brings one technician forward and fades the others. Dual View shows the map alone, since
+ * the day calendar beside it already lists each technician's visits and the unassigned work orders.
  */
 export default function RoutesMap({ day, technicians, cards, waiting, view }: {
   day: WorkOrdersDay; technicians: readonly WorkOrderTechnician[]; cards: readonly WorkOrderCard[]; waiting: readonly WaitingWorkOrder[];
-  /** The view the map is in: the panel opens on Map and folds beside the calendar in Dual, until the user picks otherwise. */
+  /** The view the map is in: Map has the routes panel, open until the user folds it; Dual has no panel. */
   view: "map" | "dual";
 }) {
-  const [expanded, setExpanded] = usePanelFold("routes", view, view === "map");
+  const sidebar = view === "map";
+  const [expanded, setExpanded] = usePanelFold("routes", view, sidebar);
   const [focus, setFocus] = useState<string | null>(null);
   const [openRoutes, setOpenRoutes] = useState<ReadonlySet<string>>(() => new Set(technicians.slice(0, 1).map(tech => tech.id)));
   // The map is given every technician and visit of the day, so each drawn route has its technician; filters shape the panel.
@@ -98,8 +101,8 @@ export default function RoutesMap({ day, technicians, cards, waiting, view }: {
   const stopCount = cards.filter(card => technicians.some(tech => tech.id === card.technicianId)).length;
 
   return (
-    <div className={`${styles.mapLayout} ${expanded ? styles.mapLayoutOpen : ""}`} data-work-orders-map>
-      {expanded ? <aside className={styles.routesPanel} aria-label="Routes">
+    <div className={`${styles.mapLayout} ${!sidebar ? styles.mapLayoutBare : expanded ? styles.mapLayoutOpen : ""}`} data-work-orders-map>
+      {!sidebar ? null : expanded ? <aside className={styles.routesPanel} aria-label="Routes">
         <div className={styles.routesTitle}>
           <h3>Routes <small>{technicians.length} {technicians.length === 1 ? "technician" : "technicians"} · {stopCount} stops</small></h3>
           <button type="button" className={styles.iconButton} onClick={() => setExpanded(false)} aria-label="Collapse routes"><PanelLeftClose size={14} aria-hidden /></button>
@@ -110,9 +113,10 @@ export default function RoutesMap({ day, technicians, cards, waiting, view }: {
       </aside>
       : <aside className={styles.avatarRail} aria-label="Technicians">
         <button type="button" className={styles.iconButton} onClick={() => setExpanded(true)} aria-label="Expand routes"><PanelLeftOpen size={14} aria-hidden /></button>
-        {technicians.map(tech => <button key={tech.id} type="button" className={styles.avatar} style={{ background: tech.color }}
+        {technicians.map(tech => <button key={tech.id} type="button" className={styles.avatar}
+          style={{ background: tech.color, ...(tech.photoUrl === null ? {} : { borderColor: tech.color }) }} aria-label={`Bring ${tech.name}'s route forward`}
           aria-pressed={focus === tech.id} title={`Bring ${tech.name}'s route forward`} onClick={() => setFocus(current => current === tech.id ? null : tech.id)}>
-          {tech.initials}
+          <AvatarPhoto src={tech.photoUrl} fallback={tech.initials} />
         </button>)}
         <span className={styles.avatarUnassigned} title={`${waiting.length} unassigned`} aria-label={`${waiting.length} unassigned`}>?<b>{waiting.length}</b></span>
       </aside>}

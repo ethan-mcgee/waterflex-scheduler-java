@@ -7,32 +7,35 @@ import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, use
 import { MapPin, TriangleAlert, Utensils } from "lucide-react";
 import { useAbortOnUnmount } from "@/app/portal/useAbortOnUnmount";
 import { formatTimeRange, todayInTz } from "@/lib/date";
-import { CARD_INSET_PX, cardLayout, DEFAULT_HOUR_PX, fittedHourPx, minCardPx } from "@/lib/calendarFitCore";
+import { CARD_INSET_PX, cardLayout, dayFillsSpace, DEFAULT_HOUR_PX, fittedHourPx, minCardPx } from "@/lib/calendarFitCore";
 import { msToNextMinute, nowMinute } from "@/lib/nowLineCore";
 import { hourMarks } from "@/lib/timeAxisCore";
 import styles from "./calendar.module.css";
+import AvatarPhoto from "@/app/components/AvatarPhoto";
 import type { MoveCheckResult } from "@/lib/contracts";
 import { moveCheckStart, recordMoveCheck, requestMoveCheck } from "@/lib/moveCheck";
 import { useAppointmentDrag, type DropCell, type Grip } from "./useAppointmentDrag";
-import { usePlacement, type DropResolver, type PlacementSubject } from "./usePlacement";
+import { usePlacement, type PlacementSubject } from "./usePlacement";
 import { useScheduleVersion } from "./useScheduleVersion";
 import { useJobOffers, type JobOffer } from "./useJobOffers";
 import { useSaveNotice } from "./useSaveNotice";
 import SaveToast from "./SaveToast";
 import PlacementPanel, { addedDriveText, currentVerdict } from "./PlacementPanel";
-import { bestOptions, findGap, previewTimes, recommendation, relativeToBest, saveGate, spotAt, spotKey, verdict, type Fit, type Spot } from "@/lib/placementRules";
+import { bestOptions, findGap, placeKey, placeNamed, previewTimes, recommendation, relativeToBest, saveGate, spotAt, spotKey, verdict, type Fit, type Spot } from "@/lib/placementRules";
 import { enterConfirms, focusKind, undoPressed } from "@/lib/scheduleKeysCore";
 import type { InsertionGap } from "@/lib/insertionContract";
-import { attachedDrive, driveLabel, lunchSplit, ownDriveMinutes, previewDrives, type LunchSplit, type VisitDrive } from "@/lib/scheduleDrive";
+import { attachedDrive, driveLabel, lunchSplit, previewDrives, type LunchSplit, type VisitDrive } from "@/lib/scheduleDrive";
 import { laneLayout, type LaneItem, type LanePlace } from "@/lib/scheduleLanes";
 import type { ServiceColor } from "@/lib/serviceColors";
 import { UNHELD_REASON_TEXT, type LunchOrder, type UnheldReason } from "@/lib/lunchBreak";
 import { useScheduleDrive, type DriveState } from "./useScheduleDrive";
 import type { PlacementPreview, PlacementSaved } from "@/lib/contracts";
 import type { ScheduleAbsence, ScheduleAppointment, ScheduleJob, ScheduleService, ScheduleTechnician } from "./types";
-import { cardAccountLine, hasFilters, itemMatches, workOrderLabel, type CardFilters } from "@/lib/workOrdersDayCore";
+import { cardAccountLine, hasFilters, initials, itemMatches, workOrderLabel, type CardFilters } from "@/lib/workOrdersDayCore";
 import WorkOrderPanel from "./WorkOrderPanel";
-import NewWorkOrderDrawer from "./NewWorkOrderDrawer";
+import EditWorkOrderDialog from "./EditWorkOrderDialog";
+import NewWorkOrderDialog, { type SavedWorkOrder } from "./NewWorkOrderDialog";
+import { useNewWorkOrderOpener } from "./NewWorkOrderLauncher";
 import { scheduleHref } from "./scheduleHref";
 
 function localDate(dateKey: string): Date {
@@ -115,6 +118,7 @@ function AppointmentCard({
   drive,
   emphasis,
   ifSaved,
+  caption,
   lane,
   stand,
 }: {
@@ -141,6 +145,8 @@ function AppointmentCard({
   emphasis?: CardEmphasis;
   /** The start the picked place would give this visit, as the card says it; the card stays at its booked time. */
   ifSaved?: string;
+  /** What the visit being moved says on its own card, in place of its last line: that its places are loading. */
+  caption?: string;
   /** The lane the card shares with an overlapping place, when it shares one. */
   lane?: LanePlace;
   /**
@@ -194,14 +200,14 @@ function AppointmentCard({
             <span className={styles.visitTime}>{time}</span>
             {layout.place && <span className={styles.visitPlace} data-card-place>
               <MapPin size={10} aria-hidden />
-              <span className={styles.visitCity}>{appointment.city}</span>
               <span className={styles.visitZip}>{appointment.postalCode}</span>
             </span>}
           </span>
         )}
         {layout.kind === "stacked" && <span className={styles.visitCustomer}>{appointment.customerName}</span>}
         {/* The time a picked place would give the visit takes the account line, so the card stays its booked height. */}
-        {ifSaved !== undefined ? <span className={`${styles.cardWas} ${styles.visitWas}`}>{ifSaved} if saved</span>
+        {caption !== undefined ? <span className={`${styles.cardWas} ${styles.visitWas}`} data-subject-caption>{caption}</span>
+          : ifSaved !== undefined ? <span className={`${styles.cardWas} ${styles.visitWas}`}>{ifSaved} if saved</span>
           : layout.kind === "stacked" && layout.thirdLine !== null && <span className={styles.visitMeta} data-card-meta>
             {layout.thirdLine === "account" ? cardAccountLine(appointment.accountNumber, label) : label}
           </span>}
@@ -231,6 +237,8 @@ function TimelineCell({
   lunch,
   unheld,
   hourPx,
+  drawsEnd,
+  last,
 }: {
   day: string;
   technician: ScheduleTechnician;
@@ -264,6 +272,13 @@ function TimelineCell({
   unheld?: { reason: UnheldReason; window: { start: string; end: string } | null } | null;
   /** The height of an hour, sized by the day grid so the whole day fits its space. */
   hourPx: number;
+  /**
+   * Whether the day stops short of the grid's bottom (its hours held to the tallest readable), so it draws its own last
+   * line. A day that fills the grid ends on the frame's edge, which is that line.
+   */
+  drawsEnd: boolean;
+  /** Whether this is the right-most column, whose right edge is the frame's, so it draws no line of its own there. */
+  last: boolean;
 }) {
   const daily = scheduleDay(technician, day);
   const lunchStart = lunch ? minuteOfDay(lunch.start, timezone) : null, lunchEnd = lunch ? minuteOfDay(lunch.end, timezone) : null;
@@ -351,9 +366,14 @@ function TimelineCell({
   ]);
   const windowTint: Partial<Record<"--place" | "--place-text" | "--place-soft", string>> = overlay?.colors == null ? {}
     : { "--place": overlay.colors.color, "--place-text": overlay.colors.text, "--place-soft": overlay.colors.border };
+  // While a card is dragged, the column that would take it is outlined in the subject's reason code color, as its
+  // preview is; without one, in the brand color.
+  const dropTint: Partial<Record<"--drop" | "--drop-soft" | "--drop-wash", string>> = overlay?.colors == null ? {}
+    : { "--drop": overlay.colors.color, "--drop-soft": overlay.colors.border, "--drop-wash": overlay.colors.tint };
   /** How a card stands out: the one in hand is a trace; the subject stays selected, so the slot it leaves is plain; the rest dim. */
   const emphasisOf = (id: string): { emphasis?: CardEmphasis } => {
-    if (drag.draggingId === id) return { emphasis: "trace" };
+    // A moved visit's picked place in hand leaves its old slot selected, as the target that puts it back.
+    if (drag.draggingId === id && !(overlay?.picked === true && overlay.subjectId === id)) return { emphasis: "trace" };
     if (overlay === undefined) return {};
     return { emphasis: overlay.subjectId === id ? "selected" : "dimmed" };
   };
@@ -366,8 +386,8 @@ function TimelineCell({
 
   return (
     <div
-      className={`${styles.cell} ${closed ? styles.closedCell : ""} ${dropState === "valid" ? styles.dropTarget : ""} ${dropState === "over" ? styles.dropOver : ""}`}
-      style={{ height: timelineHeight }}
+      className={`${styles.cell} ${last ? styles.lastColumn : ""} ${closed ? styles.closedCell : ""} ${dropState === "valid" ? styles.dropTarget : ""} ${dropState === "over" ? styles.dropOver : ""}`}
+      style={{ height: timelineHeight, ...dropTint }}
       data-drop-technician={technician.id}
       data-drop-date={day}
       data-drop-start-minute={timelineStart}
@@ -383,15 +403,18 @@ function TimelineCell({
           )}`}
         />
       )}
-      {Array.from({ length: hourCount + 1 }, (_, index) => (
+      {/* The hours between the edges: the first hour's line is the column heads' bottom border, and the last is the
+          frame's bottom edge, or the end drawn below when the day stops short of it. */}
+      {Array.from({ length: Math.max(0, hourCount - 1) }, (_, index) => (
         <span
           className={styles.hourLine}
-          style={{ top: index * hourPx }}
+          style={{ top: (index + 1) * hourPx }}
           aria-hidden="true"
           key={index}
-          data-hour-line={timelineStart + index * 60}
+          data-hour-line={timelineStart + (index + 1) * 60}
         />
       ))}
+      {drawsEnd && <span className={styles.dayEnd} aria-hidden="true" data-day-end={timelineEnd} />}
       {absences.map((absence) => <div key={`${absence.date}-${absence.startMin}`} className={styles.absenceBand}
         style={{ top: ((absence.startMin - timelineStart) / 60) * hourPx,
           height: ((absence.endMin - absence.startMin) / 60) * hourPx }}
@@ -422,6 +445,7 @@ function TimelineCell({
         const colors = appointment.serviceColor;
         const lane = lanes.get(appointment.id);
         const saving = ifSaved?.get(appointment.id);
+        const subject = overlay !== undefined && overlay.subjectId === appointment.id;
         return (
           <Fragment key={appointment.id}>
           {detached !== null && <span className={styles.detachedDrive} data-drive={detached.edge} data-drive-detached={appointment.id}
@@ -437,17 +461,39 @@ function TimelineCell({
             bodyPx={bodyPx}
             drive={block}
             {...(saving === undefined ? {} : { ifSaved: formatTime(saving, timezone) })}
+            {...(subject && overlay.caption !== null ? { caption: overlay.caption } : {})}
             {...(lane === undefined ? {} : { lane })}
             {...emphasisOf(appointment.id)}
             {...standOf(appointment.id)}
             drag={{ press: drag.press, clickSuppressed: drag.clickSuppressed }}
           />
+          {/* The visit being moved keeps its details a click away, on its own card, while it is not in the user's hand. It
+              sits over the visit's own time, never over the drive drawn above or below it, at the same size on any visit. */}
+          {subject && overlay.onDetails !== null && drag.draggingId === null && <span className={styles.subjectFrame} data-subject-frame
+            style={{ top: timelineStyle.top + (block?.before?.px ?? 0), height: bodyPx, ...laneStyle(lane) }}>
+            <button type="button" className={styles.subjectDetails} onClick={overlay.onDetails}
+              aria-label={`Details for ${appointment.customerName}`}>Details</button>
+          </span>}
           </Fragment>
         );
       })}
       {windowBoxes.map(({ window, top, height }) => {
         // Shaded in the subject's reason code color, so its places read as its own; without one, in the brand color.
         const lane = lanes.get(`window:${window.key}`);
+        // A move's window says its time, Best on the best one, and the drive it adds; a job's says it against the best.
+        if (overlay?.moving === true) return (
+          <button key={window.key} type="button" data-place-window={window.key} data-place-best={window.best ? "true" : undefined}
+            data-place-changes={window.changesWindow ? "true" : undefined}
+            className={`${styles.placeWindow} ${styles.placeWindowStack} ${window.best ? styles.placeWindowBest : ""} ${window.changesWindow ? styles.placeWindowChanges : ""}`}
+            {...laneData(lane)} style={{ top, height, ...laneStyle(lane), ...windowTint }} onClick={() => overlay.onChoose(window.spot, window.plannedStart)}
+            aria-label={`${window.time}, ${window.best ? "best, " : ""}${window.drive}${window.changesWindow ? ", changes the window" : ""}, on ${technician.name}'s route`}>
+            <span className={styles.placeWindowLine}>
+              <span className={styles.placeWindowTime}>{window.time}</span>{window.best && <> <span className={styles.placeWindowTag}>Best</span></>}
+            </span>{" "}
+            <span>{window.drive}</span>
+            {window.changesWindow && <> <span className={styles.placeWindowNote}>Changes the window</span></>}
+          </button>
+        );
         return (
           <button key={window.key} type="button" data-place-window={window.key} data-place-best={window.best ? "true" : undefined}
             className={`${styles.placeWindow} ${window.best ? styles.placeWindowBest : ""}`} {...laneData(lane)}
@@ -468,19 +514,33 @@ function TimelineCell({
         const detail = ghost.detail === null ? null : <span className={styles.ghostDetail}>{ghost.detail}</span>;
         // The chosen place can be picked up and dropped again, as often as needed, until Save or Cancel.
         const grab = ghost.onPress === null ? {} : { onPointerDown: ghost.onPress, title: "Drag to try another place" };
-        // The preview of a picked place shares the column with what it overlaps; the one under the pointer is drawn on top.
-        const lane = ghost.hover ? undefined : lanes.get(GHOST_ID);
+        // The preview of a picked place shares the column with what it overlaps. The one under the pointer is drawn on top,
+        // across the column, except over a place window: there it takes the window's own lane, as a drop there would.
+        const lane = !ghost.hover ? lanes.get(GHOST_ID) : ghost.place === null ? undefined : lanes.get(`window:${ghost.place}`);
         const bands = ghost.bands;
-        if (bands === null) return (
+        // A clean pick's Save sits inside the visit's own time on the preview; only a warning, with its tick and Save,
+        // or a reason it cannot be saved, hangs below it.
+        const pick = ghost.pick;
+        const saveInside = pick !== null && pick.warnings.length === 0;
+        const foot = pick === null || (saveInside && pick.problem === null && pick.error === null) ? null
+          : <GhostFoot pick={pick} kind={ghost.kind} withSave={!saveInside} placement={ghostFootPlace(ghostBox, timelineHeight)} style={{ ...laneStyle(lane), ...tint }} />;
+        const visit = { top: px(Math.max(ghost.startMinute, timelineStart)), bottom: px(Math.min(ghost.startMinute + ghost.durationMinutes, timelineEnd)) };
+        const inside = saveInside && pick !== null ? <span className={styles.ghostSaveFrame} data-ghost-save data-placement-state={ghost.kind}
+          style={{ top: visit.top, height: Math.max(0, visit.bottom - visit.top), ...laneStyle(lane) }}>
+          <GhostSave pick={pick} />
+        </span> : null;
+        if (bands === null) return (<>
           <div className={classes} {...kinds} {...grab} {...laneData(lane)}
             style={{ top: ghostBox.top, height: ghostBox.bottom - ghostBox.top, ...laneStyle(lane), ...tint }}>
             {detail}{ghost.label}
           </div>
-        );
+          {inside}
+          {foot}
+        </>);
         // With its road legs, the preview is drawn like a booked visit: the visit with the legs the lunch order draws with it.
         const { top, bottom } = ghostBox;
         const visitTop = px(ghost.startMinute), visitBottom = px(ghost.startMinute + ghost.durationMinutes);
-        return (
+        return (<>
           <div className={`${classes} ${styles.ghostBlock}`} {...kinds} {...grab} {...laneData(lane)}
             style={{ top, height: Math.max(bottom - top, 0), ...laneStyle(lane), ...tint }}>
             {bands.before !== null && <span className={styles.ghostDrive} style={{ height: Math.max(0, visitTop - top) }} data-drive="before">
@@ -491,7 +551,9 @@ function TimelineCell({
               <span className={styles.driveLabel}>{bands.after.label}</span>
             </span>}
           </div>
-        );
+          {inside}
+          {foot}
+        </>);
       })()}
     </div>
   );
@@ -499,6 +561,65 @@ function TimelineCell({
 
 /** The lane id of the picked place's preview, which shares the column with what it overlaps. */
 const GHOST_ID = "ghost";
+
+/** The room a picked place's foot needs below it; with less left in the day, the foot is drawn above the place. */
+const GHOST_FOOT_PX = 72;
+
+/** Where a picked place's foot goes: under the preview, or over it when the day ends too soon below. */
+function ghostFootPlace(box: { top: number; bottom: number }, timelineHeight: number): { top: number } | { bottom: number } {
+  return box.bottom + GHOST_FOOT_PX > timelineHeight ? { bottom: timelineHeight - box.top } : { top: box.bottom };
+}
+
+/**
+ * A moved visit's picked place, as its foot says it: any policy its place breaks, each with the tick that acknowledges
+ * it, a place that cannot hold, Save, and why a save failed. The tick and Save share a line when the column has room.
+ */
+interface GhostPick {
+  warnings: { key: "promise" | "today"; text: string; label: string; checked: boolean; onCheck: (checked: boolean) => void }[];
+  /** Why the place cannot hold, when it cannot: it can be dropped there but never saved. */
+  problem: string | null;
+  savable: boolean; byEnter: boolean; saving: boolean;
+  /** Why the last save was refused, or null. */
+  error: string | null;
+  onSave: () => void;
+}
+
+/** A moved visit's Save, the same size wherever it sits. A press on it never picks the place up. */
+function GhostSave({ pick }: { pick: GhostPick }) {
+  return <button className={styles.ghostSave} type="button" disabled={!pick.savable} onClick={pick.onSave}
+    onPointerDown={event => event.stopPropagation()} aria-keyshortcuts={pick.byEnter ? "Enter" : undefined}>{pick.saving ? "Saving..." : "Save"}</button>;
+}
+
+/**
+ * The foot under a moved visit's picked place: a warning with its tick and Save on the tick's line (`withSave`), a reason
+ * the place cannot be saved, or why a save failed. A clean pick has no foot: its Save sits inside the visit's own time.
+ */
+function GhostFoot({ pick, kind, withSave, placement, style }: {
+  pick: GhostPick; kind: string; withSave: boolean; placement: { top: number } | { bottom: number }; style: CSSProperties;
+}) {
+  const save = <GhostSave pick={pick} />;
+  const last = pick.warnings.length - 1;
+  return (
+    <div className={`${styles.ghostFoot} ${"bottom" in placement ? styles.ghostFootAbove : ""} ${pick.warnings.length > 0 || pick.problem !== null ? styles.ghostFootWarn : ""}`}
+      style={{ ...placement, ...style }} data-ghost-foot data-placement-state={kind} onPointerDown={event => event.stopPropagation()}>
+      {pick.problem !== null && <p className={styles.ghostFootText} role="alert">{pick.problem} It can be dropped here, but not saved.</p>}
+      {pick.warnings.map((warning, index) => (
+        <div key={warning.key} className={styles.ghostWarning} role="alert" data-ghost-warning={warning.key}>
+          <strong className={styles.ghostFootText}>{warning.text}</strong>
+          <div className={styles.ghostActions}>
+            <label className={styles.ghostAcknowledge}>
+              <input type="checkbox" checked={warning.checked} onChange={event => warning.onCheck(event.target.checked)} />
+              {warning.label}
+            </label>
+            {index === last && save}
+          </div>
+        </div>
+      ))}
+      {withSave && pick.warnings.length === 0 && <div className={styles.ghostActions}>{save}</div>}
+      {pick.error !== null && <p className={styles.ghostFootError} role="alert">{pick.error}</p>}
+    </div>
+  );
+}
 
 /**
  * A place the subject could go on this technician-day, from the sidebar's best places: drawn over the time it would
@@ -508,10 +629,17 @@ interface PlaceWindow {
   key: string; spot: Spot; plannedStart: string; startMinute: number; durationMinutes: number;
   /** The start as the window says it, and how it compares with the best place ("Best, +9 min", "+5 min vs best"). */
   time: string; label: string; best: boolean;
+  /** The drive the place adds ("+9 min drive"), and whether its start leaves the promised window: what a move's window says. */
+  drive: string; changesWindow: boolean;
 }
 interface CellOverlay {
-  /** The best places on this technician-day, less the one picked, which the preview stands in. */
+  /**
+   * The best places on this technician-day, less the one picked while its preview stands in it. While the preview is in
+   * hand, the one picked is drawn too, so the place it came from stays until the move is saved or let go of.
+   */
   windows: PlaceWindow[];
+  /** Whether a visit is being moved: its windows, its picked place's Save and its warnings are drawn here, not in the sidebar. */
+  moving: boolean;
   /**
    * The chosen start's preview, or while dragging, where a drop under the pointer would land (`hover`, with `detail`
    * saying the start and the drive). `bands` are the drive in and on the lunch order draws with it, null with no road route;
@@ -520,9 +648,20 @@ interface CellOverlay {
   ghost: { startMinute: number; durationMinutes: number; label: string; kind: string; ok: boolean; bands: GhostBands | null;
     hover: boolean; detail: string | null; onPress: ((event: ReactPointerEvent) => void) | null;
     /** The subject's service color, which a picked place is drawn in; null draws it in the brand color. */
-    colors: ServiceColor | null } | null;
+    colors: ServiceColor | null;
+    /** A moved visit's picked place: its warnings and Save, drawn under it. Null while dragging, and for a job. */
+    pick: GhostPick | null;
+    /**
+     * While dragging, the place window a drop would take, as its `data-place-window` names it: the preview is drawn in
+     * that window's lane, never across what shares the column with it. Null anywhere else, and for a picked place.
+     */
+    place: string | null } | null;
   /** The appointment being moved: drawn selected where it is booked, before and after a place is picked. */
   subjectId: string | null;
+  /** What the moved visit's own card says in place of its last line while its places load, or null. */
+  caption: string | null;
+  /** Opens the moved visit's details, from a button on its card; null for a job. */
+  onDetails: (() => void) | null;
   /** Whether a place has been picked, so the preview, not the subject's booked slot, is what stands out. */
   picked: boolean;
   /** Whether the move holds the selection: a new place is picked, so no other visit can be picked up until it is put back. */
@@ -542,15 +681,6 @@ function gapLabel(gap: InsertionGap, key: string, best: Fit | null): string {
   return best === null ? addedDriveText(gap) : relativeToBest(gap.addedBufferedMinutes, best);
 }
 
-/**
- * A selected job opens on the recommended place, so the common case is select, then Save. Today's route is already out,
- * so a place on `today` is recommended only when no later day fits.
- */
-const recommendedPlace = (today: string): DropResolver => preview => {
-  const fit = recommendation(preview.answer, preview.original, today);
-  return fit === null ? null : { spot: fit.spot, plannedStart: fit.firstStart.plannedStart };
-};
-
 /** The drive drawn on a preview: in (only when it is first of its stretch) and on, each with its label. */
 interface GhostBands { before: { minutes: number; label: string } | null; after: { minutes: number; label: string } | null }
 
@@ -566,17 +696,13 @@ interface Hover {
 /** What a drag carries: an appointment to move, or a job waiting for the calendar. */
 type DragItem = { kind: "appointment"; appointment: ScheduleAppointment } | { kind: "job"; job: ScheduleJob };
 
-/** A technician's initials for the column header. */
-function initials(name: string): string {
-  return name.split(/\s+/).filter(part => part.length > 0).slice(0, 2).map(part => part.charAt(0).toUpperCase()).join("");
-}
-
-/** What a technician's column header says about the day: the shift, or why there is none. */
-function columnStatus(technician: ScheduleTechnician, date: string): { label: string; working: boolean } {
+/**
+ * Whether a technician works this day in this metro, which the column header shows by its shade alone: the column says
+ * why not ("Assigned to another metro", or "No service").
+ */
+function worksOn(technician: ScheduleTechnician, date: string): boolean {
   const day = scheduleDay(technician, date);
-  if (!day.member) return { label: "Assigned to another metro", working: false };
-  if (!day.available || day.shiftStartMin == null || day.shiftEndMin == null) return { label: "Off", working: false };
-  return { label: `${formatMinuteOfDay(day.shiftStartMin)} to ${formatMinuteOfDay(day.shiftEndMin)}`, working: true };
+  return day.member && day.available && day.shiftStartMin != null && day.shiftEndMin != null;
 }
 
 /**
@@ -615,8 +741,8 @@ function DayGrid({
   drive,
   visitDrives,
   ifSaved,
-  previewMinutes,
   onEmptyClick,
+  onEmptyDoubleClick,
 }: {
   date: string;
   technicians: ScheduleTechnician[];
@@ -634,18 +760,23 @@ function DayGrid({
   visitDrives: Map<string, VisitDrive> | undefined;
   /** The start the picked place would give each visit it moves, shown on the card at its booked time. */
   ifSaved: ReadonlyMap<string, string>;
-  /** Each technician's driving with the previewed place, when every leg of it is known. */
-  previewMinutes: ReadonlyMap<string, number> | null;
-  /** A click on a technician's timeline that lands on no visit, place, preview or control. */
-  onEmptyClick: () => void;
+  /** A click on a technician's timeline that lands on no visit, place, preview or control; `detail` counts the clicks in a row. */
+  onEmptyClick: (detail: number) => void;
+  /** A double click on open time in a technician's column. */
+  onEmptyDoubleClick: () => void;
 }) {
   const hours = Array.from({ length: Math.max(1, (timelineEnd - timelineStart) / 60) }, (_, index) => timelineStart + index * 60);
-  const columns: CSSProperties = { gridTemplateColumns: `58px repeat(${Math.max(1, technicians.length)}, minmax(136px, 1fr))` };
+  // Every technician's column fits the width, sharing it evenly, so none is cut off at the edge; narrow cards drop
+  // the pin before the ZIP and cut their lines short (calendar.module.css).
+  const columns: CSSProperties = { gridTemplateColumns: `58px repeat(${Math.max(1, technicians.length)}, minmax(0, 1fr))` };
   // The hour height that fits the whole day in the space the page gives the grid, measured before paint and on resize.
   const [hourPx, setHourPx] = useState(DEFAULT_HOUR_PX);
   // False until the grid has measured itself, which happens only in the browser once hydrated: until then the server's
   // layout at the default hour shows, its visits are not yet where they will settle, and pressing them does nothing.
   const [fitted, setFitted] = useState(false);
+  // Whether the day reaches the grid's bottom, ending on the frame's edge; until measured, and when its hours are held
+  // to the tallest readable, it stops short and draws its own end.
+  const [fills, setFills] = useState(false);
   const gridRef = useRef<HTMLDivElement>(null);
   const cornerRef = useRef<HTMLDivElement>(null);
   const hourSpan = (timelineEnd - timelineStart) / 60;
@@ -659,8 +790,12 @@ function DayGrid({
     const grid = gridRef.current, corner = cornerRef.current;
     if (grid === null || corner === null) return;
     const fit = () => {
-      const fitted = fittedHourPx(grid.clientHeight - corner.offsetHeight, hourSpan);
-      if (fitted !== null) { setHourPx(fitted); setFitted(true); }
+      // Measured to the fraction of a pixel, since the day is sized to end on the grid's bottom edge: the grid's height
+      // less a sideways scrollbar (offsetHeight and clientHeight round alike, so their difference is the bar's), less
+      // the column heads.
+      const available = grid.getBoundingClientRect().height - (grid.offsetHeight - grid.clientHeight) - corner.getBoundingClientRect().height;
+      const fitted = fittedHourPx(available, hourSpan);
+      if (fitted !== null) { setHourPx(fitted); setFills(dayFillsSpace(available, hourSpan, fitted)); setFitted(true); }
     };
     fit();
     const observer = new ResizeObserver(fit);
@@ -673,41 +808,35 @@ function DayGrid({
         // Anywhere on the calendar counts, but not the click a drag's release fires, nor one on anything that acts.
         const target = event.target;
         if (drag.clickSuppressed() || !(target instanceof Element)) return;
-        if (target.closest("button, a, input, select, textarea, label, [data-placement-ghost], [data-hover-ghost]") !== null) return;
-        onEmptyClick();
+        if (target.closest(ACTS) !== null) return;
+        onEmptyClick(event.detail);
+      }} onDoubleClick={event => {
+        // Only open time in a technician's column: not the heads, the hours or anything that acts.
+        const target = event.target;
+        if (!(target instanceof Element) || target.closest(ACTS) !== null || target.closest("[data-drop-technician]") === null) return;
+        onEmptyDoubleClick();
       }}>
-      <div ref={cornerRef} className={styles.dayCorner}>Time</div>
-      {technicians.map((technician) => {
-        const status = columnStatus(technician, date);
-        const entries = byCell.get(`${technician.id}:${date}`) ?? [];
-        const minutes = drive.status === "ready" ? drive.minutes.get(technician.id) : undefined;
+      {/* The corner over the time axis is left blank: the hour labels say what the axis is. */}
+      <div ref={cornerRef} className={styles.dayCorner} aria-hidden="true" data-day-corner />
+      {technicians.map((technician, index) => {
         // A day that does not hold at its planned starts is named in the header too, which visits never cover.
         const unheld = drive.status === "ready" ? drive.drive.technicians.find(item => item.technicianId === technician.id)?.unheld ?? null : null;
-        const previewed = previewMinutes?.get(technician.id);
-        const change = minutes === undefined || previewed === undefined ? 0 : previewed - minutes;
-        const daily = scheduleDay(technician, date);
-        const shift = status.working && daily.shiftStartMin != null && daily.shiftEndMin != null ? daily.shiftEndMin - daily.shiftStartMin : 0;
-        const visitMinutes = entries.reduce((total, item) => total + (Date.parse(item.plannedEnd) - Date.parse(item.plannedStart)) / 60000, 0);
+        const last = index === technicians.length - 1;
         return (
-          <div className={`${styles.dayColumnHeader} ${status.working ? "" : styles.closedDayHeader}`}
+          <div className={`${styles.dayColumnHeader} ${last ? styles.lastColumn : ""} ${worksOn(technician, date) ? "" : styles.closedDayHeader}`}
             style={{ borderTopColor: technician.color }} key={`${technician.id}-header`} data-technician-column={technician.id}>
             <span className={styles.techWho}>
-              <span className={styles.techAvatar} aria-hidden="true">{initials(technician.name)}</span>
-              <span className={styles.techName}>{technician.name}</span>
+              {/* In the technician's color, as on the map, so a column and a route read as the same person; a photo is ringed in it. */}
+              <span className={styles.techAvatar} aria-hidden="true" data-technician-avatar
+                style={{ background: technician.color, ...(technician.photoUrl === null ? {} : { boxShadow: `0 0 0 1.5px ${technician.color}` }) }}>
+                <AvatarPhoto src={technician.photoUrl} fallback={initials(technician.name)} /></span>
+              {/* Cut short in a narrow column, so the whole name shows on hover. */}
+              <span className={styles.techName} title={technician.name}>{technician.name}</span>
               {/* Beside the name, which keeps every head the same height; the band in the column marks where. */}
               {unheld !== null && <span className={styles.techUnheld} data-technician-unheld={unheld.reason} role="img"
                 aria-label={UNHELD_REASON_TEXT[unheld.reason]} title={UNHELD_REASON_TEXT[unheld.reason]}>
                 <TriangleAlert size={11} strokeWidth={2.5} aria-hidden="true" /></span>}
             </span>
-            <span className={styles.techShift}>{status.label}{status.working ? `, ${entries.length} ${entries.length === 1 ? "visit" : "visits"}` : ""}</span>
-            <span className={styles.techLine}>
-              {minutes !== undefined && <span className={styles.techDrive} data-technician-drive={minutes}>{minutes} min driving</span>}
-              {change !== 0 && <span className={styles.techDelta} data-technician-drive-change={change}>{change > 0 ? "+" : ""}{change} min with this place</span>}
-            </span>
-            {shift > 0 && <span className={styles.loadBar} title="Share of the shift on visits and on driving">
-              <i className={styles.loadVisits} style={{ width: `${Math.min(100, (visitMinutes / shift) * 100)}%` }} />
-              {minutes !== undefined && <i className={styles.loadDrive} style={{ width: `${Math.min(100, (minutes / shift) * 100)}%` }} />}
-            </span>}
           </div>
         );
       })}
@@ -722,7 +851,7 @@ function DayGrid({
         ))}
         {now !== null && nowTop !== null && <span className={styles.nowDot} style={{ top: nowTop }} data-now-dot={now} />}
       </div>
-      {technicians.map((technician) => (
+      {technicians.map((technician, index) => (
         <TimelineCell
           key={`${technician.id}:${date}`}
           day={date}
@@ -741,12 +870,17 @@ function DayGrid({
           lunch={drive.status === "ready" ? drive.drive.technicians.find(item => item.technicianId === technician.id)?.lunch : undefined}
           unheld={drive.status === "ready" ? drive.drive.technicians.find(item => item.technicianId === technician.id)?.unheld : undefined}
           hourPx={hourPx}
+          drawsEnd={!fills}
+          last={index === technicians.length - 1}
         />
       ))}
       {nowTop !== null && <div className={styles.nowLine} style={{ top: nowTop }} aria-hidden="true" data-now-line />}
     </div>
   );
 }
+
+/** What a click or double click on the calendar leaves alone: anything that acts, and the placement's previews. */
+const ACTS = "button, a, input, select, textarea, label, [data-placement-ghost], [data-hover-ghost]";
 
 function AppointmentPanel({
   appointment,
@@ -911,6 +1045,10 @@ export default function ScheduleView({
   const router = useRouter();
   const [selected, setSelected] = useState<ScheduleAppointment | null>(null);
   const [creating, setCreating] = useState(startNew);
+  /** The waiting job whose work order is open in the edit window, over the placement it was opened from. */
+  const [editing, setEditing] = useState<ScheduleJob | null>(null);
+  // Either window over the schedule takes the keys and clicks the calendar would otherwise act on.
+  const overWindow = creating || editing !== null;
   /** Closes the new work order form; a `?new=1` link that opened it is dropped, so a reload does not open it again. */
   const closeNew = () => {
     setCreating(false);
@@ -963,6 +1101,12 @@ export default function ScheduleView({
 
   /** When this page last changed the schedule itself, so its own change is not announced as someone else's. */
   const ownChange = useRef(Number.NEGATIVE_INFINITY);
+  /** The form closed having changed the schedule's waiting jobs: they are read again, as this page's own change. */
+  const taken = () => {
+    closeNew();
+    ownChange.current = performance.now();
+    router.refresh();
+  };
   /** The note in the corner after a save, and the undo it offers by its button and by Ctrl+Z. */
   const notice = useSaveNotice(metroId, useCallback(() => { ownChange.current = performance.now(); router.refresh(); }, [router]));
   /** The booking service's recommended times for the waiting job being placed; booking one opens its day. */
@@ -979,17 +1123,23 @@ export default function ScheduleView({
   // The metro's today: its places rank after every later day's, and saving one there needs the dispatcher's word.
   const today = todayInTz(timezone);
 
-  /** Starts placing a waiting job: its places by hand, and the booking service's recommended times beside them. */
+  /**
+   * Starts placing a waiting job: the booking service's recommended times, and the places a drag onto a technician can
+   * land, with nothing chosen until a time is booked or the job is dropped.
+   */
   const placeJob = (subject: Extract<PlacementSubject, { kind: "job" }>) => {
     notice.dismiss();
-    startPlacement(subject, recommendedPlace(today));
+    startPlacement(subject);
     openOffers(subject.id);
   };
 
-  /** A recommended time was booked: the placement closes, and the calendar opens the booked day with the visit on it. */
-  const afterBooking = ({ jobId, offer }: { jobId: string; offer: JobOffer }) => {
-    const job = jobs.find(item => item.id === jobId);
-    const visit = job === undefined ? "The appointment" : `${job.customerName}'s appointment`;
+  /**
+   * A recommended time was booked: the placement closes, and the calendar opens the booked day with the visit on it.
+   * A job just taken in by the new work order form is not in the list yet, so the form names its customer.
+   */
+  const afterBooking = ({ jobId, offer }: { jobId: string; offer: JobOffer }, customerName?: string) => {
+    const name = customerName ?? jobs.find(item => item.id === jobId)?.customerName;
+    const visit = name === undefined ? "The appointment" : `${name}'s appointment`;
     cancelPlacement();
     const day = localDate(offer.date).toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" });
     notice.announce(`${visit} has been booked for ${day}.`);
@@ -1003,10 +1153,10 @@ export default function ScheduleView({
     opened.current = true;
     const job = jobs.find(item => item.id === placeJobId);
     if (job?.located) {
-      startPlacement({ kind: "job", id: job.id, label: `${job.customerName}, ${job.serviceName}`, customerName: job.customerName }, recommendedPlace(today));
+      startPlacement({ kind: "job", id: job.id, label: `${job.customerName}, ${job.serviceName}`, customerName: job.customerName });
       openOffers(job.id);
     }
-  }, [jobs, openOffers, placeJobId, startPlacement, today]);
+  }, [jobs, openOffers, placeJobId, startPlacement]);
 
   const subjectOf = useCallback((item: DragItem): PlacementSubject => item.kind === "job"
     ? { kind: "job", id: item.job.id, label: `${item.job.customerName}, ${item.job.serviceName}`, customerName: item.job.customerName }
@@ -1016,10 +1166,28 @@ export default function ScheduleView({
   /** Planned start minutes of the stops on screen, by appointment, for finding the gap under a drop. */
   const stopMinutes = useMemo(() => new Map(appointments.map(item => [item.id, minuteOfDay(item.plannedStart, timezone)])), [appointments, timezone]);
 
-  /** Where a drop lands in an answer: the gap and the start nearest the pointer. */
-  const landing = useCallback((answer: PlacementPreview["answer"], cell: DropCell) =>
-    spotAt(answer, cell.technicianId, cell.date, cell.minute, id => stopMinutes.get(id), item => minuteOfDay(item.plannedStart, timezone)),
-  [stopMinutes, timezone]);
+  /**
+   * Where a drop lands in an answer: on a place window, that place, as a click on it picks it; elsewhere the gap and the
+   * start nearest the pointer.
+   */
+  const landing = useCallback((answer: PlacementPreview["answer"], cell: DropCell) => {
+    const named = cell.place === null ? undefined : placeNamed(answer, cell.place);
+    return named ?? spotAt(answer, cell.technicianId, cell.date, cell.minute, id => stopMinutes.get(id), item => minuteOfDay(item.plannedStart, timezone));
+  }, [stopMinutes, timezone]);
+
+  /**
+   * Whether the pointer is over the moved visit's old slot: its technician and day, between its booked start and end.
+   * A drop there puts the visit back, letting go of any place picked, whatever start the answer offers in that gap. A
+   * place window drawn beside the slot, in its own lane over the same minutes, is that place, never the old slot.
+   */
+  const overOldSlot = (cell: DropCell): ScheduleAppointment | null => {
+    if (placement === null || placement.subject.kind !== "appointment" || cell.minute === null || cell.place !== null) return null;
+    const id = placement.subject.id;
+    const appointment = appointments.find(item => item.id === id);
+    if (appointment === undefined || appointment.technicianId !== cell.technicianId || appointment.date !== cell.date) return null;
+    const start = minuteOfDay(appointment.plannedStart, timezone), end = minuteOfDay(appointment.plannedEnd, timezone);
+    return cell.minute >= start && cell.minute <= end ? appointment : null;
+  };
 
   // Dragging and dropping is never refused: a place that cannot hold is explained and cannot be saved.
   const canDrop = useCallback((_item: DragItem, _cell: DropCell) => true, []);
@@ -1053,7 +1221,10 @@ export default function ScheduleView({
     onPress: item => prefetch(subjectOf(item)),
     onSettle: settle,
     // A drop before the answer arrives lands as soon as it does.
-    onDrop: (_item, cell) => drop(preview => landing(preview.answer, cell)),
+    onDrop: (_item, cell) => {
+      if (overOldSlot(cell) !== null) { unchoose(); return; }
+      drop(preview => landing(preview.answer, cell));
+    },
   });
 
   // The timing ends once the answer is on screen: two animation frames after React commits it, the frame is painted.
@@ -1118,6 +1289,8 @@ export default function ScheduleView({
     const who = technicians.find(item => item.id === over.technicianId)?.name ?? over.technicianId;
     const pointer = over.minute === null ? null : Math.round(over.minute / 30) * 30;
     const base = { technicianId: over.technicianId, date: over.date, who };
+    // Over its old slot nothing is drawn: the slot itself, still selected, is where a drop puts the visit back.
+    if (overOldSlot(over) !== null) return null;
     if (placement.status !== "ready") {
       const item = drag.item;
       const durationMinutes = item.kind === "job" ? item.job.durationMin
@@ -1131,8 +1304,9 @@ export default function ScheduleView({
     const key = spotKey(landed.spot);
     const label = found === undefined ? "Cannot be placed here" : gapLabel(found.gap, key, recommendation(answer, original, today));
     const decided = landed.plannedStart === null ? null : verdict(answer, original, landed.spot, landed.plannedStart);
-    const note = decided?.kind === "CHANGES_PROMISE" ? ", changes the promised window"
-      : decided?.kind === "KEEPS_PROMISE" && decided.samePlace ? ", where it is now" : "";
+    // Its own place, inside the promised window, puts the visit back as its old slot does, so nothing is drawn there either.
+    if (decided?.kind === "KEEPS_PROMISE" && decided.samePlace) return null;
+    const note = decided?.kind === "CHANGES_PROMISE" ? ", changes the promised window" : "";
     return { ...base, gapKey: found === undefined ? null : key, durationMinutes: job.durationMinutes,
       startMinute: landed.plannedStart === null ? pointer : minuteOfDay(landed.plannedStart, timezone),
       kind: decided?.kind ?? "CANNOT_HOLD", ok: decided !== null && decided.kind !== "CANNOT_HOLD",
@@ -1175,30 +1349,6 @@ export default function ScheduleView({
   const drawnByCell = drawn(byCell);
 
   /**
-   * Each technician's driving for the day with the previewed place, for the change shown in the column header. A
-   * technician with a leg the preview cannot give has no total, so no change is shown rather than a partial one.
-   */
-  const previewMinutes = drivePreview === null || previewSpot === null || placement === null ? null : (() => {
-    const totals = new Map<string, number>();
-    for (const technician of technicians) {
-      let total = 0, whole = true;
-      for (const item of byCell.get(`${technician.id}:${date}`) ?? []) {
-        if (item.id === placement.subject.id) continue;
-        const legs = drivePreview.visits.get(item.id);
-        if (legs === undefined) whole = false;
-        else total += ownDriveMinutes(legs);
-      }
-      if (previewSpot.technicianId === technician.id && previewSpot.serviceDate === date) {
-        const placed = drivePreview.placed;
-        if (placed === null) whole = false;
-        else total += ownDriveMinutes(placed);
-      }
-      if (whole) totals.set(technician.id, total);
-    }
-    return totals;
-  })();
-
-  /**
    * The preview's own drive: in the day view, as the drive preview has it; otherwise straight from the gap's legs.
    * Null when the gap has no road route, so nothing is drawn that the answer does not give.
    */
@@ -1239,37 +1389,94 @@ export default function ScheduleView({
       const gap = findGap(answer, option.spot)?.gap;
       if (gap === undefined) return [];
       const isBest = best !== null && best.key === option.key && Date.parse(best.firstStart.plannedStart) === Date.parse(option.start.plannedStart);
-      return [{ option, isBest, label: isBest ? `Best, ${addedDriveText(gap)}` : best === null ? addedDriveText(gap) : relativeToBest(option.addedBufferedMinutes, best) }];
+      return [{ option, isBest, drive: addedDriveText(gap), changesWindow: option.start.keepsWindow === false,
+        label: isBest ? `Best, ${addedDriveText(gap)}` : best === null ? addedDriveText(gap) : relativeToBest(option.addedBufferedMinutes, best) }];
     });
+  })();
+
+  /**
+   * A moved visit's picked place, as its foot on the calendar says it: the promise it breaks and today's route, each
+   * with its tick, a place that cannot hold, and Save, under the same rule as the Enter key's. Null for a job, whose
+   * pick and Save stay in the Unassigned column, and while nothing is picked.
+   */
+  const movePick: GhostPick | null = (() => {
+    if (placement === null || placement.status !== "ready" || placement.subject.kind !== "appointment" || placement.chosen === null
+      || chosenVerdict === null) return null;
+    const chosen = placement.chosen;
+    const onToday = chosen.spot.serviceDate === today;
+    const gate = saveGate({ verdict: chosenVerdict, plannedStart: chosen.plannedStart, onToday, acknowledged: placement.acknowledged,
+      sameDayAcknowledged: placement.sameDayAcknowledged, saving: placement.saving });
+    const warnings: GhostPick["warnings"] = [];
+    if (chosenVerdict.kind === "CHANGES_PROMISE") {
+      const { previous } = chosenVerdict;
+      const promised = `${formatTime(previous.window.start, timezone)} to ${formatTime(previous.window.end, timezone)}`;
+      const day = previous.serviceDate === chosen.spot.serviceDate ? ""
+        : `${localDate(previous.serviceDate).toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" })}, `;
+      warnings.push({ key: "promise", text: `Breaks the ${day}${promised} promise`, label: "I acknowledge",
+        checked: placement.acknowledged, onCheck: acknowledge });
+    }
+    if (onToday && chosenVerdict.kind !== "CANNOT_HOLD") warnings.push({ key: "today", text: "Today's route is already out",
+      label: "I will tell the technician", checked: placement.sameDayAcknowledged, onCheck: acknowledgeSameDay });
+    return { warnings, problem: chosenVerdict.kind === "CANNOT_HOLD" ? chosenVerdict.reason : null, savable: gate.savable,
+      byEnter: gate.byEnter, saving: placement.saving, error: placement.saveError, onSave: save };
+  })();
+
+  /** What the moved visit's own card says while its places are loading. */
+  const subjectCaption = placement !== null && placement.subject.kind === "appointment" && placement.status === "loading" ? "Finding places..." : null;
+  const openSubjectDetails = subjectItem?.kind === "appointment" ? () => { if (subjectItem.kind === "appointment") setSelected(subjectItem.appointment); } : null;
+
+  /**
+   * What a move says above the calendar, only when there is something to say: its places could not be found, it was
+   * dropped where no start fits, nothing fits this week, the schedule changed under it, or the day's stops could not be
+   * timed. A job says these in its column.
+   */
+  const moveStatus: { text: string; alert: boolean; notice: boolean } | null = (() => {
+    if (placement === null || placement.subject.kind !== "appointment") return null;
+    if (placement.status === "error") return { text: placement.message, alert: true, notice: false };
+    if (placement.status !== "ready") return null;
+    // A drop where no start fits draws no preview to hang its reason on, so the reason is said here.
+    if (placement.chosen !== null && placement.chosen.plannedStart === null && chosenVerdict?.kind === "CANNOT_HOLD")
+      return { text: `${chosenVerdict.reason} It can be dropped here, but not saved.`, alert: true, notice: false };
+    if (placement.notice !== null) return { text: placement.notice, alert: false, notice: true };
+    if (placement.timingError !== null) return { text: `This day's visits show their booked times: ${placement.timingError}`, alert: false, notice: false };
+    if (placeOptions.length === 0 && placement.chosen === null)
+      return { text: "Nothing fits this week without breaking an arrival window, a shift or the paid limit. Try another week.", alert: false, notice: false };
+    return null;
   })();
 
   /** The places, the chosen start's preview and the subject for one technician-day, while something is being placed. */
   const overlay = (technicianId: string, date: string): CellOverlay | undefined => {
     if (placement === null) return undefined;
     const subjectId = placement.subject.kind === "appointment" ? placement.subject.id : null;
+    const moving = subjectId !== null;
     const picked = settledSpot !== null;
-    // While dragging, the only preview is where a drop under the pointer would land.
-    const hoverGhost = hover === null || hover.technicianId !== technicianId || hover.date !== date || hover.startMinute === null ? null
-      : { startMinute: hover.startMinute, durationMinutes: hover.durationMinutes, label: placement.subject.label, kind: hover.kind, ok: hover.ok,
-        bands: hover.spot === null ? null : ghostBands(hover.spot), hover: true, detail: hover.detail, onPress: null, colors: null };
+    const shared = { moving, subjectId, picked, holding, caption: subjectCaption, onDetails: openSubjectDetails, onChoose: choose };
     const item = subjectItem;
     const colors = item === null ? null : item.kind === "appointment" ? item.appointment.serviceColor : item.job.serviceColor;
-    if (placement.status !== "ready") return { windows: [], ghost: hoverGhost, subjectId, picked, holding, colors, onChoose: choose };
+    // While dragging, the only preview is where a drop under the pointer would land, in the subject's reason code color
+    // as a picked place is; one that cannot hold stays red.
+    const hoverGhost = hover === null || hover.technicianId !== technicianId || hover.date !== date || hover.startMinute === null ? null
+      : { startMinute: hover.startMinute, durationMinutes: hover.durationMinutes, label: placement.subject.label, kind: hover.kind, ok: hover.ok,
+        bands: hover.spot === null ? null : ghostBands(hover.spot), hover: true, detail: hover.detail, onPress: null, colors, pick: null,
+        place: hover.spot === null || hover.plannedStart === null ? null : placeKey(hover.spot, hover.plannedStart) };
+    if (placement.status !== "ready") return { ...shared, windows: [], ghost: hoverGhost, colors };
     const { job } = placement.preview;
     const chosen = placement.chosen;
-    const isChosen = (spot: Spot, plannedStart: string) => chosen !== null && chosen.plannedStart !== null
+    // The picked place's preview stands in its window. While the preview is in hand the window is drawn again, so the
+    // place it was picked from stays to drop back on until the move is saved or let go of.
+    const isChosen = (spot: Spot, plannedStart: string) => drag === null && chosen !== null && chosen.plannedStart !== null
       && spotKey(chosen.spot) === spotKey(spot) && Date.parse(chosen.plannedStart) === Date.parse(plannedStart);
     const windows: PlaceWindow[] = placeOptions
       .filter(({ option }) => option.spot.technicianId === technicianId && option.spot.serviceDate === date && !isChosen(option.spot, option.start.plannedStart))
-      .map(({ option, isBest, label }) => ({ key: `${option.key}|${option.start.plannedStart}`, spot: option.spot, plannedStart: option.start.plannedStart,
-        startMinute: minuteOfDay(option.start.plannedStart, timezone), durationMinutes: job.durationMinutes,
-        time: formatTime(option.start.plannedStart, timezone), label, best: isBest }));
+      .map(({ option, isBest, label, drive: added, changesWindow }) => ({ key: placeKey(option.spot, option.start.plannedStart), spot: option.spot,
+        plannedStart: option.start.plannedStart, startMinute: minuteOfDay(option.start.plannedStart, timezone), durationMinutes: job.durationMinutes,
+        time: formatTime(option.start.plannedStart, timezone), label, best: isBest, drive: added, changesWindow }));
     const here = chosen !== null && chosen.spot.technicianId === technicianId && chosen.spot.serviceDate === date;
     const ghost = drag !== null ? hoverGhost : !here || chosen.plannedStart === null ? null : { startMinute: minuteOfDay(chosen.plannedStart, timezone),
       durationMinutes: job.durationMinutes, label: placement.subject.label, kind: chosenVerdict?.kind ?? "CANNOT_HOLD",
       ok: chosenVerdict !== null && chosenVerdict.kind !== "CANNOT_HOLD", bands: ghostBands(chosen.spot), hover: false, detail: null,
-      onPress: item === null ? null : (event: ReactPointerEvent) => press(item, event), colors };
-    return { windows, ghost, subjectId, picked, holding, colors, onChoose: choose };
+      onPress: item === null ? null : (event: ReactPointerEvent) => press(item, event), colors, pick: movePick, place: null };
+    return { ...shared, windows, ghost, colors };
   };
 
   /** Ends the placement: the subject's places and preview go, and every visit is drawn as booked. */
@@ -1278,14 +1485,35 @@ export default function ScheduleView({
    * A click on empty calendar space lets go of the subject, but never of a place picked and not yet saved: a moved
    * visit is put back first, a job's pick is cancelled.
    */
-  const emptyClick = () => {
+  const placingAtFirstClick = useRef(false);
+  const emptyClick = (detail: number) => {
+    // Whether something was being placed when a run of clicks began: a double click then only lets go of it.
+    if (detail <= 1) placingAtFirstClick.current = placement !== null;
     if (placement === null || (placement.chosen !== null && !pickedHome) || saving) return;
     deselect();
   };
 
+  /** Opens the new work order form: from the title row, or a double click on open time. A moved visit's pick waits on it. */
+  const openNew = () => {
+    if (holding) return;
+    if (placement !== null) deselect();
+    notice.dismiss();
+    setSelected(null);
+    setCreating(true);
+  };
+  useNewWorkOrderOpener(openNew, holding);
+  /**
+   * A double click on open time opens an empty form, never prefilled with that technician or time: the booking service
+   * finds the times. While anything is being placed it does nothing, so a click there still only lets go of it.
+   */
+  const emptyDoubleClick = () => {
+    if (placingAtFirstClick.current || placement !== null || drag !== null || overWindow || selected !== null) return;
+    openNew();
+  };
+
   // Escape lets go of the subject at any time, picked place and all, unless a save is on its way or a dialog over the
-  // schedule (the visit's details, the new work order form) takes the key itself.
-  const escapes = placement !== null && !saving && selected === null && !creating;
+  // schedule (the visit's details, the new or edit work order window) takes the key itself.
+  const escapes = placement !== null && !saving && selected === null && !overWindow;
   useEffect(() => {
     if (!escapes) return;
     const onKey = (event: KeyboardEvent) => {
@@ -1303,12 +1531,12 @@ export default function ScheduleView({
   // While a place is picked, Enter on the schedule is this shortcut's alone: one that may not save does nothing, rather
   // than clicking the focused card or place again and letting go of the pick.
   const enterHeld = placement !== null && placement.status === "ready" && placement.chosen !== null && drag === null
-    && selected === null && !creating;
+    && selected === null && !overWindow;
   const picked = placement !== null && placement.status === "ready" ? placement.chosen : null;
   const enterSaves = enterHeld && placement !== null && placement.status === "ready" && picked !== null && saveGate({ verdict: chosenVerdict,
     plannedStart: picked.plannedStart, onToday: picked.spot.serviceDate === today, acknowledged: placement.acknowledged,
     sameDayAcknowledged: placement.sameDayAcknowledged, saving: placement.saving }).byEnter;
-  const undoesByKey = placement === null && drag === null && selected === null && !creating && notice.canUndo;
+  const undoesByKey = placement === null && drag === null && selected === null && !overWindow && notice.canUndo;
   const { undo: undoLastSave } = notice;
   useEffect(() => {
     if (!enterHeld && !undoesByKey) return;
@@ -1345,9 +1573,6 @@ export default function ScheduleView({
       customerName: appointment.customerName });
   };
 
-  /** What the drag label says about the place under the pointer: the technician, the start and how it compares. */
-  const hoverText = hover === null ? null : `To ${hover.who}, ${hover.detail}`;
-
   /** Opens another day in the same view, for a place picked on a day that is not on screen. */
   function goToDay(nextDate: string) {
     router.push(scheduleHref({ metroId, view: compact ? "dual" : "day", date: nextDate }));
@@ -1357,22 +1582,17 @@ export default function ScheduleView({
     <div className={styles.wrap} data-dragging={drag !== null ? "true" : undefined}>
       {check !== null && <MoveCheckBanner check={check} onDismiss={() => { inFlight.current?.abort(); setCheck(null); }} />}
       {updated && <p className={styles.subtle} role="status" data-schedule-updated="true">The schedule was updated.</p>}
+      {moveStatus !== null && <p className={styles.subtle} role={moveStatus.alert ? "alert" : "status"} data-move-status
+        data-placement-notice={moveStatus.notice ? "true" : undefined}>{moveStatus.text}</p>}
       {technicians.length > 0 && <DriveNotice drive={drive} technicians={technicians} />}
 
       <div className={styles.scheduleBody}>
-      <PlacementPanel jobs={shownJobs} waitingCount={jobs.length} view={compact ? "dual" : "day"} services={services} placement={placement} technicians={technicians} timezone={timezone}
+      <PlacementPanel jobs={shownJobs} waitingCount={jobs.length} view={compact ? "dual" : "day"} placement={placement?.subject.kind === "job" ? placement : null} timezone={timezone}
         onPlaceJob={subject => { if (subject.kind === "job" && !holding) placeJob(subject); }}
         onPressJob={(job, event) => { if (!holding) press({ kind: "job", job }, event); }} clickSuppressed={clickSuppressed}
-        onNewWorkOrder={() => { setSelected(null); setCreating(true); }}
-        onChoose={(spot, plannedStart) => {
-          choose(spot, plannedStart);
-          // A fit on another day of the week opens that day.
-          if (spot.serviceDate !== date) goToDay(spot.serviceDate);
-        }}
-        onAcknowledge={acknowledge} onAcknowledgeSameDay={acknowledgeSameDay} onSave={save} onCancel={deselect}
-        onDetails={subjectItem?.kind === "appointment" ? () => { if (subjectItem.kind === "appointment") setSelected(subjectItem.appointment); } : null}
+        onAcknowledgeSameDay={acknowledgeSameDay} onSave={save} onCancel={deselect}
         placingJob={placement?.subject.kind === "job" ? jobs.find(job => job.id === placement.subject.id) ?? null : null}
-        onWorkOrderSaved={() => { ownChange.current = performance.now(); router.refresh(); refreshPlacement(); }}
+        onEditWorkOrder={setEditing}
         offers={jobOffers} offersNow={offersNow} onBookOffer={offerId => { void bookOffer(offerId).then(booked => { if (booked === null) return; ownChange.current = performance.now(); afterBooking(booked); }); }} onSearchOffers={searchOffers} />
       <div className={styles.scheduleMain}>
       {technicians.length === 0 ? (
@@ -1380,7 +1600,8 @@ export default function ScheduleView({
       ) : (
         <>
           <DayGrid date={date} technicians={visibleTechnicians} byCell={drawnByCell} absences={absences} timelineStart={timelineStart}
-            timelineEnd={timelineEnd} timezone={timezone} onSelect={openAppointment} drag={cardDrag} dropState={dropState} overlay={overlay} drive={drive} visitDrives={shownDrives} ifSaved={ifSaved} previewMinutes={previewMinutes} onEmptyClick={emptyClick} />
+            timelineEnd={timelineEnd} timezone={timezone} onSelect={openAppointment} drag={cardDrag} dropState={dropState} overlay={overlay} drive={drive} visitDrives={shownDrives} ifSaved={ifSaved} onEmptyClick={emptyClick}
+            onEmptyDoubleClick={emptyDoubleClick} />
           <div className={styles.agenda} aria-label="Daily schedule agenda">
             {shown.map((day) => {
               const entries = visibleTechnicians.flatMap(
@@ -1414,15 +1635,27 @@ export default function ScheduleView({
       </div>
       </div>
       <SaveToast toast={notice.toast} undoable={notice.toastUndoable} undoing={notice.undoing} onUndo={notice.undo} onClose={notice.dismiss} />
-      {creating && <NewWorkOrderDrawer services={services} accountsAvailable={accountsAvailable} onClose={closeNew}
-        onCreated={({ jobId, label, customerName, followUp }) => {
-          closeNew();
+      {editing !== null && <EditWorkOrderDialog job={editing} services={services} onClose={() => setEditing(null)}
+        onSaved={timingChanged => {
+          const jobId = editing.id;
+          setEditing(null);
           ownChange.current = performance.now();
           router.refresh();
-          // Located, it is placed at once: recommended times and every place by hand. A follow-up waits on its call.
-          if (!followUp) { placeJob({ kind: "job", id: jobId, label, customerName }); return; }
-          notice.announce(`${customerName}'s work order has been sent to follow-up.`);
+          refreshPlacement();
+          // New codes or a new time change how long the visit is, so the times held for the old length are found again.
+          if (timingChanged && jobOffers !== null && jobOffers.jobId === jobId) searchOffers(jobId);
         }} />}
+      {creating && <NewWorkOrderDialog services={services} accountsAvailable={accountsAvailable} timezone={timezone}
+        offers={jobOffers} offersNow={offersNow} onSearch={searchOffers} onBook={bookOffer} onRelease={releaseOffers} onClose={closeNew}
+        onFollowUp={customerName => { taken(); notice.announce(`${customerName}'s work order has been sent to follow-up.`); }}
+        onBooked={(saved, offer) => { closeNew(); ownChange.current = performance.now(); afterBooking({ jobId: saved.jobId, offer }, saved.customerName); }}
+        onPlaceMyself={saved => {
+          // The job goes to the Unassigned column to be placed as any waiting job is, with the times the form holds.
+          taken();
+          placeJob({ kind: "job", id: saved.jobId, label: saved.label, customerName: saved.customerName });
+        }}
+        onKept={(saved: SavedWorkOrder) => { taken(); notice.announce(`${saved.customerName}'s work order is waiting in Unassigned.`); }}
+        onDiscarded={(saved: SavedWorkOrder) => { taken(); notice.announce(`${saved.customerName}'s work order was discarded.`); }} />}
       {selected && (
         <AppointmentPanel
           appointment={appointments.find(item => item.id === selected.id) ?? selected}
@@ -1442,39 +1675,35 @@ export default function ScheduleView({
           }}
         />
       )}
-      {drag !== null && <HandCard item={drag.item} x={drag.x} y={drag.y} grip={drag.grip} timezone={timezone} detail={hoverText} />}
+      {drag !== null && <HandCard item={drag.item} x={drag.x} y={drag.y} grip={drag.grip} />}
     </div>
   );
 }
 
 /**
- * The card in the user's hand while it is dragged: the appointment or job at full strength under the pointer, held where
- * it was picked up, with where a drop would land under it. It takes no pointer events, so the cell under it is found.
+ * The card in the user's hand while it is dragged: small, with the customer and how long the visit takes, so the places
+ * under it stay in view; the place under the pointer says where a drop would land. It takes no pointer events, so the
+ * cell under it is found.
  */
-function HandCard({ item, x, y, grip, timezone, detail }: {
-  item: DragItem; x: number; y: number; grip: Grip | null; timezone: string;
-  /** Where a drop here would land, or null over a place that cannot take the card. */
-  detail: string | null;
-}) {
-  const width = Math.min(Math.max(grip?.width ?? 220, 180), 300);
-  // The grip is kept across the card's width; the copy is no taller than a short visit, so it stays near the pointer.
-  const left = x - Math.min(grip?.dx ?? 12, width - 8);
-  const top = y - Math.min(grip?.dy ?? 12, 24);
+function HandCard({ item, x, y, grip }: { item: DragItem; x: number; y: number; grip: Grip | null }) {
+  const width = HAND_CARD_PX;
+  // Held near where it was picked up, but never so far off that it hides the place under the pointer.
+  const left = x - Math.min(grip?.dx ?? 12, 16);
+  const top = y - Math.min(grip?.dy ?? 12, 16);
   const colors = item.kind === "appointment" ? item.appointment.serviceColor : item.job.serviceColor;
+  const minutes = item.kind === "appointment"
+    ? Math.round((Date.parse(item.appointment.plannedEnd) - Date.parse(item.appointment.plannedStart)) / 60000) : item.job.durationMin;
   const style: CSSProperties = { left, top, width, borderColor: colors.border, borderLeftColor: colors.color, background: colors.tint, color: colors.text };
   return (
     <div className={styles.handCard} style={style} aria-hidden="true" data-hand-card>
-      <span className={styles.cardTime}>
-        {item.kind === "appointment"
-          ? `${formatTime(item.appointment.plannedStart, timezone)} - ${formatTime(item.appointment.plannedEnd, timezone)}`
-          : `${item.job.durationMin} min`}
-      </span>
       <span className={styles.cardCustomer}>{item.kind === "appointment" ? item.appointment.customerName : item.job.customerName}</span>
-      <span className={styles.cardService}>{workOrderLabel(item.kind === "appointment" ? item.appointment.workOrder : item.job.workOrder)}</span>
-      {detail !== null && <span className={styles.handDetail}>{detail}</span>}
+      <span className={styles.cardService}>{minutes} min</span>
     </div>
   );
 }
+
+/** The width of the card in the user's hand. */
+const HAND_CARD_PX = 132;
 
 /** Says when the day's drive times are still loading, could not be loaded, or are missing for a technician. */
 function DriveNotice({ drive, technicians }: { drive: DriveState; technicians: ScheduleTechnician[] }) {

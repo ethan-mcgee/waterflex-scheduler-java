@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useAbortOnUnmount } from "@/app/portal/useAbortOnUnmount";
 import type { z } from "zod";
 import { errorMessage, placementPreview, placementSaved, type PlacementPreview, type PlacementSaved } from "@/lib/contracts";
-import { findGap, findStart, withTimedDays, type Spot } from "@/lib/placementRules";
+import { findGap, findStart, putsBack, withTimedDays, type Spot } from "@/lib/placementRules";
 
 /**
  * What is being placed: a job waiting for the calendar, or an appointment being moved. `label` names it on screen;
@@ -107,7 +107,9 @@ export function usePlacement(metroId: string, monday: string, shown: readonly st
         setStored(current => {
           if (current === null || current.subject.id !== subject.id) return current;
           const dropped = resolve === null ? null : resolve(preview);
-          return { ...current, monday: week, chosen: dropped ?? current.chosen, status: "ready", preview, saving: false, saveError: null,
+          // A visit dropped back where it is booked is put back: no place is picked.
+          const home = dropped !== null && putsBack(preview.answer, preview.original, dropped.spot, dropped.plannedStart);
+          return { ...current, monday: week, chosen: home ? null : dropped ?? current.chosen, status: "ready", preview, saving: false, saveError: null,
             timedDates: [...timedDates], timingError: null, notice: null };
         });
       })
@@ -125,7 +127,7 @@ export function usePlacement(metroId: string, monday: string, shown: readonly st
 
   /**
    * Starts placing a subject, unless it is the one already being placed for this week. `then` picks a place from the
-   * answer as soon as it arrives, the way a drop made early does: a clicked job opens on its recommended place.
+   * answer as soon as it arrives, the way a drop made early does.
    */
   const start = useCallback((subject: PlacementSubject, then?: DropResolver) => {
     if (placing(subject)) return;
@@ -248,15 +250,20 @@ export function usePlacement(metroId: string, monday: string, shown: readonly st
       });
   }, [monday, send, shownDates, stored]);
 
-  /** A drop: chosen now when the answer is in, otherwise as soon as it arrives. */
+  /**
+   * A drop: chosen now when the answer is in, otherwise as soon as it arrives. A visit dropped back where it is booked
+   * is put back, letting go of the place picked before, because nothing can be saved there.
+   */
   const drop = useCallback((resolve: DropResolver) => {
     if (placement !== null && placement.status === "ready") {
       const chosen = resolve(placement.preview);
-      if (chosen !== null) choose(chosen.spot, chosen.plannedStart);
+      if (chosen === null) return;
+      if (putsBack(placement.preview.answer, placement.preview.original, chosen.spot, chosen.plannedStart)) unchoose();
+      else choose(chosen.spot, chosen.plannedStart);
       return;
     }
     pendingDrop.current = resolve;
-  }, [choose, placement]);
+  }, [choose, placement, unchoose]);
 
   const acknowledge = useCallback((acknowledged: boolean) => {
     setStored(current => current === null ? current : { ...current, acknowledged });

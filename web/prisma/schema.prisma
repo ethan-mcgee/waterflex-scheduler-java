@@ -87,6 +87,7 @@ model Client {
   bookingTestRuns   BookingTestRun[]
   accounts          Account[]
   recurringSeries   RecurringSeries[]
+  reasonCodes       ServiceCatalog[]
 
   @@map("client")
 }
@@ -205,10 +206,23 @@ model Technician {
   timeOffRequests      TimeOffRequest[]
   depotAssignments     TechnicianDepotAssignment[]
   reservations         Reservation[]
+  photo                TechnicianPhoto?
 
   @@index([active])
   @@index([clientId], map: "technician_client")
   @@map("technician")
+}
+
+/// A technician's profile photo, cropped to a square in the browser. Its own table, so a technician query never loads
+/// the image bytes unless it asks for them.
+model TechnicianPhoto {
+  technicianId String     @id
+  technician   Technician @relation(fields: [technicianId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+  contentType  String // image/jpeg
+  bytes        Bytes
+  updatedAt    DateTime   @updatedAt
+
+  @@map("technician_photo")
 }
 
 model TechnicianDepotAssignment {
@@ -253,15 +267,21 @@ model TechnicianAvailabilityDay {
 // The reason code catalog (shown as "Reason codes" in the portal). `code` is WaterFlex's complaint code, and a job's
 // suggested time comes from its codes' minutes and buffers. The table keeps its service name because the scheduler
 // takes the first code's ID as `serviceId`, which it uses only to match technician qualifications.
+// A client's reason codes. Two clients may use the same code for different work; the database keeps every row that
+// names a code (a qualification, a work order, a recurring series) on a code of its own client.
 model ServiceCatalog {
   id             String   @id @default(cuid())
-  code           String   @unique
+  clientId       String
+  client         Client   @relation(fields: [clientId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  code           String
   name           String // customer-facing dropdown label
   description    String?
   estDurationMin Int
   bufferPct      Float    @default(0.15) // confidence buffer, e.g. 0.15 = +15%
   active         Boolean  @default(true)
   sortOrder      Int      @default(0)
+  // How often the code appears in the client's imported work order history; null when no history was imported.
+  historyCount   Int?
   createdAt      DateTime @default(now())
   updatedAt      DateTime @updatedAt
 
@@ -271,6 +291,7 @@ model ServiceCatalog {
   recurringSeries      RecurringSeries[]
   recurringReasonCodes RecurringReasonCode[]
 
+  @@unique([clientId, code])
   @@map("service_catalog")
 }
 

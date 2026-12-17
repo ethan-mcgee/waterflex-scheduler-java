@@ -94,11 +94,11 @@ export function todayInTz(tz: string, now = new Date()): string {
   return calendarDateInTz(now, tz);
 }
 
-// Mirrors ScheduleCutoff.frozen in the scheduler service: a service day freezes at 06:00 America/Chicago.
-// The server stays the authority; this only keeps the picker from offering a day it will reject.
-export function earliestMoveDate(now = new Date()): string {
-  const today = todayInTz("America/Chicago", now);
-  const hour = Number(new Intl.DateTimeFormat("en-US", { timeZone: "America/Chicago", hour: "2-digit", hourCycle: "h23" })
+// Mirrors ScheduleCutoff.frozen in the scheduler service: a service day freezes at 06:00 in the metro's (and so the
+// client's) time zone. The server stays the authority; this only keeps the picker from offering a day it will reject.
+export function earliestMoveDate(timeZone: string, now = new Date()): string {
+  const today = todayInTz(timeZone, now);
+  const hour = Number(new Intl.DateTimeFormat("en-US", { timeZone, hour: "2-digit", hourCycle: "h23" })
     .formatToParts(now).find(part => part.type === "hour")?.value);
   return Number.isFinite(hour) && hour >= 6 ? addCalendarDays(today, 1) : today;
 }

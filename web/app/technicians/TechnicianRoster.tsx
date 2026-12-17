@@ -13,17 +13,23 @@ import { formatInterval, fromMinutes, toMinutes } from "./format";
 import StandardAvailabilityGrid, { type StandardDay } from "./StandardAvailabilityGrid";
 import TechnicianProfileModal, { type ProfileDraft, type ProfileSave } from "./TechnicianProfileModal";
 import styles from "./technicians.module.css";
+import QualificationGroups, { type QualificationService } from "./QualificationGroups";
+import { groupReasonCodes } from "@/lib/reasonCodeGroups";
 
 interface Override { date: string; available: boolean; shiftStartMin: number | null; shiftEndMin: number | null }
 interface Tech { id: string; name: string; active: boolean; email: string | null; phone: string | null; bio: string | null; color: string;
+  /** The photo's versioned address; null when the technician has none, and their initials show. */
+  photoUrl: string | null;
   homeAddress: { line1: string; city: string; state: string; postalCode: string } | null;
   depotAssignments: Array<{ effectiveDate: string; depotId: string; dealershipId: string; metroId: string }>;
   availabilityVersions: Array<{ effectiveDate: string; days: StandardDay[] }>;
   shiftStartMin: number | null; shiftEndMin: number | null; qualifications: string[]; overrides: Override[]; overridesTruncated: boolean }
 
-export default function TechnicianRoster({ technicians, services, metros, dealerships, depots, today }: {
-  technicians: Tech[]; services: Array<{ id: string; name: string }>; metros: Array<{ id: string; name: string }>;
+export default function TechnicianRoster({ technicians, services, metros, dealerships, depots, today, timeZone }: {
+  technicians: Tech[]; services: QualificationService[]; metros: Array<{ id: string; name: string }>;
   dealerships: Array<{ id: string; name: string }>; depots: Array<{ id: string; name: string; dealershipId: string; metroId: string }>; today: string;
+  /** The client's time zone, whose 6 a.m. cutoff decides the earliest move date. */
+  timeZone: string;
 }) {
   const router = useRouter();
   const [techId, setTechId] = useState(technicians[0]?.id ?? ""), [search, setSearch] = useState("");
@@ -39,10 +45,10 @@ export default function TechnicianRoster({ technicians, services, metros, dealer
   const [moveDepotId, setMoveDepotId] = useState("");
   const tech = technicians.find(item => item.id === techId);
   const moveIso = parseUsDate(moveDate);
-  const moveMin = earliestMoveDate();
+  const moveMin = earliestMoveDate(timeZone);
   const currentAssignment = tech?.depotAssignments.filter(item => item.effectiveDate <= today).at(-1);
   const moveDateAssignment = tech?.depotAssignments.filter(item => item.effectiveDate <= (moveIso ?? today)).at(-1);
-  const activeServiceIds = useMemo(() => new Set(services.map(service => service.id)), [services]);
+  const serviceGroups = useMemo(() => groupReasonCodes(services), [services]);
   const filtered = useMemo(() => technicians.filter(item => item.name.toLowerCase().includes(search.toLowerCase())), [technicians, search]);
 
   function resetDraft(next: Tech, open = false) {
@@ -82,11 +88,11 @@ export default function TechnicianRoster({ technicians, services, metros, dealer
       await readResponse(response, success); setMessage("Exception removed. Default shift hours restored."); router.refresh();
     } catch (error) { setMessage(errorMessage(error)); } finally { setBusy(false); }
   }
-  async function toggleQualification(serviceId: string, qualified: boolean) {
+  async function toggleQualification(group: string, qualified: boolean) {
     if (!tech) return;
     const technicianId = tech.id; setBusy(true); setMessage("");
     try {
-      const response = await fetch("/api/dispatch/qualification", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ technicianId, serviceId, qualified }) });
+      const response = await fetch("/api/dispatch/qualification", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ technicianId, group, qualified }) });
       await readResponse(response, success); setMessage("Qualification updated."); router.refresh();
     } catch (error) { setMessage(errorMessage(error)); } finally { setBusy(false); }
   }
@@ -129,13 +135,13 @@ export default function TechnicianRoster({ technicians, services, metros, dealer
         if (!todayDay) throw new Error(`Technician availability is incomplete for ${today}`);
         const onToday = override ? override.available : todayDay.available;
         return <button key={item.id} type="button" disabled={busy} aria-pressed={item.id === techId} className={`${styles.rosterItem} ${item.id === techId ? styles.rosterItemSelected : ""}`} onClick={() => selectTechnician(item)}>
-          <Avatar name={item.name} color={item.color} /><span className={styles.rosterName}>{item.name}{!item.active && <span className={styles.inactive}>Inactive</span>}</span><span className={`${styles.availDot} ${onToday ? styles.availOn : styles.availOff}`} aria-label={onToday ? "On shift today" : "Off today"} />
+          <Avatar name={item.name} color={item.color} photoUrl={item.photoUrl} /><span className={styles.rosterName}>{item.name}{!item.active && <span className={styles.inactive}>Inactive</span>}</span><span className={`${styles.availDot} ${onToday ? styles.availOn : styles.availOff}`} aria-label={onToday ? "On shift today" : "Off today"} />
         </button>;
       })}</div></div>
       {tech ? <div className={`${ui.card} ${styles.detail}`}>
-        <div className={styles.detailHead}><div className={styles.detailId}><Avatar name={tech.name} color={profileFor(tech).color} size={42} /><div><h2>{tech.name}</h2>{!tech.active && <span className={styles.inactive}>Inactive technician</span>}</div></div>
+        <div className={styles.detailHead}><div className={styles.detailId}><Avatar name={tech.name} color={profileFor(tech).color} photoUrl={tech.photoUrl} size={42} /><div><h2>{tech.name}</h2>{!tech.active && <span className={styles.inactive}>Inactive technician</span>}</div></div>
           <div className={styles.detailActions}>
-            <span className={`${ui.pill} ${ui.pillBrand}`}>{tech.qualifications.filter(id => activeServiceIds.has(id)).length} of {services.length} active reason codes qualified</span>
+            <span className={`${ui.pill} ${ui.pillBrand}`}>{serviceGroups.filter(group => group.codes.every(service => tech.qualifications.includes(service.id))).length} of {serviceGroups.length} reason code groups qualified</span>
             <button className={ui.button} type="button" onClick={() => { setModalError(""); setShowProfileModal(true); }}>Edit profile</button>
             <button className={`${ui.button} ${ui.buttonBrand}`} type="button" disabled={busy} onClick={() => resetDraft(tech, true)}>+ Add exception</button>
           </div></div>
@@ -150,7 +156,8 @@ export default function TechnicianRoster({ technicians, services, metros, dealer
           <p style={{ margin: 0, fontSize: "var(--text-sm)", color: profileFor(tech).bio ? "var(--ink)" : "var(--quiet)", fontStyle: profileFor(tech).bio ? "normal" : "italic" }}>{profileFor(tech).bio || "No bio provided yet."}</p>
         </div>
 
-        <p className={ui.sectionLabel} title="A work order's first reason code decides which technicians are qualified for it.">Reason code qualifications</p><div className={`${styles.chipRow} ${styles.profileQualifications}`} data-profile-qualifications>{services.map(service => { const on = tech.qualifications.includes(service.id); return <button key={service.id} type="button" disabled={busy} aria-pressed={on} className={`${ui.chip} ${on ? ui.chipOn : ""}`} onClick={() => toggleQualification(service.id, !on)}>{on && <span aria-hidden="true">&#10003;</span>}{service.name}</button>; })}</div>
+        <p className={ui.sectionLabel} title="A work order's first reason code decides which technicians are qualified for it.">Reason code qualifications</p><div data-profile-qualifications><QualificationGroups className={`${styles.chipRow} ${styles.profileQualifications}`} services={services}
+          held={new Set(tech.qualifications)} disabled={busy} onToggle={(group, _serviceIds, qualified) => { void toggleQualification(group, qualified); }} /></div>
 
         <p className={ui.sectionLabel}>Current weekly availability</p>
         <StandardAvailabilityGrid days={versionFor(tech, today).days} />
@@ -162,6 +169,10 @@ export default function TechnicianRoster({ technicians, services, metros, dealer
 
         {showProfileModal && <TechnicianProfileModal
           initial={profileFor(tech)}
+          technicianId={tech.id}
+          photoUrl={tech.photoUrl}
+          // A photo saves on its own, as soon as it is set or removed; the page reloads its data so every avatar follows.
+          onPhotoChanged={() => router.refresh()}
           homeAddress={tech.homeAddress}
           onClose={() => setShowProfileModal(false)}
           currentDays={versionFor(tech, today).days}

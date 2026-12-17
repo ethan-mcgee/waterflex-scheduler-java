@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import type { z } from "zod";
 import { errorMessage, overnightRun, overnightRunRequested, overnightSettings, overnightTimesSaved, readResponse } from "@/lib/contracts";
-import { MAX_RUN_TIMES, OVERNIGHT_TIME_ZONE } from "@/lib/overnightCore";
+import { MAX_RUN_TIMES } from "@/lib/overnightCore";
 import ui from "@/app/components/ui.module.css";
 import styles from "./settings.module.css";
 
@@ -30,7 +30,8 @@ async function fetchRuns(): Promise<Run[]> {
 }
 
 /** A client's overnight optimization: when it runs, "Run now", and what the latest runs proposed. */
-export default function OvernightSettings({ initialTimes }: { initialTimes: string[] }) {
+/** `zoneLabel` names the client's clock, which run times are in; null while the client has no branch to take it from. */
+export default function OvernightSettings({ initialTimes, zoneLabel }: { initialTimes: string[]; zoneLabel: string | null }) {
   const [times, setTimes] = useState<string[]>(initialTimes);
   const [added, setAdded] = useState("");
   const [runs, setRuns] = useState<Run[]>([]);
@@ -73,7 +74,7 @@ export default function OvernightSettings({ initialTimes }: { initialTimes: stri
       <h2>Overnight optimization</h2>
       <p className={ui.sectionLabel}>
         Proposes an optimized day for every day ahead in each of this client&apos;s metros: ten weekdays, or the booking horizon and any later booked day when the horizon follows the schedule. Improvements wait on the
-        dispatch board for a dispatcher to apply them. Times are {OVERNIGHT_TIME_ZONE} time.
+        dispatch board for a dispatcher to apply them. {zoneLabel === null ? "Times follow the client's time zone, which comes from its main branch; add a branch to set it." : `Times are ${zoneLabel}.`}
       </p>
       <div className={styles.times}>
         {times.length === 0 && <span>Manual only: runs start with Run now.</span>}

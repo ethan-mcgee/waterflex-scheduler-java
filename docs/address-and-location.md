@@ -37,6 +37,12 @@ Validation checks current depot coverage, preview service readiness, routing ide
 
 Prepare, validate and activate with `infra/prepare-map.ps1`, `infra/validate-map.ps1` and `infra/activate-map.ps1` (see the README). For rollback, restore the `.env.before-<version>` backup that activation printed and restart `nominatim`, `routing-service` and `tiles`. Never use `docker compose down -v` or delete the application or previous Nominatim volumes.
 
+### More than one region
+
+The active map serves one region. Another region, such as Hurst Water's Central Coast (`metro-paso-robles`), is a map version of its own served beside it by its own routing, Nominatim and tiles services (`docker-compose.metro-paso-robles.yml`); activation swaps only the active map and keeps such overlays listed. Prepare and validate that version for its own metro's depots with `-Metro <metro-id>`, so its coverage never has to reach another region's depots, and never activate it.
+
+The portal then looks addresses up, and draws maps, with each metro's own services, listed in `NOMINATIM_METRO_URLS` and `TILES_METRO_URLS` (`metro=url` pairs, as the scheduler's `ROUTING_METRO_URLS`). A client's searches and maps use its main branch's metro. Once those lists are set, a metro they do not name has no lookup or map: it never borrows another region's. Without them every metro uses `NOMINATIM_URL` and the active tile set, as a one-region portal always has.
+
 ## Tests
 
 - `npm run test:geocode`: all 206 suffix pairs, common pairs, the eight directions, strict conflicts, null and invalid responses, the approximate fallback and distinct API outcomes.

@@ -1,16 +1,28 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { AGENDA_DESCRIPTION_LINES, CARD_INSET_PX, cardLayout, DEFAULT_HOUR_PX, fittedHourPx, MAX_HOUR_PX, MIN_HOUR_PX, minCardPx } from "./calendarFitCore";
+import { AGENDA_DESCRIPTION_LINES, CARD_INSET_PX, cardLayout, dayFillsSpace, DEFAULT_HOUR_PX, fittedHourPx, MAX_HOUR_PX, MIN_HOUR_PX, minCardPx } from "./calendarFitCore";
 
-test("the hour fills the grid's space in whole pixels, so the day never overflows it", () => {
+test("the hour fills the grid's space to within a layout unit, so the day ends on its bottom edge and never overflows it", () => {
   assert.equal(fittedHourPx(540, 9), 60);
-  assert.equal(fittedHourPx(545, 9), 60);
-  assert.ok((fittedHourPx(733, 11) ?? Infinity) * 11 <= 733);
+  // 574.5 px over 9 hours leaves no whole-pixel hour that fills it: the day ends within a 64th of a pixel per hour.
+  for (const [space, span] of [[574.5, 9], [545, 9], [733, 11], [601.25, 10]] as const) {
+    const hour = fittedHourPx(space, span);
+    if (hour === null) throw new Error("Expected a fitted hour");
+    assert.ok(hour * span <= space, `${span} hours of ${hour} px overflow ${space} px`);
+    assert.ok(space - hour * span < span / 64 + 1e-9, `${span} hours of ${hour} px leave ${space - hour * span} px under the day`);
+    assert.ok(dayFillsSpace(space, span, hour));
+  }
 });
 
 test("a short or tall space stays within the readable range", () => {
   assert.equal(fittedHourPx(100, 10), MIN_HOUR_PX);
   assert.equal(fittedHourPx(5000, 9), MAX_HOUR_PX);
+});
+
+test("a day held to the tallest hour stops short of a tall space, and says so, so it draws its own end", () => {
+  assert.equal(dayFillsSpace(5000, 9, MAX_HOUR_PX), false);
+  // Held to the shortest hour, the day runs past the space and scrolls: it reaches the bottom.
+  assert.equal(dayFillsSpace(100, 10, MIN_HOUR_PX), true);
 });
 
 test("an unmeasured or hidden grid gives no size rather than a made-up one", () => {

@@ -1,0 +1,79 @@
+# A second metro beside the active (Omaha) map: routing, address lookup and tiles for metro-paso-robles, served from a
+# prepared Central Coast map version in the shared map-data volume. Add this file to COMPOSE_FILE after the base and
+# active-map files, and set PASO_ROBLES_MAP_VERSION, as the README's "Second client" section shows. Without it the stack
+# serves Omaha alone: listing a metro whose routing is down would make the scheduler report itself unhealthy.
+# The Nominatim database is the volume prepare-map.ps1 imported for the version; stop that version's preview services
+# first, since two PostgreSQL servers must never share it.
+services:
+  routing-paso-robles:
+    image: waterflex-scheduler-routing:local
+    stop_grace_period: 20s
+    pull_policy: build
+    build:
+      context: .
+      dockerfile: routing-service/Dockerfile
+    environment:
+      ROUTING_OSM_FILE: /maps/versions/${PASO_ROBLES_MAP_VERSION:?Set PASO_ROBLES_MAP_VERSION}/omaha.osm.pbf
+      ROUTING_GRAPH_DIR: /maps/versions/${PASO_ROBLES_MAP_VERSION:?Set PASO_ROBLES_MAP_VERSION}/graph
+      ROUTING_MAP_VERSION: ${PASO_ROBLES_MAP_VERSION:?Set PASO_ROBLES_MAP_VERSION}
+      ROUTING_CH_ENABLED: ${ROUTING_CH_ENABLED:-true}
+      ROUTING_PARALLELISM: ${ROUTING_PARALLELISM:-0}
+      ROUTING_AUTH_TOKEN: ${ROUTING_AUTH_TOKEN:-local-compose-routing-token-not-for-production}
+    volumes: ["map-data:/maps:ro"]
+    ports: ["127.0.0.1:8011:8001"]
+    healthcheck:
+      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/8001 && printf 'GET /health HTTP/1.0\r\n\r\n' >&3 && head -n 1 <&3 | grep -q ' 200 '"]
+      interval: 10s
+      timeout: 3s
+      retries: 3
+      start_period: 300s
+  nominatim-paso-robles:
+    image: mediagis/nominatim:5.3@sha256:168c30e20fbba0c2e8199fca7a8aa2640e8cc1a62f8b05b1958897796fdb38f1
+    environment:
+      PBF_PATH: /maps/versions/${PASO_ROBLES_MAP_VERSION:?Set PASO_ROBLES_MAP_VERSION}/omaha.osm.pbf
+      IMPORT_TIGER_ADDRESSES: /maps/versions/${PASO_ROBLES_MAP_VERSION:?Set PASO_ROBLES_MAP_VERSION}/tiger-nominatim-preprocessed.csv.tar.gz
+      IMPORT_STYLE: address
+      IMPORT_WIKIPEDIA: "false"
+      UPDATE_MODE: none
+      THREADS: "4"
+      GUNICORN_CMD_ARGS: "--no-control-socket"
+    shm_size: 1g
+    volumes:
+      - map-data:/maps:ro
+      - nominatim-paso-robles-db:/var/lib/postgresql/16/main
+    ports: ["127.0.0.1:8092:8080"]
+  tiles-paso-robles:
+    image: protomaps/go-pmtiles:v1.31.2@sha256:06574f01f55a78f78f887bc7ebf729a5c093c0d6e17d9876300cfcb0758b59d3
+    command: ["serve", "/maps/versions/${PASO_ROBLES_MAP_VERSION:?Set PASO_ROBLES_MAP_VERSION}", "--public-url=http://localhost:8093", "--cors=http://localhost:3001"]
+    volumes: ["map-data:/maps:ro"]
+    ports: ["127.0.0.1:8093:8080"]
+  # Hurst Water, the client this region serves, is set up on the first start and its reason codes and accounts imported
+  # from HURST_WATER_DATA_DIR (default .scratch/hurst, gitignored: the files hold customer addresses); later starts
+  # change nothing. It runs before portal-clients, so token-bootstrap issues the client's token on the same start.
+  hurst-water-setup:
+    image: waterflex-scheduler-web:local
+    pull_policy: build
+    build: ./web
+    command: ["npx", "tsx", "scripts/seed-client.ts", "--spec", "scripts/clients/hurst-water.json", "--data", "/import"]
+    environment:
+      DATABASE_URL: postgresql://waterflex:waterflex@db:5432/waterflex
+    volumes: ["${HURST_WATER_DATA_DIR:-./.scratch/hurst}:/import:ro"]
+    depends_on:
+      db: { condition: service_healthy }
+      schema-migrate: { condition: service_completed_successfully }
+    restart: "no"
+  portal-clients:
+    depends_on:
+      hurst-water-setup: { condition: service_completed_successfully }
+  scheduler-service:
+    environment:
+      ROUTING_METRO_URLS: metro-omaha=http://routing-service:8001,metro-paso-robles=http://routing-paso-robles:8001
+  web:
+    environment:
+      # Each metro's address lookup (from the portal's server) and tiles (from the browser); an unlisted metro has none.
+      NOMINATIM_METRO_URLS: metro-omaha=http://nominatim:8080,metro-paso-robles=http://nominatim-paso-robles:8080
+      TILES_METRO_URLS: metro-omaha=http://localhost:8083/omaha,metro-paso-robles=http://localhost:8093/omaha
+volumes:
+  nominatim-paso-robles-db:
+    external: true
+    name: waterflex-nominatim-preview-${PASO_ROBLES_MAP_VERSION:?Set PASO_ROBLES_MAP_VERSION}

@@ -4,6 +4,7 @@ import dev.waterflex.scheduler.BookingSnapshot.*;
 import dev.waterflex.scheduler.optimizer.DayPlan;
 import dev.waterflex.scheduler.optimizer.SchedulingPolicy;
 import java.time.Instant;
+import java.time.ZoneId;
 import java.time.LocalDate;
 import java.time.ZoneOffset;
 import java.math.BigDecimal;
@@ -50,7 +51,7 @@ class ReservedOvertimeTest {
         Map<LocalDate, Day> days = new TreeMap<>();
         for (LocalDate item : BookingCalendar.bookingDates(captured)) days.put(item, item.equals(date) ? day : new Day(
                 Required.value(Map.of()), Required.value(Map.of()), new Arrangement(Required.value(Map.of())), 0, roads));
-        var snapshot = new BookingSnapshot("metro", captured, "configuration", "roads", SchedulingPolicy.Rules.defaults(), rates, days, Required.value(Set.copyOf(days.keySet())));
+        var snapshot = new BookingSnapshot("metro", Required.value(ZoneId.of("America/Chicago")), captured, "configuration", "roads", SchedulingPolicy.Rules.defaults(), rates, days, Required.value(Set.copyOf(days.keySet())));
         var result = new BoundedBookingSearch.Result(Required.value(List.of(candidate)), Required.value(List.of()), true, 1, 60, 240, false, "COMPLETED");
         var bundle = ReservationOffers.prepare(snapshot, new BoundedBookingSearch.Request("new-job", "new", 30, 240, point),
                 Required.value(Map.of(date, Map.of())), result, Required.value(captured.plusSeconds(600)), 4, () -> { });

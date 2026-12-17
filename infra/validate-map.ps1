@@ -1,5 +1,7 @@
-# -SkipDepotCoverage leaves out the portal depot check (DATABASE_URL) for a study region without portal depots.
-param([Parameter(Mandatory=$true)][ValidatePattern('^[A-Za-z0-9._-]+$')][string]$Version, [switch]$SkipDepotCoverage)
+# -SkipDepotCoverage leaves out the portal depot check (DATABASE_URL) for a study region without portal depots, and
+# -Metro <metro-id> checks only that metro's depots, for a map that serves one metro beside another region's.
+param([Parameter(Mandatory=$true)][ValidatePattern('^[A-Za-z0-9._-]+$')][string]$Version, [switch]$SkipDepotCoverage,
+    [ValidatePattern('^([A-Za-z0-9][A-Za-z0-9._-]{0,99})?$')][string]$Metro = '')
 if ($Version -in @('.', '..')) { throw 'Invalid version' }
 if (-not $SkipDepotCoverage -and -not $env:DATABASE_URL) { throw 'Set DATABASE_URL for current depot coverage validation, or pass -SkipDepotCoverage' }
 $env:PREVIEW_MAP_VERSION = $Version
@@ -23,10 +25,13 @@ $manifest = Join-Path $directory 'manifest.json'
 docker cp "${previewId}:/maps/versions/$Version/manifest.json" $manifest
 if ($LASTEXITCODE -ne 0) { throw 'Could not read prepared manifest' }
 if (-not $SkipDepotCoverage) {
-    node --import ./web/node_modules/tsx/dist/loader.mjs ./web/scripts/map-coverage.ts $manifest
+    $metroArgs = if ($Metro -ne '') { @('--metro', $Metro) } else { @() }
+    node --import ./web/node_modules/tsx/dist/loader.mjs ./web/scripts/map-coverage.ts @metroArgs $manifest
     if ($LASTEXITCODE -ne 0) { throw 'Current depot coverage exceeds prepared maps' }
 }
-$validation = python "$PSScriptRoot/validate-map.py" $manifest $mergedTimestamp
+# Windows names the interpreter python; macOS and most Linux distributions only python3.
+$python = if (Get-Command python3 -ErrorAction SilentlyContinue) { 'python3' } else { 'python' }
+$validation = & $python "$PSScriptRoot/validate-map.py" $manifest $mergedTimestamp
 if ($LASTEXITCODE -ne 0) { throw 'Preview map validation failed; activation remains blocked' }
 $report = Join-Path $directory 'validated.json'
 [IO.File]::WriteAllText($report, ($validation -join "`n"), [Text.UTF8Encoding]::new($false))

@@ -23,7 +23,7 @@ export async function updateWorkOrder(clientId: string, jobId: string, input: Wo
   }
   if (job.status !== "PENDING" || job.appointment !== null)
     return { status: 409, error: "A booked visit keeps its reason codes and time allotted. Change the details only, or cancel and book it again." };
-  const found = await activeReasonCodes(input.timing.reasonCodes);
+  const found = await activeReasonCodes(clientId, input.timing.reasonCodes);
   if ("error" in found) return { status: 400, error: found.error };
   const [first, ...extra] = found.codes;
   if (first === undefined) return { status: 400, error: "A work order needs a reason code." };

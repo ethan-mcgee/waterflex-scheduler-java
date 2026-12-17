@@ -47,8 +47,8 @@ export interface SearchBounds { south: number; north: number; west: number; east
  * 2 without the city, for a mailing city the map does not use; 3 the street alone, which can only be approximate.
  */
 const STAGES = 4;
-async function query(address: AddressInput, stage: number, signal: AbortSignal, envelope?: SearchBounds): Promise<GeocodeResult[]> {
-  const url = new URL("/search", process.env.NOMINATIM_URL ?? "http://localhost:8082");
+async function query(nominatim: string, address: AddressInput, stage: number, signal: AbortSignal, envelope?: SearchBounds): Promise<GeocodeResult[]> {
+  const url = new URL("/search", nominatim);
   const requested = parseStreetLine(address.line1);
   url.searchParams.set("street", stage === 3 || requested.houseNumber == null ? requested.street : `${requested.houseNumber} ${requested.street}`);
   if (stage < 2) url.searchParams.set("city", address.city);
@@ -100,11 +100,16 @@ async function query(address: AddressInput, stage: number, signal: AbortSignal, 
   });
 }
 
-export async function searchAddress(address: AddressInput, bounds?: SearchBounds): Promise<GeocodeResult[]> {
+/**
+ * Searches the given Nominatim, the one serving the address's region (`metroServices`, `clientMapView`). Null means no
+ * lookup serves that region, which is reported as the lookup being unavailable; another region's is never asked.
+ */
+export async function searchAddress(address: AddressInput, nominatim: string | null, bounds?: SearchBounds): Promise<GeocodeResult[]> {
+  if (nominatim === null) throw new GeocoderError("unavailable");
   const signal = AbortSignal.timeout(8000);
   const candidates = new Map<string, GeocodeResult>();
   for (let stage = 0; stage < STAGES; stage++) {
-    for (const result of await query(address, stage, signal, bounds)) {
+    for (const result of await query(nominatim, address, stage, signal, bounds)) {
       const key = `${result.lat},${result.lng}`;
       if (!candidates.has(key) || result.precision === "ROOFTOP") candidates.set(key, result);
     }
@@ -113,6 +118,6 @@ export async function searchAddress(address: AddressInput, bounds?: SearchBounds
   return [...candidates.values()].sort((a, b) => Number(b.precision === "ROOFTOP") - Number(a.precision === "ROOFTOP"));
 }
 
-export async function geocodeAddress(address: AddressInput): Promise<GeocodeResult | null> {
-  return (await searchAddress(address))[0] ?? null;
+export async function geocodeAddress(address: AddressInput, nominatim: string | null): Promise<GeocodeResult | null> {
+  return (await searchAddress(address, nominatim))[0] ?? null;
 }

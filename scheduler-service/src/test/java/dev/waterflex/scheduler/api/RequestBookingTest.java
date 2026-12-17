@@ -102,7 +102,7 @@ class RequestBookingTest {
 
     @Test void daysMustCoverExactlyTheDeclaredHorizon() {
         BookingSnapshot snapshot = build(request(request -> object(request.get("horizon")).put("lastDate", "2026-10-13"))).snapshot();
-        assertThrows(BookingSnapshot.Incomplete.class, () -> new BookingSnapshot(snapshot.metroId(), snapshot.capturedAt(),
+        assertThrows(BookingSnapshot.Incomplete.class, () -> new BookingSnapshot(snapshot.metroId(), snapshot.zone(), snapshot.capturedAt(),
                 snapshot.configurationFingerprint(), snapshot.routingIdentity(), snapshot.policy(), snapshot.rates(), snapshot.days(), Required.value(Set.of(DAY))));
     }
 
