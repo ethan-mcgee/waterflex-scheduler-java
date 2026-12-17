@@ -1,0 +1,224 @@
+{
+  "properties": [
+    {
+      "name": "booking.search.publish-reserve-ms",
+      "type": "java.lang.Integer",
+      "description": "Part of a client's bookingDeadlineMs kept back from exploration to validate, prepare and publish the offers, 800 to 1000 ms. The request log's commitMs says how much of it a search used.",
+      "defaultValue": 1000
+    },
+    {
+      "name": "booking.search.refinement-ms",
+      "type": "java.lang.Integer",
+      "description": "Optional refinement budget of a booking search in milliseconds, 0 to 3000.",
+      "defaultValue": 2000
+    },
+    {
+      "name": "booking.search.variant",
+      "type": "java.lang.String",
+      "description": "Search variant used for booking offers: INSERTION, BOUNDED, EXPANDED, RUIN_RECREATE or SHARED.",
+      "defaultValue": "BOUNDED"
+    },
+    {
+      "name": "geocoding.mode",
+      "type": "java.lang.String",
+      "description": "How public /api/v1 locations without coordinates are handled. COORDINATES_REQUIRED never locates an address; NOMINATIM looks it up with the scheduler's own Nominatim and accepts only an exact house.",
+      "defaultValue": "COORDINATES_REQUIRED"
+    },
+    {
+      "name": "geocoding.nominatim-url",
+      "type": "java.lang.String",
+      "description": "Base URL of the scheduler's Nominatim, used only when geocoding.mode is NOMINATIM.",
+      "defaultValue": "http://localhost:8082"
+    },
+    {
+      "name": "routing.auth-token",
+      "type": "java.lang.String",
+      "description": "Shared bearer token for routing-service, at least 32 non-whitespace characters. Required by the real routing service and ignored by fixture routers; unset sends no Authorization header."
+    },
+    {
+      "name": "routing.cache.cleanup-cron",
+      "type": "java.lang.String",
+      "description": "Cron schedule (America/Chicago) of the purge that deletes road_route_cache rows older than 30 days.",
+      "defaultValue": "0 30 3 * * SUN"
+    },
+    {
+      "name": "routing.cache.max-entries",
+      "type": "java.lang.Integer",
+      "description": "Entries each road client keeps in its in-memory route cache; at least 1.",
+      "defaultValue": 100000
+    },
+    {
+      "name": "routing.cache.ttl-minutes",
+      "type": "java.lang.Integer",
+      "description": "Minutes an in-memory route cache entry stays valid; at least 1.",
+      "defaultValue": 60
+    },
+    {
+      "name": "routing.flights.queue",
+      "type": "java.lang.Integer",
+      "description": "Directed-leg batches that may wait for a routing call slot, 1 to 1024. A batch that finds the queue full is refused as busy.",
+      "defaultValue": 64
+    },
+    {
+      "name": "routing.flights.threads",
+      "type": "java.lang.Integer",
+      "description": "Directed-leg batches sent to routing-service at once, 1 to 64.",
+      "defaultValue": 8
+    },
+    {
+      "name": "routing.identity-ttl-ms",
+      "type": "java.lang.Long",
+      "description": "Milliseconds the routing service's identity is cached between checks, 0 to 60000.",
+      "defaultValue": 2000
+    },
+    {
+      "name": "routing.metro-urls",
+      "type": "java.lang.String",
+      "description": "Public /api/v1 routing, one routing-service per WaterFlex metro ID, written metro=url,metro=url. Unlisted metros have no routing; unset configures none."
+    },
+    {
+      "name": "routing.url",
+      "type": "java.lang.String",
+      "description": "Routing-service base URL of the single road client, several separated by '|'. Required, no default. The public API routes through routing.metro-urls instead."
+    },
+    {
+      "name": "scheduler.cancel.poll-ms",
+      "type": "java.lang.Long",
+      "description": "How often, in milliseconds, this replica reads cancellations recorded by other replicas for the requests running here.",
+      "defaultValue": 500
+    },
+    {
+      "name": "scheduler.daily.queue.drain-ms",
+      "type": "java.lang.Long",
+      "description": "On shutdown, milliseconds the daily queue worker lets running jobs finish before it stops them and queues them again for another replica, 0 to 600000.",
+      "defaultValue": 25000
+    },
+    {
+      "name": "scheduler.daily.queue.max-wait-minutes",
+      "type": "java.lang.Long",
+      "description": "A queued daily job that waited this many minutes without starting ends with 429 BUSY instead of running late, 1 to 1440.",
+      "defaultValue": 15
+    },
+    {
+      "name": "scheduler.daily.queue.poll-ms",
+      "type": "java.lang.Long",
+      "description": "How often, in milliseconds, an idle daily queue worker looks for a job queued on another replica, 50 to 60000.",
+      "defaultValue": 500
+    },
+    {
+      "name": "scheduler.daily.queue.tenant-limit",
+      "type": "java.lang.Integer",
+      "description": "Daily jobs one tenant may have waiting or running, 1 to 10000.",
+      "defaultValue": 50
+    },
+    {
+      "name": "scheduler.daily.queue.workers",
+      "type": "java.lang.Integer",
+      "description": "Daily queue workers on this replica, 0 to 8. A booking replica always runs 0.",
+      "defaultValue": 1
+    },
+    {
+      "name": "scheduler.insertions.concurrent-limit",
+      "type": "java.lang.Integer",
+      "description": "Route insertion requests this replica computes at once, 1 to 64.",
+      "defaultValue": 4
+    },
+    {
+      "name": "scheduler.optimizer.seed",
+      "type": "java.lang.Long",
+      "description": "Random seed every daily solver uses, so a calculation can be replayed.",
+      "defaultValue": 17
+    },
+    {
+      "name": "scheduler.release",
+      "type": "java.lang.String",
+      "description": "Release tag of the image, set from its build arguments (SCHEDULER_RELEASE). A working-tree build reports dev.",
+      "defaultValue": "dev"
+    },
+    {
+      "name": "scheduler.retention.cron",
+      "type": "java.lang.String",
+      "description": "Cron schedule (America/Chicago) of the daily retention purge.",
+      "defaultValue": "0 45 3 * * *"
+    },
+    {
+      "name": "scheduler.retention.days",
+      "type": "java.lang.String",
+      "description": "Required, no default: whole days, 1 to 3650, the thin store keeps requests, proposals, offers and receipts before the daily purge. An unset or malformed value stops startup."
+    },
+    {
+      "name": "scheduler.revision",
+      "type": "java.lang.String",
+      "description": "Commit the image was built from, set from its build arguments (SCHEDULER_REVISION). A working-tree build reports dev.",
+      "defaultValue": "dev"
+    },
+    {
+      "name": "scheduler.role",
+      "type": "java.lang.String",
+      "description": "What this replica is deployed for: booking runs no daily queue workers, daily runs them, all does both. Every replica answers every route.",
+      "defaultValue": "all"
+    },
+    {
+      "name": "scheduler.search.background-limit",
+      "type": "java.lang.Integer",
+      "description": "Background searches that may run at once, 1 to the search capacity.",
+      "defaultValue": 1
+    },
+    {
+      "name": "scheduler.search.capacity",
+      "type": "java.lang.Integer",
+      "description": "Searches this replica runs at once. 0 picks 1 on a single processor and 2 otherwise.",
+      "defaultValue": 0
+    },
+    {
+      "name": "scheduler.search.confirm-slots",
+      "type": "java.lang.Integer",
+      "description": "Slots beyond the search capacity that only booking confirms may take, 0 to the search capacity.",
+      "defaultValue": 1
+    },
+    {
+      "name": "scheduler.search.queue-limit",
+      "type": "java.lang.Integer",
+      "description": "Searches that may wait for a slot, 0 to 16. A search that finds the queue full is refused as busy.",
+      "defaultValue": 16
+    },
+    {
+      "name": "scheduler.study.profiles",
+      "type": "java.lang.String",
+      "description": "Studies only, off in production: a directory inside the replica where every daily phase is flight-recorded as <proposalId>-<phase>.jfr. Unset turns profiles off."
+    },
+    {
+      "name": "scheduler.study.receipts",
+      "type": "java.lang.Boolean",
+      "description": "Studies only, off in production: each daily calculation also logs a study receipt with its phases, decision and plan measures.",
+      "defaultValue": false
+    }
+  ],
+  "hints": [
+    {
+      "name": "booking.search.variant",
+      "values": [
+        { "value": "INSERTION" },
+        { "value": "BOUNDED" },
+        { "value": "EXPANDED" },
+        { "value": "RUIN_RECREATE" },
+        { "value": "SHARED" }
+      ]
+    },
+    {
+      "name": "geocoding.mode",
+      "values": [
+        { "value": "COORDINATES_REQUIRED", "description": "Never locate an address; such a location is reported, not guessed." },
+        { "value": "NOMINATIM", "description": "Locate addresses with the scheduler's own Nominatim, exact house only." }
+      ]
+    },
+    {
+      "name": "scheduler.role",
+      "values": [
+        { "value": "booking", "description": "Runs no daily queue workers." },
+        { "value": "daily", "description": "Runs the daily queue workers." },
+        { "value": "all", "description": "Does both, as one replica alone must." }
+      ]
+    }
+  ]
+}

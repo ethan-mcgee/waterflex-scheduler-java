@@ -1,0 +1,63 @@
+{
+  "properties": [
+    {
+      "name": "routing.auth-token",
+      "type": "java.lang.String",
+      "description": "Required, no default: the shared bearer token every /internal/ routing call must carry, at least 32 non-whitespace characters. The service refuses to start without it."
+    },
+    {
+      "name": "routing.cache.max-entries",
+      "type": "java.lang.Integer",
+      "description": "Entries kept in the in-memory route cache; at least 1.",
+      "defaultValue": 100000
+    },
+    {
+      "name": "routing.cache.ttl-minutes",
+      "type": "java.lang.Integer",
+      "description": "Minutes a route cache entry stays valid; at least 1.",
+      "defaultValue": 60
+    },
+    {
+      "name": "routing.ch.enabled",
+      "type": "java.lang.Boolean",
+      "description": "Serve from a contraction hierarchies graph, kept in its own directory beside routing.graph-dir (suffix -ch-car-v1).",
+      "defaultValue": false
+    },
+    {
+      "name": "routing.ch.preparation-threads",
+      "type": "java.lang.Integer",
+      "description": "Threads used to prepare the contraction hierarchies graph, 1 to 64.",
+      "defaultValue": 1
+    },
+    {
+      "name": "routing.graph-dir",
+      "type": "java.lang.String",
+      "description": "Directory of the prepared GraphHopper road graph.",
+      "defaultValue": "/data/graph"
+    },
+    {
+      "name": "routing.graph.read-only",
+      "type": "java.lang.Boolean",
+      "description": "Serve a graph prepared beforehand (infra/prepare-map.ps1) and never write to it, so the map volume can be mounted read-only. A missing graph then stops startup.",
+      "defaultValue": true
+    },
+    {
+      "name": "routing.map-version",
+      "type": "java.lang.String",
+      "description": "Map version reported in the routing identity. When unprepared, it is read from the map-version file beside the graph directory.",
+      "defaultValue": "unprepared"
+    },
+    {
+      "name": "routing.osm-file",
+      "type": "java.lang.String",
+      "description": "OpenStreetMap extract the road graph is built from.",
+      "defaultValue": "/data/omaha.osm.pbf"
+    },
+    {
+      "name": "routing.parallelism",
+      "type": "java.lang.Integer",
+      "description": "Route queries computed at once across all requests, 0 to 64. 0 uses the processors available.",
+      "defaultValue": 0
+    }
+  ]
+}
