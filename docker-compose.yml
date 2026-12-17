@@ -1,6 +1,6 @@
 services:
   db:
-    image: postgres:16-alpine@sha256:f2f98726820d0342055351c6e9d36e705f5bfffb3dd53ff556325114b08afb6d
+    image: postgres:16-alpine@sha256:38fc304aa5b136f221507ef048367b45c83eb46f171b72bb944de128966a79d6
     environment:
       POSTGRES_USER: waterflex
       POSTGRES_PASSWORD: waterflex
@@ -13,7 +13,7 @@ services:
       retries: 10
   # The scheduler's own database (tenants, tokens, thin store, route cache), apart from the portal's, as on the VM.
   scheduler-db:
-    image: postgres:16-alpine@sha256:f2f98726820d0342055351c6e9d36e705f5bfffb3dd53ff556325114b08afb6d
+    image: postgres:16-alpine@sha256:38fc304aa5b136f221507ef048367b45c83eb46f171b72bb944de128966a79d6
     environment:
       POSTGRES_USER: scheduler_owner
       POSTGRES_PASSWORD: ${SCHEDULER_DB_OWNER_PASSWORD:-local-compose-scheduler-owner-not-for-production}
@@ -248,7 +248,7 @@ services:
     volumes: ["map-data:/maps"]
   tile-import:
     profiles: ["map-import"]
-    image: ghcr.io/onthegomap/planetiler:0.11.1@sha256:3f5f8bcac4bee091706ad1cbeb7d8cbd52632f507433e42b9dee7fcbbeca211b
+    image: ghcr.io/onthegomap/planetiler:0.11.2@sha256:8700aa6806247a3272fca820f99559ff3ec8b313bb54192edad9565c9880b3cc
     volumes: ["map-data:/maps"]
 volumes:
   app-db:
