@@ -10,6 +10,12 @@ export interface MapView {
   mainMetroId: string | null;
   /** [lng, lat], MapLibre's order. */
   center: [number, number] | null;
+  /**
+   * Google satellite imagery, drawn over the streets with them hidden, when this portal has a key, the month's tile cap
+   * is not reached and Google gave a session: tiles are `/api/map/satellite/{z}/{x}/{y}`, `tileSize` pixels square.
+   * Null draws the streets alone, as before.
+   */
+  satellite: { tileSize: number } | null;
 }
 
 /** The metro's tile set, or null when it has none (an unknown metro included). */

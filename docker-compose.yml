@@ -147,6 +147,10 @@ services:
       # token-bootstrap wrote for the client in SCHEDULER_API_TOKEN_DIR; never in the database.
       SCHEDULER_API_URL: http://scheduler-service:8000
       SCHEDULER_API_TOKEN_DIR: /run/portal-api-tokens
+      # Google satellite imagery on every map (docs/address-and-location.md). Unset, the maps draw the local streets.
+      # Put the key in the root .env (ignored by git); the portal relays and counts every tile and stops at the cap.
+      GOOGLE_MAPS_API_KEY: ${GOOGLE_MAPS_API_KEY:-}
+      GOOGLE_TILES_MONTHLY_CAP: ${GOOGLE_TILES_MONTHLY_CAP:-100000}
     env_file:
       - path: portal-api-tokens.env
         required: false

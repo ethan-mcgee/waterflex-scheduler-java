@@ -840,3 +840,12 @@ model PortalOvernightDay {
   @@id([runId, metroId, serviceDate])
   @@map("portal_overnight_day")
 }
+
+// Google satellite tiles the portal has relayed in a billing month ("YYYY-MM", Pacific time), checked against the
+// monthly cap before each tile is asked for (lib/satelliteTiles.ts).
+model SatelliteTileUsage {
+  month String @id
+  tiles Int    @default(0)
+
+  @@map("satellite_tile_usage")
+}

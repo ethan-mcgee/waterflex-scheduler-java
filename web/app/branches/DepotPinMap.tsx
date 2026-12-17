@@ -5,9 +5,10 @@ import { maplibregl } from "@/lib/maplibre";
 import MapControls from "@/app/dispatch/map/MapControls";
 import MapCredit from "@/app/dispatch/MapCredit";
 import { z } from "zod";
-import { localMapStyle } from "@/lib/localMapStyle";
+import { mapStyle } from "@/lib/localMapStyle";
 import { tilesOf } from "@/lib/mapView";
 import { useMapView } from "@/app/portal/MapViewContext";
+import { isSatelliteError, satelliteForNewMap, watchSatellite } from "@/app/dispatch/map/satelliteFallback";
 
 const tileMetadata = z.object({ bounds: z.tuple([
   z.number().finite().min(-180).max(180), z.number().finite().min(-90).max(90),
@@ -26,6 +27,10 @@ export default function DepotPinMap({ lat, lng, metroId, onDrag, requireInteract
 }) {
   const view = useMapView();
   const tilesUrl = tilesOf(view, metroId ?? view.mainMetroId);
+  // Google's imagery when the portal offers it, read once so a fallback or a refreshed shell never rebuilds the map.
+  // Whether the map is available still depends on the street tiles' coverage, never on the imagery.
+  const [satelliteTileSize] = useState(() => satelliteForNewMap(view)?.tileSize ?? null);
+  const [satelliteShown, setSatelliteShown] = useState(satelliteTileSize !== null);
   const element = useRef<HTMLDivElement>(null);
   const mapRef = useRef<maplibregl.Map | null>(null);
   const markerRef = useRef<maplibregl.Marker | null>(null);
@@ -54,11 +59,15 @@ export default function DepotPinMap({ lat, lng, metroId, onDrag, requireInteract
 
   useEffect(() => {
     if (!element.current || !mapAvailable || tilesUrl === null) return;
-    const map = new maplibregl.Map({ container: element.current, style: localMapStyle(tilesUrl), center: [initialPosition.current.lng, initialPosition.current.lat], zoom: 15,
+    const satellite = satelliteTileSize === null ? null : { tileSize: satelliteTileSize };
+    const map = new maplibregl.Map({ container: element.current, style: mapStyle(tilesUrl, satellite, window.location.origin),
+      center: [initialPosition.current.lng, initialPosition.current.lat], zoom: 15,
       // The frame draws the tile credit as the portal's folding "i", closed at the start like every other map.
       attributionControl: false });
     map.on("load", () => availableRef.current?.(true));
-    map.on("error", () => availableRef.current?.(false));
+    // Imagery that fails falls back to the streets (watchSatellite); only the streets failing makes the map unavailable.
+    map.on("error", event => { if (!isSatelliteError(event)) availableRef.current?.(false); });
+    const unwatch = satellite === null ? () => {} : watchSatellite(map, () => setSatelliteShown(false));
     const marker = new maplibregl.Marker({ color: "#1558a6", draggable: true }).setLngLat([initialPosition.current.lng, initialPosition.current.lat]).addTo(map);
     marker.on("dragend", () => {
       const position = marker.getLngLat();
@@ -68,6 +77,7 @@ export default function DepotPinMap({ lat, lng, metroId, onDrag, requireInteract
     markerRef.current = marker;
     setShownMap(map);
     return () => {
+      unwatch();
       setShownMap(null);
       availableRef.current?.(false);
       marker.remove();
@@ -75,13 +85,15 @@ export default function DepotPinMap({ lat, lng, metroId, onDrag, requireInteract
       mapRef.current = null;
       markerRef.current = null;
     };
-  }, [mapAvailable, tilesUrl]);
+  }, [mapAvailable, tilesUrl, satelliteTileSize]);
 
   useEffect(() => {
     const map = mapRef.current, marker = markerRef.current;
     if (!map || !marker) return;
     marker.setLngLat([lng, lat]);
-    map.easeTo({ center: [lng, lat] });
+    // A pin nudged within view glides there; a new address elsewhere jumps, so no tiles are loaded along the way.
+    if (map.getBounds().contains([lng, lat])) map.easeTo({ center: [lng, lat] });
+    else map.jumpTo({ center: [lng, lat] });
   }, [lat, lng]);
 
   return <div style={{ position: "relative", width: "100%", height: "100%" }}>
@@ -90,6 +102,6 @@ export default function DepotPinMap({ lat, lng, metroId, onDrag, requireInteract
         {metadataLoaded ? requireInteractive ? "Map tiles are unavailable at this address. Home pin placement is blocked until the map is available." : "Map tiles are unavailable at this address. You can still confirm the located pin." : "Checking map coverage..."}
         <br />Pin: {lat.toFixed(6)}, {lng.toFixed(6)}
       </div>}
-    {mapAvailable && <><MapControls map={shownMap} size="compact" /><MapCredit /></>}
+    {mapAvailable && <><MapControls map={shownMap} size="compact" /><MapCredit map={shownMap} satellite={satelliteShown} /></>}
   </div>;
 }

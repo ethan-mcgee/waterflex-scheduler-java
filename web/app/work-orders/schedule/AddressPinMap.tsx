@@ -6,9 +6,10 @@ import MapCredit from "@/app/dispatch/MapCredit";
 import MapControls from "@/app/dispatch/map/MapControls";
 import { z } from "zod";
 import { bookingLocationResponse } from "@/lib/contracts";
-import { localMapStyle } from "@/lib/localMapStyle";
+import { mapStyle } from "@/lib/localMapStyle";
 import { tilesOf } from "@/lib/mapView";
 import { useMapView } from "@/app/portal/MapViewContext";
+import { isSatelliteError, satelliteForNewMap, watchSatellite } from "@/app/dispatch/map/satelliteFallback";
 
 export type ServiceArea = z.infer<typeof bookingLocationResponse>["serviceArea"];
 export type PinCandidate = z.infer<typeof bookingLocationResponse>["candidates"][number];
@@ -57,6 +58,10 @@ export default function AddressPinMap({ area, pin, focus, onPlace, onStatusChang
   // The active client's region; a region this portal serves no tiles for has no map, never another region's.
   const view = useMapView();
   const tilesUrl = tilesOf(view, view.mainMetroId);
+  // Google's imagery when the portal offers it, read once so a fallback or a refreshed shell never rebuilds the map.
+  // Whether the pin can be placed still depends on the street tiles' coverage below, never on the imagery.
+  const [satelliteTileSize] = useState(() => satelliteForNewMap(view)?.tileSize ?? null);
+  const [satelliteShown, setSatelliteShown] = useState(satelliteTileSize !== null);
   // The map once made, for its zoom buttons; the handlers below keep using the ref.
   const [shownMap, setShownMap] = useState<maplibregl.Map | null>(null);
   const latest = useRef({ onPlace, onStatusChange, pin, area, focus });
@@ -80,6 +85,7 @@ export default function AddressPinMap({ area, pin, focus, onPlace, onStatusChang
   useEffect(() => {
     const controller = new AbortController();
     let map: maplibregl.Map | null = null;
+    let unwatch = () => {};
     let status: MapStatus | null = null;
     const report = (next: MapStatus) => { if (next !== status) { status = next; latest.current.onStatusChange(next); } };
     report("loading");
@@ -97,11 +103,14 @@ export default function AddressPinMap({ area, pin, focus, onPlace, onStatusChang
           ? first.bounds !== null ? { bounds: box(first.bounds), fitBoundsOptions: { padding: 40, maxZoom: PIN_ZOOM } } : { center: [first.pin.lng, first.pin.lat] as [number, number], zoom: PIN_ZOOM }
           : { bounds: box(shown?.bounds ?? { west, south, east, north }), fitBoundsOptions: { padding: 20 } };
         jumped.current = first?.key ?? null;
-        map = new maplibregl.Map({ container: element.current, style: localMapStyle(tilesUrl), attributionControl: false, ...initial });
+        const satellite = satelliteTileSize === null ? null : { tileSize: satelliteTileSize };
+        map = new maplibregl.Map({ container: element.current, style: mapStyle(tilesUrl, satellite, window.location.origin), attributionControl: false, ...initial });
         mapRef.current = map;
         setShownMap(map);
+        if (satellite !== null) unwatch = watchSatellite(map, () => setSatelliteShown(false));
         let failed = false;
-        map.on("error", () => { failed = true; report("unavailable"); });
+        // Imagery that fails falls back to the streets (watchSatellite); only the streets failing makes the map unavailable.
+        map.on("error", event => { if (isSatelliteError(event)) return; failed = true; report("unavailable"); });
         map.on("idle", () => {
           if (!map || failed) return;
           const p = latest.current.pin;
@@ -113,6 +122,8 @@ export default function AddressPinMap({ area, pin, focus, onPlace, onStatusChang
         map.on("load", () => {
           if (!map) return;
           map.addSource("coverage", { type: "geojson", data: coverage(latest.current.area) });
+          // A white edge keeps the service circle readable on satellite imagery.
+          if (satellite !== null) map.addLayer({ id: "coverage-casing", type: "line", source: "coverage", paint: { "line-color": "#ffffff", "line-width": 4, "line-opacity": 0.85 } });
           map.addLayer({ id: "coverage", type: "line", source: "coverage", paint: { "line-color": "#1558a6", "line-width": 2 } });
           loaded.current = true;
           drawPin(map, latest.current.pin);
@@ -121,10 +132,10 @@ export default function AddressPinMap({ area, pin, focus, onPlace, onStatusChang
     }
     void initialize();
     return () => {
-      controller.abort(); loaded.current = false;
+      controller.abort(); unwatch(); loaded.current = false;
       markerRef.current?.remove(); markerRef.current = null; map?.remove(); mapRef.current = null; setShownMap(null);
     };
-  }, [tilesUrl]);
+  }, [tilesUrl, satelliteTileSize]);
 
   // A newly found service area redraws its circles on the map already up.
   useEffect(() => {
@@ -151,6 +162,6 @@ export default function AddressPinMap({ area, pin, focus, onPlace, onStatusChang
   return <div style={{ position: "relative", height: "100%", minHeight: 180 }}>
     <div ref={element} aria-label="Service location map" style={{ width: "100%", height: "100%", minHeight: 180, borderRadius: 6 }} />
     <MapControls map={shownMap} size="compact" />
-    <MapCredit />
+    <MapCredit map={shownMap} satellite={satelliteShown} />
   </div>;
 }

@@ -1,0 +1,150 @@
+import { test, expect, type Page } from "@playwright/test";
+import { createPrismaClient } from "../../lib/portalDatabase";
+import { initialAvailability } from "../../lib/technicianAvailability";
+import { DEFAULT_CLIENT_ID } from "../../lib/clients";
+import { mockBookingLocation } from "../bookingLocationFixture";
+import { chooseReasonCode, field, openNewWorkOrder, scheduleMetro } from "../newWorkOrderPage";
+
+// The portal runs with a Google key against tests/satellite/googleTilesStub.ts (playwright.satellite.config.ts).
+const prisma = createPrismaClient();
+const COPYRIGHT = "Imagery ©2026 Browser Test";
+const SATELLITE_TILE = /\/api\/map\/satellite\/\d+\/\d+\/\d+$/;
+const STREET_TILE = /localhost:8083\/omaha\/\d+\/\d+\/\d+\.mvt$/;
+
+test.beforeAll(async () => { await prisma.$executeRaw`DELETE FROM "satellite_tile_usage"`; });
+test.afterAll(async () => { await prisma.$executeRaw`DELETE FROM "satellite_tile_usage"`; await prisma.$disconnect(); });
+
+/** Counts the map tiles the page asks for, by kind, and answers street tiles empty so no tile server is needed. */
+async function watchTiles(page: Page) {
+  const asked = { satellite: 0, streets: 0 };
+  page.on("request", request => {
+    if (SATELLITE_TILE.test(request.url())) asked.satellite += 1;
+    if (STREET_TILE.test(request.url())) asked.streets += 1;
+  });
+  await page.route("http://localhost:8083/omaha.json", route => route.fulfill({ json: { bounds: [-98, 40, -94, 43] } }));
+  await page.route(STREET_TILE, route => route.fulfill({ status: 200, contentType: "application/x-protobuf", body: "" }));
+  return asked;
+}
+
+/** A metro with one working technician, for the schedule's route map; its road geometry is answered empty. */
+async function routeMapDay(page: Page) {
+  const metro = await prisma.metro.create({ data: { name: "Satellite map metro", timezone: "America/Chicago" } });
+  const dealership = await prisma.dealership.create({ data: { clientId: DEFAULT_CLIENT_ID, name: "Satellite map dealership" } });
+  const depot = await prisma.depot.create({ data: { metroId: metro.id, dealershipId: dealership.id, name: "Satellite map depot", lat: 41.25, lng: -95.93,
+    endpointPolicies: { create: { effectiveDate: new Date("1900-01-01T00:00:00Z"), departure: "DEPOT", returnTo: "HOME" } } } });
+  const technician = await prisma.technician.create({ data: { clientId: DEFAULT_CLIENT_ID, name: "Satellite Tech", color: "#c2185b",
+    homeLat: 41.3, homeLng: -95.95, shiftStartMin: 480, shiftEndMin: 1020, availabilityVersions: initialAvailability(480, 1020),
+    depotAssignments: { create: { depotId: depot.id, effectiveDate: new Date("1900-01-01T00:00:00Z") } } } });
+  await page.route("**/api/dispatch/geometry?**", route => {
+    const date = new URL(route.request().url()).searchParams.get("date");
+    return route.fulfill({ json: { type: "FeatureCollection", routingIdentity: "satellite-test", serviceDate: date, phase: "current", features: [], stops: [],
+      endpoints: [{ technicianId: technician.id, departure: "DEPOT", returnTo: "HOME", departureLat: 41.25, departureLng: -95.93, returnLat: 41.3, returnLng: -95.95 }],
+      skippedTechnicianDays: [], totals: { seconds: 0, meters: 0, costCents: 0 } } });
+  });
+  return { metroId: metro.id, cleanup: async () => {
+    await prisma.technician.delete({ where: { id: technician.id } });
+    await prisma.depotEndpointPolicy.deleteMany({ where: { depotId: depot.id } });
+    await prisma.depot.delete({ where: { id: depot.id } });
+    await prisma.dealership.delete({ where: { id: dealership.id } });
+    await prisma.metro.delete({ where: { id: metro.id } });
+  } };
+}
+
+test.describe("the route map", () => {
+  let day: Awaited<ReturnType<typeof routeMapDay>>;
+  test.afterEach(async () => { await day.cleanup(); });
+
+  test("draws Google's imagery through the portal, with Google's logo and credit, and loads no street tiles", async ({ page }) => {
+    const asked = await watchTiles(page);
+    day = await routeMapDay(page);
+    const relayed = page.waitForResponse(response => SATELLITE_TILE.test(response.url()) && response.status() === 200);
+    await page.goto(`/work-orders/schedule?metroId=${day.metroId}&view=map`);
+    const map = page.locator("[data-work-orders-map]");
+    await relayed;
+    await expect(map.getByRole("img", { name: "Google Maps" })).toBeVisible();
+    await expect(map.getByRole("button", { name: COPYRIGHT })).toBeVisible();
+    // Google's credit replaces the street map's "i" while imagery shows.
+    await expect(map.getByRole("button", { name: "Map credits" })).toHaveCount(0);
+    expect(asked.streets).toBe(0);
+    // The portal counted what it relayed.
+    const usage = await page.request.get("/api/map/satellite/usage");
+    const counted = await usage.json() as unknown;
+    expect(counted).toMatchObject({ cap: 100000 });
+    expect(typeof counted === "object" && counted !== null && "tiles" in counted && typeof counted.tiles === "number" && counted.tiles >= 1).toBe(true);
+  });
+
+  test("shows the streets and its own credit when the month's imagery is used up", async ({ page }) => {
+    const asked = await watchTiles(page);
+    day = await routeMapDay(page);
+    await page.route(SATELLITE_TILE, route => route.fulfill({ status: 429, json: { error: "This month's satellite imagery allowance is used up." } }));
+    await page.goto(`/work-orders/schedule?metroId=${day.metroId}&view=map`);
+    const map = page.locator("[data-work-orders-map]");
+    await expect(map.getByText("Satellite imagery is unavailable; the street map is shown.")).toBeVisible();
+    await expect(map.getByRole("button", { name: "Map credits" })).toHaveAttribute("aria-expanded", "false");
+    await expect(map.getByRole("img", { name: "Google Maps" })).toHaveCount(0);
+    await expect.poll(() => asked.streets).toBeGreaterThan(0);
+    // The day's anchors are still drawn on the street map.
+    await expect(map.getByRole("img", { name: "Depot" })).toHaveCount(1);
+  });
+});
+
+test.describe("the pin maps", () => {
+  test("a technician's home pin is confirmed on imagery, and still when Google fails", async ({ page }) => {
+    const metro = await prisma.metro.create({ data: { name: "Satellite home metro", timezone: "America/Chicago" } });
+    const dealer = await prisma.dealership.create({ data: { clientId: DEFAULT_CLIENT_ID, name: "Satellite home dealer" } });
+    const depot = await prisma.depot.create({ data: { name: "Satellite home depot", metroId: metro.id, dealershipId: dealer.id, lat: 41.16, lng: -96.01 } });
+    try {
+      const asked = await watchTiles(page);
+      await page.route("**/api/technicians/geocode", route => route.fulfill({ json: { candidates: [{
+        lat: 41.1637462, lng: -96.0079032, precision: "APPROXIMATE",
+        bounds: { south: 41.1623576, north: 41.1654397, west: -96.0109311, east: -96.0046578 },
+      }] } }));
+      const enterAddress = async () => {
+        await page.goto("/technicians");
+        await page.getByRole("button", { name: "+ Add technician" }).click();
+        await page.getByLabel("Street address").fill("2125 Crest Ridge Dr");
+        await page.getByLabel("city", { exact: true }).fill("Papillion");
+        await page.getByLabel("state", { exact: true }).fill("NE");
+        await page.getByLabel("Postal code").fill("68133");
+      };
+      await enterAddress();
+      await expect(page.getByRole("img", { name: "Google Maps" })).toBeVisible();
+      await expect(page.getByRole("button", { name: "Confirm home pin" })).toBeEnabled();
+      expect(asked.streets).toBe(0);
+      // Google failing (not the cap) ends imagery after a few tiles; the pin can still be confirmed on the streets.
+      await page.route(SATELLITE_TILE, route => route.fulfill({ status: 502, json: { error: "Satellite imagery is unavailable." } }));
+      await enterAddress();
+      await expect(page.getByRole("button", { name: "Map credits" })).toBeVisible();
+      await expect(page.getByRole("img", { name: "Google Maps" })).toHaveCount(0);
+      await expect(page.getByRole("button", { name: "Confirm home pin" })).toBeEnabled();
+      await page.getByRole("button", { name: "Confirm home pin" }).click();
+      await expect(page.getByText("Home pin confirmed")).toBeVisible();
+      await expect.poll(() => asked.streets).toBeGreaterThan(0);
+    } finally {
+      await prisma.depot.delete({ where: { id: depot.id } });
+      await prisma.dealership.delete({ where: { id: dealer.id } });
+      await prisma.metro.delete({ where: { id: metro.id } });
+    }
+  });
+
+  test("a new work order's pin stays placeable when the month's imagery is used up", async ({ page }) => {
+    const metro = await scheduleMetro(prisma, "Satellite new work order");
+    const service = await prisma.serviceCatalog.create({ data: { clientId: DEFAULT_CLIENT_ID, code: "SAT_PIN", name: "Satellite pin service", estDurationMin: 30 } });
+    try {
+      await mockBookingLocation(page);
+      await page.route(SATELLITE_TILE, route => route.fulfill({ status: 429, json: { error: "This month's satellite imagery allowance is used up." } }));
+      const drawer = await openNewWorkOrder(page, metro.metroId);
+      await chooseReasonCode(drawer, service.code);
+      for (const [label, value] of Object.entries({ "First name": "Sat", "Last name": "Pin", Email: "sat@example.invalid", Phone: "4025550100", City: "Omaha", State: "NE", ZIP: "68130" }))
+        await field(page, label).fill(value);
+      await page.getByPlaceholder("Street address").fill("123 Cascio Drive");
+      await expect(drawer.getByText("123 Cascio Drive, Omaha, NE 68130")).toBeVisible();
+      await expect(drawer.getByRole("button", { name: "Map credits" })).toBeVisible();
+      await expect(drawer.getByText(/Map unavailable/)).toHaveCount(0);
+      await expect(drawer.getByRole("button", { name: "Find times" })).toBeEnabled();
+    } finally {
+      await prisma.serviceCatalog.delete({ where: { id: service.id } });
+      await metro.cleanup();
+    }
+  });
+});

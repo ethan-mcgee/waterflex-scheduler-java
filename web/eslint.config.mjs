@@ -6,7 +6,7 @@ import nextCoreWebVitals from "eslint-config-next/core-web-vitals";
 import tseslint from "typescript-eslint";
 
 const config = [
-  { ignores: [".next/**", "node_modules/**", "public/**", "playwright-report/**", "test-results/**", "next-env.d.ts"] },
+  { ignores: [".next/**", "node_modules/**", "public/**", "playwright-report/**", "playwright-report-satellite/**", "test-results/**", "next-env.d.ts"] },
   ...nextCoreWebVitals,
   {
     files: ["**/*.ts", "**/*.tsx"],

@@ -1,4 +1,5 @@
 import type { StyleSpecification } from "maplibre-gl";
+import { SATELLITE_TILE_PATH } from "./satelliteTilesCore";
 
 /** The tiles' credit, shown by every map's "i" button. */
 export const MAP_CREDIT = "© OpenMapTiles © OpenStreetMap contributors";
@@ -34,3 +35,37 @@ export const NO_STREETS_STYLE: StyleSpecification = {
   sources: {},
   layers: [{ id: "background", type: "background", paint: { "background-color": "#edf2ed" } }],
 };
+
+/** The satellite raster's source and layer id; the maps' fallback removes both by this name. */
+export const SATELLITE_ID = "satellite";
+/** The street layers a satellite map hides, and shows again when it falls back. The background stays under both. */
+export const STREET_LAYER_IDS = ["parks", "water", "roads"] as const;
+/**
+ * The deepest zoom the satellite source asks Google for; the map enlarges these tiles for closer views, at no cost.
+ * Google answers deeper requests with a billed, enlarged copy of its deepest imagery (checked 2026-12-17: a zoom 22
+ * tile over Omaha returned 200), and its high-density tiles at 19 already carry about zoom 20 detail.
+ */
+const SATELLITE_MAX_ZOOM = 19;
+
+/**
+ * A map's style: the metro's streets (or the background alone when this portal serves none) and, when `satellite` is
+ * set, Google's imagery above them through the portal's relay at `origin`, with the street layers hidden. Hidden layers
+ * load no tiles, so the streets cost nothing until a fallback shows them. Without satellite this is exactly
+ * `localMapStyle` or `NO_STREETS_STYLE`.
+ */
+export function mapStyle(tilesUrl: string | null, satellite: { tileSize: number } | null, origin: string): StyleSpecification {
+  const streets = tilesUrl === null ? NO_STREETS_STYLE : localMapStyle(tilesUrl);
+  if (satellite === null) return streets;
+  const hidden = new Set<string>(STREET_LAYER_IDS);
+  return {
+    ...streets,
+    sources: {
+      ...streets.sources,
+      [SATELLITE_ID]: { type: "raster", tiles: [`${origin}${SATELLITE_TILE_PATH}`], tileSize: satellite.tileSize, minzoom: 0, maxzoom: SATELLITE_MAX_ZOOM },
+    },
+    layers: [
+      ...streets.layers.map(layer => hidden.has(layer.id) ? { ...layer, layout: { ...layer.layout, visibility: "none" as const } } : layer),
+      { id: SATELLITE_ID, type: "raster", source: SATELLITE_ID },
+    ],
+  };
+}

@@ -61,7 +61,7 @@ export default function DispatchMap({ technicians, appointments, timezone, metro
   const homes = useMemo(() => technicians.map(tech => ({ lng: tech.homeLng, lat: tech.homeLat })), [technicians]);
   // Before any plan has loaded, the fit button would frame the homes and visits, so the map opens there.
   const [openingBox] = useState<FitBox | null>(() => fitBox(dayFitPoints({ plans: [], homes, visits: appointments })));
-  const { map, loaded, streets } = useMapInstance(element, openingBox, metroId);
+  const { map, loaded, streets, satellite, fellBack } = useMapInstance(element, openingBox, metroId);
   // Each fetched plan is stored with the request it answers, so a new metro day, revision or proposal starts empty
   // without a reset inside the effect.
   const currentKey = `${metroId}|${date}|${revision}`, proposalKey = proposalId === null ? null : `${proposalId}|${date}`;
@@ -116,7 +116,8 @@ export default function DispatchMap({ technicians, appointments, timezone, metro
     ...(geometry?.endpoints ?? []).map(endpoint => endpoint.technicianId),
   ]).find(technicianId => !techById.has(technicianId)) ?? null, [current, proposal, techById]);
   const error = unknownTechnician !== null ? `Unknown route technician ${unknownTechnician}.`
-    : fetchError ?? (streets ? null : "This portal serves no street map for this region; routes are drawn without streets.");
+    : fetchError ?? (streets || satellite ? null : "This portal serves no street map for this region; routes are drawn without streets.")
+    ?? (fellBack ? "Satellite imagery is unavailable; the street map is shown." : null);
   // The fit button frames what the map shows now: the optimized routes too while they are drawn.
   const shownBox = useMemo(() => fitBox(dayFitPoints({ plans: [current, proposal !== null && view !== "current" ? proposal : null], homes, visits: appointments })),
     [current, proposal, view, homes, appointments]);
@@ -167,7 +168,7 @@ export default function DispatchMap({ technicians, appointments, timezone, metro
   useEffect(() => {
     if (map === null || !loaded || unknownTechnician !== null) return;
     const showProposal = proposal !== null && view !== "current";
-    const base = { colorByTech, focusTechnicianId, dimmed };
+    const base = { colorByTech, focusTechnicianId, dimmed, casing: satellite };
     syncRouteLayers(map, "current", current, { ...base, visible: !showProposal || view === "compare", ghost: showProposal,
       only: showProposal ? changedTechnicianIds ?? new Set<string>() : null });
     syncRouteLayers(map, "proposal", proposal, { ...base, visible: showProposal, ghost: false, only: null });
@@ -218,13 +219,13 @@ export default function DispatchMap({ technicians, appointments, timezone, metro
       }
     }
     return () => markers.forEach(marker => marker.remove());
-  }, [map, loaded, unknownTechnician, current, proposal, view, focusTechnicianId, changedAppointmentIds, changedTechnicianIds, dimmed, appointments, timezone, colorByTech, nameByTech, techById]);
+  }, [map, loaded, unknownTechnician, current, proposal, view, focusTechnicianId, changedAppointmentIds, changedTechnicianIds, dimmed, satellite, appointments, timezone, colorByTech, nameByTech, techById]);
 
   return <div ref={frame} className={styles.mapFrame}>
     <div ref={element} className={styles.mapCanvas} />
     {overlay}
     <MapControls map={map} onFit={fitToDay} fitDisabled={shownBox === null} />
-    <MapCredit />
+    <MapCredit map={map} satellite={satellite} />
     {notice && <div className={styles.mapNotice} role="status">{notice}</div>}
     {error && <div role="status" className={styles.mapError}>{error}</div>}
   </div>;

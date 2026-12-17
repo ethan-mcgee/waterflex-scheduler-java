@@ -2,14 +2,18 @@ import { prisma } from "./prisma";
 import { clientMainDepot } from "./clientTimeZone";
 import { nominatimUrlFor, tilesUrlFor } from "./metroServices";
 import type { MapView } from "./mapView";
+import { satelliteMapSetting } from "./satelliteTiles";
+import { satelliteSettings } from "./satelliteTilesCore";
 
-/** Every metro's tile set, and the active client's main metro and branch, for the portal's maps. */
+/** Every metro's tile set, the active client's main metro and branch, and Google's imagery when it is on, for the portal's maps. */
 export async function clientMapView(clientId: string): Promise<MapView> {
-  const [metros, main] = await Promise.all([prisma.metro.findMany({ select: { id: true } }), clientMainDepot(clientId)]);
+  const [metros, main, satellite] = await Promise.all([prisma.metro.findMany({ select: { id: true } }), clientMainDepot(clientId),
+    satelliteMapSetting(prisma, satelliteSettings())]);
   return {
     tiles: Object.fromEntries(metros.map(metro => [metro.id, tilesUrlFor(metro.id)])),
     mainMetroId: main?.metro.id ?? null,
     center: main === null ? null : [main.lng, main.lat],
+    satellite,
   };
 }
 
