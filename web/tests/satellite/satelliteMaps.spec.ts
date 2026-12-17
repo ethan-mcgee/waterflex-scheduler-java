@@ -108,15 +108,22 @@ test.describe("the route map's limits", () => {
     const camera = map.locator("[data-map-zoom]");
     await expect(map.getByRole("img", { name: "Google Maps" })).toBeVisible();
     const zoomOut = map.getByRole("button", { name: "Zoom out" });
-    // Zooming out stops at the coverage; the button then says it can go no further.
-    for (let press = 0; press < 12 && await zoomOut.getAttribute("aria-disabled") !== "true"; press++) {
-      const before = await camera.getAttribute("data-map-zoom");
-      await zoomOut.click();
-      await expect(camera).not.toHaveAttribute("data-map-zoom", before ?? "");
-    }
-    await expect(zoomOut).toHaveAttribute("aria-disabled", "true");
+    // Zooming out stops at the coverage; the button then says it can go no further. It is pressed until it greys, the
+    // way a person would, without pairing each press with a reading: the day's framing can land during the first press
+    // and the zoom is recorded only when a move ends, so a press and the zoom read after it may not match. A press that
+    // lands as an ease reaches the limit does nothing, as for a person, so it is not made to wait for an enabled button.
+    await expect.poll(async () => {
+      if (await zoomOut.getAttribute("aria-disabled") !== "true") await zoomOut.click({ force: true });
+      return zoomOut.getAttribute("aria-disabled");
+    }, { timeout: 30_000, intervals: [700] }).toBe("true");
+    // The last ease ends where the button greys; the camera then stays put at the limit.
+    const settled = async () => { const at = await camera.getAttribute("data-map-zoom"); await page.waitForTimeout(400); return at !== null && at === await camera.getAttribute("data-map-zoom") ? at : null; };
+    await expect.poll(settled).not.toBeNull();
     const limit = Number(await camera.getAttribute("data-map-zoom"));
     expect(limit).toBeGreaterThan(6);
+    await zoomOut.click({ force: true });
+    await page.waitForTimeout(400);
+    await expect(camera).toHaveAttribute("data-map-zoom", limit.toFixed(3));
     // At that zoom the coverage fills the map's width, so a drag sideways cannot move the depot off where it is.
     const depot = map.getByRole("img", { name: "Depot" });
     const at = await depot.boundingBox();
