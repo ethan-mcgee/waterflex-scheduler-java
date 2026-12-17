@@ -47,6 +47,24 @@ services:
     command: ["serve", "/maps/versions/${PASO_ROBLES_MAP_VERSION:?Set PASO_ROBLES_MAP_VERSION}", "--public-url=http://localhost:8093", "--cors=http://localhost:3001"]
     volumes: ["map-data:/maps:ro"]
     ports: ["127.0.0.1:8093:8080"]
+  # Hurst Water, the client this region serves, is set up on the first start and its reason codes and accounts imported
+  # from HURST_WATER_DATA_DIR (default .scratch/hurst, gitignored: the files hold customer addresses); later starts
+  # change nothing. It runs before portal-clients, so token-bootstrap issues the client's token on the same start.
+  hurst-water-setup:
+    image: waterflex-scheduler-web:local
+    pull_policy: build
+    build: ./web
+    command: ["npx", "tsx", "scripts/seed-client.ts", "--spec", "scripts/clients/hurst-water.json", "--data", "/import"]
+    environment:
+      DATABASE_URL: postgresql://waterflex:waterflex@db:5432/waterflex
+    volumes: ["${HURST_WATER_DATA_DIR:-./.scratch/hurst}:/import:ro"]
+    depends_on:
+      db: { condition: service_healthy }
+      schema-migrate: { condition: service_completed_successfully }
+    restart: "no"
+  portal-clients:
+    depends_on:
+      hurst-water-setup: { condition: service_completed_successfully }
   scheduler-service:
     environment:
       ROUTING_METRO_URLS: metro-omaha=http://routing-service:8001,metro-paso-robles=http://routing-paso-robles:8001

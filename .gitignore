@@ -58,6 +58,10 @@ replay_pid*.log
 /.claude/settings.local.json
 /.claude/worktrees/
 /.github/modernize/
+# The Next.js CLI writes its upgrade reminders here during next dev and next build.
+/web/AGENTS.md
+# A local Compose override that points the development portal at the VM rehearsal's API.
+/rehearsal-portal.override.yml
 
 # IDEs. Keep only the shared settings: the nullability profile reads the jdt prefs.
 .idea/

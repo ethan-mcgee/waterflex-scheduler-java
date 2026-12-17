@@ -16,7 +16,7 @@ services:
     profiles: ["vm-routing"]
 
   fixture-routing:
-    image: node:26-slim@sha256:0266f6c9d930c7e62881a56f737231ea23fc02b0e96703da0784a09032f71389
+    image: node:26-slim@sha256:d1bc497dd8ceb2b022365a924f667bca16d1cfe64079911ede70f426a8346818
     command: ["node", "/srv/fixture-routing.mjs"]
     environment:
       FIXTURE_ROUTING_HOST: 0.0.0.0
@@ -40,7 +40,7 @@ services:
   # A self-signed certificate for localhost and 127.0.0.1, made once and kept in its own volume, so the sandbox also
   # answers over HTTPS like the VM (docs/host-sandbox.md). The JRE image the scheduler is built on has openssl.
   scheduler-tls:
-    image: eclipse-temurin:25-jre@sha256:9d77fb5aea608a432ba5d27f56955e785b8f7f2f646672f702d1c662d4de556c
+    image: eclipse-temurin:25-jre@sha256:daac5882d913911e9e6a8636545b89fa774963a97a2f18f57825d288246ff15a
     entrypoint: ["sh", "-c"]
     command:
       - >-

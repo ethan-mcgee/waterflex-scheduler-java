@@ -211,3 +211,40 @@ test("a weekly edit for a client without solver settings is refused, since its b
     await prisma.client.delete({ where: { id: client.id } });
   }
 });
+
+test("a technician is qualified for a whole reason code group from one chip", async ({ page }) => {
+  const suffix = Date.now().toString(36);
+  const metro = await prisma.metro.create({ data: { name: "Group UI metro", timezone: "America/Chicago" } });
+  const dealership = await prisma.dealership.create({ data: { clientId: DEFAULT_CLIENT_ID, name: "Group dealership" } });
+  const depot = await prisma.depot.create({ data: { metroId: metro.id, dealershipId: dealership.id, name: "Group depot", lat: 41.2, lng: -95.9,
+    endpointPolicies: { create: { effectiveDate: new Date("1900-01-01T00:00:00Z"), departure: "HOME", returnTo: "HOME" } } } });
+  const technician = await prisma.technician.create({ data: { clientId: DEFAULT_CLIENT_ID, name: `Group Fixture ${suffix}`, color: "#2563eb",
+    depotAssignments: { create: { depotId: depot.id, effectiveDate: new Date("1900-01-01T00:00:00Z") } },
+    homeLat: 41.2, homeLng: -95.9, shiftStartMin: 480, shiftEndMin: 1020, availabilityVersions: initialAvailability(480, 1020) } });
+  // Two codes of group Q, as R01 and R11 are of group R.
+  const codes = await Promise.all(["Q1", "Q2"].map((code, index) => prisma.serviceCatalog.create({ data: { clientId: DEFAULT_CLIENT_ID,
+    code: `${code}-${suffix}`, name: `Group fixture ${index === 0 ? "one" : "two"}`, estDurationMin: 30 } })));
+  const held = async () => (await prisma.technicianQualification.findMany({ where: { technicianId: technician.id }, select: { serviceId: true } }))
+    .map(row => row.serviceId).sort();
+  try {
+    await page.goto("/technicians");
+    await page.getByPlaceholder("Search technicians").fill(`Group Fixture ${suffix}`);
+    await page.getByRole("button", { name: new RegExp(`Group Fixture ${suffix}`) }).click();
+    const chip = page.locator('[data-profile-qualifications] [data-group="Q"]');
+    await expect(chip).toHaveText("Q · Group fixture one, Group fixture two");
+    await expect(chip).toHaveAttribute("aria-pressed", "false");
+    await chip.click();
+    await expect(chip).toHaveAttribute("aria-pressed", "true");
+    expect(await held()).toEqual(codes.map(code => code.id).sort());
+    await chip.click();
+    await expect(chip).toHaveAttribute("aria-pressed", "false");
+    expect(await held()).toEqual([]);
+  } finally {
+    await prisma.technicianQualification.deleteMany({ where: { technicianId: technician.id } });
+    await prisma.technician.delete({ where: { id: technician.id } });
+    await prisma.serviceCatalog.deleteMany({ where: { id: { in: codes.map(code => code.id) } } });
+    await prisma.depot.delete({ where: { id: depot.id } });
+    await prisma.dealership.delete({ where: { id: dealership.id } });
+    await prisma.metro.delete({ where: { id: metro.id } });
+  }
+});

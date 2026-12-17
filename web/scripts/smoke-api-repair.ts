@@ -12,6 +12,7 @@ import { issueToken } from "./smokeTokens";
 import { storeSolverSettings } from "../lib/clientSettingsStore";
 import { addCalendarDays, todayInTz } from "../lib/date";
 import { localMinute } from "../lib/zonedTime";
+import { reasonCodeGroup } from "../lib/reasonCodeGroups";
 import { analyzeApiTimeOff, approveApiTimeOff, deleteApiAvailability, denyApiTimeOff, removeApiTimeOff, setApiAvailability, setApiQualification,
   submitApiTimeOff, TimeOffRefused } from "../lib/apiTimeOff";
 import { currentLastModified } from "../lib/apiReceipt";
@@ -107,7 +108,7 @@ async function main() {
   try {
     // Edits the portal now makes itself.
     await assert.rejects(setApiAvailability(clientId, { technicianId: id("a"), date: DATE, available: false }), refusedWith(409), "A day with appointments needs repair first");
-    await assert.rejects(setApiQualification(clientId, { technicianId: id("a"), serviceId: id("service"), qualified: false }), refusedWith(409));
+    await assert.rejects(setApiQualification(clientId, { technicianId: id("a"), group: reasonCodeGroup(id("service")), qualified: false }), refusedWith(409));
     await assert.rejects(setApiAvailability(otherClientId, { technicianId: id("b"), date: LATER, available: false }), refusedWith(404), "Another client's technician");
     await setApiAvailability(clientId, { technicianId: id("b"), date: LATER, available: false });
     assert.equal((await prisma.technicianShiftOverride.findUniqueOrThrow({ where: { technicianId_serviceDate: { technicianId: id("b"), serviceDate: stamp(LATER) } } })).available, false);
