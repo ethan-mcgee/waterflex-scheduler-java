@@ -2,7 +2,6 @@ package dev.waterflex.scheduler;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
@@ -20,7 +19,6 @@ public final class BuildInfo {
     private final String release;
     private final String revision;
 
-    @Autowired
     public BuildInfo(@Value("${scheduler.release:dev}") String release, @Value("${scheduler.revision:dev}") String revision) {
         this.release = named(release);
         this.revision = named(revision);

@@ -17,6 +17,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.ResponseEntity;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 /**
@@ -27,6 +28,7 @@ import org.springframework.web.bind.annotation.RestController;
  * {@code /health/live} reads nothing.
  */
 @RestController
+@RequestMapping("/health")
 public class HealthController {
     private static final Logger LOG = Required.value(LoggerFactory.getLogger(HealthController.class));
     static final Duration CHECK_TIMEOUT = Required.value(Duration.ofSeconds(1));
@@ -80,7 +82,7 @@ public class HealthController {
         return checks;
     }
 
-    @GetMapping("/health")
+    @GetMapping
     public ResponseEntity<Health> health() {
         Map<String, Future<@Nullable String>> running = new LinkedHashMap<>();
         checks.forEach((name, check) -> running.put(name, CHECKS.submit(check::run)));
@@ -113,6 +115,6 @@ public class HealthController {
     }
 
     /** Liveness: the process answers. It reads nothing, so a dependency outage never restarts the scheduler. */
-    @GetMapping("/health/live")
+    @GetMapping("/live")
     public Map<String, String> live() { return Required.value(Map.of("status", "ok")); }
 }

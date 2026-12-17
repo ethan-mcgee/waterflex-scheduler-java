@@ -15,7 +15,6 @@ import java.util.Map;
 import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
@@ -37,7 +36,6 @@ public final class StudyReceipts {
     private static final Logger LOG = Required.value(LoggerFactory.getLogger(StudyReceipts.class));
     private final boolean enabled;
 
-    @Autowired
     public StudyReceipts(@Value("${scheduler.study.receipts:false}") boolean enabled) {
         this.enabled = enabled;
         if (enabled) LOG.warn("Study receipts are on: every daily calculation also measures its plans and logs a receipt");
