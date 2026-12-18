@@ -18,7 +18,7 @@ test("dealership policy controls save independent departure and return endpoints
       await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ success: true, effectiveDate }) });
     });
     await page.goto("/branches");
-    await page.getByRole("button", { name: "Edit policy" }).click();
+    await page.getByRole("button", { name: "Edit Policy" }).click();
     await page.getByRole("group", { name: "Departure" }).last().getByRole("button", { name: "Depot" }).click();
     await page.getByRole("button", { name: "Save policy change" }).click();
     await expect(page.getByText(`Saved Dealership UI depot policy for ${effectiveDate}. Booked routes were checked.`)).toBeVisible();
@@ -41,21 +41,21 @@ test("detail editors retain failed input and legacy depot address is explicit", 
     await page.route(`**/api/dealerships/${dealership.id}`, route => route.fulfill({ status: 409, contentType: "application/json", body: JSON.stringify({ error: "Name conflict" }) }));
     await page.route(`**/api/depots/${depot.id}`, route => route.fulfill({ status: 409, contentType: "application/json", body: JSON.stringify({ error: "Active hold prevents edit" }) }));
     await page.goto("/branches");
-    await page.getByRole("button", { name: "Edit dealership" }).last().click();
-    await page.getByLabel("Dealership name").fill("Retained dealership");
-    await page.getByRole("button", { name: "Save dealership" }).click();
+    await page.getByRole("button", { name: "Edit Dealership" }).last().click();
+    await page.getByLabel("Dealership Name").fill("Retained dealership");
+    await page.getByRole("button", { name: "Save Dealership" }).click();
     await expect(page.getByRole("alert").filter({ hasText: "Name conflict" })).toBeVisible();
-    await expect(page.getByLabel("Dealership name")).toHaveValue("Retained dealership");
+    await expect(page.getByLabel("Dealership Name")).toHaveValue("Retained dealership");
     await page.unroute(`**/api/dealerships/${dealership.id}`);
-    await page.getByRole("button", { name: "Save dealership" }).click();
+    await page.getByRole("button", { name: "Save Dealership" }).click();
     await expect(page.getByText("Dealership name saved.")).toBeVisible();
     expect((await prisma.dealership.findUniqueOrThrow({ where: { id: dealership.id } })).name).toBe("Retained dealership");
-    await page.getByRole("button", { name: "Edit details" }).last().click();
+    await page.getByRole("button", { name: "Edit Details" }).last().click();
     await expect(page.getByText("Saved address unavailable or incomplete. Enter the full address to add one.")).toBeVisible();
-    await page.getByLabel("Depot name").last().fill("Retained depot");
-    await page.getByRole("button", { name: "Save depot details" }).click();
+    await page.getByLabel("Depot Name").last().fill("Retained depot");
+    await page.getByRole("button", { name: "Save Depot Details" }).click();
     await expect(page.getByRole("alert").filter({ hasText: "Active hold prevents edit" })).toBeVisible();
-    await expect(page.getByLabel("Depot name").last()).toHaveValue("Retained depot");
+    await expect(page.getByLabel("Depot Name").last()).toHaveValue("Retained depot");
   } finally {
     await prisma.depot.delete({ where: { id: depot.id } });
     await prisma.dealership.delete({ where: { id: dealership.id } });
@@ -74,12 +74,12 @@ test("changing a saved address requires a newly confirmed pin", async ({ page })
     await page.route("**/api/technicians/geocode", route => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ candidates: [{ lat: 41.25, lng: -95.93, precision: "ROOFTOP" }] }) }));
     await page.route(`**/api/depots/${depot.id}`, route => { submitted = route.request().postDataJSON() as unknown; return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ success: true }) }); });
     await page.goto("/branches");
-    await page.getByRole("button", { name: "Edit details" }).last().click();
+    await page.getByRole("button", { name: "Edit Details" }).last().click();
     await expect(page.getByLabel("Street address").last()).toHaveValue("1 Main St");
     await page.getByLabel("Street address").last().fill("2 Main St");
-    await expect(page.getByRole("button", { name: "Save depot details" })).toBeDisabled();
-    await page.getByRole("button", { name: "Confirm pin" }).click();
-    await page.getByRole("button", { name: "Save depot details" }).click();
+    await expect(page.getByRole("button", { name: "Save Depot Details" })).toBeDisabled();
+    await page.getByRole("button", { name: "Confirm Pin" }).click();
+    await page.getByRole("button", { name: "Save Depot Details" }).click();
     await expect(page.getByText("Depot details saved. Booked routes were checked.")).toBeVisible();
     expect(submitted).toEqual({ name: "Address edit depot", address: { line1: "2 Main St", city: "Omaha", state: "NE", postalCode: "68102" }, confirmedPin: { lat: 41.25, lng: -95.93 } });
   } finally {

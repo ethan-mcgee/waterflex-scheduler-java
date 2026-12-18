@@ -15,6 +15,20 @@ export const DISPATCH_VIEW_COOKIE = "wf_dispatch_view";
 /** The cookie that keeps the optimized plan left on the board, by proposal ID, so it is opened again on return. */
 export const DISPATCH_PLAN_COOKIE = "wf_dispatch_plan";
 
+/** The cookie that keeps the overnight plans column folded away; absent, the column is open. */
+export const DISPATCH_DAYS_COOKIE = "wf_dispatch_days";
+const FOLDED = "folded";
+
+/** Whether the overnight plans column was left folded; anything but the folded value reads as open. */
+export function rememberedDaysFolded(raw: string | undefined): boolean {
+  return raw === FOLDED;
+}
+
+/** The `document.cookie` assignment that keeps the overnight plans column folded or open for this browser session. */
+export function daysFoldedCookie(folded: boolean): string {
+  return folded ? sessionCookie(DISPATCH_DAYS_COOKIE, FOLDED) : forgottenCookie(DISPATCH_DAYS_COOKIE);
+}
+
 export const DISPATCH_PLAN_VIEWS = ["current", "proposal", "compare"] as const;
 export type DispatchPlanView = (typeof DISPATCH_PLAN_VIEWS)[number];
 
@@ -47,12 +61,16 @@ export function forgottenCookie(name: string): string {
 /**
  * The plan to open on the board's day, newest first in `proposals`: the one the dispatcher left on the board while it
  * can still be committed, else an overnight improvement waiting for a dispatcher. Null when neither is there.
+ * A plan made before a plan for the same day was committed is never opened: it was made against a schedule the commit
+ * replaced, so the scheduler would refuse it, though it reads as open until someone tries.
  */
 export function planToOpen<P extends { proposalId: string; decision: string; state: string; overnightRunId: string | null }>(
   proposals: readonly P[], remembered: string | null): { proposal: P; left: boolean } | null {
+  const committed = proposals.findIndex(item => item.state === "COMMITTED");
+  const current = committed === -1 ? proposals : proposals.slice(0, committed);
   const left = remembered === null ? undefined
-    : proposals.find(item => item.proposalId === remembered && item.decision === "IMPROVED" && item.state === "OPEN");
+    : current.find(item => item.proposalId === remembered && item.decision === "IMPROVED" && item.state === "OPEN");
   if (left !== undefined) return { proposal: left, left: true };
-  const waiting = proposals.find(item => item.overnightRunId !== null && item.state === "OPEN");
+  const waiting = current.find(item => item.overnightRunId !== null && item.state === "OPEN");
   return waiting === undefined ? null : { proposal: waiting, left: false };
 }

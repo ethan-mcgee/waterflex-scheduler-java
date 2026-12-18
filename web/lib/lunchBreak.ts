@@ -197,7 +197,7 @@ export const lunchRuleRefusal = z.object({ error: z.string().min(1), affected: z
 
 /** What an unheld reason means, in the page's words. */
 export const UNHELD_REASON_TEXT: Record<UnheldReason, string> = {
-  NO_ROOM_FOR_LUNCH: "No room for lunch",
-  PLANNED_STARTS_NOT_KEPT: "Appointments no longer fit as planned",
-  NOT_QUALIFIED: "Not qualified for an appointment",
+  NO_ROOM_FOR_LUNCH: "No Room for Lunch",
+  PLANNED_STARTS_NOT_KEPT: "Appointments No Longer Fit as Planned",
+  NOT_QUALIFIED: "Not Qualified for an Appointment",
 };

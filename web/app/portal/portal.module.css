@@ -250,3 +250,6 @@
   flex-direction: column;
   padding-bottom: var(--space-7);
 }
+
+/* A page that needs every pixel for its map (the dispatch board, marked data-tight-page) keeps narrower margins. */
+.frame:has([data-tight-page]) .content { padding: var(--space-5) var(--space-6) var(--space-6); }

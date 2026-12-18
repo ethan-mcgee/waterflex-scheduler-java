@@ -6,17 +6,17 @@ import { clock, clockRange } from "@/app/dispatch/format";
 export type StopPlacement = { technicianName: string; technicianColor: string; stopNumber: number; stopCount: number; plannedStart: string; plannedEnd: string;
   previous: { customerName: string; plannedEnd: string } | null; plan: "current" | "proposal" };
 
-const PRECISION: Record<string, string> = { ROOFTOP: "Rooftop match", RANGE_INTERPOLATED: "Street range match", GEOMETRIC_CENTER: "Area center",
-  APPROXIMATE: "Approximate", SYNTHETIC: "Generated test location", MANUALLY_CONFIRMED: "Pin confirmed",
-  WATERFLEX_ACCOUNT: "WaterFlex account location" };
+const PRECISION: Record<string, string> = { ROOFTOP: "Rooftop Match", RANGE_INTERPOLATED: "Street Range Match", GEOMETRIC_CENTER: "Area Center",
+  APPROXIMATE: "Approximate", SYNTHETIC: "Generated Test Location", MANUALLY_CONFIRMED: "Pin Confirmed",
+  WATERFLEX_ACCOUNT: "WaterFlex Account Location" };
 /** Locations a person or WaterFlex vouched for; the rest are the geocoder's best guess. */
 const TRUSTED: ReadonlySet<string> = new Set(["ROOFTOP", "MANUALLY_CONFIRMED", "WATERFLEX_ACCOUNT"]);
 const STATUS: Record<BoardAppointment["jobStatus"], string> = { PENDING: "Pending", SCHEDULED: "Scheduled", COMPLETED: "Completed", CANCELLED: "Cancelled" };
 
 function pin(appointment: BoardAppointment): { label: string; tone: "good" | "info" | "warn" | "bad" } {
-  if (appointment.lat === null || appointment.lng === null) return { label: "No location", tone: "bad" };
-  if (appointment.pinConfirmedAt !== null) return { label: "Pin confirmed", tone: "good" };
-  if (appointment.geocodePrecision === null) return { label: "Location source not recorded", tone: "warn" };
+  if (appointment.lat === null || appointment.lng === null) return { label: "No Location", tone: "bad" };
+  if (appointment.pinConfirmedAt !== null) return { label: "Pin Confirmed", tone: "good" };
+  if (appointment.geocodePrecision === null) return { label: "Location Source Not Recorded", tone: "warn" };
   const label = PRECISION[appointment.geocodePrecision] ?? appointment.geocodePrecision.toLowerCase().replaceAll("_", " ");
   return { label, tone: TRUSTED.has(appointment.geocodePrecision) ? "good" : "warn" };
 }
@@ -42,7 +42,7 @@ export default function StopDetail({ appointment, placement, timezone, onClose }
   return <aside className={styles.stopDetail} aria-labelledby="stop-detail-heading">
     <div className={styles.stopDetailHeader}>
       <div className={styles.stack}>
-        <span className={styles.eyebrow}>Stop {placement.stopNumber} of {placement.stopCount} · {placement.technicianName}{placement.plan === "proposal" ? " · Optimized plan" : ""}</span>
+        <span className={styles.eyebrow}>Stop {placement.stopNumber} of {placement.stopCount} · {placement.technicianName}{placement.plan === "proposal" ? " · Optimized Plan" : ""}</span>
         <h2 id="stop-detail-heading" className={styles.stopDetailTitle}>{appointment.customerName}</h2>
         <span className={styles.inkSoft}>{appointment.serviceName} · {appointment.durationMin} min</span>
       </div>
@@ -51,7 +51,7 @@ export default function StopDetail({ appointment, placement, timezone, onClose }
       </button>
     </div>
     <div className={styles.windowBox}>
-      <span className={styles.strong}>Arrival vs. promise</span>
+      <span className={styles.strong}>Arrival vs. Promise</span>
       <div role="img" className={styles.windowTrack}
         aria-label={`Customer window ${clockRange(appointment.windowStart, appointment.windowEnd, timezone)}; planned ${clockRange(placement.plannedStart, placement.plannedEnd, timezone)}`}>
         <div className={styles.windowBar} style={{ left: line.at(line.window[0]), width: line.width(line.window[0], line.window[1]) }} />
@@ -63,13 +63,13 @@ export default function StopDetail({ appointment, placement, timezone, onClose }
       <div className={styles.windowKey}><span><span className={styles.keyWindow} />Window</span><span><span className={styles.keyPlanned} style={{ borderColor: placement.technicianColor }} />Planned</span></div>
     </div>
     <dl className={styles.details}>
-      <dt>Arrival window</dt><dd className={styles.strong}>{clockRange(appointment.windowStart, appointment.windowEnd, timezone)}</dd>
+      <dt>Arrival Window</dt><dd className={styles.strong}>{clockRange(appointment.windowStart, appointment.windowEnd, timezone)}</dd>
       <dt>Planned</dt><dd className={styles.strong}>{clockRange(placement.plannedStart, placement.plannedEnd, timezone)}</dd>
       <dt>Address</dt>
       <dd className={styles.stack}><span className={styles.strong}>{appointment.addressLine}</span><span className={styles[`pill_${location.tone}`]}>{location.label}</span></dd>
-      <dt>Before this</dt>
+      <dt>Before This</dt>
       <dd>{placement.previous === null ? "First stop of the route" : `${placement.previous.customerName}, ends ${clock(placement.previous.plannedEnd, timezone)}`}</dd>
-      <dt>Job status</dt><dd><span className={styles.pill_info}>{STATUS[appointment.jobStatus]}</span></dd>
+      <dt>Job Status</dt><dd><span className={styles.pill_info}>{STATUS[appointment.jobStatus]}</span></dd>
     </dl>
   </aside>;
 }

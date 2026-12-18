@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { changedAppointmentIds, changedRouteTechnicianIds, changesByTechnician, changeKind, formatDelta, formatDollars, formatDuration, formatMiles, totalsDelta,
+import { changedAppointmentIds, changedParts, changedRouteTechnicianIds, changesByLabel, changesByTechnician, changeKind, changeLabel, formatDelta, formatDollars, formatDuration, formatMiles, totalsDelta,
   touchedTechnicianIds, type PlanChange } from "./planDiff";
 
 const change = (appointmentId: string, from: string, to: string, fromSequence: number, toSequence: number): PlanChange =>
@@ -56,4 +56,29 @@ test("a technician the order does not name still gets their changes, after the n
   const grouped = changesByTechnician([change("x", "q", "p", 0, 0), change("y", "a", "a", 1, 0)], ["a"]);
   assert.deepEqual(grouped.map(route => route.technicianId), ["a", "p", "q"]);
   assert.deepEqual(changesByTechnician([], ["a"]), []);
+});
+
+test("a route heads its changes moved in, moved out, new stop order, then new time, keeping its own order within each", () => {
+  const changes = [change("x", "a", "b", 2, 1), change("y", "b", "b", 3, 0), change("z", "b", "b", 1, 1), change("v", "b", "b", 4, 2), change("w", "b", "c", 0, 0)];
+  const [route] = changesByTechnician(changes, ["b"]);
+  if (route === undefined) throw new Error("Technician b has changes");
+  assert.deepEqual(route.entries.map(entry => changeLabel(entry)), ["New Stop Order", "Moved In", "New Time", "New Stop Order", "Moved Out"]);
+  assert.deepEqual(changesByLabel(route.entries).map(group => [group.label, group.entries.map(entry => entry.change.appointmentId)]), [
+    ["Moved In", ["x"]],
+    ["Moved Out", ["w"]],
+    ["New Stop Order", ["y", "v"]],
+    ["New Time", ["z"]],
+  ]);
+  assert.deepEqual(changesByLabel([]), []);
+});
+
+test("only the parts of a visit's place that change are marked, the time to the minute shown", () => {
+  const at = (time: string) => `2026-10-05T${time}Z`;
+  const timed = (from: string, to: string, fromSeq: number, toSeq: number, fromStart: string, toStart: string) =>
+    ({ ...change("x", from, to, fromSeq, toSeq), fromStart: at(fromStart), toStart: at(toStart) });
+  assert.deepEqual(changedParts(timed("a", "b", 1, 1, "15:00:00", "15:00:00")), { technician: true, stop: true, time: false });
+  assert.deepEqual(changedParts(timed("a", "a", 2, 1, "15:00:00", "14:10:00")), { technician: false, stop: true, time: true });
+  assert.deepEqual(changedParts(timed("a", "a", 1, 1, "15:00:00", "15:00:40")), { technician: false, stop: false, time: false });
+  assert.deepEqual(changedParts(timed("a", "a", 1, 1, "15:00:00", "15:20:00")), { technician: false, stop: false, time: true });
+  assert.throws(() => changedParts({ ...timed("a", "a", 1, 1, "15:00:00", "15:00:00"), toStart: "not a time" }), /Invalid start/);
 });

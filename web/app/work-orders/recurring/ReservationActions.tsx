@@ -26,13 +26,13 @@ export default function ReservationActions({ series, metroId, onDone }: { series
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const reservation = series.reservation;
-  if (reservation === null) return <p className={styles.reservationLine}>Not reserved</p>;
+  if (reservation === null) return <p className={styles.reservationLine}>Not Reserved</p>;
   const when = `${dayLabel(reservation.date)}, ${clockLabel(reservation.startMin)} - ${clockLabel(reservation.endMin)} with ${reservation.technicianName}`;
 
   if (reservation.status === "BOOKED") {
     return <p className={styles.reservationLine}>
       Booked for {when}. {reservation.jobId === null ? null : reservation.placed ? "On the calendar."
-        : <Link href={placeHref(metroId, reservation.date, reservation.jobId)}>Place on calendar</Link>}
+        : <Link href={placeHref(metroId, reservation.date, reservation.jobId)}>Place on Calendar</Link>}
     </p>;
   }
 
@@ -60,13 +60,13 @@ export default function ReservationActions({ series, metroId, onDone }: { series
   return <div className={styles.reservationLine}>
     <p>Reserved {when}.</p>
     {booking ? <form className={styles.bookForm} onSubmit={book} aria-label={`Book ${series.accountNumber}`}>
-      {series.customerName !== null && <p className={styles.muted}>Account name: {series.customerName}</p>}
-      {field("firstName", "First name")}
-      {field("lastName", "Last name")}
+      {series.customerName !== null && <p className={styles.muted}>Account Name: {series.customerName}</p>}
+      {field("firstName", "First Name")}
+      {field("lastName", "Last Name")}
       {field("email", "Email")}
       {field("phone", "Phone")}
       <div className={styles.inlineActions}>
-        <Button type="submit" disabled={busy}>Create work order</Button>
+        <Button type="submit" disabled={busy}>Create Work Order</Button>
         <Button variant="text" onClick={() => setBooking(false)} disabled={busy}>Cancel</Button>
       </div>
     </form> : <div className={styles.inlineActions}>

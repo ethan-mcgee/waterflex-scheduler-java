@@ -137,7 +137,7 @@ export default function DealershipSetup({ metros, depots, dealerships }: {
 
   return (
     <div className={styles.main}>
-      <PageHeader crumbs={["Branches", "Dealerships and depots"]} title="Dealerships and depots"
+      <PageHeader crumbs={["Branches", "Dealerships and Depots"]} title="Dealerships and Depots"
         description="Create a dealership, then add one or more depots under it and set each depot's own departure and return policy." />
 
       {/* step 1: add dealership */}
@@ -145,7 +145,7 @@ export default function DealershipSetup({ metros, depots, dealerships }: {
         <div className={styles.dealershipRow}>
           <div className={styles.stepHead}>
             <span className={styles.stepBadge}>1</span>
-            <h2 className={styles.stepTitle}>Add dealership</h2>
+            <h2 className={styles.stepTitle}>Add Dealership</h2>
           </div>
           <input
             className={`${styles.textInput} ${styles.nameInput}`}
@@ -154,7 +154,7 @@ export default function DealershipSetup({ metros, depots, dealerships }: {
             onChange={event => setName(event.target.value)}
           />
           <button type="button" className={`${ui.button} ${ui.buttonBrand}`} disabled={busy || !name.trim()} onClick={createDealership}>
-            Create dealership
+            Create Dealership
           </button>
         </div>
         {error?.area === "dealership" && <p role="alert" className={styles.errorMessage}>{error.text}</p>}
@@ -164,14 +164,14 @@ export default function DealershipSetup({ metros, depots, dealerships }: {
       <div className={`${ui.card} ${styles.card} ${styles.depotCard}`}>
         <div className={styles.depotCardHead}>
           <span className={styles.stepBadge}>2</span>
-          <h2 className={styles.stepTitle}>Add depot</h2>
+          <h2 className={styles.stepTitle}>Add Depot</h2>
         </div>
 
         <div className={styles.fieldGrid3}>
           <div className={styles.field}>
             <label htmlFor="depot-dealership">Dealership</label>
             <select id="depot-dealership" className={styles.textInput} value={dealershipId} onChange={event => setDealershipId(event.target.value)}>
-              <option value="">Choose a dealership</option>
+              <option value="">Choose a Dealership</option>
               {dealerships.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
             </select>
           </div>
@@ -182,14 +182,14 @@ export default function DealershipSetup({ metros, depots, dealerships }: {
             </select>
           </div>
           <div className={styles.field}>
-            <label htmlFor="depot-name">Depot name</label>
+            <label htmlFor="depot-name">Depot Name</label>
             <input id="depot-name" className={styles.textInput} value={depotName} onChange={event => setDepotName(event.target.value)} />
           </div>
         </div>
 
         <div className={styles.fieldGrid4}>
           <div className={styles.field}>
-            <label htmlFor="depot-line1">Street address</label>
+            <label htmlFor="depot-line1">Street Address</label>
             <input id="depot-line1" className={styles.textInput} value={address.line1} onChange={event => updateAddress("line1", event.target.value)} />
           </div>
           <div className={styles.field}>
@@ -201,14 +201,14 @@ export default function DealershipSetup({ metros, depots, dealerships }: {
             <input id="depot-state" className={styles.textInput} value={address.state} onChange={event => updateAddress("state", event.target.value)} />
           </div>
           <div className={styles.field}>
-            <label htmlFor="depot-postal">Postal code</label>
+            <label htmlFor="depot-postal">Postal Code</label>
             <input id="depot-postal" className={styles.textInput} value={address.postalCode} onChange={event => updateAddress("postalCode", event.target.value)} />
           </div>
         </div>
 
         <div className={styles.mapSection}>
           <div className={styles.mapSectionHead}>
-            <p className={ui.sectionLabel} style={{ margin: 0 }}>Confirm depot pin</p>
+            <p className={ui.sectionLabel} style={{ margin: 0 }}>Confirm Depot Pin</p>
             {lookup === "loading" && <span className={styles.mapStatus}>Locating address&hellip;</span>}
             {lookup === "done" && (
               <span className={styles.mapStatus}>
@@ -241,7 +241,7 @@ export default function DealershipSetup({ metros, depots, dealerships }: {
             <AnchorToggle label="Return" value={returnTo} onChange={setReturnTo} />
           </div>
           <button type="button" className={`${ui.button} ${ui.buttonBrand}`} disabled={busy || !pin} onClick={createDepot}>
-            Create depot
+            Create Depot
           </button>
         </div>
         {error?.area === "depot" && <p role="alert" className={styles.errorMessage}>{error.text}</p>}
@@ -251,7 +251,7 @@ export default function DealershipSetup({ metros, depots, dealerships }: {
       {/* existing dealerships & depots */}
       <div className={`${ui.card} ${styles.listCard}`}>
         <div className={styles.listHead}>
-          <h2 className={styles.listTitle}>Existing dealerships &amp; depots</h2>
+          <h2 className={styles.listTitle}>Existing Dealerships &amp; Depots</h2>
           <label className={styles.search}>
             <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="#8c9892" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><circle cx="10.5" cy="10.5" r="6" /><path d="M20 20l-4.8-4.8" /></svg>
             <input placeholder="Search dealerships" value={search} onChange={event => setSearch(event.target.value)} />
@@ -259,11 +259,11 @@ export default function DealershipSetup({ metros, depots, dealerships }: {
         </div>
 
         <div className={styles.columnHeader}>
-          <span className={`${styles.colLabel} ${styles.colName}`}>Dealership / depot</span>
+          <span className={`${styles.colLabel} ${styles.colName}`}>Dealership / Depot</span>
           <span className={`${styles.colLabel} ${styles.colMetro}`}>Metro</span>
           <span className={`${styles.colLabel} ${styles.colTech}`}>Technicians</span>
-          <span className={`${styles.colLabel} ${styles.colDeparture}`}>Today departure</span>
-          <span className={`${styles.colLabel} ${styles.colReturn}`}>Today return</span>
+          <span className={`${styles.colLabel} ${styles.colDeparture}`}>Today Departure</span>
+          <span className={`${styles.colLabel} ${styles.colReturn}`}>Today Return</span>
           <span className={styles.colActions} />
         </div>
 
@@ -273,13 +273,13 @@ export default function DealershipSetup({ metros, depots, dealerships }: {
             <div className={styles.dealershipGroup}>
               <Avatar name={item.name} size={24} />
               <span className={styles.dealershipGroupName}>{item.name}</span>
-              <button type="button" className={styles.editButton} onClick={() => { setEditingDealershipId(item.id); setDealershipDraft(item.name); setError(null); }}>Edit dealership</button>
+              <button type="button" className={styles.editButton} onClick={() => { setEditingDealershipId(item.id); setDealershipDraft(item.name); setError(null); }}>Edit Dealership</button>
             </div>
             {editingDealershipId === item.id && <div className={styles.policyPanel}>
-              <label htmlFor={`dealership-edit-${item.id}`}>Dealership name</label>
+              <label htmlFor={`dealership-edit-${item.id}`}>Dealership Name</label>
               <input id={`dealership-edit-${item.id}`} className={styles.textInput} value={dealershipDraft} onChange={event => setDealershipDraft(event.target.value)} />
               <button type="button" className={ui.button} onClick={() => setEditingDealershipId(null)}>Cancel</button>
-              <button type="button" className={`${ui.button} ${ui.buttonBrand}`} disabled={busy || !dealershipDraft.trim()} onClick={() => void saveDealership(item)}>Save dealership</button>
+              <button type="button" className={`${ui.button} ${ui.buttonBrand}`} disabled={busy || !dealershipDraft.trim()} onClick={() => void saveDealership(item)}>Save Dealership</button>
               {error?.area === "dealershipEdit" && <p role="alert" className={styles.errorMessage}>{error.text}</p>}
             </div>}
             {depots.filter(depot => depot.dealershipId === item.id).map(depot => (
@@ -355,23 +355,23 @@ function DepotDetailsEditor({ depot, busy, error, onCancel, onSave, onAddressCha
     setAddress(current => ({ ...current, [field]: value })); setPin(null); setConfirmed(false); setLookup("idle");
   }
   return <div className={styles.policyPanel}>
-    <div className={styles.field}><label htmlFor={`edit-name-${depot.id}`}>Depot name</label><input id={`edit-name-${depot.id}`} className={styles.textInput} value={name} onChange={event => setName(event.target.value)} /></div>
+    <div className={styles.field}><label htmlFor={`edit-name-${depot.id}`}>Depot Name</label><input id={`edit-name-${depot.id}`} className={styles.textInput} value={name} onChange={event => setName(event.target.value)} /></div>
     {!depot.hasSavedAddress && <p className={styles.mapStatus}>Saved address unavailable or incomplete. Enter the full address to add one.</p>}
     <div className={styles.fieldGrid4}>{(["line1", "city", "state", "postalCode"] as const).map(field =>
-      <div className={styles.field} key={field}><label htmlFor={`edit-${depot.id}-${field}`}>{({ line1: "Street address", city: "City", state: "State", postalCode: "Postal code" })[field]}</label>
+      <div className={styles.field} key={field}><label htmlFor={`edit-${depot.id}-${field}`}>{({ line1: "Street Address", city: "City", state: "State", postalCode: "Postal Code" })[field]}</label>
         <input id={`edit-${depot.id}-${field}`} className={styles.textInput} value={address[field]} onChange={event => changeAddress(field, event.target.value)} /></div>)}</div>
     {addressChanged && <div className={styles.mapSection}>
-      <p className={ui.sectionLabel}>Confirm new depot pin</p>
+      <p className={ui.sectionLabel}>Confirm New Depot Pin</p>
       {lookup === "loading" && <p>Locating address...</p>}
       {lookup === "error" && <p role="alert">{lookupError || "No verified pin found for this address."}</p>}
       {pin && <><div className={styles.mapBoxWrap}><DepotPinMap lat={pin.lat} lng={pin.lng} metroId={depot.metroId} onDrag={(lat, lng) => { setPin({ lat, lng }); setConfirmed(false); }} /></div>
-        <button type="button" className={ui.button} onClick={() => setConfirmed(true)}>Confirm pin</button>
-        {confirmed && <span className={styles.mapStatus}>Pin confirmed</span>}</>}
+        <button type="button" className={ui.button} onClick={() => setConfirmed(true)}>Confirm Pin</button>
+        {confirmed && <span className={styles.mapStatus}>Pin Confirmed</span>}</>}
     </div>}
     {error && <p role="alert" className={styles.errorMessage}>{error}</p>}
     <div className={styles.policyRow}><button type="button" className={ui.button} onClick={onCancel}>Cancel</button>
       <button type="button" className={`${ui.button} ${ui.buttonBrand}`} disabled={busy || !name.trim() || (addressChanged && (!complete || !pin || !confirmed))}
-        onClick={() => void onSave({ name, ...(addressChanged && pin ? { address, confirmedPin: pin } : {}) })}>Save depot details</button></div>
+        onClick={() => void onSave({ name, ...(addressChanged && pin ? { address, confirmedPin: pin } : {}) })}>Save Depot Details</button></div>
   </div>;
 }
 
@@ -399,9 +399,9 @@ function DepotRow({ depot, metroName, editing, busy, error, onToggleEdit, onEdit
         <span className={styles.colDeparture}><AnchorPill value={depot.departure} /></span>
         <span className={styles.colReturn}><AnchorPill value={depot.returnTo} /></span>
         <span className={styles.colActions}>
-          <button type="button" className={styles.editButton} onClick={onEditDetails}>Edit details</button>
+          <button type="button" className={styles.editButton} onClick={onEditDetails}>Edit Details</button>
           <button type="button" className={`${styles.editButton} ${editing ? styles.editButtonOn : ""}`} onClick={onToggleEdit}>
-            {editing ? "Editing policy" : "Edit policy"}
+            {editing ? "Editing Policy" : "Edit Policy"}
           </button>
         </span>
       </div>
@@ -420,7 +420,7 @@ function DepotRow({ depot, metroName, editing, busy, error, onToggleEdit, onEdit
               <button type="button" className={`${ui.button} ${ui.buttonBrand}`}
                 disabled={busy || (departure === (depot.upcomingPolicy?.departure ?? depot.departure) && returnTo === (depot.upcomingPolicy?.returnTo ?? depot.returnTo))}
                 onClick={() => void onSave(depot, departure, returnTo)}>
-                Save policy change
+                Save Policy Change
               </button>
             </div>
           </div>

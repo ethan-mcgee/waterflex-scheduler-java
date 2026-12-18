@@ -2,20 +2,22 @@ import { test, expect, type Page } from "@playwright/test";
 import { createPrismaClient } from "../lib/portalDatabase";
 import { initialAvailability } from "../lib/technicianAvailability";
 import { DEFAULT_CLIENT_ID } from "../lib/clients";
-import { cancelRequestBody, previewRequest } from "../lib/contracts";
-import { longDate } from "../app/dispatch/format";
+import { randomUUID } from "node:crypto";
+import { cancelRequestBody, commitProposalRequest, previewRequest } from "../lib/contracts";
+import { addCalendarDays, todayInTz } from "../lib/date";
+import { longDate, shortDate } from "../app/dispatch/format";
 import { halvesJpeg } from "./technicianPhotoFixture";
 
 const prisma = createPrismaClient();
 test.afterAll(async () => { await prisma.$disconnect(); });
 
 const DATE = "2026-10-05";
-const at = (hour: number, minute = 0) => `${DATE}T${String(hour).padStart(2, "0")}:${String(minute).padStart(2, "0")}:00.000Z`;
+const at = (hour: number, minute = 0, date = DATE) => `${date}T${String(hour).padStart(2, "0")}:${String(minute).padStart(2, "0")}:00.000Z`;
 
-type Fixture = { metroId: string; first: { id: string }; second: { id: string }; north: string; south: string; cleanup: () => Promise<void> };
+type Fixture = { date: string; metroId: string; first: { id: string }; second: { id: string }; north: string; south: string; cleanup: () => Promise<void> };
 
 /** A metro day with two technicians: the first has two visits, the second none, and the depot sends routes out from the depot and home at night. */
-async function seed(): Promise<Fixture> {
+async function seed(date = DATE): Promise<Fixture> {
   const metro = await prisma.metro.create({ data: { name: "Board browser metro", timezone: "America/Chicago" } });
   const dealership = await prisma.dealership.create({ data: { clientId: DEFAULT_CLIENT_ID, name: "Board browser dealership" } });
   const depot = await prisma.depot.create({ data: { metroId: metro.id, dealershipId: dealership.id, name: "Board browser depot", lat: 41.25, lng: -95.93,
@@ -31,13 +33,13 @@ async function seed(): Promise<Fixture> {
     const address = await prisma.address.create({ data: { customerId: customer.id, line1: `${sequence + 1} Main St`, city: "Omaha", state: "NE", postalCode: "68102", lat, lng: -95.9,
       geocodePrecision: "ROOFTOP", pinConfirmedAt: pinned ? new Date("2026-09-01T00:00:00Z") : null } });
     const job = await prisma.job.create({ data: { customerId: customer.id, addressId: address.id, serviceId: service.id, durationMin: 45, status: "SCHEDULED" } });
-    const appointment = await prisma.appointment.create({ data: { jobId: job.id, technicianId: first.id, serviceDate: new Date(`${DATE}T00:00:00Z`),
-      windowStart: new Date(at(hour)), windowEnd: new Date(at(hour + 2)), plannedStart: new Date(at(hour, 15)), plannedEnd: new Date(at(hour + 1)), sequence } });
+    const appointment = await prisma.appointment.create({ data: { jobId: job.id, technicianId: first.id, serviceDate: new Date(`${date}T00:00:00Z`),
+      windowStart: new Date(at(hour, 0, date)), windowEnd: new Date(at(hour + 2, 0, date)), plannedStart: new Date(at(hour, 15, date)), plannedEnd: new Date(at(hour + 1, 0, date)), sequence } });
     return { customer, address, job, appointment };
   };
   const north = await visit("North", 41.28, 0, 15, true);
   const south = await visit("South", 41.22, 1, 17, false);
-  return { metroId: metro.id, first, second, north: north.appointment.id, south: south.appointment.id, cleanup: async () => {
+  return { date, metroId: metro.id, first, second, north: north.appointment.id, south: south.appointment.id, cleanup: async () => {
     for (const item of [north, south]) {
       await prisma.appointment.delete({ where: { id: item.appointment.id } }); await prisma.job.delete({ where: { id: item.job.id } });
       await prisma.address.delete({ where: { id: item.address.id } }); await prisma.customer.delete({ where: { id: item.customer.id } });
@@ -55,24 +57,24 @@ const leg = (technicianId: string, legIndex: number, from: [number, number], to:
 function geometry(fixture: Fixture, phase: "current" | "proposal", costCents: number | null) {
   const depot: [number, number] = [-95.93, 41.25], firstHome: [number, number] = [-95.95, 41.3], secondHome: [number, number] = [-95.95, 41.2];
   const north: [number, number] = [-95.9, 41.28], south: [number, number] = [-95.9, 41.22];
-  const { first, second } = fixture;
+  const { first, second, date } = fixture;
   const moved = phase === "proposal";
-  const stops = [{ id: fixture.north, technicianId: first.id, sequence: 0, plannedStart: at(15, 15), lat: north[1], lng: north[0] },
-    { id: fixture.south, technicianId: moved ? second.id : first.id, sequence: moved ? 0 : 1, plannedStart: moved ? at(17, 5) : at(17, 15), lat: south[1], lng: south[0] }];
+  const stops = [{ id: fixture.north, technicianId: first.id, sequence: 0, plannedStart: at(15, 15, date), lat: north[1], lng: north[0] },
+    { id: fixture.south, technicianId: moved ? second.id : first.id, sequence: moved ? 0 : 1, plannedStart: at(17, moved ? 5 : 15, date), lat: south[1], lng: south[0] }];
   const features = moved
     ? [leg(first.id, 0, depot, north), leg(first.id, 1, north, firstHome), leg(second.id, 0, depot, south), leg(second.id, 1, south, secondHome)]
     : [leg(first.id, 0, depot, north), leg(first.id, 1, north, south), leg(first.id, 2, south, firstHome)];
   const endpoint = (technicianId: string, home: [number, number]) => ({ technicianId, departure: "DEPOT", returnTo: "HOME",
     departureLat: depot[1], departureLng: depot[0], returnLat: home[1], returnLng: home[0] });
   const seconds = features.length * 1200, meters = features.length * 10729;
-  return { type: "FeatureCollection", routingIdentity: "board-test", serviceDate: DATE, phase, features, stops,
+  return { type: "FeatureCollection", routingIdentity: "board-test", serviceDate: date, phase, features, stops,
     endpoints: [endpoint(first.id, firstHome), endpoint(second.id, secondHome)], skippedTechnicianDays: [],
     totals: costCents === null ? { seconds, meters, costCents: null, costUnavailableReason: "The current plan does not hold within its shifts" } : { seconds, meters, costCents } };
 }
 
 function proposal(fixture: Fixture, state: "OPEN" | "COMMITTED" = "OPEN") {
   return { proposalId: "board-proposal", serviceDate: DATE, createdAt: "2026-10-04T15:00:00Z", decision: "IMPROVED", reason: "Lower modeled cost", costCents: 150000,
-    state, committedAt: state === "COMMITTED" ? "2026-10-04T15:05:00Z" : null, refusal: null,
+    state, committedAt: state === "COMMITTED" ? "2026-10-04T15:05:00Z" : null, refusal: null, deniedAt: null,
     routes: [{ technicianId: fixture.first.id, serviceDate: DATE, stops: [{ appointmentId: fixture.north, sequence: 0, plannedStart: at(15, 15), plannedEnd: at(16) }] },
       { technicianId: fixture.second.id, serviceDate: DATE, stops: [{ appointmentId: fixture.south, sequence: 0, plannedStart: at(17, 5), plannedEnd: at(17, 50) }] }],
     unresolvedAppointmentIds: [], skippedTechnicianDays: [],
@@ -82,7 +84,7 @@ function proposal(fixture: Fixture, state: "OPEN" | "COMMITTED" = "OPEN") {
 
 const json = (body: unknown, status = 200) => ({ status, contentType: "application/json", body: JSON.stringify(body) });
 
-async function mockApis(page: Page, fixture: Fixture, options: { currentCost?: number | null; proposalGeometryStatus?: number } = {}) {
+async function mockApis(page: Page, fixture: Fixture, options: { currentCost?: number | null; proposalGeometryStatus?: number; commitStatus?: number } = {}) {
   const calls = { current: 0, commit: 0 };
   await page.route("http://localhost:8083/**", route => route.fulfill({ status: 404 }));
   await page.route("**/api/dispatch/geometry?**", route => { calls.current++; return route.fulfill(json(geometry(fixture, "current", options.currentCost === undefined ? 184600 : options.currentCost))); });
@@ -90,7 +92,8 @@ async function mockApis(page: Page, fixture: Fixture, options: { currentCost?: n
     route.fulfill(json(route.request().method() === "GET" ? { proposals: [] } : proposal(fixture))));
   await page.route("**/api/dispatch/proposals/board-proposal/geometry", route => route.fulfill(options.proposalGeometryStatus === 409
     ? json({ error: "The schedule changed since this proposal was made. Preview the day again." }, 409) : json(geometry(fixture, "proposal", 150000))));
-  await page.route("**/api/dispatch/proposals/commit", route => { calls.commit++; return route.fulfill(json(proposal(fixture, "COMMITTED"))); });
+  await page.route("**/api/dispatch/proposals/commit", route => { calls.commit++; return route.fulfill(options.commitStatus === 409
+    ? json({ error: "The schedule changed since this proposal was made. Preview the day again." }, 409) : json(proposal(fixture, "COMMITTED"))); });
   return calls;
 }
 
@@ -102,17 +105,23 @@ test("the board optimizes, compares and commits a metro day on the map", async (
     await prisma.technicianPhoto.create({ data: { technicianId: fixture.second.id, contentType: "image/jpeg", bytes: new Uint8Array(await halvesJpeg(page)) } });
     const calls = await mockApis(page, fixture);
     await page.goto(`/work-orders/optimize?metroId=${fixture.metroId}&date=${DATE}`);
-    await expect(page.getByRole("heading", { name: "Ready to optimize" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Ready to Optimize" })).toBeVisible();
     await expect(page.getByText("$1,846", { exact: true })).toBeVisible();
     await expect(page.getByText("1h 00m", { exact: true })).toBeVisible();
     await expect(page.getByText("20 mi", { exact: true })).toBeVisible();
+    // The map is not titled on screen, by a "Current Plan" pill or a visit count; its heading names it for screen readers.
+    const mapSection = page.locator('section[aria-labelledby="map-heading"]');
+    const mapHeading = mapSection.getByRole("heading", { name: "Current Plan", exact: true });
+    await expect(mapHeading).toBeAttached();
+    expect((await mapHeading.boundingBox())?.width ?? 0).toBeLessThanOrEqual(1);
+    await expect(mapSection.getByText(/\d+ visits? on \d+ routes?/)).toHaveCount(0);
     // The legend sits on the map folded to a pill; opened, it lists what the map draws, and focus moves into it.
     const legendPill = page.getByRole("button", { name: "Legend", exact: true });
     await expect(legendPill).toHaveAttribute("aria-expanded", "false");
     await expect(page.getByRole("region", { name: "Map legend" })).toHaveCount(0);
     await legendPill.click();
     const legend = page.getByRole("region", { name: "Map legend" });
-    await expect(legend.getByRole("list", { name: "Routes" })).toHaveText("Technician's route");
+    await expect(legend.getByRole("list", { name: "Routes" })).toHaveText("Technician's Route");
     await expect(legend.getByRole("list", { name: "Places" })).toHaveText(/Home\s*Depot/);
     await expect(legend.getByRole("button", { name: "Collapse legend" })).toBeFocused();
     await expect(legend).toContainText("Click a pin or home for details");
@@ -171,28 +180,52 @@ test("the board optimizes, compares and commits a metro day on the map", async (
     await page.keyboard.press("Enter");
     await expect(homePopup).toHaveCount(0);
 
-    await page.getByRole("button", { name: "Optimize routes" }).click();
-    await expect(page.getByRole("heading", { name: "Optimized plan ready to review" })).toBeVisible();
+    await page.getByRole("button", { name: "Optimize Routes" }).click();
+    await expect(page.getByRole("heading", { name: "Optimized Plan Ready to Review" })).toBeVisible();
     await expect(page.getByText("$1,500", { exact: true })).toBeVisible();
     await expect(page.getByText("−$346", { exact: true })).toBeVisible();
     await expect(page.getByRole("button", { name: "Compare" })).toHaveAttribute("aria-pressed", "true");
-    await expect(page.getByRole("heading", { name: "Current vs. optimized" })).toBeVisible();
+    // The header has no line under its title, so the panel and map take the height: the date stepper names the day.
+    await expect(page.getByText("Board browser metro")).toHaveCount(0);
+    await expect(page.getByText(longDate(DATE))).toHaveCount(0);
+    await expect(page.getByText("America/Chicago")).toHaveCount(0);
+    // A plan waiting for a decision has no caption.
+    await expect(page.getByText(/Proposal made|Lower modeled cost/)).toHaveCount(0);
+    // Beside the plan switch the map shows no title pill; its heading still names the map for screen readers.
+    await expect(page.getByRole("heading", { name: "Current vs. Optimized" })).toBeAttached();
+    await expect(page.getByText("Gray dashed lines are current routes")).toHaveCount(0);
     await expect(page.getByRole("button", { name: "Board Second Tech's home" })).toHaveCount(1);
     // Comparing, the legend adds the dashed current route and the changed stop.
     await page.getByRole("button", { name: "Legend", exact: true }).click();
-    await expect(page.getByRole("region", { name: "Map legend" }).getByRole("list", { name: "Routes" })).toHaveText(/Technician's route\s*Current route\s*Changed stop/);
+    await expect(page.getByRole("region", { name: "Map legend" }).getByRole("list", { name: "Routes" })).toHaveText(/Technician's Route\s*Current Route\s*Changed Stop/);
     await page.getByRole("button", { name: "Collapse legend" }).click();
     // The changes sit beside the map, by technician: the visit moves into the second route and out of the first.
-    const panel = page.getByRole("complementary", { name: "What changes" });
+    const panel = page.getByRole("complementary", { name: "What Changed" });
+    await expect(panel.getByRole("heading", { name: "What Changed", exact: true })).toBeVisible();
+    await expect(panel).not.toContainText("Select a visit");
+    await expect(page.getByRole("heading", { level: 1, name: "Optimize Routes", exact: true })).toBeVisible();
     const gaining = panel.getByRole("region", { name: "Board Second Tech's changes" });
     const losing = panel.getByRole("region", { name: "Board First Tech's changes" });
-    await expect(gaining).toContainText("1 moved in");
     await expect(gaining.getByRole("button", { name: "Highlight Board Second Tech's route" }).locator("[data-avatar-photo] img")).toBeVisible();
     await expect(losing.getByRole("button", { name: "Highlight Board First Tech's route" })).toHaveText("BT");
-    await expect(gaining.getByRole("button", { name: /Board South/ })).toContainText("Moved in");
-    await expect(gaining.getByRole("button", { name: /Board South/ })).toContainText("with Board First Tech");
-    await expect(losing.getByRole("button", { name: /Board South/ })).toContainText("Moved out");
-    await expect(losing.getByRole("button", { name: /Board South/ })).toContainText("To Board Second Tech");
+    // Each technician's band names them and counts their changes, and folds their list away.
+    const toggle = gaining.getByRole("button", { name: /Board Second Tech/, expanded: true });
+    await expect(toggle).toContainText("1 change");
+    // A visit is headed by how the route sees it, then shown as its place before and after; the customer is its name.
+    await expect(gaining.getByRole("heading", { name: "Moved In", level: 4 })).toBeVisible();
+    await expect(losing.getByRole("heading", { name: "Moved Out", level: 4 })).toBeVisible();
+    const movedIn = gaining.getByRole("button", { name: "Board South, moved in from Board First Tech: stop 2 at 12:15 PM, now stop 1 at 12:05 PM" });
+    // Both technicians are drawn as their initials in their color: the first's before the arrow, the second's after.
+    await expect(movedIn).toHaveText(/^BT\s*Stop 2 · 12:15 PM\s*BT\s*Stop 1\s*·\s*12:05 PM$/);
+    await expect(movedIn).not.toContainText("Softener service");
+    await expect(losing.getByRole("button", { name: "Board South, moved out to Board Second Tech: stop 2 at 12:15 PM, now stop 1 at 12:05 PM" })).toBeVisible();
+    // Only what changes is dark: here the technician's stop and the start both change.
+    await expect(movedIn.locator("[data-changed=true]")).toHaveCount(2);
+    await toggle.click();
+    await expect(gaining.getByRole("button", { name: /Board Second Tech/, expanded: false })).toContainText("1 change");
+    await expect(movedIn).toHaveCount(0);
+    await gaining.getByRole("button", { name: /Board Second Tech/, expanded: false }).click();
+    await expect(movedIn).toBeVisible();
     await expect(page.getByRole("button", { name: /Board South.*\(changed\)/ })).toHaveCSS("box-shadow", /rgb\(12, 89, 179\)/);
 
     const highlight = gaining.getByRole("button", { name: "Highlight Board Second Tech's route" });
@@ -209,27 +242,54 @@ test("the board optimizes, compares and commits a metro day on the map", async (
     // Selecting a visit in the panel shows its place in the plan, as selecting its pin does.
     await gaining.getByRole("button", { name: /Board South/ }).click();
     await expect(page.getByRole("complementary", { name: "Board South" })).toContainText("Stop 1 of 1 · Board Second Tech");
+    // The visit has its own card beside the map's, not a strip inside it.
+    const mapCard = page.getByRole("region", { name: "Current vs. Optimized", exact: true });
+    await expect(mapCard).toHaveCount(1);
+    await expect(mapCard.getByRole("complementary", { name: "Board South" })).toHaveCount(0);
     await page.getByRole("complementary", { name: "Board South" }).getByRole("button", { name: /Close/ }).click();
 
     await page.getByRole("button", { name: "Optimized", exact: true }).click();
-    await expect(page.getByRole("heading", { name: "Optimized plan", exact: true })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Optimized Plan", exact: true })).toBeVisible();
     await page.locator("[data-stop-marker]").and(page.getByRole("button", { name: /Board South/ })).click();
     const detail = page.getByRole("complementary", { name: "Board South" });
     await expect(detail.getByRole("heading", { name: "Board South" })).toBeVisible();
-    await expect(detail).toContainText("Stop 1 of 1 · Board Second Tech · Optimized plan");
-    await expect(detail).toContainText("Rooftop match");
+    await expect(detail).toContainText("Stop 1 of 1 · Board Second Tech · Optimized Plan");
+    await expect(detail).toContainText("Rooftop Match");
     await expect(detail).toContainText("Scheduled");
     await detail.getByRole("button", { name: "Close stop details" }).click();
     await expect(detail).toHaveCount(0);
 
     page.once("dialog", dialog => void dialog.accept());
-    await page.getByRole("button", { name: "Commit optimized plan" }).click();
+    await page.getByRole("button", { name: "Commit Optimized Plan" }).click();
     await expect(page.getByRole("heading", { name: "The optimized plan is live" })).toBeVisible();
-    await expect(page.getByRole("button", { name: "Commit optimized plan" })).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "Commit Optimized Plan" })).toHaveCount(0);
     expect(calls.commit).toBe(1);
     await expect.poll(() => calls.current).toBe(2);
     await page.getByRole("button", { name: "Done" }).click();
-    await expect(page.getByRole("heading", { name: "Ready to optimize" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Ready to Optimize" })).toBeVisible();
+  } finally { await fixture.cleanup(); }
+});
+
+test("a commit the portal refuses is a notification, and the plan cannot be committed again", async ({ page }) => {
+  const fixture = await seed();
+  try {
+    const calls = await mockApis(page, fixture, { commitStatus: 409 });
+    await page.goto(`/work-orders/optimize?metroId=${fixture.metroId}&date=${DATE}`);
+    await page.getByRole("button", { name: "Optimize Routes" }).click();
+    const changes = page.getByRole("complementary", { name: "What Changed" });
+    await expect(changes).toBeVisible();
+    // Nothing warns ahead of time: the panel names no refusal until one happens.
+    await expect(changes).not.toContainText("refused");
+    page.once("dialog", dialog => void dialog.accept());
+    await page.getByRole("button", { name: "Commit Optimized Plan" }).click();
+    await expect.poll(() => calls.commit).toBe(1);
+    await expect(page.locator("[data-save-toast=error]").getByRole("alert"))
+      .toHaveText("Plan not committed. The schedule changed since this proposal was made. Preview the day again.");
+    await expect(page.getByRole("button", { name: "Commit Optimized Plan" })).toBeDisabled();
+    await expect(page.getByRole("heading", { name: "Optimized Plan Ready to Review" })).toBeVisible();
+    // Discarding the plan takes its notification with it.
+    await page.getByRole("button", { name: "Discard" }).click();
+    await expect(page.locator("[data-save-toast]")).toHaveCount(0);
   } finally { await fixture.cleanup(); }
 });
 
@@ -238,15 +298,21 @@ test("a day that changed after the proposal cannot be committed, and an unpriced
   try {
     await mockApis(page, fixture, { currentCost: null, proposalGeometryStatus: 409 });
     await page.goto(`/work-orders/optimize?metroId=${fixture.metroId}&date=${DATE}`);
-    const costTile = page.getByRole("group", { name: "Estimated cost" });
+    const costTile = page.getByRole("group", { name: "Estimated Cost" });
     await expect(costTile).toContainText("Unavailable");
     await expect(costTile).not.toContainText("$0");
-    await page.getByRole("button", { name: "Optimize routes" }).click();
-    await expect(page.getByRole("alert").filter({ hasText: "The schedule changed since this proposal was made." })).toBeVisible();
-    await expect(page.getByRole("button", { name: "Commit optimized plan" })).toBeDisabled();
+    await page.getByRole("button", { name: "Optimize Routes" }).click();
+    // The refusal is a notification in the corner, not a line in the panel; the button stays disabled with the reason.
+    const notice = page.locator("[data-save-toast=error]");
+    await expect(notice.getByRole("alert")).toHaveText("This plan can no longer be applied. The schedule changed since this proposal was made. Preview the day again.");
+    await expect(page.getByRole("region", { name: "Optimized Plan Ready to Review" }).getByRole("alert")).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "Commit Optimized Plan" })).toBeDisabled();
+    await notice.getByRole("button", { name: "Close" }).click();
+    await expect(notice).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "Commit Optimized Plan" })).toBeDisabled();
     await expect(page.getByRole("group", { name: "Plan shown on map" })).toHaveCount(0);
     await page.getByRole("button", { name: "Discard" }).click();
-    await expect(page.getByRole("heading", { name: "Ready to optimize" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Ready to Optimize" })).toBeVisible();
   } finally { await fixture.cleanup(); }
 });
 
@@ -271,10 +337,10 @@ test("a running optimization can be cancelled and the board returns to ready", a
       return route.fulfill(json({ outcome: "CANCELLING" }));
     });
     await page.goto(`/work-orders/optimize?metroId=${fixture.metroId}&date=${DATE}`);
-    await page.getByRole("button", { name: "Optimize routes" }).click();
-    await expect(page.getByRole("heading", { name: "Optimizing routes" })).toBeVisible();
+    await page.getByRole("button", { name: "Optimize Routes" }).click();
+    await expect(page.getByRole("heading", { name: "Optimizing Routes" })).toBeVisible();
     await page.getByRole("button", { name: "Cancel", exact: true }).click();
-    await expect(page.getByRole("heading", { name: "Ready to optimize" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Ready to Optimize" })).toBeVisible();
     await expect(page.getByText("Optimization cancelled. Nothing was changed.")).toBeVisible();
     expect(optimizeRequestId).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/);
     expect(cancelledId).toBe(optimizeRequestId);
@@ -302,36 +368,36 @@ test("the board reopens on the day, the optimized plan and the map view left, un
     const leaveAndReturn = async () => {
       await sections.getByRole("link", { name: "Technicians" }).click();
       await expect(page).toHaveURL(/\/technicians$/);
-      await sections.getByRole("link", { name: "Work orders" }).click();
+      await sections.getByRole("link", { name: "Work Orders" }).click();
       await page.getByRole("navigation", { name: "Pages", exact: true }).getByRole("link", { name: "Optimize", exact: true }).click();
       await expect(page).toHaveURL(/\/work-orders\/optimize$/);
     };
     await page.goto(`/work-orders/optimize?metroId=${fixture.metroId}&date=${DATE}`);
     await page.getByRole("button", { name: "Next day" }).click();
-    await expect(page.getByText(longDate("2026-10-06"))).toBeVisible();
+    await expect(page.getByLabel("Dispatch date")).toHaveValue("2026-10-06");
     await leaveAndReturn();
-    await expect(page.getByText(longDate("2026-10-06"))).toBeVisible();
-    await expect(page.getByRole("heading", { name: "Ready to optimize" })).toBeVisible();
+    await expect(page.getByLabel("Dispatch date")).toHaveValue("2026-10-06");
+    await expect(page.getByRole("heading", { name: "Ready to Optimize" })).toBeVisible();
 
     await page.getByRole("button", { name: "Previous day" }).click();
-    await expect(page.getByText(longDate(DATE))).toBeVisible();
-    await page.getByRole("button", { name: "Optimize routes" }).click();
-    await expect(page.getByRole("heading", { name: "Optimized plan ready to review" })).toBeVisible();
+    await expect(page.getByLabel("Dispatch date")).toHaveValue(DATE);
+    await page.getByRole("button", { name: "Optimize Routes" }).click();
+    await expect(page.getByRole("heading", { name: "Optimized Plan Ready to Review" })).toBeVisible();
     await page.getByRole("button", { name: "Optimized", exact: true }).click();
-    await expect(page.getByRole("heading", { name: "Optimized plan", exact: true })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Optimized Plan", exact: true })).toBeVisible();
 
     await leaveAndReturn();
-    await expect(page.getByText(longDate(DATE))).toBeVisible();
-    await expect(page.getByRole("heading", { name: "Optimized plan ready to review" })).toBeVisible();
+    await expect(page.getByLabel("Dispatch date")).toHaveValue(DATE);
+    await expect(page.getByRole("heading", { name: "Optimized Plan Ready to Review" })).toBeVisible();
     await expect(page.getByRole("button", { name: "Optimized", exact: true })).toHaveAttribute("aria-pressed", "true");
-    await expect(page.getByRole("heading", { name: "Optimized plan", exact: true })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Optimized Plan", exact: true })).toBeVisible();
 
     // Discarded, it stays gone, though the portal still keeps it as open.
     await page.getByRole("button", { name: "Discard" }).click();
-    await expect(page.getByRole("heading", { name: "Ready to optimize" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Ready to Optimize" })).toBeVisible();
     await leaveAndReturn();
-    await expect(page.getByText(longDate(DATE))).toBeVisible();
-    await expect(page.getByRole("heading", { name: "Ready to optimize" })).toBeVisible();
+    await expect(page.getByLabel("Dispatch date")).toHaveValue(DATE);
+    await expect(page.getByRole("heading", { name: "Ready to Optimize" })).toBeVisible();
   } finally { await fixture.cleanup(); }
 });
 
@@ -349,8 +415,8 @@ test("the board fits the window and never scrolls the page, with and without the
       await page.goto(`/work-orders/optimize?metroId=${fixture.metroId}&date=${DATE}`);
       await expect(page.locator("[data-stop-marker]")).toHaveCount(2);
       expect(await overflow(), `ready at ${width}x${height}`).toEqual({ down: 0, across: 0 });
-      await page.getByRole("button", { name: "Optimize routes" }).click();
-      await expect(page.getByRole("heading", { name: "What changes" })).toBeVisible();
+      await page.getByRole("button", { name: "Optimize Routes" }).click();
+      await expect(page.getByRole("heading", { name: "What Changed" })).toBeVisible();
       await page.screenshot({ path: test.info().outputPath(`dispatch-${width}x${height}.png`) });
       expect(await overflow(), `with changes at ${width}x${height}`).toEqual({ down: 0, across: 0 });
       const map = await page.locator('section[aria-labelledby="map-heading"]').boundingBox();
@@ -493,32 +559,217 @@ test("the map's own zoom buttons zoom it, and fit to the day brings back the day
   } finally { await fixture.cleanup(); }
 });
 
-test("the changes fold to technician avatars beside the map, and stay folded or open when the dispatcher comes back", async ({ page }) => {
+test("the changes sit in the panel, and a technician's avatar brings their route forward on the map", async ({ page }) => {
   const fixture = await seed();
   try {
     await mockKeptPlan(page, fixture);
     await page.goto(`/work-orders/optimize?metroId=${fixture.metroId}&date=${DATE}`);
-    await page.getByRole("button", { name: "Optimize routes" }).click();
-    const panel = page.getByRole("complementary", { name: "What changes" });
+    await page.getByRole("button", { name: "Optimize Routes" }).click();
+    const panel = page.getByRole("region", { name: "Optimized Plan Ready to Review" }).getByRole("complementary", { name: "What Changed" });
     await expect(panel).toBeVisible();
-    await panel.getByRole("button", { name: "Collapse changes" }).click();
-    const rail = page.getByRole("complementary", { name: "Technicians with changes" });
-    await expect(panel).toHaveCount(0);
-    const avatar = rail.getByRole("button", { name: "Highlight Board Second Tech's route, 1 change" });
-    await expect(avatar).toBeVisible();
-    await expect(rail.getByRole("button", { name: "Highlight Board First Tech's route, 1 change" })).toBeVisible();
+    const avatar = panel.getByRole("button", { name: "Highlight Board Second Tech's route" });
     await avatar.click();
     await expect(avatar).toHaveAttribute("aria-pressed", "true");
     await expect(page.getByRole("button", { name: /Board North/ })).toHaveAttribute("data-dimmed", "");
 
-    // The board reopens the plan left on it, with the changes still folded; opened again, they stay open.
+    // The board reopens the plan left on it, with its changes in the panel.
     await page.reload();
-    await expect(page.getByRole("heading", { name: "Optimized plan ready to review" })).toBeVisible();
-    await expect(rail).toBeVisible();
-    await rail.getByRole("button", { name: "Expand changes" }).click();
-    await expect(panel).toBeVisible();
-    await page.reload();
-    await expect(page.getByRole("heading", { name: "Optimized plan ready to review" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Optimized Plan Ready to Review" })).toBeVisible();
     await expect(panel.getByRole("region", { name: "Board Second Tech's changes" })).toBeVisible();
   } finally { await fixture.cleanup(); }
+});
+
+/**
+ * An overnight run over the fixture's metro, as the worker stores it: tomorrow's plan moves the south visit to the
+ * second technician; the next day has no better plan; the third waits too; the fourth was skipped; and the fifth's plan
+ * is out of date, as the first technician's day changed after it was made.
+ */
+async function seedOvernight(fixture: Fixture) {
+  const day = (offset: number) => addCalendarDays(fixture.date, offset);
+  const dates = { waiting: fixture.date, none: day(1), later: day(2), skipped: day(7), stale: day(8) };
+  const { first, second } = fixture;
+  const plan = async (date: string, decision: "IMPROVED" | "NO_IMPROVEMENT") => {
+    const id = `board-night-${date}-${randomUUID().slice(0, 8)}`, moved = decision === "IMPROVED";
+    const baseline = [{ appointmentId: fixture.north, technicianId: first.id, sequence: 0, plannedStart: at(15, 15, date) },
+      { appointmentId: fixture.south, technicianId: first.id, sequence: 1, plannedStart: at(17, 15, date) }];
+    const stop = (appointmentId: string, sequence: number, hour: number, minute: number) =>
+      ({ appointmentId, sequence, plannedStart: at(hour, minute, date), plannedEnd: new Date(Date.parse(at(hour, minute, date)) + 45 * 60_000).toISOString() });
+    const routes = moved
+      ? [{ technicianId: first.id, serviceDate: date, stops: [stop(fixture.north, 0, 15, 15)] }, { technicianId: second.id, serviceDate: date, stops: [stop(fixture.south, 0, 17, 5)] }]
+      : [{ technicianId: first.id, serviceDate: date, stops: [stop(fixture.north, 0, 15, 15), stop(fixture.south, 1, 17, 15)] }];
+    const proposal = { proposalId: id, inputRevision: "a".repeat(64), decision, reason: moved ? "Lower modeled cost" : "No lower-cost plan found",
+      routes, unresolvedAppointmentIds: [], skippedTechnicianDays: [], costCents: 150000, overtimeMinutes: 0 };
+    await prisma.portalApiDailyProposal.create({ data: { id, clientId: DEFAULT_CLIENT_ID, metroId: fixture.metroId, serviceDate: new Date(`${date}T00:00:00Z`),
+      requestId: randomUUID(), kind: "DAILY", decision, proposal, technicianDays: [{ technicianId: first.id, serviceDate: date }, { technicianId: second.id, serviceDate: date }], baseline } });
+    return id;
+  };
+  const ids = { waiting: await plan(dates.waiting, "IMPROVED"), none: await plan(dates.none, "NO_IMPROVEMENT"), later: await plan(dates.later, "IMPROVED"),
+    stale: await plan(dates.stale, "IMPROVED") };
+  // The first technician's day changes a minute after the plans were made.
+  await prisma.technicianDayChange.upsert({ where: { technicianId_serviceDate: { technicianId: first.id, serviceDate: new Date(`${dates.stale}T00:00:00Z`) } },
+    create: { technicianId: first.id, serviceDate: new Date(`${dates.stale}T00:00:00Z`), changedAt: new Date(Date.now() + 60_000) },
+    update: { changedAt: new Date(Date.now() + 60_000) } });
+  const runId = randomUUID();
+  const stamp = (date: string) => new Date(`${date}T00:00:00Z`);
+  await prisma.portalOvernightRun.create({ data: { id: runId, clientId: DEFAULT_CLIENT_ID, trigger: "MANUAL", status: "FINISHED", startedAt: new Date(), heartbeatAt: new Date(), finishedAt: new Date(),
+    days: { create: [
+      { metroId: fixture.metroId, serviceDate: stamp(dates.waiting), outcome: "PROPOSED", proposalId: ids.waiting },
+      { metroId: fixture.metroId, serviceDate: stamp(dates.none), outcome: "PROPOSED", proposalId: ids.none },
+      { metroId: fixture.metroId, serviceDate: stamp(dates.later), outcome: "PROPOSED", proposalId: ids.later },
+      { metroId: fixture.metroId, serviceDate: stamp(dates.skipped), outcome: "SKIPPED", message: "The day is frozen after 6 a.m." },
+      { metroId: fixture.metroId, serviceDate: stamp(dates.stale), outcome: "PROPOSED", proposalId: ids.stale },
+    ] } } });
+  return { dates, ids, runId, cleanup: async () => {
+    await prisma.portalOvernightRun.delete({ where: { id: runId } });
+    await prisma.portalApiDailyProposal.deleteMany({ where: { id: { in: Object.values(ids) } } });
+  } };
+}
+
+/** Removes every overnight run and plan stored for the fixture's metro, which no other test uses. */
+async function clearOvernight(fixture: Fixture) {
+  await prisma.portalOvernightRun.deleteMany({ where: { days: { some: { metroId: fixture.metroId } } } });
+  await prisma.portalApiDailyProposal.deleteMany({ where: { metroId: fixture.metroId } });
+}
+
+/** The board's scheduler calls for an overnight day: the drawn days, and commits that answer with the plan applied. */
+async function mockOvernightApis(page: Page, fixture: Fixture, runId: string) {
+  const committed: string[] = [];
+  await page.route("http://localhost:8083/**", route => route.fulfill({ status: 404 }));
+  await page.route("**/api/dispatch/geometry?**", route => route.fulfill(json(geometry(fixture, "current", 184600))));
+  await page.route(/\/api\/dispatch\/proposals\/board-night-[^/]+\/geometry$/, route => route.fulfill(json(geometry(fixture, "proposal", 150000))));
+  await page.route("**/api/dispatch/proposals/commit", route => {
+    const { proposalId } = commitProposalRequest.parse(route.request().postDataJSON());
+    committed.push(proposalId);
+    return route.fulfill(json({ ...proposal(fixture, "COMMITTED"), proposalId, serviceDate: fixture.date, overnightRunId: runId }));
+  });
+  return committed;
+}
+
+test("the overnight plans are listed beside the panel, and a denied plan is decided for good and the next day is offered", async ({ page }) => {
+  const fixture = await seed(addCalendarDays(todayInTz("America/Chicago"), 1));
+  const night = await seedOvernight(fixture).catch(async (error: unknown) => { await clearOvernight(fixture); await fixture.cleanup(); throw error; });
+  try {
+    await mockOvernightApis(page, fixture, night.runId);
+    await page.goto(`/work-orders/optimize?metroId=${fixture.metroId}&date=${fixture.date}`);
+    const days = page.getByRole("navigation", { name: "Overnight Plans" });
+    const link = (date: string) => days.getByRole("link", { name: new RegExp(shortDate(date)) });
+    // The column lists the days with no run or count lines above them; Approve all names how many plans wait.
+    await expect(days.getByRole("button", { name: "Approve all 2" })).toBeVisible();
+    await expect(days.locator("p")).toHaveCount(0);
+    // A week's heading is its label alone, with no count of its days.
+    await expect(days.getByRole("heading", { level: 3 }).first()).not.toHaveText(/\d+$/);
+    await expect(link(night.dates.waiting)).toHaveAttribute("aria-current", "date");
+    await expect(link(night.dates.waiting)).toContainText("1 change to review");
+    await expect(link(night.dates.none)).toContainText("No Better Plan");
+    await expect(link(night.dates.later)).toContainText("1 change to review");
+    await expect(link(night.dates.skipped)).toContainText("Skipped");
+    await expect(link(night.dates.skipped)).toHaveAttribute("title", "The day is frozen after 6 a.m.");
+    await expect(link(night.dates.stale)).toContainText("Out of Date");
+
+    await expect(page.getByRole("heading", { name: "Overnight Plan Ready to Review" })).toBeVisible();
+    await expect(page.getByText(`Day 1 of 2 to review. Next is ${shortDate(night.dates.later)}.`)).toBeVisible();
+    await expect(page.getByRole("complementary", { name: "What Changed" })).not.toContainText("saves new versions");
+
+    await page.getByRole("button", { name: "Deny" }).click();
+    await expect(page.getByRole("heading", { name: "Overnight Plan Denied" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Approve Plan" })).toHaveCount(0);
+    await expect(link(night.dates.waiting)).toContainText("Denied");
+    await expect(days.getByRole("button", { name: "Approve all 1" })).toBeVisible();
+    const stored = await prisma.portalApiDailyProposal.findUniqueOrThrow({ where: { id: night.ids.waiting }, select: { deniedAt: true, receiptId: true } });
+    expect(stored.deniedAt).not.toBeNull();
+    expect(stored.receiptId).toBeNull();
+    // A denied plan can never be committed.
+    const refused = await page.request.post("/api/dispatch/proposals/commit", { data: { proposalId: night.ids.waiting } });
+    expect(refused.status()).toBe(409);
+
+    await page.getByRole("button", { name: `Review ${shortDate(night.dates.later)}` }).click();
+    await expect(page).toHaveURL(new RegExp(`date=${night.dates.later}`));
+    await expect(link(night.dates.later)).toHaveAttribute("aria-current", "date");
+  } finally { await night.cleanup(); await fixture.cleanup(); }
+});
+
+test("approving an overnight plan moves on to the next day, and Approve all applies every plan still waiting", async ({ page }) => {
+  const fixture = await seed(addCalendarDays(todayInTz("America/Chicago"), 1));
+  const night = await seedOvernight(fixture).catch(async (error: unknown) => { await clearOvernight(fixture); await fixture.cleanup(); throw error; });
+  try {
+    const committed = await mockOvernightApis(page, fixture, night.runId);
+    await page.goto(`/work-orders/optimize?metroId=${fixture.metroId}&date=${fixture.date}`);
+    await expect(page.getByRole("heading", { name: "Overnight Plan Ready to Review" })).toBeVisible();
+    page.once("dialog", dialog => void dialog.accept());
+    await page.getByRole("button", { name: "Approve Plan" }).click();
+    await expect(page.getByRole("heading", { name: "Overnight Plan Approved" })).toBeVisible();
+    await expect(page.getByRole("button", { name: `Review ${shortDate(night.dates.later)}` })).toBeVisible();
+    await expect(page.getByText("1 day left to review")).toBeVisible();
+    expect(committed).toEqual([night.ids.waiting]);
+
+    // The commit was answered without the scheduler, so both plans still wait in the database: Approve all sends each.
+    page.once("dialog", dialog => void dialog.accept());
+    await page.getByRole("navigation", { name: "Overnight Plans" }).getByRole("button", { name: "Approve all 2" }).click();
+    await expect.poll(() => committed.length).toBe(3);
+    expect(committed.slice(1).sort()).toEqual([night.ids.waiting, night.ids.later].sort());
+    // Scoped to the page body: Next's route announcer is also an alert.
+    await expect(page.getByRole("main").getByRole("alert")).toHaveCount(0);
+  } finally { await night.cleanup(); await fixture.cleanup(); }
+});
+
+test("a newer overnight run that is still waiting can be cancelled from the column, and the plans already made stay for review", async ({ page }) => {
+  const fixture = await seed(addCalendarDays(todayInTz("America/Chicago"), 1));
+  const night = await seedOvernight(fixture).catch(async (error: unknown) => { await clearOvernight(fixture); await fixture.cleanup(); throw error; });
+  // The one run a client may have waiting: no worker is running in the browser suite, so it would never start.
+  await prisma.portalOvernightRun.deleteMany({ where: { clientId: DEFAULT_CLIENT_ID, status: { in: ["QUEUED", "RUNNING"] } } });
+  const waitingId = randomUUID();
+  await prisma.portalOvernightRun.create({ data: { id: waitingId, clientId: DEFAULT_CLIENT_ID, trigger: "MANUAL", status: "QUEUED" } });
+  try {
+    await mockOvernightApis(page, fixture, night.runId);
+    await page.goto(`/work-orders/optimize?metroId=${fixture.metroId}&date=${fixture.date}`);
+    const days = page.getByRole("navigation", { name: "Overnight Plans" });
+    await expect(days.getByRole("button", { name: "Approve all 2" })).toBeVisible();
+    await expect(days).toContainText("Run waiting, but no overnight worker is running");
+
+    await days.getByRole("button", { name: "Cancel Run" }).click();
+    const question = days.getByRole("group", { name: "Cancel the overnight run" });
+    await expect(question).toContainText("Days already proposed stay for review.");
+    await question.getByRole("button", { name: "Cancel Run" }).click();
+    await expect(page.getByText("Run cancelled. Days already proposed stay for review.")).toBeVisible();
+    await expect(days.getByRole("button", { name: "Cancel Run" })).toHaveCount(0);
+    await expect(days).not.toContainText("Run waiting");
+    await expect(days.getByRole("button", { name: "Approve all 2" })).toBeVisible();
+    const stored = await prisma.portalOvernightRun.findUniqueOrThrow({ where: { id: waitingId } });
+    expect(stored.status).toBe("CANCELLED");
+    expect(stored.startedAt).toBeNull();
+    expect(stored.finishedAt).not.toBeNull();
+  } finally {
+    await prisma.portalOvernightRun.deleteMany({ where: { id: waitingId } });
+    await night.cleanup(); await fixture.cleanup();
+  }
+});
+
+test("the overnight plans fold to a strip that gives the map its width, and stay folded from day to day", async ({ page }) => {
+  const fixture = await seed(addCalendarDays(todayInTz("America/Chicago"), 1));
+  const night = await seedOvernight(fixture).catch(async (error: unknown) => { await clearOvernight(fixture); await fixture.cleanup(); throw error; });
+  try {
+    await mockOvernightApis(page, fixture, night.runId);
+    await page.goto(`/work-orders/optimize?metroId=${fixture.metroId}&date=${fixture.date}`);
+    const days = page.getByRole("navigation", { name: "Overnight Plans" });
+    const mapCard = page.locator("section[aria-labelledby='map-heading']");
+    const openWidth = (await mapCard.boundingBox())?.width ?? null;
+    expect(openWidth).not.toBeNull();
+
+    await days.getByRole("button", { name: "Hide overnight plans" }).click();
+    const show = days.getByRole("button", { name: "Show overnight plans" });
+    await expect(show).toHaveAttribute("aria-expanded", "false");
+    await expect(days.getByRole("link")).toHaveCount(0);
+    await expect.poll(async () => (await mapCard.boundingBox())?.width ?? 0).toBeGreaterThan((openWidth ?? 0) + 100);
+
+    // Another day opens with the column still folded, for the rest of the session.
+    await page.goto(`/work-orders/optimize?metroId=${fixture.metroId}&date=${night.dates.later}`);
+    await expect(days.getByRole("button", { name: "Show overnight plans" })).toBeVisible();
+    await expect(days.getByRole("link")).toHaveCount(0);
+
+    await days.getByRole("button", { name: "Show overnight plans" }).click();
+    await expect(days.getByRole("button", { name: "Hide overnight plans" })).toHaveAttribute("aria-expanded", "true");
+    await expect(days.getByRole("link", { name: new RegExp(shortDate(night.dates.later)) })).toHaveAttribute("aria-current", "date");
+    await page.reload();
+    await expect(days.getByRole("button", { name: "Hide overnight plans" })).toBeVisible();
+  } finally { await night.cleanup(); await fixture.cleanup(); }
 });

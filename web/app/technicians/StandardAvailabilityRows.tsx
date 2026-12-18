@@ -25,7 +25,7 @@ export default function StandardAvailabilityRows({ days, onToggle, onHours, onAp
   return (
     <div className={styles.availPanel}>
       <div className={styles.availHead}>
-        <p className={ui.sectionLabel} style={{ margin: 0 }}>Edit weekly availability</p>
+        <p className={ui.sectionLabel} style={{ margin: 0 }}>Edit Weekly Availability</p>
         <span className={styles.availTotal}>{formatHours(weeklyHours(days))}</span>
       </div>
       <div className={styles.availRows}>
@@ -49,7 +49,7 @@ export default function StandardAvailabilityRows({ days, onToggle, onHours, onAp
           );
         })}
       </div>
-      {monday?.available && <button type="button" className={styles.linkButton} onClick={onApplyMonday}>Apply Monday&apos;s hours to all working days</button>}
+      {monday?.available && <button type="button" className={styles.linkButton} onClick={onApplyMonday}>Apply Monday&apos;s Hours to All Working Days</button>}
     </div>
   );
 }

@@ -1,4 +1,5 @@
 import { z } from "zod";
+import type { RunStatus } from "./contracts";
 import { frozen } from "./apiTimeOffCore";
 import { addCalendarDays, todayInTz } from "./date";
 import { localMinute } from "./zonedTime";
@@ -10,6 +11,32 @@ import { localMinute } from "./zonedTime";
  */
 
 export const MAX_RUN_TIMES = 8;
+
+export { RUN_STATUSES, type RunStatus } from "./contracts";
+
+/** Whether a run still holds the client's one queued or running place, so it can be cancelled and blocks "Run Now". */
+export function runActive(status: RunStatus): boolean {
+  return status === "QUEUED" || status === "RUNNING";
+}
+
+/** A client's queued or running run, as the Optimize page shows it; `startedAt` is null while it waits for a worker. */
+export interface ActiveRun {
+  runId: string;
+  status: "QUEUED" | "RUNNING";
+  startedAt: string | null;
+  /** Whether no overnight worker is running, so a queued run would never start. */
+  workerSilent: boolean;
+}
+
+/** How often a worker reports that it is alive, whatever it is doing. */
+export const WORKER_BEAT_MS = 30_000;
+/** A worker unheard for this long (four missed beats) is taken to be gone. */
+export const WORKER_SILENT_AFTER_MS = 2 * 60_000;
+
+/** Whether no overnight worker is known to be running at `now`: none ever reported (`seenAt` null), or the last went silent. */
+export function workerSilent(seenAt: Date | null, now: Date): boolean {
+  return seenAt === null || now.getTime() - seenAt.getTime() > WORKER_SILENT_AFTER_MS;
+}
 /**
  * A running run whose worker has not reported for this long is abandoned. The worker reports after every metro day, and
  * one day's proposal waits at most the client's longest search (240 seconds) plus its reserve and network allowance, so

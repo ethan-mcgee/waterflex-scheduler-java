@@ -16,20 +16,20 @@ export interface PortalSection {
 }
 
 export const PORTAL_SECTIONS: readonly PortalSection[] = [
-  { key: "work-orders", label: "Work orders", links: [
+  { key: "work-orders", label: "Work Orders", links: [
     { href: "/work-orders/schedule", label: "Schedule" },
     { href: "/work-orders/optimize", label: "Optimize" },
     { href: "/work-orders/recurring", label: "Recurring" },
     { href: "/work-orders/outstanding", label: "Outstanding" },
     { href: "/work-orders/statistics", label: "Statistics" },
     { href: "/work-orders/archive", label: "Archive" },
-    { href: "/work-orders/follow-up", label: "Follow-up" },
+    { href: "/work-orders/follow-up", label: "Follow-Up" },
   ] },
-  { key: "technicians", label: "Technicians", links: [{ href: "/technicians", label: "Roster" }, { href: "/technicians/time-off", label: "Time off" }] },
-  { key: "branches", label: "Branches", links: [{ href: "/branches", label: "Dealerships and depots" }] },
-  { key: "settings", label: "Settings", links: [{ href: "/settings/solver", label: "Solver settings" },
-    { href: "/settings/reason-codes", label: "Reason codes" }, { href: "/settings/accounts", label: "Accounts" }] },
-  { key: "testing", label: "Booking test", links: [{ href: "/dispatch/testing", label: "Sequential booking test" }], testingOnly: true },
+  { key: "technicians", label: "Technicians", links: [{ href: "/technicians", label: "Roster" }, { href: "/technicians/time-off", label: "Time Off" }] },
+  { key: "branches", label: "Branches", links: [{ href: "/branches", label: "Dealerships and Depots" }] },
+  { key: "settings", label: "Settings", links: [{ href: "/settings/solver", label: "Solver Settings" },
+    { href: "/settings/reason-codes", label: "Reason Codes" }, { href: "/settings/accounts", label: "Accounts" }] },
+  { key: "testing", label: "Booking Test", links: [{ href: "/dispatch/testing", label: "Sequential Booking Test" }], testingOnly: true },
 ];
 
 /** The sections this portal shows: the booking test section only where booking tests are enabled. */

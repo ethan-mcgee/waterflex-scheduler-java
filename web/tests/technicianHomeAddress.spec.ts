@@ -16,17 +16,17 @@ test("street result needs a working map and address edits discard its confirmati
     }] } }));
     await page.route("http://localhost:8083/omaha.json", route => route.fulfill({ status: 503 }));
     await page.goto("/technicians");
-    await page.getByRole("button", { name: "+ Add technician" }).click();
+    await page.getByRole("button", { name: "+ Add Technician" }).click();
     await page.getByLabel("Street address").fill("2125 Crest Ridge Dr");
-    await page.getByLabel("city", { exact: true }).fill("Papillion");
-    await page.getByLabel("state", { exact: true }).fill("NE");
-    await page.getByLabel("Postal code").fill("68133");
+    await page.getByLabel("City", { exact: true }).fill("Papillion");
+    await page.getByLabel("State", { exact: true }).fill("NE");
+    await page.getByLabel("Postal Code").fill("68133");
     await expect(page.getByText("house number 2125 was not verified", { exact: false })).toBeVisible();
-    await expect(page.getByRole("button", { name: "Confirm home pin" })).toBeDisabled();
+    await expect(page.getByRole("button", { name: "Confirm Home Pin" })).toBeDisabled();
     await expect(page.getByText("Home pin placement is blocked", { exact: false })).toBeVisible();
     await page.getByLabel("Street address").fill("2126 Crest Ridge Dr");
     await expect(page.getByText("house number 2125 was not verified", { exact: false })).toHaveCount(0);
-    await expect(page.getByRole("button", { name: "Create technician" })).toBeDisabled();
+    await expect(page.getByRole("button", { name: "Create Technician" })).toBeDisabled();
   } finally {
     await prisma.depot.delete({ where: { id: depot.id } });
     await prisma.dealership.delete({ where: { id: dealer.id } });
@@ -46,12 +46,12 @@ test("a confirmed street pin is cleared by an address edit", async ({ page }) =>
       bounds: { south: 41.1623576, north: 41.1654397, west: -96.0109311, east: -96.0046578 },
     }] } }));
     await page.goto("/technicians");
-    await page.getByRole("button", { name: "+ Add technician" }).click();
+    await page.getByRole("button", { name: "+ Add Technician" }).click();
     await page.getByLabel("Street address").fill("2125 Crest Ridge Dr");
-    await page.getByLabel("city", { exact: true }).fill("Papillion");
-    await page.getByLabel("state", { exact: true }).fill("NE");
-    await page.getByLabel("Postal code").fill("68133");
-    await expect(page.getByRole("button", { name: "Confirm home pin" })).toBeEnabled();
+    await page.getByLabel("City", { exact: true }).fill("Papillion");
+    await page.getByLabel("State", { exact: true }).fill("NE");
+    await page.getByLabel("Postal Code").fill("68133");
+    await expect(page.getByRole("button", { name: "Confirm Home Pin" })).toBeEnabled();
     // The pin map's tile credit is the portal's "i", closed at the start, not MapLibre's own credit.
     const creditButton = page.getByRole("button", { name: "Map credits" });
     const credit = page.getByText("© OpenMapTiles © OpenStreetMap contributors");
@@ -63,11 +63,11 @@ test("a confirmed street pin is cleared by an address edit", async ({ page }) =>
     await credit.click();
     await expect(creditButton).toHaveAttribute("aria-expanded", "false");
     await expect(credit).toHaveCSS("opacity", "0");
-    await page.getByRole("button", { name: "Confirm home pin" }).click();
+    await page.getByRole("button", { name: "Confirm Home Pin" }).click();
     await expect(page.getByText("Home pin confirmed")).toBeVisible();
     await page.getByLabel("Street address").fill("2126 Crest Ridge Dr");
     await expect(page.getByText("Home pin confirmed")).toHaveCount(0);
-    await expect(page.getByRole("button", { name: "Create technician" })).toBeDisabled();
+    await expect(page.getByRole("button", { name: "Create Technician" })).toBeDisabled();
   } finally {
     await prisma.depot.delete({ where: { id: depot.id } });
     await prisma.dealership.delete({ where: { id: dealer.id } });

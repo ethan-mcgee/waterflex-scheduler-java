@@ -74,7 +74,7 @@ export default function TimePicker({ value, onChange, label, allowEndOfDay = fal
               className={`${styles.timeOption} ${minutes === value ? styles.timeOptionSelected : ""}`}
               onClick={() => choose(minutes)}
             >
-              {formatTime12(minutes)}{minutes === 1440 ? " (end of day)" : ""}
+              {formatTime12(minutes)}{minutes === 1440 ? " (End of Day)" : ""}
             </button>
           ))}
         </div>

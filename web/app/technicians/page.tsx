@@ -17,7 +17,7 @@ export default async function TechniciansPage() {
   const zone = await clientTimeZone(clientId);
   if (zone === null) return <>
     <PageHeader crumbs={["Technicians", "Roster"]} title="Technicians" description="Manage technician profiles, standard availability, and qualifications." />
-    <EmptyState icon={MapPinOff} title="Add a branch first">Technicians work from a branch, and the client&apos;s time zone comes from its main branch. <Link href="/branches">Set up a branch</Link>.</EmptyState>
+    <EmptyState icon={MapPinOff} title="Add a Branch First">Technicians work from a branch, and the client&apos;s time zone comes from its main branch. <Link href="/branches">Set up a branch</Link>.</EmptyState>
   </>;
   const today = todayInTz(zone);
   const [technicians, services, metros, dealerships, depots] = await Promise.all([

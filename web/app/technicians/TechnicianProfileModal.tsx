@@ -29,7 +29,7 @@ export default function TechnicianProfileModal({ initial, technicianId, photoUrl
   technicianId: string;
   /** The saved photo's address, or null when the technician has none. */
   photoUrl: string | null;
-  /** Called once a photo is saved or removed, which happens at once rather than with "Save changes". */
+  /** Called once a photo is saved or removed, which happens at once rather than with "Save Changes". */
   onPhotoChanged: () => void;
   homeAddress: HomeAddress | null;
   currentDays: StandardDay[];
@@ -77,7 +77,7 @@ export default function TechnicianProfileModal({ initial, technicianId, photoUrl
   return (
     <div className={styles.modalBackdrop} role="presentation" onMouseDown={onClose}>
       <div className={styles.modal} role="dialog" aria-modal="true" aria-labelledby="profile-modal-title" onMouseDown={(event) => event.stopPropagation()}>
-        <h2 id="profile-modal-title" className={styles.modalTitle}>Edit profile</h2>
+        <h2 id="profile-modal-title" className={styles.modalTitle}>Edit Profile</h2>
         <p className={styles.modalSubtitle}>Update the photo, contact details, home address and the color shown on the dispatch board and schedule.</p>
 
         <div className={styles.profileHead}>
@@ -86,8 +86,8 @@ export default function TechnicianProfileModal({ initial, technicianId, photoUrl
             <label className={ui.sectionLabel} htmlFor="profile-name">Name <span className={styles.required}>*</span></label>
             <input id="profile-name" value={name} onChange={(event) => setName(event.target.value)} style={inputStyle} />
             <div className={styles.photoButtons}>
-              <button type="button" className={ui.button} disabled={photoBusy} onClick={() => { setPhotoError(""); setEditingPhoto(true); }}>{photo === null ? "Add photo" : "Change photo"}</button>
-              {photo !== null && <button type="button" className={ui.button} disabled={photoBusy} onClick={() => void removePhoto()}>Remove photo</button>}
+              <button type="button" className={ui.button} disabled={photoBusy} onClick={() => { setPhotoError(""); setEditingPhoto(true); }}>{photo === null ? "Add Photo" : "Change Photo"}</button>
+              {photo !== null && <button type="button" className={ui.button} disabled={photoBusy} onClick={() => void removePhoto()}>Remove Photo</button>}
             </div>
           </div>
         </div>
@@ -108,16 +108,16 @@ export default function TechnicianProfileModal({ initial, technicianId, photoUrl
           </div>
         </div>
 
-        <p className={ui.sectionLabel}>Home address</p>
+        <p className={ui.sectionLabel}>Home Address</p>
         <HomeAddressFields state={home} idPrefix="profile" hasSavedPin={homeAddress != null} />
 
-        <label className={ui.sectionLabel} htmlFor="profile-bio">Short bio <span className={styles.optional}>(optional)</span></label>
+        <label className={ui.sectionLabel} htmlFor="profile-bio">Short Bio <span className={styles.optional}>(optional)</span></label>
         <textarea id="profile-bio" value={bio} rows={4} placeholder="Not provided" onChange={(event) => setBio(event.target.value)} style={{ ...inputStyle, width: "100%", resize: "vertical", marginBottom: 18 }} />
 
         <label className={ui.sectionLabel}>Color</label>
         <ColorPicker value={color} onChange={setColor} />
 
-        <p className={ui.sectionLabel}>Schedule depot move</p>
+        <p className={ui.sectionLabel}>Schedule Depot Move</p>
         {depotMove}
 
         <StandardAvailabilityRows
@@ -140,9 +140,9 @@ export default function TechnicianProfileModal({ initial, technicianId, photoUrl
             disabled={invalid || invalidPhone || !home.ready || busy}
             onClick={() => { if (!invalid) onSave({ name: name.trim(), email: email.trim(), phone: phone.trim(), bio: bio.trim(), color, home: home.payload }); }}
           >
-            Save changes
+            Save Changes
           </button>
-          <button type="button" className={`${ui.button} ${ui.buttonBrand}`} disabled={invalidDays || busy} onClick={() => onSaveAvailability(days)}>Save weekly availability</button>
+          <button type="button" className={`${ui.button} ${ui.buttonBrand}`} disabled={invalidDays || busy} onClick={() => onSaveAvailability(days)}>Save Weekly Availability</button>
         </div>
       </div>
     </div>

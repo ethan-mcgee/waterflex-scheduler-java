@@ -10,22 +10,35 @@ import type { BoardAppointment, BoardTechnician } from "@/app/dispatch/types";
 import type { ApiProposal } from "@/app/dispatch/ApiProposalReview";
 import type { GeometryResult, MapView } from "@/app/dispatch/DispatchMap";
 import type { GeometryResponse } from "@/lib/dispatchGeometry";
-import OptimizePanel, { type Phase } from "@/app/dispatch/OptimizePanel";
+import OptimizePanel, { type Phase, type ReviewPlace } from "@/app/dispatch/OptimizePanel";
+import OvernightDays from "@/app/dispatch/OvernightDays";
+import RouteList from "@/app/dispatch/RouteList";
 import type { Metric, PlanMetrics } from "@/app/dispatch/PlanTiles";
 import MapViewSwitch from "@/app/dispatch/MapViewSwitch";
 import MapLegend from "@/app/dispatch/MapLegend";
 import ChangesPanel from "@/app/dispatch/ChangesPanel";
 import StopDetail, { type StopPlacement } from "@/app/dispatch/StopDetail";
-import { longDate, shiftDate, shortDate } from "@/app/dispatch/format";
+import SaveToast from "@/app/work-orders/schedule/SaveToast";
+import type { SaveToastState } from "@/app/work-orders/schedule/useSaveNotice";
+import { shiftDate, shortDate } from "@/app/dispatch/format";
 import { changedAppointmentIds, changedRouteTechnicianIds } from "@/lib/planDiff";
-import { DISPATCH_DAY_COOKIE, DISPATCH_PLAN_COOKIE, DISPATCH_VIEW_COOKIE, forgottenCookie, planToOpen, sessionCookie, type DispatchPlanView } from "@/lib/dispatchMemoryCore";
+import { nextToReview, reviewPosition, toReview, type OvernightReview } from "@/lib/overnightReviewCore";
+import type { ActiveRun } from "@/lib/overnightCore";
+import { DISPATCH_DAY_COOKIE, DISPATCH_PLAN_COOKIE, DISPATCH_VIEW_COOKIE, daysFoldedCookie, forgottenCookie, planToOpen, sessionCookie,
+  type DispatchPlanView } from "@/lib/dispatchMemoryCore";
 
 const DispatchMap = dynamic(() => import("@/app/dispatch/DispatchMap"), { ssr: false, loading: () => <div className={styles.mapLoading}>Loading map...</div> });
 
-type BoardProps = { metroId: string; metroName: string; timezone: string; date: string; searchSeconds: number | null;
+type BoardProps = { metroId: string; timezone: string; date: string; searchSeconds: number | null;
   technicians: BoardTechnician[]; appointments: BoardAppointment[];
+  /** The latest overnight run's days in this metro from today on, or null when no run covers them; `today` is the metro's date. */
+  review: OvernightReview | null; today: string;
+  /** The client's overnight run still waiting or running, which may have no days in this metro yet; null when none. */
+  activeRun: ActiveRun | null;
   /** The optimized plan left on the board earlier this session, and the map view it was shown in, to open again. */
-  rememberedPlan: string | null; rememberedView: DispatchPlanView | null };
+  rememberedPlan: string | null; rememberedView: DispatchPlanView | null;
+  /** Whether the overnight plans column was left folded this session. */
+  rememberedDaysFolded: boolean };
 
 const LOADING: Metric = { state: "loading" };
 const committable = (proposal: ApiProposal) => proposal.decision === "IMPROVED" && proposal.state === "OPEN";
@@ -69,8 +82,13 @@ function DateStepper({ metroId, date }: { metroId: string; date: string }) {
   </div>;
 }
 
-/** The map-first dispatch board: the day's routes, and optimizing them through the public scheduling API. */
-export default function DispatchBoard({ metroId, metroName, timezone, date, searchSeconds, technicians, appointments, rememberedPlan, rememberedView }: BoardProps) {
+/**
+ * The dispatch board: the page header over one card that holds the overnight plans and the plan panel, beside the map,
+ * which takes the rest of the window. A metro day's routes are optimized, reviewed and committed through the public
+ * scheduling API; an overnight plan is approved or denied, and the column walks the dispatcher through the days.
+ */
+export default function DispatchBoard({ metroId, timezone, date, searchSeconds, technicians, appointments, review, activeRun, today, rememberedPlan, rememberedView,
+  rememberedDaysFolded }: BoardProps) {
   const router = useRouter();
   const [phase, setPhase] = useState<Phase>({ kind: "ready" });
   // What to open on arrival, as the board mounted: a later refresh does not open a plan again.
@@ -84,14 +102,25 @@ export default function DispatchBoard({ metroId, metroName, timezone, date, sear
   const [focus, setFocus] = useState<string | null>(null);
   const [selected, setSelected] = useState<{ id: string; plan: "current" | "proposal" } | null>(null);
   const [committing, setCommitting] = useState(false);
+  const [denying, setDenying] = useState(false);
   const [commitError, setCommitError] = useState<string | null>(null);
+  // A refusal (a commit, approval or denial the portal turned down, or a plan found out of date) is a notification in
+  // the corner, the schedule's own, staying until it is closed; the plan keeps its button disabled with the reason.
+  const [toast, setToast] = useState<SaveToastState | null>(null);
+  const toastId = useRef(0);
+  const notifyRefused = useCallback((message: string) => setToast({ id: ++toastId.current, message, tone: "error", undoId: null }), []);
   const [revision, setRevision] = useState(0);
+  // The overnight plans column, folded away to give the map its width; kept for the session as the day changes.
+  const [daysFolded, setDaysFolded] = useState(rememberedDaysFolded);
+  const foldDays = (folded: boolean) => { setDaysFolded(folded); document.cookie = daysFoldedCookie(folded); };
   /** The running optimization's scheduler request, so the dispatcher can cancel it; null when none is running. */
   const [running, setRunning] = useState<string | null>(null);
   const [cancelling, setCancelling] = useState(false);
+  /** How far an Approve all has got; null when none is running. */
+  const [approving, setApproving] = useState<{ done: number; of: number } | null>(null);
 
   const showResult = useCallback((proposal: ApiProposal) => {
-    setProposalGeometry(null); setCommitError(null); setFocus(null); setSelected(null);
+    setProposalGeometry(null); setCommitError(null); setFocus(null); setSelected(null); setToast(null);
     setView(committable(proposal) ? "compare" : "current");
     // An improved proposal is mapped before its result shows; anything else has no optimized routes to draw.
     setPhase(committable(proposal) ? { kind: "running", step: "mapping", startedAt: Date.now(), proposal } : { kind: "result", proposal });
@@ -134,13 +163,14 @@ export default function DispatchBoard({ metroId, metroName, timezone, date, sear
   const onCurrentGeometry = useCallback((result: GeometryResult) => setCurrentGeometry(result), []);
   const onProposalGeometry = useCallback((result: GeometryResult) => {
     setProposalGeometry(result);
+    if ("error" in result && result.status === 409) notifyRefused(`This plan can no longer be applied. ${result.error}`);
     setPhase(current => current.kind === "running" && current.step === "mapping" && current.proposal !== null ? { kind: "result", proposal: current.proposal } : current);
-  }, []);
+  }, [notifyRefused]);
   const onSelectStop = useCallback((id: string, plan: "current" | "proposal") => setSelected({ id, plan }), []);
 
   async function optimize() {
     const startedAt = Date.now();
-    setError(null); setCommitError(null); setProposalGeometry(null); setView("current"); setFocus(null); setSelected(null);
+    setError(null); setCommitError(null); setProposalGeometry(null); setView("current"); setFocus(null); setSelected(null); setToast(null);
     forgetPlan();
     setPhase({ kind: "running", step: "optimizing", startedAt, proposal: null });
     const requestId = crypto.randomUUID();
@@ -173,26 +203,78 @@ export default function DispatchBoard({ metroId, metroName, timezone, date, sear
     }
   }
 
+  /** Applies a plan through the commit route: the applied proposal, or the reason it was refused. */
+  const applyPlan = (proposalId: string) => fetch("/api/dispatch/proposals/commit", { method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ proposalId }) }).then(response => readResponse(response, apiProposal));
+
+  /** Shows the board's own plan as applied, and draws the day again from the schedule it wrote. */
+  function showApplied(applied: ApiProposal) {
+    forgetPlan();
+    setPhase({ kind: "result", proposal: applied });
+    setView("current"); setFocus(null); setSelected(null); setProposalGeometry(null); setCurrentGeometry(null);
+    setRevision(value => value + 1);
+  }
+
   async function commit() {
     if (proposal === null || !committable(proposal)) return;
-    if (!window.confirm(`Commit the optimized plan? ${proposal.changes.length} visit(s) change.`)) return;
+    const question = proposal.overnightRunId === null ? `Commit the optimized plan? ${proposal.changes.length} visit(s) change.`
+      : `Approve the overnight plan for ${shortDate(date)}? ${proposal.changes.length} visit(s) change.`;
+    if (!window.confirm(question)) return;
     setCommitting(true); setCommitError(null); setError(null);
     try {
-      const response = await fetch("/api/dispatch/proposals/commit", { method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ proposalId: proposal.proposalId }) });
-      const applied = await readResponse(response, apiProposal);
-      forgetPlan();
-      setPhase({ kind: "result", proposal: applied });
-      setView("current"); setFocus(null); setSelected(null); setProposalGeometry(null); setCurrentGeometry(null);
-      setRevision(value => value + 1);
+      showApplied(await applyPlan(proposal.proposalId));
       router.refresh();
-    } catch (cause) { setCommitError(errorMessage(cause)); }
+    } catch (cause) {
+      const message = errorMessage(cause);
+      setCommitError(message);
+      notifyRefused(`${proposal.overnightRunId === null ? "Plan not committed." : "Plan not approved."} ${message}`);
+    }
     finally { setCommitting(false); }
+  }
+
+  /** Denies the overnight plan on the board: it is never applied, and the day counts as decided. */
+  async function deny() {
+    if (proposal === null || !committable(proposal)) return;
+    setDenying(true); setCommitError(null); setError(null);
+    try {
+      const response = await fetch("/api/dispatch/proposals/deny", { method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ proposalId: proposal.proposalId }) });
+      const denied = await readResponse(response, apiProposal);
+      forgetPlan();
+      setPhase({ kind: "result", proposal: denied });
+      setView("current"); setFocus(null); setSelected(null);
+      router.refresh();
+    } catch (cause) {
+      const message = errorMessage(cause);
+      setCommitError(message);
+      notifyRefused(`Plan not denied. ${message}`);
+    }
+    finally { setDenying(false); }
+  }
+
+  /** Approves every overnight plan still waiting, one day at a time; a day that is refused is named and the rest go on. */
+  async function approveAll() {
+    if (review === null) return;
+    const days = toReview(review.days).flatMap(day => day.proposalId === null ? [] : [{ date: day.serviceDate, proposalId: day.proposalId }]);
+    if (days.length === 0) return;
+    if (!window.confirm(`Approve the overnight plans for ${days.length} day${days.length === 1 ? "" : "s"}? Each day's routes change as its plan shows.`)) return;
+    setError(null); setCommitError(null);
+    const refused: string[] = [];
+    for (const [index, day] of days.entries()) {
+      setApproving({ done: index, of: days.length });
+      try {
+        const applied = await applyPlan(day.proposalId);
+        if (proposal !== null && proposal.proposalId === day.proposalId) showApplied(applied);
+      } catch (cause) { refused.push(`${shortDate(day.date)}: ${errorMessage(cause)}`); }
+    }
+    setApproving(null);
+    if (refused.length > 0) setError(`${refused.length} of ${days.length} plans were not approved. ${refused.join(" ")}`);
+    router.refresh();
   }
 
   function discard() {
     forgetPlan();
-    setPhase({ kind: "ready" }); setProposalGeometry(null); setView("current"); setFocus(null); setSelected(null); setCommitError(null);
+    setPhase({ kind: "ready" }); setProposalGeometry(null); setView("current"); setFocus(null); setSelected(null); setCommitError(null); setToast(null);
   }
 
   const blockers: ReactNode[] = [];
@@ -223,45 +305,56 @@ export default function DispatchBoard({ metroId, metroName, timezone, date, sear
   const placement = selected === null ? null : placementOf(selected.id, selected.plan, appointments, technicians, proposal);
   const selectedAppointment = selected === null ? undefined : appointments.find(item => item.id === selected.id);
 
-  const title = shownView === "current" ? "Current plan" : shownView === "proposal" ? "Optimized plan" : "Current vs. optimized";
-  const caption = shownView === "compare" ? "Gray dashed lines are current routes; colored lines are the optimized routes"
-    : shownGeometry === null ? null
-    : `${shownGeometry.stops.length} visit${shownGeometry.stops.length === 1 ? "" : "s"} on ${new Set(shownGeometry.stops.map(stop => stop.technicianId)).size} route${new Set(shownGeometry.stops.map(stop => stop.technicianId)).size === 1 ? "" : "s"}`;
+  const title = shownView === "current" ? "Current Plan" : shownView === "proposal" ? "Optimized Plan" : "Current vs. Optimized";
 
   const reviewed = phase.kind === "result" && committable(phase.proposal) && phase.proposal.changes.length > 0 ? phase.proposal : null;
+  const place: ReviewPlace | null = review === null ? null : { position: reviewPosition(review.days, date), next: nextToReview(review.days, date)?.serviceDate ?? null,
+    left: toReview(review.days).filter(day => day.serviceDate !== date).length };
+  const currentFailure = currentGeometry !== null && "error" in currentGeometry ? currentGeometry.error : null;
 
-  return <div className={styles.board} data-fit-screen>
-    <PageHeader crumbs={["Work Orders", "Optimize"]} title="Optimize routes" description={`${metroName} · ${longDate(date)} · ${timezone}`}
+  return <div className={styles.board} data-fit-screen data-tight-page>
+    <PageHeader className={styles.boardHeader} crumbs={["Work Orders", "Optimize"]} title="Optimize Routes"
       actions={<DateStepper metroId={metroId} date={date} />} />
     {error && <p role="alert" className={styles.banner}>{error}</p>}
-    <OptimizePanel phase={phase} timezone={timezone} current={current} optimized={optimized} searchSeconds={searchSeconds} blockers={blockers} warnings={warnings}
-      commitBlockedReason={commitBlockedReason} committing={committing} onOptimize={() => void optimize()} onDiscard={discard} onCommit={() => void commit()}
-      onCancel={running === null ? null : () => void cancel()} cancelling={cancelling} />
     <div className={styles.workspace} data-dispatch-workspace>
-    <section aria-labelledby="map-heading" className={`${styles.card} ${styles.mapCard}`}>
-      <div className={styles.cardHeader}>
-        <div className={styles.titleRow}><h2 id="map-heading">{title}</h2>{caption && <span className={styles.caption}>{caption}</span>}</div>
+      <div className={styles.reviewCard} data-with-days={review === null && activeRun === null ? undefined : ""}>
+        {(review !== null || activeRun !== null) && <OvernightDays review={review} activeRun={activeRun} today={today} date={date} metroId={metroId} timezone={timezone}
+          approving={approving} onApproveAll={() => void approveAll()} folded={daysFolded} onFold={foldDays}
+          onCancelled={message => { setToast({ id: ++toastId.current, message, tone: "saved", undoId: null }); router.refresh(); }}
+          onCancelRefused={message => notifyRefused(`Run not cancelled. ${message}`)} />}
+        <OptimizePanel phase={phase} timezone={timezone} current={current} optimized={optimized} searchSeconds={searchSeconds} blockers={blockers} warnings={warnings}
+          commitBlockedReason={commitBlockedReason} committing={committing || approving !== null} denying={denying} review={place}
+          routes={<RouteList geometry={currentDrawn} failure={currentFailure} technicians={technicians} />}
+          changes={reviewed === null ? null : <ChangesPanel proposal={reviewed} appointments={appointments} technicians={technicians} timezone={timezone} focusTechnicianId={focus}
+            onFocus={technicianId => { setFocus(technicianId); if (technicianId !== null && view === "current") chooseView("compare"); }}
+            selectedId={selected?.id ?? null} onSelectVisit={id => setSelected({ id, plan: shownView === "current" ? "current" : "proposal" })} />}
+          onOptimize={() => void optimize()} onDiscard={discard} onCommit={() => void commit()} onDeny={() => void deny()}
+          onReview={next => router.push(`/work-orders/optimize?metroId=${encodeURIComponent(metroId)}&date=${next}`)}
+          onCancel={running === null ? null : () => void cancel()} cancelling={cancelling} />
       </div>
-      {proposalNotice && <p role="status" className={styles.bannerQuiet}>{proposalNotice}</p>}
-      <div className={styles.mapLayout}>
-        {reviewed !== null && <ChangesPanel proposal={reviewed} appointments={appointments} technicians={technicians} timezone={timezone} focusTechnicianId={focus}
-          onFocus={technicianId => { setFocus(technicianId); if (technicianId !== null && view === "current") chooseView("compare"); }}
-          selectedId={selected?.id ?? null} onSelectVisit={id => setSelected({ id, plan: shownView === "current" ? "current" : "proposal" })} />}
-        <div className={styles.mapPane}>
-          <DispatchMap technicians={technicians} appointments={appointments} timezone={timezone} metroId={metroId} date={date} revision={revision}
-            proposalId={mappedProposalId} view={shownView} focusTechnicianId={focus} changedAppointmentIds={changedStops} changedTechnicianIds={changedRoutes}
-            dimmed={phase.kind === "running"} notice={phase.kind === "running" ? "Showing the current plan while the optimizer searches" : null}
-            overlay={<>
-              {switchable && <MapViewSwitch view={view} onChange={next => { chooseView(next); setSelected(null); }} />}
-              <MapLegend currentRoute={shownView === "compare"} homes={legend.homes} depot={legend.depot} changed={shownView !== "current" && changedStops.size > 0} />
-            </>}
-            onSelectStop={onSelectStop} onCurrentGeometry={onCurrentGeometry} onProposalGeometry={onProposalGeometry} />
+      <section aria-labelledby="map-heading" className={styles.mapCard}>
+        <div className={styles.mapLayout}>
+          <div className={styles.mapPane}>
+            <DispatchMap technicians={technicians} appointments={appointments} timezone={timezone} metroId={metroId} date={date} revision={revision}
+              proposalId={mappedProposalId} view={shownView} focusTechnicianId={focus} changedAppointmentIds={changedStops} changedTechnicianIds={changedRoutes}
+              dimmed={phase.kind === "running"} notice={phase.kind === "running" ? "Showing the current plan while the optimizer searches" : proposalNotice}
+              overlay={<>
+                <div className={styles.mapTopBar}>
+                  {switchable && <MapViewSwitch view={view} onChange={next => { chooseView(next); setSelected(null); }} />}
+                  {/* The map is not titled on screen: the plan switch and the panel say which plan it shows. Its heading stays for screen readers. */}
+                  <h2 id="map-heading" className={styles.visuallyHidden}>{title}</h2>
+                </div>
+                <MapLegend currentRoute={shownView === "compare"} homes={legend.homes} depot={legend.depot} changed={shownView !== "current" && changedStops.size > 0} />
+              </>}
+              onSelectStop={onSelectStop} onCurrentGeometry={onCurrentGeometry} onProposalGeometry={onProposalGeometry} />
+          </div>
         </div>
-        {placement !== null && selectedAppointment !== undefined &&
-          <StopDetail appointment={selectedAppointment} placement={placement} timezone={timezone} onClose={() => setSelected(null)} />}
-      </div>
-    </section>
+      </section>
+      {/* A selected visit gets its own card beside the map, as the plan has its own card before it. */}
+      {placement !== null && selectedAppointment !== undefined &&
+        <StopDetail appointment={selectedAppointment} placement={placement} timezone={timezone} onClose={() => setSelected(null)} />}
     </div>
+    <SaveToast toast={toast} undoable={false} undoing={false} onUndo={() => undefined} onClose={() => setToast(null)} />
   </div>;
 }
 

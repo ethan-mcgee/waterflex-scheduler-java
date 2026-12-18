@@ -17,10 +17,10 @@ test.describe("a technician's profile photo", () => {
 
   test("is chosen from a file, positioned in the circle, and shows on the roster, the calendar and the map", async ({ page }) => {
     const profile = await openEditProfile(page);
-    await expect(profile.getByRole("button", { name: "Remove photo" })).toHaveCount(0);
+    await expect(profile.getByRole("button", { name: "Remove Photo" })).toHaveCount(0);
     await profile.getByRole("button", { name: "Add photo" }).click();
-    const editor = page.getByRole("dialog", { name: "Profile photo" });
-    await expect(editor.getByRole("button", { name: "Choose a photo" })).toBeVisible();
+    const editor = page.getByRole("dialog", { name: "Profile Photo" });
+    await expect(editor.getByRole("button", { name: "Choose a Photo" })).toBeVisible();
     await editor.locator("[data-photo-file]").setInputFiles({ name: "halves.jpg", mimeType: "image/jpeg", buffer: await halvesJpeg(page) });
 
     // The photo opens centered, half red and half blue in the circle. Dragging it right as far as it goes keeps the red half.
@@ -39,7 +39,7 @@ test.describe("a technician's profile photo", () => {
     await page.mouse.down();
     await page.mouse.move(box.x + box.width / 2 + 400, box.y + box.height / 2, { steps: 8 });
     await page.mouse.up();
-    await editor.getByRole("button", { name: "Save photo" }).click();
+    await editor.getByRole("button", { name: "Save Photo" }).click();
     await expect(editor).toHaveCount(0);
 
     // The saved photo is the 512 px square the circle showed: all red, none of the blue half.
@@ -75,16 +75,16 @@ test.describe("a technician's profile photo", () => {
   test("can be removed, which brings the initials back", async ({ page }) => {
     const profile = await openEditProfile(page);
     await profile.getByRole("button", { name: "Add photo" }).click();
-    const editor = page.getByRole("dialog", { name: "Profile photo" });
+    const editor = page.getByRole("dialog", { name: "Profile Photo" });
     await editor.locator("[data-photo-file]").setInputFiles({ name: "halves.jpg", mimeType: "image/jpeg", buffer: await halvesJpeg(page) });
-    await editor.getByRole("button", { name: "Save photo" }).click();
+    await editor.getByRole("button", { name: "Save Photo" }).click();
     await expect(editor).toHaveCount(0);
     // Saved without moving it, the photo is the middle of the image: red on the left, blue on the right.
     const saved = await prisma.technicianPhoto.findUniqueOrThrow({ where: { technicianId: fixture.technicianId }, select: { updatedAt: true } });
     const pixels = await photoPixels(page, `/api/technicians/${fixture.technicianId}/photo?v=${saved.updatedAt.getTime()}`);
     expect(red(pixels.left) && blue(pixels.right), JSON.stringify(pixels)).toBe(true);
 
-    await profile.getByRole("button", { name: "Remove photo" }).click();
+    await profile.getByRole("button", { name: "Remove Photo" }).click();
     await expect(profile.getByRole("button", { name: "Add photo" })).toBeVisible();
     await expect(profile.locator("[data-avatar-photo]")).toHaveCount(0);
     await expect(profile.getByText("PT", { exact: true })).toBeVisible();
@@ -95,7 +95,7 @@ test.describe("a technician's profile photo", () => {
   test("an unreadable file is refused in the editor, which stays open", async ({ page }) => {
     const profile = await openEditProfile(page);
     await profile.getByRole("button", { name: "Add photo" }).click();
-    const editor = page.getByRole("dialog", { name: "Profile photo" });
+    const editor = page.getByRole("dialog", { name: "Profile Photo" });
     await editor.locator("[data-photo-file]").setInputFiles({ name: "notes.png", mimeType: "image/png", buffer: Buffer.from("not an image") });
     await expect(editor.getByRole("alert")).toHaveText("That photo could not be opened. Choose a JPEG, PNG or WebP photo.");
     await expect(editor.locator("[data-crop-frame]")).toHaveCount(0);
@@ -145,9 +145,9 @@ test("without a camera, the editor offers only a file", async ({ page }) => {
     });
     const profile = await openEditProfile(page);
     await profile.getByRole("button", { name: "Add photo" }).click();
-    const editor = page.getByRole("dialog", { name: "Profile photo" });
-    await expect(editor.getByRole("button", { name: "Choose a photo" })).toBeVisible();
-    await expect(editor.getByRole("button", { name: "Use camera" })).toHaveCount(0);
+    const editor = page.getByRole("dialog", { name: "Profile Photo" });
+    await expect(editor.getByRole("button", { name: "Choose a Photo" })).toBeVisible();
+    await expect(editor.getByRole("button", { name: "Use Camera" })).toHaveCount(0);
   } finally {
     await fixture.cleanup();
   }

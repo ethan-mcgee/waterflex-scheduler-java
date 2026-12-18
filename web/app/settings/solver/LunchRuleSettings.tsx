@@ -9,7 +9,7 @@ import { INITIAL_LUNCH_RULE, LUNCH_ORDERS, lunchRuleCheckResponse, lunchRuleRefu
 import ui from "@/app/components/ui.module.css";
 import styles from "./settings.module.css";
 
-const ORDER_LABELS: Record<LunchOrder, string> = { LUNCH_THEN_DRIVE: "Lunch, then drive", DRIVE_THEN_LUNCH: "Drive, then lunch" };
+const ORDER_LABELS: Record<LunchOrder, string> = { LUNCH_THEN_DRIVE: "Lunch, Then Drive", DRIVE_THEN_LUNCH: "Drive, Then Lunch" };
 
 type Draft = { enabled: "on" | "off"; durationMinutes: string; earliestStart: string; latestEnd: string; order: string };
 
@@ -63,8 +63,8 @@ export default function LunchRuleSettings({ initial, missing }: { initial: Lunch
   const [busy, setBusy] = useState(false);
 
   if (state === null) return (
-    <section className={ui.card} aria-label="Lunch break">
-      <h2>Lunch break</h2>
+    <section className={ui.card} aria-label="Lunch Break">
+      <h2>Lunch Break</h2>
       <p className={styles.notice} role="status">{missing === "SETTINGS" ? "Save the solver settings first. The lunch rule starts from them."
         : "Add a branch first. Lunch times are in the client's time zone, which comes from its main branch."}</p>
     </section>
@@ -125,8 +125,8 @@ export default function LunchRuleSettings({ initial, missing }: { initial: Lunch
 
   const result = check?.result ?? null;
   return (
-    <section className={ui.card} aria-label="Lunch break">
-      <h2>Lunch break</h2>
+    <section className={ui.card} aria-label="Lunch Break">
+      <h2>Lunch Break</h2>
       <p className={ui.sectionLabel}>
         Every technician gets an unpaid lunch inside this window, at a customer or at their start or end point, never on the
         road. The scheduler picks a time for each technician, so lunches differ by route. It is not paid and does not count
@@ -134,13 +134,13 @@ export default function LunchRuleSettings({ initial, missing }: { initial: Lunch
         overlaps it.
       </p>
       <dl className={styles.ruleSummary}>
-        <div><dt>In effect</dt><dd>{describe(state.current.rule)}</dd></div>
+        <div><dt>In Effect</dt><dd>{describe(state.current.rule)}</dd></div>
         {state.upcoming.map((version, index) => <div key={version.effectiveDate}>
           <dt>From {day(version.effectiveDate)}</dt>
           <dd>{describe(version.rule)}{" "}
             {/* Changes are cancelled from the latest back, so each one cancelled restores the rule before it. */}
             {index === state.upcoming.length - 1 &&
-              <button type="button" className={ui.button} onClick={() => void cancel(version.effectiveDate)} disabled={busy}>Cancel change</button>}</dd>
+              <button type="button" className={ui.button} onClick={() => void cancel(version.effectiveDate)} disabled={busy}>Cancel Change</button>}</dd>
         </div>)}
       </dl>
       <Row label="Lunch" hint="On gives every technician a lunch on every day that fits the window.">
@@ -149,15 +149,15 @@ export default function LunchRuleSettings({ initial, missing }: { initial: Lunch
           <option value="on">On</option>
         </select>
       </Row>
-      <Row label="Lunch length" hint={`How long each lunch is, ${MIN_LUNCH_MINUTES} to ${MAX_LUNCH_MINUTES} minutes.`}>
-        <input inputMode="numeric" aria-label="Lunch length" {...field("durationMinutes")} required /> <span>minutes</span>
+      <Row label="Lunch Length" hint={`How long each lunch is, ${MIN_LUNCH_MINUTES} to ${MAX_LUNCH_MINUTES} minutes.`}>
+        <input inputMode="numeric" aria-label="Lunch Length" {...field("durationMinutes")} required /> <span>minutes</span>
       </Row>
-      <Row label="Lunch window" hint="The earliest a lunch may start and the latest it may end, in the metro's local time. The window must hold the whole lunch.">
+      <Row label="Lunch Window" hint="The earliest a lunch may start and the latest it may end, in the metro's local time. The window must hold the whole lunch.">
         <input type="time" aria-label="Lunch earliest start" {...field("earliestStart")} required /> <span>to</span>{" "}
         <input type="time" aria-label="Lunch latest end" {...field("latestEnd")} required />
       </Row>
-      <Row label="Lunch order" hint="When lunch falls between two jobs: eat at the customer just finished and then drive on, or drive to the next customer and eat before starting. Before the first drive out or after the last drive home, lunch is taken at the start or end point instead.">
-        <select aria-label="Lunch order" {...field("order")} required>
+      <Row label="Lunch Order" hint="When lunch falls between two jobs: eat at the customer just finished and then drive on, or drive to the next customer and eat before starting. Before the first drive out or after the last drive home, lunch is taken at the start or end point instead.">
+        <select aria-label="Lunch Order" {...field("order")} required>
           {LUNCH_ORDERS.map(order => <option key={order} value={order}>{ORDER_LABELS[order]}</option>)}
         </select>
       </Row>
@@ -168,21 +168,21 @@ export default function LunchRuleSettings({ initial, missing }: { initial: Lunch
       <div className={styles.actions}>
         {result === null || result.unchanged
           ? <button type="button" className={`${ui.button} ${ui.buttonBrand}`} onClick={() => void checkChange()} disabled={busy}>
-            {busy ? "Checking" : "Check change"}</button>
+            {busy ? "Checking" : "Check Change"}</button>
           : result.now.affected.length === 0
             ? <button type="button" className={`${ui.button} ${ui.buttonBrand}`} onClick={() => void applyNow(result.now.date)} disabled={busy}>
-              Apply from {day(result.now.date)}</button>
+              Apply From {day(result.now.date)}</button>
             : <>
               {/* The booked days listed below hold it back; from the day after the last of them, it breaks none. */}
               <button type="button" className={`${ui.button} ${ui.buttonBrand}`} onClick={() => void applySoonest(result.soonest.date)} disabled={busy}>
-                Apply from {day(result.soonest.date)}</button>
-              <button type="button" className={ui.button} disabled>Apply from {day(result.now.date)}</button>
+                Apply From {day(result.soonest.date)}</button>
+              <button type="button" className={ui.button} disabled>Apply From {day(result.now.date)}</button>
             </>}
         {status && <p role={status.kind === "error" ? "alert" : "status"} className={status.kind === "error" ? styles.error : styles.saved}>{status.text}</p>}
       </div>
-      {result !== null && !result.unchanged && <Affected heading={`Booked days that keep this change from applying before ${day(result.soonest.date)}`}
+      {result !== null && !result.unchanged && <Affected heading={`Booked Days That Keep This Change From Applying Before ${day(result.soonest.date)}`}
         days={result.now.affected} none="No booked day would break, so it can apply now." />}
-      {status?.affected !== undefined && <Affected heading="Booked days this change would break" days={status.affected} none="" />}
+      {status?.affected !== undefined && <Affected heading="Booked Days This Change Would Break" days={status.affected} none="" />}
     </section>
   );
 }

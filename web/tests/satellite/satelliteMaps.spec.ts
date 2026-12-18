@@ -161,23 +161,23 @@ test.describe("the pin maps", () => {
       }] } }));
       const enterAddress = async () => {
         await page.goto("/technicians");
-        await page.getByRole("button", { name: "+ Add technician" }).click();
+        await page.getByRole("button", { name: "+ Add Technician" }).click();
         await page.getByLabel("Street address").fill("2125 Crest Ridge Dr");
-        await page.getByLabel("city", { exact: true }).fill("Papillion");
-        await page.getByLabel("state", { exact: true }).fill("NE");
-        await page.getByLabel("Postal code").fill("68133");
+        await page.getByLabel("City", { exact: true }).fill("Papillion");
+        await page.getByLabel("State", { exact: true }).fill("NE");
+        await page.getByLabel("Postal Code").fill("68133");
       };
       await enterAddress();
       await expect(page.getByRole("img", { name: "Google Maps" })).toBeVisible();
-      await expect(page.getByRole("button", { name: "Confirm home pin" })).toBeEnabled();
+      await expect(page.getByRole("button", { name: "Confirm Home Pin" })).toBeEnabled();
       expect(asked.streets).toBe(0);
       // Google failing (not the cap) ends imagery after a few tiles; the pin can still be confirmed on the streets.
       await page.route(SATELLITE_TILE, route => route.fulfill({ status: 502, json: { error: "Satellite imagery is unavailable." } }));
       await enterAddress();
       await expect(page.getByRole("button", { name: "Map credits" })).toBeVisible();
       await expect(page.getByRole("img", { name: "Google Maps" })).toHaveCount(0);
-      await expect(page.getByRole("button", { name: "Confirm home pin" })).toBeEnabled();
-      await page.getByRole("button", { name: "Confirm home pin" }).click();
+      await expect(page.getByRole("button", { name: "Confirm Home Pin" })).toBeEnabled();
+      await page.getByRole("button", { name: "Confirm Home Pin" }).click();
       await expect(page.getByText("Home pin confirmed")).toBeVisible();
       await expect.poll(() => asked.streets).toBeGreaterThan(0);
     } finally {
@@ -195,13 +195,13 @@ test.describe("the pin maps", () => {
       await page.route(SATELLITE_TILE, route => route.fulfill({ status: 429, json: { error: "This month's satellite imagery allowance is used up." } }));
       const drawer = await openNewWorkOrder(page, metro.metroId);
       await chooseReasonCode(drawer, service.code);
-      for (const [label, value] of Object.entries({ "First name": "Sat", "Last name": "Pin", Email: "sat@example.invalid", Phone: "4025550100", City: "Omaha", State: "NE", ZIP: "68130" }))
+      for (const [label, value] of Object.entries({ "First Name": "Sat", "Last Name": "Pin", Email: "sat@example.invalid", Phone: "4025550100", City: "Omaha", State: "NE", ZIP: "68130" }))
         await field(page, label).fill(value);
       await page.getByPlaceholder("Street address").fill("123 Cascio Drive");
       await expect(drawer.getByText("123 Cascio Drive, Omaha, NE 68130")).toBeVisible();
       await expect(drawer.getByRole("button", { name: "Map credits" })).toBeVisible();
       await expect(drawer.getByText(/Map unavailable/)).toHaveCount(0);
-      await expect(drawer.getByRole("button", { name: "Find times" })).toBeEnabled();
+      await expect(drawer.getByRole("button", { name: "Find Times" })).toBeEnabled();
     } finally {
       await prisma.serviceCatalog.delete({ where: { id: service.id } });
       await metro.cleanup();

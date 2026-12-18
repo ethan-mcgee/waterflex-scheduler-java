@@ -13,15 +13,15 @@ test("empty datasets expose no shift mutations and disable time-off submission",
   const metro = await scheduleMetro(prisma, "Empty dataset");
   try {
     const drawer = await openNewWorkOrder(page, metro.metroId);
-    await expect(drawer.getByRole("button", { name: "Find times" })).toBeDisabled();
+    await expect(drawer.getByRole("button", { name: "Find Times" })).toBeDisabled();
   } finally { await metro.cleanup(); }
   await page.goto("/technicians");
   // A client with no branch has no technicians and no clock yet: the roster asks for a branch first.
-  await expect(page.getByRole("heading", { name: "Add a branch first" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Add a Branch First" })).toBeVisible();
   await expect(page.getByRole("button", { name: /add exception|save day|edit .*exception|delete .*exception/i })).toHaveCount(0);
   await page.goto("/technicians/time-off");
   await page.getByRole("button", { name: /new request/i }).click();
-  await expect(page.getByRole("button", { name: "Submit request" })).toBeDisabled();
+  await expect(page.getByRole("button", { name: "Submit Request" })).toBeDisabled();
 });
 
 test("malformed booking responses retain entered form data and create no job", async ({ page }) => {
@@ -31,7 +31,7 @@ test("malformed booking responses retain entered form data and create no job", a
     await page.route("**/api/book/location", route => route.fulfill({ status: 200, contentType: "application/json", body: "null" }));
     const drawer = await openNewWorkOrder(page, metro.metroId);
     await chooseReasonCode(drawer, service.code);
-    for (const [label, value] of Object.entries({ "First name": "UI", "Last name": "Test", Email: "ui@example.invalid", Phone: "4025550100", City: "Omaha", State: "NE", ZIP: "68102" }))
+    for (const [label, value] of Object.entries({ "First Name": "UI", "Last Name": "Test", Email: "ui@example.invalid", Phone: "4025550100", City: "Omaha", State: "NE", ZIP: "68102" }))
       await drawer.locator("label").filter({ hasText: new RegExp(`^${label}$`) }).locator("..").locator("input").fill(value);
     // The complete address is looked up on its own.
     await page.getByPlaceholder("Street address").fill("1 Main St");
@@ -66,11 +66,11 @@ test("shift drafts follow the selected technician and time-off modal preserves f
     await page.route("**/api/dispatch/availability", route => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ success: true }) }));
     await page.goto("/technicians");
     await expect(page.getByRole("button", { name: "Shift test service" })).toHaveAttribute("aria-pressed", "false");
-    await page.getByRole("button", { name: "+ Add exception" }).click();
+    await page.getByRole("button", { name: "+ Add Exception" }).click();
     await expect(page.getByLabel("Start")).toHaveValue("07:00");
     await page.getByRole("button", { name: /Ben Shift/ }).click();
-    await expect(page.getByText("Inactive technician", { exact: true })).toBeVisible();
-    await page.getByRole("button", { name: "+ Add exception" }).click();
+    await expect(page.getByText("Inactive Technician", { exact: true })).toBeVisible();
+    await page.getByRole("button", { name: "+ Add Exception" }).click();
     await expect(page.getByLabel("Start")).toHaveValue("09:00");
     await page.getByRole("button", { name: /Ada Shift/ }).click();
     await page.getByRole("button", { name: `Edit Ada Shift's exception for 2099-10-05` }).click();
@@ -80,25 +80,25 @@ test("shift drafts follow the selected technician and time-off modal preserves f
 
     await page.route("**/api/time-off", route => route.fulfill({ status: 409, contentType: "application/json", body: JSON.stringify({ error: "Overlapping time-off request" }) }));
     await page.goto("/technicians/time-off");
-    await expect(page.getByText("Progress unknown", { exact: true }).first()).toBeVisible();
+    await expect(page.getByText("Progress Unknown", { exact: true }).first()).toBeVisible();
     await page.getByRole("button", { name: "Pending" }).click();
     await expect(page.getByRole("button", { name: "Pending" })).toHaveAttribute("aria-pressed", "true");
     await expect(page.getByLabel("Analysis 0% complete")).toBeVisible();
     // A partly analyzed request is continued from the page, one day per call to the scheduling API.
-    await expect(page.getByRole("button", { name: "Continue analysis" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Continue Analysis" })).toBeVisible();
     await page.getByRole("button", { name: "Ada Shift" }).click();
     await expect(page.getByText("The saved analysis report is malformed.", { exact: true })).toBeVisible();
-    await page.getByRole("button", { name: "Ready for review" }).click();
+    await page.getByRole("button", { name: "Ready for Review" }).click();
     await expect(page.getByText(/No requests match the ready for review filter/)).toBeVisible();
     const opener = page.getByRole("button", { name: /new request/i });
     await opener.click();
     await expect(page.getByRole("dialog")).toBeVisible();
     await expect(page.getByLabel("Technician")).toBeFocused();
-    await page.getByLabel("First date").fill("2099-10-06");
-    await page.getByLabel("Explain the planned absence").fill("Keep this explanation after failure");
-    await page.getByRole("button", { name: "Submit request" }).click();
+    await page.getByLabel("First Date").fill("2099-10-06");
+    await page.getByLabel("Explain the Planned Absence").fill("Keep this explanation after failure");
+    await page.getByRole("button", { name: "Submit Request" }).click();
     await expect(page.locator("p[role=alert]")).toHaveText("Overlapping time-off request");
-    await expect(page.getByLabel("Explain the planned absence")).toHaveValue("Keep this explanation after failure");
+    await expect(page.getByLabel("Explain the Planned Absence")).toHaveValue("Keep this explanation after failure");
     await page.keyboard.press("Escape");
     await expect(page.getByRole("dialog")).toHaveCount(0);
     await expect(opener).toBeFocused();
@@ -131,7 +131,7 @@ test("dispatch retains missing-location appointments and shows malformed-history
     await page.goto("/work-orders/optimize?date=2026-10-05");
     await expect(page.getByText("Missing Location", { exact: true })).toBeVisible();
     await expect(page.getByText("Location data missing. Routing is blocked.", { exact: true })).toBeVisible();
-    await expect(page.getByRole("button", { name: "Optimize routes" })).toBeDisabled();
+    await expect(page.getByRole("button", { name: "Optimize Routes" })).toBeDisabled();
     await expect(page.getByText("Invalid response. Reload before continuing.", { exact: true })).toBeVisible();
   } finally {
     await prisma.appointment.delete({ where: { id: appointment.id } }); await prisma.job.delete({ where: { id: job.id } });
@@ -159,11 +159,11 @@ test("sequential runs default to a fixed 30-mile radius and submit the selected 
     return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(run) });
   });
   await page.goto("/dispatch/testing");
-  const radius = page.getByLabel("Generation radius");
+  const radius = page.getByLabel("Generation Radius");
   await expect(radius).toHaveValue("30");
   await expect(radius.locator("option")).toHaveText(["10 miles", "20 miles", "30 miles", "45 miles", "65 miles"]);
   await radius.selectOption("45");
-  await page.getByRole("button", { name: "Start new run" }).click();
+  await page.getByRole("button", { name: "Start New Run" }).click();
   await expect.poll(() => z.object({ radiusMi: z.number() }).parse(submittedConfig).radiusMi).toBe(45);
   await expect(page.getByText(/45-mile generation radius/)).toBeVisible();
 });
@@ -171,7 +171,7 @@ test("sequential runs default to a fixed 30-mile radius and submit the selected 
 /** A daily proposal as the testing page receives it. */
 const proposalFixture = (overrides: Record<string, unknown> = {}) => ({ proposalId: "proposal-ui-test", serviceDate: "2026-10-05",
   createdAt: "2026-09-21T12:00:00Z", decision: "IMPROVED", reason: "Lower modeled cost", costCents: 12345, state: "OPEN", committedAt: null,
-  refusal: null, routes: [], unresolvedAppointmentIds: [], skippedTechnicianDays: [], changes: [], overnightRunId: null, ...overrides });
+  refusal: null, deniedAt: null, routes: [], unresolvedAppointmentIds: [], skippedTechnicianDays: [], changes: [], overnightRunId: null, ...overrides });
 
 /** A booked sequential request on 2026-10-05 as the testing page receives it. */
 const bookedRequestFixture = (runId: string, ordinal: number) => {
@@ -202,7 +202,7 @@ test("each request shows the days its search covered and its stage times, and wh
     new URL(route.request().url()).searchParams.has("id") ? run : { runs: [run], horizon: null, setup: { metroId: "metro-omaha", timeZone: "America/Chicago", source: "GENERATED", locatedAccounts: 0 } }) }));
 
   await page.goto(`/dispatch/testing?run=${id}`);
-  await expect(page.getByText("Booking horizon today: 2026-10-05, 2026-10-06 (dynamic horizon, America/Chicago).")).toBeVisible();
+  await expect(page.getByText("Booking Horizon Today: 2026-10-05, 2026-10-06 (dynamic horizon, America/Chicago).")).toBeVisible();
   const rows = page.locator("table tbody tr");
   await expect(rows.nth(0)).toContainText("2026-10-05 to 2026-10-06 (2 days)");
   await expect(rows.nth(0)).toContainText("38 ms");
@@ -210,15 +210,15 @@ test("each request shows the days its search covered and its stage times, and wh
   await expect(rows.nth(1)).toContainText("2026-10-05 (1 day)");
   await expect(rows.nth(1)).toContainText("not run (skipped)");
   await expect(rows.nth(2).getByRole("cell", { name: "not measured" })).toHaveCount(3);
-  await expect(page.getByText("Mean insertion 25.0 ms (2)")).toBeVisible();
-  await expect(page.getByText("Mean refinement 250.0 ms (1)")).toBeVisible();
+  await expect(page.getByText("Mean Insertion 25.0 ms (2)")).toBeVisible();
+  await expect(page.getByText("Mean Refinement 250.0 ms (1)")).toBeVisible();
 });
 
 test("an unavailable booking horizon is named, not shown as an empty list", async ({ page }) => {
   await page.route("**/api/dispatch/testing**", route => route.fulfill({ status: 200, contentType: "application/json",
     body: JSON.stringify({ runs: [], horizon: null, setup: null }) }));
   await page.goto("/dispatch/testing");
-  await expect(page.getByText(/Booking horizon today: unavailable/)).toBeVisible();
+  await expect(page.getByText(/Booking Horizon Today: unavailable/)).toBeVisible();
   // A client without a branch has no area to test, and the page says so rather than offering a run.
   await expect(page.getByText("The active client has no branch yet, so it has no service area to test. Add a branch first.")).toBeVisible();
 });
@@ -251,7 +251,7 @@ test("running sequential polling retains each booked day's route map and does no
 
   await page.goto(`/dispatch/testing?run=${id}`);
   await expect(page.getByRole("article", { name: "Routes for 2026-10-05" })).toBeVisible();
-  await expect(page.getByRole("heading", { name: "Saved proposals" })).toHaveCount(0);
+  await expect(page.getByRole("heading", { name: "Saved Proposals" })).toHaveCount(0);
   await expect.poll(() => geometryQueries.length).toBe(1);
   expect(geometryQueries).toEqual(["?metroId=metro-omaha&date=2026-10-05"]);
   await expect(page.getByText(/Unknown route technician/)).toHaveCount(0);
@@ -324,11 +324,11 @@ test("older runs' saved engine previews and unresolved proposals cannot be appli
   await page.route("**/api/dispatch/testing**", route => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(
     new URL(route.request().url()).searchParams.has("id") ? run : { runs: [run], horizon: { mode: "FIXED", dates: ["2026-10-05", "2026-10-06"] }, setup: { metroId: "metro-omaha", timeZone: "America/Chicago", source: "GENERATED", locatedAccounts: 0 } }) }));
   await page.goto(`/dispatch/testing?run=${id}`);
-  await expect(page.getByRole("heading", { name: "Saved proposals" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Saved Proposals" })).toBeVisible();
   await expect(page.getByText(/Saved engine preview engine-preview: preview, 2 appointment\(s\) moved. Engine previews can no longer be applied./)).toBeVisible();
   await expect(page.getByText("Unresolved appointments: unplaced.", { exact: true })).toBeVisible();
-  await expect(page.getByText("Nothing to apply", { exact: true })).toBeVisible();
-  await expect(page.getByRole("button", { name: "Apply proposal" })).toHaveCount(0);
+  await expect(page.getByText("Nothing to Apply", { exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Apply Proposal" })).toHaveCount(0);
 });
 
 test("an older run's saved proposal confirms guarded apply, reports conflicts, and confirms purge", async ({ page }) => {
@@ -360,19 +360,62 @@ test("an older run's saved proposal confirms guarded apply, reports conflicts, a
     return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(route.request().method() === "GET" && !url.searchParams.has("id") ? { runs: [run], horizon: { mode: "FIXED", dates: ["2026-10-05"] }, setup: { metroId: "metro-omaha", timeZone: "America/Chicago", source: "GENERATED", locatedAccounts: 0 } } : run) });
   });
   await page.goto(`/dispatch/testing?run=${id}`);
-  await expect(page.getByRole("button", { name: "Apply proposal" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Apply Proposal" })).toBeVisible();
   const readsAfterLoad = runReads;
   await page.waitForTimeout(2200);
   expect(runReads).toBe(readsAfterLoad);
-  await page.getByRole("button", { name: "Reload progress" }).click();
+  await page.getByRole("button", { name: "Reload Progress" }).click();
   await expect.poll(() => runReads).toBe(readsAfterLoad + 1);
-  page.once("dialog", dialog => dialog.dismiss()); await page.getByRole("button", { name: "Apply proposal" }).click(); expect(applyCalls).toBe(0);
-  page.once("dialog", dialog => dialog.accept()); await page.getByRole("button", { name: "Apply proposal" }).click();
+  page.once("dialog", dialog => dialog.dismiss()); await page.getByRole("button", { name: "Apply Proposal" }).click(); expect(applyCalls).toBe(0);
+  page.once("dialog", dialog => dialog.accept()); await page.getByRole("button", { name: "Apply Proposal" }).click();
   await expect(page.getByText("Schedule version changed", { exact: true })).toBeVisible();
-  page.once("dialog", dialog => dialog.accept()); await page.getByRole("button", { name: "Apply proposal" }).click();
-  await expect(page.getByRole("button", { name: "Apply proposal" })).toHaveCount(0);
+  page.once("dialog", dialog => dialog.accept()); await page.getByRole("button", { name: "Apply Proposal" }).click();
+  await expect(page.getByRole("button", { name: "Apply Proposal" })).toHaveCount(0);
   await expect(page.getByText("Applied", { exact: true })).toBeVisible();
-  page.once("dialog", dialog => dialog.accept()); await page.getByRole("button", { name: "Delete generated appointments" }).click();
+  page.once("dialog", dialog => dialog.accept()); await page.getByRole("button", { name: "Delete Generated Appointments" }).click();
   await expect(page.getByText(/Purged 1 generated appointment/)).toBeVisible();
-  await expect(page.getByRole("button", { name: "Delete generated appointments" })).toBeEnabled();
+  await expect(page.getByRole("button", { name: "Delete Generated Appointments" })).toBeEnabled();
+});
+
+test("a queued overnight run with no worker says so, is cancelled in place, and a lost portal is retried rather than shown raw", async ({ page }) => {
+  const run = { runId: "8f7d2a52-5a0f-4c39-9c86-4a1f0f6b2c11", trigger: "MANUAL", scheduledFor: null, createdAt: "2026-12-18T20:19:06.000Z",
+    startedAt: null, finishedAt: null, days: [] };
+  let status: "QUEUED" | "CANCELLED" = "QUEUED";
+  // The portal is unreachable, as a stopped or restarting one is, until the page has said so.
+  let reachable = false;
+  const cancels: unknown[] = [];
+  await page.route(/\/api\/clients\/overnight$/, route => {
+    if (route.request().method() === "GET" && !reachable) return route.abort("connectionrefused");
+    return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ times: [],
+      runs: [{ ...run, status, finishedAt: status === "CANCELLED" ? "2026-12-18T20:30:00.000Z" : null }],
+      // No worker has ever reported: the run is called stuck, not given a made-up last report.
+      workerSeenAt: null, workerSilent: true }) });
+  });
+  await page.route("**/api/clients/overnight/run/cancel", async route => {
+    cancels.push(route.request().postDataJSON());
+    status = "CANCELLED";
+    await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ run: { ...run, status, finishedAt: "2026-12-18T20:30:00.000Z" } }) });
+  });
+  await page.goto("/settings/solver");
+  const card = page.getByRole("region", { name: "Overnight Optimization" });
+  await expect(card.getByRole("alert")).toHaveText("Lost contact with the portal. Retrying.");
+  await expect(card.getByText("Failed to fetch")).toHaveCount(0);
+  // The page keeps trying, and the message goes once the portal answers.
+  reachable = true;
+  await expect(card.getByText("No overnight worker is running. Start the stack with docker compose up.")).toBeVisible({ timeout: 15000 });
+  await expect(card.getByRole("alert")).toHaveCount(0);
+  await expect(card.getByRole("button", { name: "Run Now" })).toBeDisabled();
+
+  await card.getByRole("button", { name: "Cancel Run" }).click();
+  const question = card.getByRole("group", { name: "Cancel the overnight run" });
+  await expect(question).toContainText("Days already proposed stay for review.");
+  await question.getByRole("button", { name: "Keep Running" }).click();
+  expect(cancels).toHaveLength(0);
+  await card.getByRole("button", { name: "Cancel Run" }).click();
+  await question.getByRole("button", { name: "Cancel Run" }).click();
+  await expect(card.getByRole("status")).toHaveText("Run cancelled. Days already proposed stay for review.");
+  expect(cancels).toEqual([{ runId: run.runId }]);
+  await expect(card.locator("summary")).toContainText("| Cancelled |");
+  await expect(card.getByRole("button", { name: "Run Now" })).toBeEnabled();
+  await expect(card.getByRole("button", { name: "Cancel Run" })).toHaveCount(0);
 });

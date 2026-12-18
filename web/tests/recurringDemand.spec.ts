@@ -78,8 +78,8 @@ test("due customers are reserved in free time on a day the technician is in the 
     await expect(cell).toHaveAttribute("aria-pressed", "true");
     await expect(page.locator(`[data-week-day="${fixture.day}"]`)).toContainText("9:00 · Booked Neighbor");
 
-    const panel = page.getByRole("complementary", { name: "Reserve times" });
-    await expect(panel.getByRole("heading", { name: "Reserve times for 2 customers" })).toBeVisible();
+    const panel = page.getByRole("complementary", { name: "Reserve Times" });
+    await expect(panel.getByRole("heading", { name: "Reserve Times for 2 customers" })).toBeVisible();
     const near = panel.getByRole("list", { name: "Days in the area" });
     await expect(near.getByRole("checkbox")).toBeChecked();
     await expect(near).toContainText("Recurring Tech");
@@ -102,17 +102,17 @@ test("due customers are reserved in free time on a day the technician is in the 
     if (early === undefined || late === undefined) throw new Error("Two reservations expected");
     const released = panel.locator(`[data-series="${early.seriesId}"]`);
     await released.getByRole("button", { name: "Release" }).click();
-    await expect(released).toContainText("Not reserved");
+    await expect(released).toContainText("Not Reserved");
     expect((await prisma.reservation.findUniqueOrThrow({ where: { id: early.id } })).status).toBe("RELEASED");
 
     const booked = panel.locator(`[data-series="${late.seriesId}"]`);
     await booked.getByRole("button", { name: "Book" }).click();
     const form = booked.getByRole("form");
-    await form.getByLabel("First name").fill("Recurring");
-    await form.getByLabel("Last name").fill("Customer");
+    await form.getByLabel("First Name").fill("Recurring");
+    await form.getByLabel("Last Name").fill("Customer");
     await expect(form.getByLabel("Phone")).toHaveValue("4025550111");
-    await form.getByRole("button", { name: "Create work order" }).click();
-    const place = booked.getByRole("link", { name: "Place on calendar" });
+    await form.getByRole("button", { name: "Create Work Order" }).click();
+    const place = booked.getByRole("link", { name: "Place on Calendar" });
     await expect(place).toBeVisible();
     const row = await prisma.reservation.findUniqueOrThrow({ where: { id: late.id }, include: { job: { include: { customer: true, service: true } } } });
     expect(row.status).toBe("BOOKED");

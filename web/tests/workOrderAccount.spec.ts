@@ -43,7 +43,7 @@ async function seed(): Promise<Fixture> {
 }
 
 async function fillContact(page: Page) {
-  for (const [label, value] of Object.entries({ "First name": "Ana", "Last name": "Ruiz" }))
+  for (const [label, value] of Object.entries({ "First Name": "Ana", "Last Name": "Ruiz" }))
     await field(page, label).fill(value);
 }
 
@@ -62,60 +62,60 @@ test.describe("a work order for a WaterFlex account", () => {
     });
     const placing = await noScheduler(page);
     const drawer = await openNewWorkOrder(page, fixture.metroId);
-    await expect(page.getByRole("button", { name: "WaterFlex account" })).toHaveAttribute("aria-pressed", "true");
+    await expect(page.getByRole("button", { name: "WaterFlex Account" })).toHaveAttribute("aria-pressed", "true");
     await drawer.getByLabel("Account", { exact: true }).fill("Ruiz");
     await page.getByRole("listbox", { name: "Matching accounts" }).getByRole("option", { name: /UI-1001/ }).click();
     await expect(page.locator('[data-account="UI-1001"]')).toContainText("12 Account St, Omaha, NE 68102");
     await expect(page.locator('[data-account="UI-1001"]')).toContainText("Located by WaterFlex");
     // The account's name, phone and email fill the contact: the name split into first and last, the phone written as a number.
-    await expect(field(page, "First name")).toHaveValue("Ana");
-    await expect(field(page, "Last name")).toHaveValue("Ruiz");
+    await expect(field(page, "First Name")).toHaveValue("Ana");
+    await expect(field(page, "Last Name")).toHaveValue("Ruiz");
     await expect(field(page, "Phone")).toHaveValue("(402) 555-0111");
     await expect(field(page, "Email")).toHaveValue("ana@example.invalid");
     await expect(page.getByText("Account name: Ana Ruiz")).toBeVisible();
     await fillContact(page);
 
     // A reason code is found by typing part of its name, and its matches open below the field.
-    const search = drawer.getByRole("combobox", { name: "Reason code", exact: true });
+    const search = drawer.getByRole("combobox", { name: "Reason Code", exact: true });
     await search.click();
     await search.fill("leak");
-    const matches = drawer.getByRole("listbox", { name: "Reason code options" });
+    const matches = drawer.getByRole("listbox", { name: "Reason Code options" });
     await expect(matches.getByRole("option")).toHaveCount(1);
     const [fieldBox, listBox] = [await search.boundingBox(), await matches.boundingBox()];
     expect(fieldBox !== null && listBox !== null && listBox.y >= fieldBox.y + fieldBox.height).toBe(true);
     await page.keyboard.press("Enter");
     await expect(search).toHaveValue(/^Leaking pipe at the tank \(UI_LEAK\)/);
-    await expect(drawer.getByLabel("Time allotted (min)")).toHaveValue("50");
-    await page.getByRole("button", { name: "Add another reason code" }).click();
+    await expect(drawer.getByLabel("Time Allotted (min)")).toHaveValue("50");
+    await page.getByRole("button", { name: "Add Another Reason Code" }).click();
     // A code already chosen is not offered again.
-    const second = drawer.getByRole("combobox", { name: "Second reason code" });
+    const second = drawer.getByRole("combobox", { name: "Second Reason Code" });
     await second.click();
     await second.fill("UI_LEAK");
-    await expect(drawer.getByRole("listbox", { name: "Second reason code options" })).toHaveText("No reason code matches.");
-    await chooseReasonCode(drawer, "UI_SALT", "Second reason code");
-    await expect(drawer.getByLabel("Time allotted (min)")).toHaveValue("83");
+    await expect(drawer.getByRole("listbox", { name: "Second Reason Code options" })).toHaveText("No reason code matches.");
+    await chooseReasonCode(drawer, "UI_SALT", "Second Reason Code");
+    await expect(drawer.getByLabel("Time Allotted (min)")).toHaveValue("83");
     await expect(page.getByText("Suggested from the reason codes: 83 min.")).toBeVisible();
-    await drawer.getByLabel("Time allotted (min)").fill("721");
+    await drawer.getByLabel("Time Allotted (min)").fill("721");
     await expect(drawer.getByRole("alert")).toContainText("from 1 to 720");
-    await expect(drawer.getByRole("button", { name: "Find times" })).toBeDisabled();
-    await drawer.getByLabel("Time allotted (min)").fill("100");
-    await drawer.getByLabel("Work order type").fill("Repair");
-    await drawer.getByLabel("Purchase order").fill("PO-77");
+    await expect(drawer.getByRole("button", { name: "Find Times" })).toBeDisabled();
+    await drawer.getByLabel("Time Allotted (min)").fill("100");
+    await drawer.getByLabel("Work Order Type").fill("Repair");
+    await drawer.getByLabel("Purchase Order").fill("PO-77");
     await drawer.getByLabel("Call the customer before arriving").check();
-    await drawer.getByLabel("Customer request").fill("Mornings, please. Gate code 1234");
+    await drawer.getByLabel("Customer Request").fill("Mornings, please. Gate code 1234");
     // One note: the form no longer asks for a message to the technician.
-    await expect(drawer.getByLabel("Message to the technician")).toHaveCount(0);
+    await expect(drawer.getByLabel("Message to the Technician")).toHaveCount(0);
     // The account's location stands in for the pin, on the map.
-    const location = drawer.getByRole("group", { name: "Service location" });
+    const location = drawer.getByRole("group", { name: "Service Location" });
     await expect(location).toContainText("Located by WaterFlex: 12 Account St");
     await expect(location.getByLabel("Service location map")).toBeVisible();
 
-    await drawer.getByRole("button", { name: "Find times" }).click();
+    await drawer.getByRole("button", { name: "Find Times" }).click();
     // Saved, the window stays open and asks the booking service for times, which here say why there are none.
     await expect(drawer.locator("[data-location-summary]")).toContainText("Located by WaterFlex");
     await expect(drawer.locator('[data-recommended-times="failed"]')).toContainText("Online booking is not connected for this client.");
-    await expect(drawer.getByRole("button", { name: "Place it myself" })).toBeEnabled();
-    await drawer.getByRole("button", { name: "Place it myself" }).click();
+    await expect(drawer.getByRole("button", { name: "Place It Myself" })).toBeEnabled();
+    await drawer.getByRole("button", { name: "Place It Myself" }).click();
     // Placed by hand, the job leads the Unassigned column; a search that failed is asked again there.
     await expect(page.getByRole("dialog")).toHaveCount(0);
     const column = page.getByRole("complementary", { name: "Place a job" });
@@ -147,7 +147,7 @@ test.describe("a work order for a WaterFlex account", () => {
       await noScheduler(page);
       const drawer = await openNewWorkOrder(page, fixture.metroId);
       // The dispatcher has typed the caller's first name already; choosing the account keeps it.
-      await field(page, "First name").fill("Maria");
+      await field(page, "First Name").fill("Maria");
       const before = await drawer.boundingBox();
       await drawer.getByLabel("Account", { exact: true }).fill("Lena");
       const matches = page.getByRole("listbox", { name: "Matching accounts" });
@@ -159,21 +159,21 @@ test.describe("a work order for a WaterFlex account", () => {
       await expect(matches.getByRole("option", { name: /UI-2002/ })).toHaveAttribute("aria-selected", "true");
       await page.keyboard.press("Enter");
       await expect(page.locator('[data-account="UI-2002"]')).toBeVisible();
-      await expect(field(page, "First name")).toHaveValue("Maria");
-      await expect(field(page, "Last name")).toHaveValue("Park2");
+      await expect(field(page, "First Name")).toHaveValue("Maria");
+      await expect(field(page, "Last Name")).toHaveValue("Park2");
       await expect(field(page, "Phone")).toHaveValue("(402) 555-0202");
       await expect(field(page, "Email")).toHaveValue("lena2@example.invalid");
 
       // Another account replaces what the first one filled, and still not what was typed.
-      await drawer.getByRole("button", { name: "Change account" }).click();
+      await drawer.getByRole("button", { name: "Change Account" }).click();
       await drawer.getByLabel("Account", { exact: true }).fill("UI-2005");
       await matches.getByRole("option", { name: /UI-2005/ }).click();
-      await expect(field(page, "First name")).toHaveValue("Maria");
-      await expect(field(page, "Last name")).toHaveValue("Park5");
+      await expect(field(page, "First Name")).toHaveValue("Maria");
+      await expect(field(page, "Last Name")).toHaveValue("Park5");
       await expect(field(page, "Email")).toHaveValue("lena5@example.invalid");
 
       // Escape closes the list and leaves the window open.
-      await drawer.getByRole("button", { name: "Change account" }).click();
+      await drawer.getByRole("button", { name: "Change Account" }).click();
       await drawer.getByLabel("Account", { exact: true }).fill("Lena");
       await expect(matches).toBeVisible();
       await page.keyboard.press("Escape");
@@ -193,8 +193,8 @@ test.describe("a work order for a WaterFlex account", () => {
     await field(page, "Email").fill("rural@example.invalid");
     await field(page, "Phone").fill("4025550122");
     await chooseReasonCode(drawer, "UI_SALT");
-    await expect(drawer.getByRole("button", { name: "Find times" })).toBeDisabled();
-    await drawer.getByRole("button", { name: "Request follow-up" }).click();
+    await expect(drawer.getByRole("button", { name: "Find Times" })).toBeDisabled();
+    await drawer.getByRole("button", { name: "Request Follow-Up" }).click();
     await expect(page.locator("[data-placement-saved]")).toContainText("Ana Ruiz's work order has been sent to follow-up.");
 
     const job = required(await prisma.job.findFirst({ where: { customer: { accountId: fixture.unlocated } }, include: { address: true } }), "the follow-up job");

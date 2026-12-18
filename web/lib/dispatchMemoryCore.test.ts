@@ -36,3 +36,27 @@ test("a plan that was committed, refused or found nothing better is not opened a
   assert.equal(planToOpen([proposal("mine", { decision: "NO_IMPROVEMENT" })], "mine"), null);
   assert.equal(planToOpen([proposal("other")], "mine"), null);
 });
+
+test("a denied overnight plan is not opened again, whether it was left on the board or not", () => {
+  const denied = proposal("night", { state: "DENIED", overnightRunId: "run" });
+  assert.equal(planToOpen([denied], "night"), null);
+  assert.equal(planToOpen([denied], null), null);
+  // An older overnight plan still waiting for a dispatcher opens instead.
+  const waiting = proposal("older", { overnightRunId: "run" });
+  assert.deepEqual(planToOpen([denied, waiting], "night"), { proposal: waiting, left: false });
+});
+
+test("a plan made before a plan for the same day was committed is superseded and never opened", () => {
+  // The day as it was on 2026-12-18: the newest run's plan was approved, an older run's plan still read as open.
+  const approved = proposal("approved", { state: "COMMITTED", overnightRunId: "run-new" });
+  const older = proposal("older", { overnightRunId: "run-old" });
+  assert.equal(planToOpen([approved, older], null), null, "An older run's plan is stale once a newer plan was applied");
+  // A committed manual optimization supersedes the overnight plans before it, and a plan left on the board before it.
+  const manual = proposal("manual", { state: "COMMITTED" });
+  const left = proposal("left");
+  assert.equal(planToOpen([manual, older, left], "left"), null);
+  // A plan made after the commit, against the schedule it wrote, still opens.
+  const newer = proposal("newer", { overnightRunId: "run-later" });
+  assert.deepEqual(planToOpen([newer, approved, older], null), { proposal: newer, left: false });
+  assert.deepEqual(planToOpen([left, manual, older], "left"), { proposal: left, left: true });
+});

@@ -419,7 +419,7 @@ function TimelineCell({
         style={{ top: ((absence.startMin - timelineStart) / 60) * hourPx,
           height: ((absence.endMin - absence.startMin) / 60) * hourPx }}
         aria-label={`Approved time off ${formatMinuteOfDay(absence.startMin)} to ${formatMinuteOfDay(absence.endMin)}`}>
-        Time off {formatMinuteOfDay(absence.startMin)} to {formatMinuteOfDay(absence.endMin)}
+        Time Off {formatMinuteOfDay(absence.startMin)} to {formatMinuteOfDay(absence.endMin)}
       </div>)}
       {lunchStart !== null && lunchEnd !== null && <div className={`${styles.lunchBlock} ${overlay === undefined ? "" : styles.dimmedCard ?? ""}`}
         data-lunch-technician={technician.id} data-emphasis={overlay === undefined ? undefined : "dimmed"}
@@ -491,7 +491,7 @@ function TimelineCell({
               <span className={styles.placeWindowTime}>{window.time}</span>{window.best && <> <span className={styles.placeWindowTag}>Best</span></>}
             </span>{" "}
             <span>{window.drive}</span>
-            {window.changesWindow && <> <span className={styles.placeWindowNote}>Changes the window</span></>}
+            {window.changesWindow && <> <span className={styles.placeWindowNote}>Changes the Window</span></>}
           </button>
         );
         return (
@@ -943,7 +943,7 @@ function AppointmentPanel({
         onMouseDown={(event) => event.stopPropagation()}
       >
         <div className={styles.panelHeader}>
-          <h2 id="schedule-detail-title">Appointment details</h2>
+          <h2 id="schedule-detail-title">Appointment Details</h2>
           <button className={styles.close} type="button" aria-label="Close details" onClick={onClose}>
             ×
           </button>
@@ -955,9 +955,9 @@ function AppointmentPanel({
           <dd>{appointment.technicianName}</dd>
           <dt>Address</dt>
           <dd>{appointment.addressLine}</dd>
-          <dt>Promised arrival window</dt>
+          <dt>Promised Arrival Window</dt>
           <dd>{formatWindow(appointment, timezone)}</dd>
-          <dt>Planned visit</dt>
+          <dt>Planned Visit</dt>
           <dd>
             {formatTime(appointment.plannedStart, timezone)} - {formatTime(appointment.plannedEnd, timezone)}
           </dd>
@@ -968,22 +968,22 @@ function AppointmentPanel({
         {moveTargets.length > 0 && (
           <form className={styles.moveCheck} onSubmit={(event) => { event.preventDefault(); if (moveTarget) onCheckMove(moveTarget); }}>
             <label>
-              <span>Check a move to</span>
+              <span>Check a Move To</span>
               <select className={styles.select} value={moveTarget} onChange={(event) => setMoveTarget(event.target.value)}>
-                <option value="">Choose a technician</option>
+                <option value="">Choose a Technician</option>
                 {moveTargets.map((target) => <option key={target.id} value={target.id}>{target.name}</option>)}
               </select>
             </label>
-            <button className={styles.button} type="submit" disabled={!moveTarget}>Check move</button>
+            <button className={styles.button} type="submit" disabled={!moveTarget}>Check Move</button>
             <span className={styles.subtle}>Checking saves nothing.</span>
           </form>
         )}
         <div className={styles.panelActions}>
           <Link className={styles.dispatchLink} href={`/work-orders/optimize?date=${appointment.date}`}>
-            Optimize this day
+            Optimize This Day
           </Link>
           <button className={styles.deleteButton} type="button" disabled={deleting} onClick={deleteAppointment}>
-            {deleting ? "Deleting..." : "Delete appointment"}
+            {deleting ? "Deleting..." : "Delete Appointment"}
           </button>
         </div>
         {deleteError && <p className={styles.deleteError} role="alert">{deleteError}</p>}
@@ -1027,7 +1027,7 @@ export default function ScheduleView({
   /** Jobs waiting for the calendar, and the services a new job can be for. */
   jobs: ScheduleJob[];
   services: ScheduleService[];
-  /** A job to start placing when the page opens, from a "Place on calendar" link. */
+  /** A job to start placing when the page opens, from a "Place on Calendar" link. */
   placeJobId: string | null;
   /** Opens the new work order form when the page opens, from a `?new=1` link. */
   startNew: boolean;
@@ -1147,7 +1147,7 @@ export default function ScheduleView({
     else router.refresh();
   };
 
-  // A "Place on calendar" link opens the page with that job being placed.
+  // A "Place on Calendar" link opens the page with that job being placed.
   useEffect(() => {
     if (opened.current || placeJobId === null) return;
     opened.current = true;
@@ -1719,7 +1719,7 @@ function DriveNotice({ drive, technicians }: { drive: DriveState; technicians: S
 type MoveCheck = { id: number; appointment: ScheduleAppointment; targetTechnicianId: string; targetName: string; started: number }
   & ({ state: "checking" } | { state: "done"; result: MoveCheckResult } | { state: "error"; message: string });
 
-const OUTCOME_LABEL: Record<MoveCheckResult["outcome"], string> = { FEASIBLE: "Feasible", NOT_FEASIBLE: "Not feasible", NOT_CHECKED: "Not checked" };
+const OUTCOME_LABEL: Record<MoveCheckResult["outcome"], string> = { FEASIBLE: "Feasible", NOT_FEASIBLE: "Not Feasible", NOT_CHECKED: "Not Checked" };
 
 /** The answer to the last move check. The card stays where it was: a check never saves the move. */
 function MoveCheckBanner({ check, onDismiss }: { check: MoveCheck; onDismiss: () => void }) {

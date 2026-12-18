@@ -39,17 +39,17 @@ test("address changes discard stale geocodes and unavailable tiles retain a conf
     await page.route("http://localhost:8083/omaha.json", route => route.fulfill({ status: 503 }));
     await page.route("**/api/depots", route => route.fulfill({ status: 422, json: { error: "Pin must be within 250 meters" } }));
     await page.goto("/branches");
-    await page.getByLabel("Depot name").fill("Test depot");
+    await page.getByLabel("Depot Name").fill("Test depot");
     await page.getByLabel("Street address").fill("1 Old Street");
     await page.getByLabel("City").fill("Omaha");
     await page.getByLabel("State").fill("NE");
-    await page.getByLabel("Postal code").fill("68102");
+    await page.getByLabel("Postal Code").fill("68102");
     await expect.poll(() => first != null).toBe(true);
     await page.getByLabel("Street address").fill("2 New Street");
     first?.();
     await expect(page.getByText("Pin: 41.250000, -95.930000")).toBeVisible();
     await expect(page.getByText("Map tiles are unavailable at this address.", { exact: false })).toBeVisible();
-    await page.getByRole("button", { name: "Create depot" }).click();
+    await page.getByRole("button", { name: "Create Depot" }).click();
     await expect(page.getByText("Pin must be within 250 meters")).toBeVisible();
     await expect(page.getByLabel("Street address")).toHaveValue("2 New Street");
   } finally {
@@ -88,7 +88,7 @@ test("depot counts and policy history stay visible under the dealership", async 
     expect(depotPosition).not.toBeNull();
     const depotIndent = await page.getByText("Current browser depot", { exact: true }).evaluate(element => Number.parseFloat(getComputedStyle(element).paddingLeft));
     if (dealerPosition && depotPosition) expect(depotPosition.x + depotIndent).toBeGreaterThan(dealerPosition.x);
-    await page.getByRole("button", { name: "Edit policy" }).first().click();
+    await page.getByRole("button", { name: "Edit Policy" }).first().click();
     await expect(page.getByText("Current policy from 1900-01-01", { exact: false })).toBeVisible();
     await expect(page.getByText(`Scheduled for ${next.toISOString().slice(0, 10)}`, { exact: false })).toBeVisible();
     await page.getByRole("group", { name: "Return" }).last().getByRole("button", { name: "Depot" }).click();

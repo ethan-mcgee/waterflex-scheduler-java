@@ -70,22 +70,22 @@ test.describe("the work order panel", () => {
     await expect(workOrder).toContainText("Panel leak (UI_PANEL_LEAK)");
     await expect(workOrder).toContainText("50 min, suggested by the reason codes");
     await expect(workOrder).toContainText("Repair");
-    await expect(workOrder.locator("dt", { hasText: "Call first" }).locator("+ dd")).toHaveText("Yes");
-    await expect(workOrder.locator("dt", { hasText: "Purchase order" }).locator("+ dd")).toHaveText("None");
+    await expect(workOrder.locator("dt", { hasText: "Call First" }).locator("+ dd")).toHaveText("Yes");
+    await expect(workOrder.locator("dt", { hasText: "Purchase Order" }).locator("+ dd")).toHaveText("None");
 
-    await workOrder.getByRole("button", { name: "Edit work order" }).click();
-    const form = dialog.getByRole("form", { name: "Edit work order" });
+    await workOrder.getByRole("button", { name: "Edit Work Order" }).click();
+    const form = dialog.getByRole("form", { name: "Edit Work Order" });
     await expect(form).toContainText("A booked visit keeps its reason codes and time allotted");
-    await expect(form.getByLabel("Reason code", { exact: true })).toHaveCount(0);
-    await form.getByLabel("Purchase order").fill("PO-9");
-    await form.getByLabel("Call first").selectOption("no");
-    await form.getByLabel("Message to the technician").fill("Dog in the yard");
-    await form.getByLabel("Work order type").fill("");
-    await form.getByRole("button", { name: "Save work order" }).click();
+    await expect(form.getByLabel("Reason Code", { exact: true })).toHaveCount(0);
+    await form.getByLabel("Purchase Order").fill("PO-9");
+    await form.getByLabel("Call First").selectOption("no");
+    await form.getByLabel("Message to the Technician").fill("Dog in the yard");
+    await form.getByLabel("Work Order Type").fill("");
+    await form.getByRole("button", { name: "Save Work Order" }).click();
 
-    await expect(workOrder.locator("dt", { hasText: "Purchase order" }).locator("+ dd")).toHaveText("PO-9");
-    await expect(workOrder.locator("dt", { hasText: "Call first" }).locator("+ dd")).toHaveText("No");
-    await expect(workOrder.locator("dt", { hasText: "Work order type" }).locator("+ dd")).toHaveText("None");
+    await expect(workOrder.locator("dt", { hasText: "Purchase Order" }).locator("+ dd")).toHaveText("PO-9");
+    await expect(workOrder.locator("dt", { hasText: "Call First" }).locator("+ dd")).toHaveText("No");
+    await expect(workOrder.locator("dt", { hasText: "Work Order Type" }).locator("+ dd")).toHaveText("None");
     const job = required(await prisma.job.findUnique({ where: { id: fixture.visitJob } }), "the visit's job");
     expect(job).toMatchObject({ purchaseOrder: "PO-9", callFirst: false, technicianMessage: "Dog in the yard", workOrderType: null, durationMin: 50 });
 
@@ -96,7 +96,7 @@ test.describe("the work order panel", () => {
     expect((await prisma.job.findUnique({ where: { id: fixture.visitJob } }))?.durationMin).toBe(50);
   });
 
-  test("Edit work order opens a waiting job's work order in the popup, filled in, and saves its codes and time there", async ({ page }) => {
+  test("Edit Work Order opens a waiting job's work order in the popup, filled in, and saves its codes and time there", async ({ page }) => {
     // No scheduler answers here; the job stays open in the column with its Edit work order button.
     await page.route("**/api/schedule/placement", route => route.fulfill({ status: 503, json: { error: "Scheduling is not connected." } }));
     await page.route("**/api/book/refresh", route => route.fulfill({ status: 503, json: { error: "Online booking is not connected for this client." } }));
@@ -104,36 +104,36 @@ test.describe("the work order panel", () => {
     await panel(page).locator(`[data-job-id="${fixture.waitingJob}"]`).click();
     // The column shows no work order summary or form while the job is placed: the button opens the popup.
     await expect(panel(page).locator("[data-work-order]")).toHaveCount(0);
-    const edit = panel(page).getByRole("button", { name: "Edit work order" });
-    const popup = page.getByRole("dialog", { name: "Edit work order" });
+    const edit = panel(page).getByRole("button", { name: "Edit Work Order" });
+    const popup = page.getByRole("dialog", { name: "Edit Work Order" });
     await expect(popup).toHaveCount(0);
 
     // Cancel closes it unsaved; the placement is still open.
     await edit.click();
     await expect(popup).toBeVisible();
-    await expect(panel(page).getByRole("form", { name: "Edit work order" })).toHaveCount(0);
+    await expect(panel(page).getByRole("form", { name: "Edit Work Order" })).toHaveCount(0);
     await popup.getByRole("button", { name: "Cancel" }).click();
     await expect(popup).toHaveCount(0);
     await expect(edit).toBeVisible();
 
     await edit.click();
     // The customer and the address are shown as saved, and cannot be changed here.
-    await expect(popup.getByLabel("First name")).toHaveValue("Panel");
-    await expect(popup.getByLabel("Last name")).toHaveValue("Customer");
+    await expect(popup.getByLabel("First Name")).toHaveValue("Panel");
+    await expect(popup.getByLabel("Last Name")).toHaveValue("Customer");
     await expect(popup.getByLabel("Phone")).toHaveValue("(402) 555-0100");
     await expect(popup.getByLabel("Street address")).toHaveValue("1 Panel St");
     await expect(popup.getByLabel("Street address")).toBeDisabled();
-    await expect(popup.getByRole("group", { name: "Service location" }).getByLabel("Service location map")).toBeVisible();
+    await expect(popup.getByRole("group", { name: "Service Location" }).getByLabel("Service location map")).toBeVisible();
     // A job taken in before reason codes offers its code's suggestion, not its old time; call first was never said.
-    await expect(popup.getByLabel("Reason code", { exact: true })).toHaveValue("Panel salt bridge (UI_PANEL_SALT), 30 min");
-    await expect(popup.getByLabel("Time allotted (min)")).toHaveValue("30");
+    await expect(popup.getByLabel("Reason Code", { exact: true })).toHaveValue("Panel salt bridge (UI_PANEL_SALT), 30 min");
+    await expect(popup.getByLabel("Time Allotted (min)")).toHaveValue("30");
     await expect(popup.getByLabel("Call the customer before arriving")).not.toBeChecked();
-    await expect(popup.getByRole("button", { name: "Save changes" })).toBeDisabled();
-    await popup.getByRole("button", { name: "Add another reason code" }).click();
-    await chooseReasonCode(popup, "UI_PANEL_LEAK", "Second reason code");
-    await expect(popup.getByLabel("Time allotted (min)")).toHaveValue("80");
-    await popup.getByLabel("Time allotted (min)").fill("90");
-    await popup.getByRole("button", { name: "Save changes" }).click();
+    await expect(popup.getByRole("button", { name: "Save Changes" })).toBeDisabled();
+    await popup.getByRole("button", { name: "Add Another Reason Code" }).click();
+    await chooseReasonCode(popup, "UI_PANEL_LEAK", "Second Reason Code");
+    await expect(popup.getByLabel("Time Allotted (min)")).toHaveValue("80");
+    await popup.getByLabel("Time Allotted (min)").fill("90");
+    await popup.getByRole("button", { name: "Save Changes" }).click();
 
     await expect(popup).toHaveCount(0);
     await expect(panel(page).locator(`[data-job-id="${fixture.waitingJob}"]`)).toContainText("Panel salt bridge +1 more, 90 min");

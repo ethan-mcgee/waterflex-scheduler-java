@@ -3,7 +3,9 @@ import { Prisma } from "@prisma/client";
 import { prisma } from "./prisma";
 import { DispatchRefused, NO_TECHNICIANS, proposeApiDay } from "./apiDispatch";
 import { frozen } from "./apiTimeOffCore";
-import { ABANDON_AFTER_MINUTES, busyRetryDelayMs, dueSlot, overnightDates, overnightEnd, timeOf } from "./overnightCore";
+import { ABANDON_AFTER_MINUTES, busyRetryDelayMs, dueSlot, overnightDates, overnightEnd, RUN_STATUSES, timeOf, workerSilent,
+  type ActiveRun, type RunStatus } from "./overnightCore";
+import { cancelRequest } from "./schedulerApi";
 import { clientTimeZone, metroTimeZone } from "./clientTimeZone";
 import { dynamicHorizon, lastBookedDate, scanWindow } from "./bookingHorizonCore";
 import { storedHorizon } from "./clientSettings";
@@ -15,13 +17,13 @@ import { todayInTz } from "./date";
 /**
  * The portal's overnight optimization, acting as the host for each client: a run asks the scheduling API for a daily
  * proposal of every day ahead in every metro the client serves, and keeps each one for a dispatcher to review. Nothing
- * is applied. Runs are queued in the database, by "Run now" or by the client's run times, and a worker claims them.
+ * is applied. Runs are queued in the database, by "Run Now" or by the client's run times, and a worker claims them.
  */
 
 export { ABANDON_AFTER_MINUTES } from "./overnightCore";
 
 export type RunTrigger = "SCHEDULED" | "MANUAL";
-export type RunStatus = "QUEUED" | "RUNNING" | "FINISHED" | "ABANDONED";
+export type { RunStatus } from "./overnightCore";
 export type DayOutcome = "PROPOSED" | "SKIPPED" | "FAILED";
 
 export interface OvernightDayView {
@@ -30,7 +32,7 @@ export interface OvernightDayView {
   outcome: DayOutcome;
   message: string | null;
   /** The kept proposal's decision and whether it waits for a dispatcher, was applied, or can no longer be applied. */
-  proposal: { proposalId: string; decision: string; state: "WAITING" | "APPLIED" | "REFUSED" | "NOTHING_TO_APPLY" } | null;
+  proposal: { proposalId: string; decision: string; state: "WAITING" | "APPLIED" | "REFUSED" | "DENIED" | "NOTHING_TO_APPLY" } | null;
 }
 
 export interface OvernightRunView {
@@ -45,7 +47,6 @@ export interface OvernightRunView {
 }
 
 const TRIGGERS: readonly RunTrigger[] = ["SCHEDULED", "MANUAL"];
-const STATUSES: readonly RunStatus[] = ["QUEUED", "RUNNING", "FINISHED", "ABANDONED"];
 const OUTCOMES: readonly DayOutcome[] = ["PROPOSED", "SKIPPED", "FAILED"];
 
 function member<T extends string>(values: readonly T[], value: string, what: string): T {
@@ -60,7 +61,7 @@ export async function loadRunMinutes(clientId: string): Promise<number[]> {
   return rows.map(row => row.localMinute);
 }
 
-/** Replaces the client's run times; none leaves runs to "Run now". */
+/** Replaces the client's run times; none leaves runs to "Run Now". */
 export async function saveRunMinutes(clientId: string, minutes: readonly number[]): Promise<number[]> {
   for (const minute of minutes) timeOf(minute);
   await prisma.$transaction(async tx => {
@@ -107,7 +108,7 @@ export async function enqueueDueRuns(now: Date): Promise<number> {
 
 /** Ends running runs whose worker stopped reporting. The days they finished stay recorded. */
 export async function abandonStaleRuns(): Promise<number> {
-  return prisma.$executeRaw`UPDATE portal_overnight_run SET status = 'ABANDONED', "finishedAt" = clock_timestamp()
+  return prisma.$executeRaw`UPDATE portal_overnight_run SET status = 'ABANDONED', "finishedAt" = clock_timestamp(), "currentRequestId" = NULL
     WHERE status = 'RUNNING' AND "heartbeatAt" < clock_timestamp() - make_interval(mins => ${ABANDON_AFTER_MINUTES}::int)`;
 }
 
@@ -122,14 +123,48 @@ export async function claimRun(): Promise<{ runId: string; clientId: string } | 
   return row === undefined ? null : { runId: row.id, clientId: row.clientId };
 }
 
+/** Records that the worker `workerId` is alive; the first report of a worker also records when it started. */
+export async function beatWorker(workerId: string): Promise<void> {
+  await prisma.$executeRaw`INSERT INTO portal_overnight_worker (id, "startedAt", "seenAt") VALUES (${workerId}::uuid, clock_timestamp(), clock_timestamp())
+    ON CONFLICT (id) DO UPDATE SET "seenAt" = clock_timestamp()`;
+  await prisma.$executeRaw`DELETE FROM portal_overnight_worker WHERE "seenAt" < clock_timestamp() - interval '1 day'`;
+}
+
+/**
+ * When any overnight worker last reported, and whether none is running now, by the database's clock. `seenAt` is null
+ * when no worker has reported in the last day.
+ */
+export async function workerState(): Promise<{ seenAt: Date | null; silent: boolean }> {
+  const rows = await prisma.$queryRaw<{ seenAt: Date | null; now: Date }[]>`SELECT max("seenAt") AS "seenAt", clock_timestamp() AS now FROM portal_overnight_worker`;
+  const row = required(rows[0], "overnight worker state");
+  return { seenAt: row.seenAt, silent: workerSilent(row.seenAt, row.now) };
+}
+
+/** The client's queued or running run, for the Optimize page to show and cancel; null when there is none. */
+export async function activeRun(clientId: string): Promise<ActiveRun | null> {
+  const run = await prisma.portalOvernightRun.findFirst({ where: { clientId, status: { in: ["QUEUED", "RUNNING"] } }, select: { id: true, status: true, startedAt: true } });
+  if (run === null) return null;
+  const status = member(RUN_STATUSES, run.status, "status");
+  if (status !== "QUEUED" && status !== "RUNNING") throw new Error(`Overnight run ${run.id} was read as active but is ${status}`);
+  const { silent } = await workerState();
+  return { runId: run.id, status, startedAt: run.startedAt?.toISOString() ?? null, workerSilent: silent };
+}
+
 class RunEnded extends Error {
   constructor(runId: string) { super(`Overnight run ${runId} is no longer running`); this.name = "RunEnded"; }
+}
+
+/** Moves a running run's heartbeat, or throws RunEnded when it was cancelled or abandoned meanwhile. */
+async function stillRunning(runId: string): Promise<void> {
+  const alive = await prisma.$executeRaw`UPDATE portal_overnight_run SET "heartbeatAt" = clock_timestamp() WHERE id = ${runId}::uuid AND status = 'RUNNING'`;
+  if (alive !== 1) throw new RunEnded(runId);
 }
 
 /** Records one metro day of a running run and moves its heartbeat, or throws RunEnded if the run was ended meanwhile. */
 async function recordDay(tx: Prisma.TransactionClient, runId: string, metroId: string, serviceDate: string,
   outcome: DayOutcome, proposalId: string | null, message: string | null): Promise<void> {
-  const alive = await tx.$executeRaw`UPDATE portal_overnight_run SET "heartbeatAt" = clock_timestamp() WHERE id = ${runId}::uuid AND status = 'RUNNING'`;
+  const alive = await tx.$executeRaw`UPDATE portal_overnight_run SET "heartbeatAt" = clock_timestamp(), "currentRequestId" = NULL
+    WHERE id = ${runId}::uuid AND status = 'RUNNING'`;
   if (alive !== 1) throw new RunEnded(runId);
   await tx.portalOvernightDay.create({ data: { runId, metroId, serviceDate: new Date(`${serviceDate}T00:00:00Z`), outcome, proposalId, message } });
 }
@@ -183,17 +218,37 @@ export async function executeRun(runId: string, clientId: string, dependencies: 
     for (const { metroId } of metros)
       for (const serviceDate of await dates(now(), clientId, metroId)) {
         if (stopping()) {
-          await prisma.portalOvernightRun.updateMany({ where: { id: runId, status: "RUNNING" }, data: { status: "ABANDONED", finishedAt: new Date() } });
-          return "ABANDONED";
+          const abandoned = await prisma.portalOvernightRun.updateMany({ where: { id: runId, status: "RUNNING" },
+            data: { status: "ABANDONED", finishedAt: new Date(), currentRequestId: null } });
+          return abandoned.count === 1 ? "ABANDONED" : storedStatus(runId);
         }
         await proposeDay(runId, clientId, metroId, serviceDate, propose, now, sleep, stopping);
       }
   } catch (error) {
-    if (error instanceof RunEnded) return "ABANDONED";
+    // Cancelled by a user, or abandoned as stale: the run says which.
+    if (error instanceof RunEnded) return storedStatus(runId);
     throw error;
   }
-  const finished = await prisma.portalOvernightRun.updateMany({ where: { id: runId, status: "RUNNING" }, data: { status: "FINISHED", finishedAt: new Date() } });
-  return finished.count === 1 ? "FINISHED" : "ABANDONED";
+  const finished = await prisma.portalOvernightRun.updateMany({ where: { id: runId, status: "RUNNING" },
+    data: { status: "FINISHED", finishedAt: new Date(), currentRequestId: null } });
+  return finished.count === 1 ? "FINISHED" : storedStatus(runId);
+}
+
+async function storedStatus(runId: string): Promise<RunStatus> {
+  const run = await prisma.portalOvernightRun.findUnique({ where: { id: runId }, select: { status: true } });
+  if (run === null) throw new Error(`Overnight run ${runId} not found`);
+  return member(RUN_STATUSES, run.status, "status");
+}
+
+/** The longest a worker sleeps between checks that its run was not cancelled, while it waits out a busy scheduler. */
+const CANCEL_CHECK_MS = 5000;
+
+/** Waits `ms` in slices, moving the run's heartbeat after each, and throws RunEnded as soon as the run was ended. */
+async function waitWhileRunning(runId: string, ms: number, sleep: (ms: number) => Promise<void>): Promise<void> {
+  for (let left = ms; left > 0; left -= CANCEL_CHECK_MS) {
+    await sleep(Math.min(left, CANCEL_CHECK_MS));
+    await stillRunning(runId);
+  }
 }
 
 async function proposeDay(runId: string, clientId: string, metroId: string, serviceDate: string, propose: typeof proposeApiDay, now: () => Date,
@@ -203,19 +258,25 @@ async function proposeDay(runId: string, clientId: string, metroId: string, serv
   for (let attempt = 1; ; attempt++) {
     // A run that reaches a day after its 6 a.m. cutoff leaves it alone, as the scheduler would refuse to change it.
     if (frozen(serviceDate, now(), zone)) return record("SKIPPED", "The day is frozen after 6 a.m.");
+    // The day's request is kept on the run first, so a cancel can cancel it at the scheduler; a run ended before
+    // then never sends it.
+    const requestId = randomUUID();
+    const claimed = await prisma.$executeRaw`UPDATE portal_overnight_run SET "currentRequestId" = ${requestId}::uuid, "heartbeatAt" = clock_timestamp()
+      WHERE id = ${runId}::uuid AND status = 'RUNNING'`;
+    if (claimed !== 1) throw new RunEnded(runId);
     try {
       // Each day waits in the scheduler's queue, where every client's days take turns, rather than in an open call.
       await propose(clientId, metroId, serviceDate, async (tx, proposalId) => {
         await recordDay(tx, runId, metroId, serviceDate, "PROPOSED", proposalId, null);
         return runId;
-      }, randomUUID(), true);
+      }, requestId, true);
       return;
     } catch (error) {
       if (error instanceof RunEnded) throw error;
       if (error instanceof DispatchRefused) {
         // The scheduler is busy with other calculations: wait as long as it asks, then ask for the day again.
         const wait = error.status === 429 && !stopping() ? busyRetryDelayMs(attempt, error.retryAfterMs) : null;
-        if (wait !== null) { await sleep(wait); continue; }
+        if (wait !== null) { await waitWhileRunning(runId, wait, sleep); continue; }
         return record(error.message === NO_TECHNICIANS ? "SKIPPED" : "FAILED", error.message);
       }
       console.error("Overnight day failed", runId, metroId, serviceDate, error);
@@ -229,15 +290,15 @@ function dayView(day: Prisma.PortalOvernightRunGetPayload<{ include: typeof runI
   if ((outcome === "PROPOSED") !== (day.proposal !== null)) throw new Error(`Overnight day ${day.runId} ${day.metroId} does not match its proposal`);
   const proposal = day.proposal === null ? null : { proposalId: day.proposal.id, decision: day.proposal.decision,
     state: day.proposal.receiptId !== null ? "APPLIED" as const : day.proposal.commitRefusal !== null ? "REFUSED" as const
-      : day.proposal.decision === "IMPROVED" ? "WAITING" as const : "NOTHING_TO_APPLY" as const };
+      : day.proposal.deniedAt !== null ? "DENIED" as const : day.proposal.decision === "IMPROVED" ? "WAITING" as const : "NOTHING_TO_APPLY" as const };
   return { metroId: day.metroId, serviceDate: day.serviceDate.toISOString().slice(0, 10), outcome, message: day.message, proposal };
 }
 
 const runInclude = Prisma.validator<Prisma.PortalOvernightRunInclude>()({ days: { orderBy: [{ metroId: "asc" }, { serviceDate: "asc" }],
-  include: { proposal: { select: { id: true, decision: true, receiptId: true, commitRefusal: true } } } } });
+  include: { proposal: { select: { id: true, decision: true, receiptId: true, commitRefusal: true, deniedAt: true } } } } });
 
 function toView(run: Prisma.PortalOvernightRunGetPayload<{ include: typeof runInclude }>): OvernightRunView {
-  return { runId: run.id, trigger: member(TRIGGERS, run.trigger, "trigger"), status: member(STATUSES, run.status, "status"),
+  return { runId: run.id, trigger: member(TRIGGERS, run.trigger, "trigger"), status: member(RUN_STATUSES, run.status, "status"),
     scheduledFor: run.scheduledFor?.toISOString() ?? null, createdAt: run.createdAt.toISOString(), startedAt: run.startedAt?.toISOString() ?? null,
     finishedAt: run.finishedAt?.toISOString() ?? null, days: run.days.map(dayView) };
 }
@@ -246,6 +307,40 @@ async function runView(clientId: string, runId: string): Promise<OvernightRunVie
   const run = await prisma.portalOvernightRun.findFirst({ where: { id: runId, clientId }, include: runInclude });
   if (run === null) throw new Error(`Overnight run ${runId} of client ${clientId} not found`);
   return toView(run);
+}
+
+export interface CancelDependencies {
+  /** Cancels the in-flight day's request at the scheduler. */
+  cancelAtScheduler: (clientId: string, requestId: string) => Promise<unknown>;
+}
+
+/**
+ * Cancels the client's run while it is queued or running. A running run's in-flight day is cancelled at the scheduler
+ * too, and the worker stops at its next step; days already proposed stay for review. `ended` is the run when it had
+ * already ended; null when the client has no such run.
+ */
+export async function cancelRun(clientId: string, runId: string, dependencies: Partial<CancelDependencies> = {}):
+  Promise<{ cancelled: OvernightRunView } | { ended: OvernightRunView } | null> {
+  const { cancelAtScheduler } = { cancelAtScheduler: cancelRequest, ...dependencies };
+  // The row is locked while it is read, so the request it names is the one in flight when the run was cancelled.
+  const rows = await prisma.$queryRaw<{ requestId: string | null }[]>`UPDATE portal_overnight_run AS run
+    SET status = 'CANCELLED', "finishedAt" = clock_timestamp(), "currentRequestId" = NULL
+    FROM (SELECT id, "currentRequestId" FROM portal_overnight_run WHERE id = ${runId}::uuid AND "clientId" = ${clientId}
+      AND status IN ('QUEUED', 'RUNNING') FOR UPDATE) AS previous
+    WHERE run.id = previous.id
+    RETURNING previous."currentRequestId"::text AS "requestId"`;
+  const [row, extra] = rows;
+  if (extra !== undefined) throw new Error("Cancelling an overnight run changed more than one run");
+  if (row === undefined) {
+    const exists = await prisma.portalOvernightRun.findFirst({ where: { id: runId, clientId }, select: { id: true } });
+    return exists === null ? null : { ended: await runView(clientId, runId) };
+  }
+  if (row.requestId !== null) {
+    // The run is cancelled whatever the scheduler answers: the worker drops the day's result when it tries to record it.
+    try { await cancelAtScheduler(clientId, row.requestId); }
+    catch (error) { console.error("Overnight cancel could not cancel the day at the scheduler", runId, row.requestId, error); }
+  }
+  return { cancelled: await runView(clientId, runId) };
 }
 
 /** The client's latest runs, newest first. */

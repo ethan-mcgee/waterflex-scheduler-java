@@ -4,13 +4,24 @@ import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import type { z } from "zod";
 import { errorMessage, overnightRun, overnightRunRequested, overnightSettings, overnightTimesSaved, readResponse } from "@/lib/contracts";
-import { MAX_RUN_TIMES } from "@/lib/overnightCore";
+import { MAX_RUN_TIMES, runActive } from "@/lib/overnightCore";
+import { PortalUnreachable, portalFetch } from "@/lib/portalFetch";
+import CancelOvernightRun from "@/app/components/CancelOvernightRun";
 import ui from "@/app/components/ui.module.css";
 import styles from "./settings.module.css";
 
 type Run = z.infer<typeof overnightRun>;
+type Settings = z.infer<typeof overnightSettings>;
 
-const STATUS_LABEL: Record<Run["status"], string> = { QUEUED: "Waiting for the overnight worker", RUNNING: "Running", FINISHED: "Finished", ABANDONED: "Stopped before it finished" };
+const STATUS_LABEL: Record<Run["status"], string> = { QUEUED: "Waiting for the Overnight Worker", RUNNING: "Running", FINISHED: "Finished",
+  ABANDONED: "Stopped Before It Finished", CANCELLED: "Cancelled" };
+/** What a queued run says when no worker has reported lately, so it would never start. */
+export const NO_WORKER = "No overnight worker is running. Start the stack with docker compose up.";
+const LOST_CONTACT = "Lost contact with the portal. Retrying.";
+
+function statusLabel(run: Run, workerSilent: boolean): string {
+  return run.status === "QUEUED" && workerSilent ? NO_WORKER : STATUS_LABEL[run.status];
+}
 
 function summary(run: Run): string {
   const waiting = run.days.filter(day => day.proposal?.state === "WAITING").length;
@@ -21,37 +32,48 @@ function summary(run: Run): string {
 
 function dayText(day: Run["days"][number]): string {
   if (day.proposal === null) return `${day.outcome === "SKIPPED" ? "Skipped" : "Failed"}: ${day.message ?? "no reason recorded"}`;
-  const state = { WAITING: "improvement waiting for approval", APPLIED: "applied", REFUSED: "can no longer be applied", NOTHING_TO_APPLY: "no improvement found" };
+  const state = { WAITING: "improvement waiting for approval", APPLIED: "applied", REFUSED: "can no longer be applied", DENIED: "denied", NOTHING_TO_APPLY: "no improvement found" };
   return state[day.proposal.state];
 }
 
-async function fetchRuns(): Promise<Run[]> {
-  return (await readResponse(await fetch("/api/clients/overnight", { cache: "no-store" }), overnightSettings)).runs;
+/** The card's settings, or why they could not be read. */
+async function fetchSettings(): Promise<{ settings: Settings } | { error: string }> {
+  try { return { settings: await readResponse(await portalFetch("/api/clients/overnight", { cache: "no-store" }), overnightSettings) }; }
+  catch (error) { return { error: error instanceof PortalUnreachable ? LOST_CONTACT : errorMessage(error) }; }
 }
 
-/** A client's overnight optimization: when it runs, "Run now", and what the latest runs proposed. */
+/** A client's overnight optimization: when it runs, "Run Now", and what the latest runs proposed. */
 /** `zoneLabel` names the client's clock, which run times are in; null while the client has no branch to take it from. */
 export default function OvernightSettings({ initialTimes, zoneLabel }: { initialTimes: string[]; zoneLabel: string | null }) {
   const [times, setTimes] = useState<string[]>(initialTimes);
   const [added, setAdded] = useState("");
   const [runs, setRuns] = useState<Run[]>([]);
+  // Unknown until the first answer: no run is called stuck before the portal has said whether a worker is running.
+  const [workerSilent, setWorkerSilent] = useState(false);
   const [status, setStatus] = useState<{ kind: "saved" | "error"; text: string } | null>(null);
+  // Why the last refresh failed; cleared by the next one that works, so a portal restart does not leave a stale error.
+  const [pollError, setPollError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
-  const load = useCallback(async () => { setRuns(await fetchRuns()); }, []);
-  useEffect(() => { void fetchRuns().then(setRuns, (error: unknown) => setStatus({ kind: "error", text: errorMessage(error) })); }, []);
-  const active = runs.some(run => run.status === "QUEUED" || run.status === "RUNNING");
-  // While a run is queued or running, its days appear as they finish.
+  const apply = useCallback((read: Awaited<ReturnType<typeof fetchSettings>>) => {
+    if ("error" in read) { setPollError(read.error); return; }
+    setRuns(read.settings.runs); setWorkerSilent(read.settings.workerSilent); setPollError(null);
+  }, []);
+  const load = useCallback(() => fetchSettings().then(apply), [apply]);
+  useEffect(() => { void fetchSettings().then(apply); }, [apply]);
+  const current = runs.find(run => runActive(run.status)) ?? null;
+  // While a run is queued or running, its days appear as they finish; after a failed refresh, the page keeps trying.
+  const polling = current !== null || pollError !== null;
   useEffect(() => {
-    if (!active) return;
-    const timer = setInterval(() => { void load().catch(error => setStatus({ kind: "error", text: errorMessage(error) })); }, 5000);
+    if (!polling) return;
+    const timer = setInterval(() => { void load(); }, 5000);
     return () => clearInterval(timer);
-  }, [active, load]);
+  }, [polling, load]);
 
   async function save(next: string[]) {
     setBusy(true); setStatus(null);
     try {
-      const response = await fetch("/api/clients/overnight", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ times: next }) });
+      const response = await portalFetch("/api/clients/overnight", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ times: next }) });
       const saved = await readResponse(response, overnightTimesSaved);
       setTimes(saved.times); setAdded("");
       setStatus({ kind: "saved", text: saved.times.length === 0 ? "Overnight runs are manual only." : "Run times saved." });
@@ -62,7 +84,7 @@ export default function OvernightSettings({ initialTimes, zoneLabel }: { initial
   async function runNow() {
     setBusy(true); setStatus(null);
     try {
-      const requested = await readResponse(await fetch("/api/clients/overnight/run", { method: "POST" }), overnightRunRequested);
+      const requested = await readResponse(await portalFetch("/api/clients/overnight/run", { method: "POST" }), overnightRunRequested);
       setStatus({ kind: "saved", text: requested.alreadyActive ? "A run is already queued or running." : "Run queued." });
       await load();
     } catch (error) { setStatus({ kind: "error", text: errorMessage(error) }); }
@@ -70,31 +92,36 @@ export default function OvernightSettings({ initialTimes, zoneLabel }: { initial
   }
 
   return (
-    <section className={ui.card} aria-label="Overnight optimization">
-      <h2>Overnight optimization</h2>
+    <section className={ui.card} aria-label="Overnight Optimization">
+      <h2>Overnight Optimization</h2>
       <p className={ui.sectionLabel}>
         Proposes an optimized day for every day ahead in each of this client&apos;s metros: ten weekdays, or the booking horizon and any later booked day when the horizon follows the schedule. Improvements wait on the
-        dispatch board for a dispatcher to apply them. {zoneLabel === null ? "Times follow the client's time zone, which comes from its main branch; add a branch to set it." : `Times are ${zoneLabel}.`}
+        dispatch board for a dispatcher to apply them. A run re-plans booked visits only: work orders in Unassigned are placed by a dispatcher. {zoneLabel === null ? "Times follow the client's time zone, which comes from its main branch; add a branch to set it." : `Times are ${zoneLabel}.`}
       </p>
       <div className={styles.times}>
-        {times.length === 0 && <span>Manual only: runs start with Run now.</span>}
+        {times.length === 0 && <span>Manual only: runs start with Run Now.</span>}
         {times.map(time => <span key={time} className={styles.time}>{time}
           <button type="button" className={ui.iconButton} aria-label={`Remove ${time}`} disabled={busy} onClick={() => void save(times.filter(item => item !== time))}>x</button>
         </span>)}
       </div>
       <div className={styles.actions}>
-        <label>Add a run time <input type="time" value={added} onChange={event => setAdded(event.target.value)} /></label>
+        <label>Add a Run Time <input type="time" value={added} onChange={event => setAdded(event.target.value)} /></label>
         <button type="button" className={ui.button} disabled={busy || added === "" || times.includes(added) || times.length >= MAX_RUN_TIMES}
           onClick={() => void save([...times, added].sort())}>Add</button>
-        <button type="button" className={`${ui.button} ${ui.buttonBrand}`} disabled={busy || active} onClick={() => void runNow()}>Run now</button>
+        <button type="button" className={`${ui.button} ${ui.buttonBrand}`} disabled={busy || current !== null} onClick={() => void runNow()}>Run Now</button>
+        {current !== null && <CancelOvernightRun key={current.runId} runId={current.runId} buttonClass={ui.button} confirmButtonClass={`${ui.button} ${ui.buttonBrand}`}
+          questionClass={styles.actions}
+          onDone={message => { setStatus({ kind: "saved", text: message }); void load(); }}
+          onError={message => setStatus({ kind: "error", text: message })} />}
         {status && <p role={status.kind === "error" ? "alert" : "status"} className={status.kind === "error" ? styles.error : styles.saved}>{status.text}</p>}
+        {pollError && <p role="alert" className={styles.error}>{pollError}</p>}
       </div>
       <div className={styles.runs}>
         {runs.length === 0 && <span>No runs yet.</span>}
         {runs.map(run => <details key={run.runId} open={run.status === "RUNNING"}>
           <summary>
-            {run.trigger === "MANUAL" ? "Run now" : `Scheduled ${new Date(run.scheduledFor ?? run.createdAt).toLocaleString()}`}
-            {" | "}{STATUS_LABEL[run.status]}{" | "}{summary(run)}
+            {run.trigger === "MANUAL" ? "Run Now" : `Scheduled ${new Date(run.scheduledFor ?? run.createdAt).toLocaleString()}`}
+            {" | "}{statusLabel(run, workerSilent)}{" | "}{summary(run)}
           </summary>
           <ul>{run.days.map(day => <li key={`${day.metroId}|${day.serviceDate}`}>
             <Link href={`/work-orders/optimize?metroId=${encodeURIComponent(day.metroId)}&date=${day.serviceDate}`}>{day.metroId} {day.serviceDate}</Link>: {dayText(day)}

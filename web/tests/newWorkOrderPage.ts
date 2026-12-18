@@ -25,12 +25,12 @@ export async function scheduleMetro(prisma: Prisma, name: string): Promise<{ met
 export async function openNewWorkOrder(page: Page, metroId: string) {
   await page.goto(`/work-orders/schedule?metroId=${metroId}&new=1`);
   const drawer = page.getByRole("dialog");
-  await expect(drawer.getByRole("heading", { name: "New work order" })).toBeVisible();
+  await expect(drawer.getByRole("heading", { name: "New Work Order" })).toBeVisible();
   return drawer;
 }
 
 /**
- * Answers what "Find times" and "Place it myself" start once a job is taken in: the booking service's recommended times
+ * Answers what "Find Times" and "Place It Myself" start once a job is taken in: the booking service's recommended times
  * and the places a drag can land. No scheduler answers in the browser tests, so both say so; the bodies sent are kept.
  */
 export async function noScheduler(page: Page) {
@@ -50,7 +50,7 @@ export async function noScheduler(page: Page) {
 export const field = (page: Page, label: string) => page.getByRole("dialog").locator("label").filter({ hasText: new RegExp(`^${label}$`) }).locator("..").locator("input");
 
 /** Chooses a reason code the way a dispatcher does: types its code into the search, then picks the match from the list below. */
-export async function chooseReasonCode(scope: Page | Locator, code: string, label = "Reason code") {
+export async function chooseReasonCode(scope: Page | Locator, code: string, label = "Reason Code") {
   const search = scope.getByRole("combobox", { name: label, exact: true });
   await search.click();
   await search.fill(code);

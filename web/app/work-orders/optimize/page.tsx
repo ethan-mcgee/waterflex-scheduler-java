@@ -1,10 +1,13 @@
 import { cookies } from "next/headers";
 import { photoUrl } from "@/lib/technicianPhotoCore";
 import { date as dateContract } from "@/lib/contracts";
-import { DISPATCH_DAY_COOKIE, DISPATCH_PLAN_COOKIE, DISPATCH_VIEW_COOKIE, rememberedDay, rememberedPlan, rememberedPlanView } from "@/lib/dispatchMemoryCore";
+import { DISPATCH_DAY_COOKIE, DISPATCH_DAYS_COOKIE, DISPATCH_PLAN_COOKIE, DISPATCH_VIEW_COOKIE, rememberedDay, rememberedDaysFolded, rememberedPlan,
+  rememberedPlanView } from "@/lib/dispatchMemoryCore";
 import { prisma } from "@/lib/prisma";
 import { activeClient } from "@/lib/activeClient";
-import { tomorrowInTz } from "@/lib/date";
+import { todayInTz, tomorrowInTz } from "@/lib/date";
+import { overnightReview } from "@/lib/overnightReview";
+import { activeRun } from "@/lib/overnight";
 import { loadSolverSettings } from "@/lib/clientSettingsStore";
 import { MapPinOff } from "lucide-react";
 import DispatchBoard from "@/app/dispatch/DispatchBoard";
@@ -12,7 +15,10 @@ import { EmptyState } from "@/app/portal/ui";
 
 export const dynamic = "force-dynamic";
 
-/** Work orders, Optimize: the dispatch board, where a metro day's routes are optimized, reviewed and committed. */
+/**
+ * Work orders, Optimize: the dispatch board, where a metro day's routes are optimized, reviewed and committed, and the
+ * overnight run's plans for the days ahead are approved or denied.
+ */
 export default async function OptimizePage({
   searchParams: query,
 }: {
@@ -69,6 +75,12 @@ export default async function OptimizePage({
   const settings = await loadSolverSettings(clientId);
   const searchSeconds = settings === null ? null : settings.costSearchSeconds + settings.fairnessSearchSeconds;
 
+  // The latest overnight run's days in this metro, from the metro's today on, for the dispatcher to approve or deny.
+  const today = todayInTz(metro.timezone);
+  const review = await overnightReview(clientId, metro.id, today);
+  // A run still waiting or running, which may have no days here yet: the column shows it so it can be cancelled.
+  const active = await activeRun(clientId);
+
   const boardTechnicians = technicians.map((t) => ({
     id: t.id,
     name: t.name,
@@ -104,13 +116,16 @@ export default async function OptimizePage({
   return <DispatchBoard
     key={`${metro.id}|${date}`}
     metroId={metro.id}
-    metroName={metro.name}
     searchSeconds={searchSeconds}
     timezone={metro.timezone}
     date={date}
     rememberedPlan={rememberedPlan(jar.get(DISPATCH_PLAN_COOKIE)?.value)}
     rememberedView={rememberedPlanView(jar.get(DISPATCH_VIEW_COOKIE)?.value)}
+    rememberedDaysFolded={rememberedDaysFolded(jar.get(DISPATCH_DAYS_COOKIE)?.value)}
     technicians={boardTechnicians}
     appointments={boardAppointments}
+    review={review}
+    activeRun={active}
+    today={today}
   />;
 }

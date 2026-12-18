@@ -74,8 +74,8 @@ async function checkFromDetails(page: Page, appointmentId: string, technicianNam
   await page.keyboard.press("Enter");
   await grid(page).getByRole("button", { name: /^Details for / }).click();
   const dialog = page.getByRole("dialog");
-  await dialog.getByLabel("Check a move to").selectOption({ label: technicianName });
-  await dialog.getByRole("button", { name: "Check move" }).click();
+  await dialog.getByLabel("Check a Move To").selectOption({ label: technicianName });
+  await dialog.getByRole("button", { name: "Check Move" }).click();
 }
 
 /** A real mouse drag: press on the card, move in steps, release over the cell. */
@@ -116,7 +116,7 @@ test.describe("checking a move on the day calendar", () => {
       { status: 503, body: { error: "The scheduler is busy. Try again shortly." } }]);
     await checkFromDetails(page, fixture.south, "Move Second Tech");
     await expect(page.locator("[data-move-check]")).toHaveAttribute("data-move-check", "NOT_FEASIBLE");
-    await expect(banner(page)).toContainText("Not feasible: Move South on Move Second Tech's route.");
+    await expect(banner(page)).toContainText("Not Feasible: Move South on Move Second Tech's route.");
     await checkFromDetails(page, fixture.north, "Move Second Tech");
     await expect(banner(page)).toHaveAttribute("role", "alert");
     await expect(banner(page)).toContainText("Could not check Move North on Move Second Tech's route: The scheduler is busy. Try again shortly.");
@@ -138,7 +138,7 @@ test.describe("checking a move on the day calendar", () => {
     expect(previews).toEqual([{ metroId: fixture.metroId, monday: DATE, appointmentId: fixture.north, timedDates: [DATE], withRestOfWeek: true }]);
     await card(page, fixture.north).click();
     await grid(page).getByRole("button", { name: /^Details for / }).click();
-    await expect(page.getByRole("dialog")).toContainText("Appointment details");
+    await expect(page.getByRole("dialog")).toContainText("Appointment Details");
   });
 
   test("the move can be checked from the keyboard in the visit's details", async ({ page }) => {
@@ -147,8 +147,8 @@ test.describe("checking a move on the day calendar", () => {
     await page.keyboard.press("Enter");
     await grid(page).getByRole("button", { name: /^Details for / }).click();
     const dialog = page.getByRole("dialog");
-    await dialog.getByLabel("Check a move to").selectOption({ label: "Move Second Tech" });
-    await dialog.getByRole("button", { name: "Check move" }).click();
+    await dialog.getByLabel("Check a Move To").selectOption({ label: "Move Second Tech" });
+    await dialog.getByRole("button", { name: "Check Move" }).click();
     await expect(banner(page)).toContainText("Feasible: Move South on Move Second Tech's route.");
     expect(moveCheckRequest.parse(sent[0]).appointmentId).toBe(fixture.south);
   });

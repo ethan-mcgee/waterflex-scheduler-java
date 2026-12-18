@@ -31,7 +31,7 @@ export function SegmentedToggle({ items, selected, label }: { items: readonly To
   );
 }
 
-/** A removable chip, as in the "Display calendar for" picker. */
+/** A removable chip, as in the "Display Calendar For" picker. */
 export function Chip({ children, onRemove, removeLabel }: { children: ReactNode; onRemove?: () => void; removeLabel?: string }) {
   return (
     <span className={styles.chip}>
@@ -88,7 +88,7 @@ export function FilterBar({ children, onClear, canClear, className }: { children
     <div className={`${styles.filterBar} ${className ?? ""}`} role="group" aria-label="Filters">
       <span className={styles.filterLead}><ListFilter size={14} aria-hidden />Filters</span>
       {children}
-      <button type="button" className={styles.clearFilters} onClick={onClear} disabled={!canClear}>Clear filters</button>
+      <button type="button" className={styles.clearFilters} onClick={onClear} disabled={!canClear}>Clear Filters</button>
     </div>
   );
 }

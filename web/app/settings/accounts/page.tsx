@@ -12,12 +12,12 @@ export default async function AccountsPage() {
   const client = await activeClient();
   const summary = await accountSummary(client.id);
   return <>
-    <PageHeader crumbs={["Settings", "Accounts"]} title="WaterFlex accounts"
+    <PageHeader crumbs={["Settings", "Accounts"]} title="WaterFlex Accounts"
       description={`${client.name}'s customer accounts, with the coordinates WaterFlex placed them at. A work order for an account is booked at that place without looking the address up again.`} />
     <dl className={styles.summary}>
       <div><dt>Accounts</dt><dd>{summary.total}</dd></div>
-      <div><dt>Without coordinates</dt><dd>{summary.withoutLocation}</dd></div>
-      <div><dt>Last import</dt><dd>{summary.lastImportedAt === null ? "Never" : IMPORTED.format(new Date(summary.lastImportedAt))}</dd></div>
+      <div><dt>Without Coordinates</dt><dd>{summary.withoutLocation}</dd></div>
+      <div><dt>Last Import</dt><dd>{summary.lastImportedAt === null ? "Never" : IMPORTED.format(new Date(summary.lastImportedAt))}</dd></div>
     </dl>
     <p className={styles.note}>
       Accounts come from WaterFlex&apos;s account export until the portal can ask WaterFlex directly. An administrator imports the file with{" "}

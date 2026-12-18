@@ -13,7 +13,7 @@ withDefaultClientClock("Lunch break");
  * days answer the check and save in the browser.
  */
 
-const section = (page: Page) => page.getByRole("region", { name: "Lunch break" });
+const section = (page: Page) => page.getByRole("region", { name: "Lunch Break" });
 const day = (date: string) => new Date(`${date}T12:00:00Z`).toLocaleDateString("en-US", { timeZone: "UTC", weekday: "short", month: "short", day: "numeric" });
 const lunchState = async (page: Page) => lunchRuleStateResponse.parse(await (await page.request.get("/api/clients/lunch-rule")).json());
 
@@ -44,56 +44,56 @@ test("a change that breaks no booked day applies from the immediate date, is rep
   // Every client starts with lunch off and the owner's example rule ready: one hour between 10:30 and 13:30, eaten
   // after a job before the drive on.
   await expect(lunch.getByLabel("Lunch break")).toHaveValue("off");
-  await expect(lunch.getByLabel("Lunch length")).toHaveValue("60");
+  await expect(lunch.getByLabel("Lunch Length")).toHaveValue("60");
   await expect(lunch.getByLabel("Lunch earliest start")).toHaveValue("10:30");
   await expect(lunch.getByLabel("Lunch latest end")).toHaveValue("13:30");
-  await expect(lunch.getByLabel("Lunch order")).toHaveValue("LUNCH_THEN_DRIVE");
-  await expect(lunch.getByLabel("Lunch order").locator("option")).toHaveText(["Lunch, then drive", "Drive, then lunch"]);
-  await expect(lunch.getByText("In effect")).toBeVisible();
+  await expect(lunch.getByLabel("Lunch Order")).toHaveValue("LUNCH_THEN_DRIVE");
+  await expect(lunch.getByLabel("Lunch Order").locator("option")).toHaveText(["Lunch, Then Drive", "Drive, Then Lunch"]);
+  await expect(lunch.getByText("In Effect")).toBeVisible();
   // The settings form no longer carries the lunch: it is dated and saved on its own.
   await expect(page.locator("form").getByLabel("Lunch break")).toHaveCount(0);
   try {
     // Checking the rule in effect finds nothing to save.
-    await lunch.getByRole("button", { name: "Check change" }).click();
+    await lunch.getByRole("button", { name: "Check Change" }).click();
     await expect(lunch.getByRole("status").filter({ hasText: "already the rule" })).toBeVisible();
 
     await lunch.getByLabel("Lunch break").selectOption("on");
-    await lunch.getByLabel("Lunch length").fill("45");
+    await lunch.getByLabel("Lunch Length").fill("45");
     await lunch.getByLabel("Lunch earliest start").fill("11:00");
     await lunch.getByLabel("Lunch latest end").fill("14:00");
-    await lunch.getByLabel("Lunch order").selectOption("DRIVE_THEN_LUNCH");
-    await lunch.getByRole("button", { name: "Check change" }).click();
+    await lunch.getByLabel("Lunch Order").selectOption("DRIVE_THEN_LUNCH");
+    await lunch.getByRole("button", { name: "Check Change" }).click();
     await expect(lunch.getByText("No booked day would break, so it can apply now.")).toBeVisible();
     // Nothing breaks, so the soonest safe date is the immediate one and a single button applies it.
-    await expect(lunch.getByRole("button", { name: /^Apply from / })).toHaveCount(1);
-    await lunch.getByRole("button", { name: `Apply from ${day(immediateDate)}` }).click();
+    await expect(lunch.getByRole("button", { name: /^Apply From / })).toHaveCount(1);
+    await lunch.getByRole("button", { name: `Apply From ${day(immediateDate)}` }).click();
     await expect(lunch.getByRole("status").filter({ hasText: `It applies from ${day(immediateDate)}.` })).toBeVisible();
     await page.reload();
     await expect(lunch.getByText("45 minutes between 11:00 and 14:00, drive, then lunch")).toBeVisible();
     await expect(lunch.getByText(`From ${day(immediateDate)}`, { exact: true })).toHaveCount(pending ? 1 : 0);
     if (pending) await expect(lunch.locator("dd").first()).toHaveText("Off");
     // The editor opens on the latest rule, so a second change starts from it.
-    await expect(lunch.getByLabel("Lunch order")).toHaveValue("DRIVE_THEN_LUNCH");
+    await expect(lunch.getByLabel("Lunch Order")).toHaveValue("DRIVE_THEN_LUNCH");
 
     // Saving again from the same date replaces that change rather than adding another.
-    await lunch.getByLabel("Lunch order").selectOption("LUNCH_THEN_DRIVE");
-    await lunch.getByRole("button", { name: "Check change" }).click();
-    await lunch.getByRole("button", { name: `Apply from ${day(immediateDate)}` }).click();
+    await lunch.getByLabel("Lunch Order").selectOption("LUNCH_THEN_DRIVE");
+    await lunch.getByRole("button", { name: "Check Change" }).click();
+    await lunch.getByRole("button", { name: `Apply From ${day(immediateDate)}` }).click();
     await expect(lunch.getByText("45 minutes between 11:00 and 14:00, lunch, then drive")).toBeVisible();
     await expect(lunch.getByText(/^From /)).toHaveCount(pending ? 1 : 0);
 
     // An edit after a check needs a new check before anything can be saved.
-    await lunch.getByLabel("Lunch length").fill("30");
-    await expect(lunch.getByRole("button", { name: /^Apply from / })).toHaveCount(0);
-    await expect(lunch.getByRole("button", { name: "Check change" })).toBeVisible();
+    await lunch.getByLabel("Lunch Length").fill("30");
+    await expect(lunch.getByRole("button", { name: /^Apply From / })).toHaveCount(0);
+    await expect(lunch.getByRole("button", { name: "Check Change" })).toBeVisible();
 
     // A window shorter than the lunch is refused by the check, and nothing changes.
     await lunch.getByLabel("Lunch latest end").fill("11:15");
-    await lunch.getByRole("button", { name: "Check change" }).click();
+    await lunch.getByRole("button", { name: "Check Change" }).click();
     await expect(lunch.getByRole("alert")).toBeVisible();
 
     if (pending) {
-      await lunch.getByRole("button", { name: "Cancel change" }).click();
+      await lunch.getByRole("button", { name: "Cancel Change" }).click();
       await expect(lunch.getByRole("status").filter({ hasText: `The change from ${day(immediateDate)} is cancelled.` })).toBeVisible();
       await expect(lunch.getByText(/^From /)).toHaveCount(0);
     }
@@ -117,15 +117,15 @@ test("a change that would break booked days lists them, and applies from the day
   });
   await page.goto("/settings/solver");
   const lunch = section(page);
-  await lunch.getByLabel("Lunch order").selectOption("DRIVE_THEN_LUNCH");
-  await lunch.getByRole("button", { name: "Check change" }).click();
+  await lunch.getByLabel("Lunch Order").selectOption("DRIVE_THEN_LUNCH");
+  await lunch.getByRole("button", { name: "Check Change" }).click();
   const list = lunch.getByRole("group", { name: "Booked days that keep this change from applying before Sat, Dec 12" });
   await expect(list).toContainText("Riley Tran");
   await expect(list).toContainText("Sam Ortiz");
-  await expect(list).toContainText("No room for lunch");
-  await expect(lunch.getByRole("button", { name: "Apply from Wed, Dec 9" })).toBeDisabled();
+  await expect(list).toContainText("No Room for Lunch");
+  await expect(lunch.getByRole("button", { name: "Apply From Wed, Dec 9" })).toBeDisabled();
   // From the day after the last broken day, nothing booked breaks, so it can apply from there.
-  await lunch.getByRole("button", { name: "Apply from Sat, Dec 12" }).click();
+  await lunch.getByRole("button", { name: "Apply From Sat, Dec 12" }).click();
   await expect(lunch.getByRole("status").filter({ hasText: "It applies from Sat, Dec 12." })).toBeVisible();
   // The page sends the date it showed, so the server refuses the save if the soonest date has moved since.
   expect(saved).toEqual([{ rule: { ...INITIAL_LUNCH_RULE, order: "DRIVE_THEN_LUNCH" }, when: "SOONEST", date: "2026-12-12" }]);
@@ -139,11 +139,11 @@ test("a save the server refuses for a day booked meanwhile names that day", asyn
       affected: [{ technicianId: "tech-1", technicianName: "Sam Ortiz", serviceDate: "2026-12-09", reason: "NO_ROOM_FOR_LUNCH" }] }) }));
   await page.goto("/settings/solver");
   const lunch = section(page);
-  await lunch.getByLabel("Lunch order").selectOption("DRIVE_THEN_LUNCH");
-  await lunch.getByRole("button", { name: "Check change" }).click();
-  await lunch.getByRole("button", { name: "Apply from Wed, Dec 9" }).click();
+  await lunch.getByLabel("Lunch Order").selectOption("DRIVE_THEN_LUNCH");
+  await lunch.getByRole("button", { name: "Check Change" }).click();
+  await lunch.getByRole("button", { name: "Apply From Wed, Dec 9" }).click();
   await expect(lunch.getByRole("alert")).toHaveText("1 booked technician-day would not hold under this lunch rule.");
-  await expect(lunch.getByRole("group", { name: "Booked days this change would break" })).toContainText("Sam Ortiz");
+  await expect(lunch.getByRole("group", { name: "Booked Days This Change Would Break" })).toContainText("Sam Ortiz");
   // The refusal clears the check, so the next try checks again.
-  await expect(lunch.getByRole("button", { name: "Check change" })).toBeVisible();
+  await expect(lunch.getByRole("button", { name: "Check Change" })).toBeVisible();
 });

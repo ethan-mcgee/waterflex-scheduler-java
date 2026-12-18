@@ -8,23 +8,23 @@ test.afterAll(async () => { await prisma.$disconnect(); });
 
 /** What the new work order form's reason code search lists for a code typed into it. */
 async function reasonCodeMatches(page: Page, metroId: string, code: string) {
-  const search = (await openNewWorkOrder(page, metroId)).getByRole("combobox", { name: "Reason code", exact: true });
+  const search = (await openNewWorkOrder(page, metroId)).getByRole("combobox", { name: "Reason Code", exact: true });
   await search.click();
   await search.fill(code);
-  return page.getByRole("listbox", { name: "Reason code options" }).getByRole("option").filter({ hasText: `(${code})` });
+  return page.getByRole("listbox", { name: "Reason Code options" }).getByRole("option").filter({ hasText: `(${code})` });
 }
 
 test("a reason code added, edited and retired in Settings is what the new work order form offers", async ({ page }) => {
   const metro = await scheduleMetro(prisma, "Settings catalog");
   try {
     await page.goto("/settings/reason-codes");
-    await expect(page.getByRole("navigation", { name: "Pages" }).getByRole("link", { name: "Reason codes" })).toHaveAttribute("aria-current", "page");
+    await expect(page.getByRole("navigation", { name: "Pages" }).getByRole("link", { name: "Reason Codes" })).toHaveAttribute("aria-current", "page");
     const add = page.getByRole("form", { name: "Add a reason code" });
     await add.getByLabel("Code").fill("UI_SET_LEAK");
     await add.getByLabel("Label").fill("Settings leak");
     await add.getByLabel("Minutes").fill("40");
     await add.getByLabel("Buffer (%)").fill("10");
-    await add.getByRole("button", { name: "Add reason code" }).click();
+    await add.getByRole("button", { name: "Add Reason Code" }).click();
     const row = page.locator('[data-reason-code="UI_SET_LEAK"]');
     await expect(row).toContainText("Settings leak");
     // 40 minutes plus 10% suggests 44.
@@ -35,7 +35,7 @@ test("a reason code added, edited and retired in Settings is what the new work o
     await add.getByLabel("Code").fill("UI_SET_LEAK");
     await add.getByLabel("Label").fill("Again");
     await add.getByLabel("Minutes").fill("10");
-    await add.getByRole("button", { name: "Add reason code" }).click();
+    await add.getByRole("button", { name: "Add Reason Code" }).click();
     await expect(page.getByRole("alert").filter({ hasText: "already exists" })).toBeVisible();
 
     await row.getByRole("button", { name: "Edit" }).click();
@@ -70,7 +70,7 @@ test("the accounts page counts the client's accounts and finds one by its street
     await page.goto("/settings/accounts");
     const total = await prisma.account.count({ where: { clientId: DEFAULT_CLIENT_ID } });
     await expect(page.locator("dt", { hasText: /^Accounts$/ }).locator("+ dd")).toHaveText(String(total));
-    await page.getByLabel("Search accounts").fill("Settings Way");
+    await page.getByLabel("Search Accounts").fill("Settings Way");
     const found = page.getByRole("region", { name: "Matching accounts" });
     await expect(found.getByRole("row")).toHaveCount(3);
     await expect(found.getByRole("row", { name: /UI-SET-1/ })).toContainText("41.26010, -95.94020");

@@ -151,7 +151,8 @@ const proposalLunch = z.object({ start: instant, end: instant }).strict()
 // A daily proposal from the public scheduling API, as the portal keeps it (lib/apiDispatch.ts).
 export const apiProposal = z.object({ proposalId: text, serviceDate: date, createdAt: instant,
   decision: z.enum(["IMPROVED", "NO_IMPROVEMENT", "REJECTED_BY_POLICY"]), reason: text, costCents: z.int().nonnegative(),
-  state: z.enum(["OPEN", "COMMITTED", "REFUSED", "NOT_COMMITTABLE"]), committedAt: instant.nullable(), refusal: text.nullable(),
+  state: z.enum(["OPEN", "COMMITTED", "REFUSED", "DENIED", "NOT_COMMITTABLE"]), committedAt: instant.nullable(), refusal: text.nullable(),
+  deniedAt: instant.nullable(),
   routes: z.array(z.object({ technicianId: text, serviceDate: date, stops: z.array(z.object({ appointmentId: text, sequence: z.int().nonnegative(),
     plannedStart: instant, plannedEnd: instant, arrivalBufferStart: instant.optional() }).strict()), lunch: proposalLunch.optional() }).strict()),
   unresolvedAppointmentIds: z.array(text),
@@ -161,16 +162,31 @@ export const apiProposal = z.object({ proposalId: text, serviceDate: date, creat
   overnightRunId: text.nullable(),
 }).strict();
 export const apiProposals = z.object({ proposals: z.array(apiProposal) }).strict();
-export const overnightRun = z.object({ runId: text, trigger: z.enum(["SCHEDULED", "MANUAL"]), status: z.enum(["QUEUED", "RUNNING", "FINISHED", "ABANDONED"]),
+/**
+ * Where an overnight run stands (lib/overnight.ts). QUEUED waits for a worker and RUNNING is being worked; the rest have
+ * ended: FINISHED covered every day, ABANDONED stopped early (its worker stopped or went silent), and CANCELLED was
+ * stopped by a user.
+ */
+export const RUN_STATUSES = ["QUEUED", "RUNNING", "FINISHED", "ABANDONED", "CANCELLED"] as const;
+export type RunStatus = typeof RUN_STATUSES[number];
+export const overnightRun = z.object({ runId: text, trigger: z.enum(["SCHEDULED", "MANUAL"]), status: z.enum(RUN_STATUSES),
   scheduledFor: instant.nullable(), createdAt: instant, startedAt: instant.nullable(), finishedAt: instant.nullable(),
   days: z.array(z.object({ metroId: text, serviceDate: date, outcome: z.enum(["PROPOSED", "SKIPPED", "FAILED"]), message: text.nullable(),
     proposal: z.object({ proposalId: text, decision: z.enum(["IMPROVED", "NO_IMPROVEMENT", "REJECTED_BY_POLICY"]),
-      state: z.enum(["WAITING", "APPLIED", "REFUSED", "NOTHING_TO_APPLY"]) }).strict().nullable() }).strict()),
+      state: z.enum(["WAITING", "APPLIED", "REFUSED", "DENIED", "NOTHING_TO_APPLY"]) }).strict().nullable() }).strict()),
 }).strict();
-export const overnightSettings = z.object({ times: z.array(text), runs: z.array(overnightRun) }).strict();
+/**
+ * `workerSeenAt`: when an overnight worker last reported it was alive, null when none has in the last day. `workerSilent`:
+ * whether no worker is running now, by the database's clock, so a queued run would never start.
+ */
+export const overnightSettings = z.object({ times: z.array(text), runs: z.array(overnightRun), workerSeenAt: instant.nullable(),
+  workerSilent: z.boolean() }).strict();
 export const overnightTimesSaved = z.object({ times: z.array(text) }).strict();
 export const overnightRunRequested = z.object({ run: overnightRun, alreadyActive: z.boolean() }).strict();
+export const overnightCancelRequest = z.object({ runId: z.uuid() }).strict();
+export const overnightRunCancelled = z.object({ run: overnightRun }).strict();
 export const commitProposalRequest = z.object({ proposalId: text }).strict();
+export const denyProposalRequest = z.object({ proposalId: text }).strict();
 /**
  * What a work order says beyond its customer and place. `serviceCode` is its first reason code and `extraReasonCodes`
  * its second and third; `durationMin` is the dispatcher's time allotted, without which the codes' suggestion is used.
@@ -305,6 +321,16 @@ export const timeOffCategories = [
   "Bereavement", "Jury duty / civic obligation", "Other",
 ] as const;
 export type TimeOffCategory = (typeof timeOffCategories)[number];
+/** How each category reads on screen, in title case; the category itself is the stored and sent value. */
+const TIME_OFF_CATEGORY_LABEL: Record<TimeOffCategory, string> = {
+  "Vacation / personal travel": "Vacation / Personal Travel", "Medical appointment": "Medical Appointment", Illness: "Illness",
+  "Family emergency": "Family Emergency", Bereavement: "Bereavement", "Jury duty / civic obligation": "Jury Duty / Civic Obligation", Other: "Other",
+};
+/** A stored category as it reads on screen; one this portal does not know is shown as stored. */
+export function timeOffCategoryLabel(category: string): string {
+  const known = timeOffCategories.find(item => item === category);
+  return known === undefined ? category : TIME_OFF_CATEGORY_LABEL[known];
+}
 export const timeOffRequest = z.object({ technicianId: text, firstDate: date, lastDate: date,
   startMin: minute, endMin: minute, category: z.enum(timeOffCategories), reason: text }).refine(v => v.firstDate <= v.lastDate && v.startMin < v.endMin, "Invalid absence interval");
 export const testRadiusMi = z.union([z.literal(10), z.literal(20), z.literal(30), z.literal(45), z.literal(65)]);

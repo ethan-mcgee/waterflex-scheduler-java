@@ -112,18 +112,18 @@ export default function EditWorkOrderDialog({ job, services, onClose, onSaved }:
   const customer = <fieldset className={styles.column} aria-label="Customer" aria-busy={contact === null}>
     <p className={styles.columnTitle}>1. Customer</p>
     <div className={styles.street}>
-      {shown("Street address", address?.line1 ?? "", "line1")}
-      {shown("Apt, suite", address?.line2 ?? "", "line2")}
+      {shown("Street Address", address?.line1 ?? "", "line1")}
+      {shown("Apt, Suite", address?.line2 ?? "", "line2")}
     </div>
     <div className={styles.row3}>{shown("City", address?.city ?? "", "city")}{shown("State", address?.state ?? "", "state")}{shown("ZIP", address?.postalCode ?? "", "zip")}</div>
-    <div className={styles.row}>{shown("First name", known?.firstName ?? "", "first")}{shown("Last name", known?.lastName ?? "", "last")}</div>
+    <div className={styles.row}>{shown("First Name", known?.firstName ?? "", "first")}{shown("Last Name", known?.lastName ?? "", "last")}</div>
     <div className={styles.contactRow}>{shown("Email", known?.email ?? "", "email")}{shown("Phone", known === null ? "" : formatStoredPhone(known.phone), "phone")}</div>
   </fieldset>;
 
   const pin = address?.pin ?? null;
   const focus = useMemo<MapFocus | null>(() => pin === null ? null : { key: 0, pin, bounds: null }, [pin]);
-  const location = <div className={styles.locationColumn} aria-label="Service location" role="group">
-    <p className={styles.columnTitle}>3. Service location</p>
+  const location = <div className={styles.locationColumn} aria-label="Service Location" role="group">
+    <p className={styles.columnTitle}>3. Service Location</p>
     {address !== null && <p className={styles.locationNote}>{address.line1}, {address.city}, {address.state} {address.postalCode}</p>}
     {known !== null && <div className={styles.mapFrame}>
       <div className={styles.mapFill}>
@@ -138,9 +138,9 @@ export default function EditWorkOrderDialog({ job, services, onClose, onSaved }:
   return (
     <div className={styles.dialogBackdrop} role="presentation">
       <div className={styles.dialog} role="dialog" aria-modal="true" aria-labelledby={`${fieldId}-title`} data-edit-work-order>
-        <form onSubmit={event => void save(event)} aria-label="Edit work order" style={{ display: "contents" }}>
+        <form onSubmit={event => void save(event)} aria-label="Edit Work Order" style={{ display: "contents" }}>
           <div className={styles.dialogHead}>
-            <h2 id={`${fieldId}-title`}>Edit work order</h2>
+            <h2 id={`${fieldId}-title`}>Edit Work Order</h2>
             <button className={styles.dialogClose} type="button" aria-label="Close edit work order" disabled={saving} onClick={onClose}>×</button>
           </div>
           <div className={styles.dialogBody}>
@@ -153,7 +153,7 @@ export default function EditWorkOrderDialog({ job, services, onClose, onSaved }:
             {error !== null || loadError !== null ? <p role="alert" className={styles.footError}>{error ?? loadError}</p>
               : <p className={styles.footNote} role="status">{saving ? "Saving the changes..." : ""}</p>}
             <button type="button" className={styles.linkButton} disabled={saving} onClick={onClose}>Cancel</button>
-            <button type="submit" className={styles.footButton} disabled={!canSave}>{saving ? "Saving..." : "Save changes"}</button>
+            <button type="submit" className={styles.footButton} disabled={!canSave}>{saving ? "Saving..." : "Save Changes"}</button>
           </div>
         </form>
       </div>

@@ -19,16 +19,16 @@ test.afterEach(async () => { await fixture.cleanup(); });
 test("a profile photo can be taken with the camera, then positioned like a file", async ({ page }) => {
   const profile = await openEditProfile(page);
   await profile.getByRole("button", { name: "Add photo" }).click();
-  const editor = page.getByRole("dialog", { name: "Profile photo" });
-  await editor.getByRole("button", { name: "Use camera" }).click();
+  const editor = page.getByRole("dialog", { name: "Profile Photo" });
+  await editor.getByRole("button", { name: "Use Camera" }).click();
   const video = editor.getByLabel("Camera preview");
   await expect(video).toBeVisible();
   await expect.poll(() => video.evaluate(element => element instanceof HTMLVideoElement ? element.videoWidth : 0)).toBeGreaterThan(0);
-  await editor.getByRole("button", { name: "Take photo" }).click();
+  await editor.getByRole("button", { name: "Take Photo" }).click();
   await expect(editor.locator("[data-crop-frame]")).toBeVisible();
   // The camera is let go once the photo is taken.
   await expect(video).toHaveCount(0);
-  await editor.getByRole("button", { name: "Save photo" }).click();
+  await editor.getByRole("button", { name: "Save Photo" }).click();
   await expect(editor).toHaveCount(0);
   const saved = await prisma.technicianPhoto.findUniqueOrThrow({ where: { technicianId: fixture.technicianId }, select: { updatedAt: true } });
   const pixels = await photoPixels(page, `/api/technicians/${fixture.technicianId}/photo?v=${saved.updatedAt.getTime()}`);

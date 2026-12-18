@@ -63,7 +63,7 @@ export default function AccountPicker({ account, onChoose, disabled }: {
           ? <p className={styles.accountWarning} role="status">WaterFlex has no coordinates for this account. It can only be sent to follow-up.</p>
           : <p className={styles.fieldHint}>Located by WaterFlex</p>}
       </div>
-      <button type="button" className={styles.linkButton} disabled={disabled} onClick={() => onChoose(null)}>Change account</button>
+      <button type="button" className={styles.linkButton} disabled={disabled} onClick={() => onChoose(null)}>Change Account</button>
     </div>;
   }
 
