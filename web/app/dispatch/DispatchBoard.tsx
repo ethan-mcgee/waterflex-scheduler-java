@@ -305,11 +305,7 @@ export default function DispatchBoard({ metroId, timezone, date, searchSeconds, 
   const placement = selected === null ? null : placementOf(selected.id, selected.plan, appointments, technicians, proposal);
   const selectedAppointment = selected === null ? undefined : appointments.find(item => item.id === selected.id);
 
-  const title = shownView === "current" ? "Current plan" : shownView === "proposal" ? "Optimized plan" : "Current vs. optimized";
-  const routeCount = shownGeometry === null ? 0 : new Set(shownGeometry.stops.map(stop => stop.technicianId)).size;
-  const caption = shownView === "compare" ? "Gray dashed lines are current routes"
-    : shownGeometry === null ? null
-    : `${shownGeometry.stops.length} visit${shownGeometry.stops.length === 1 ? "" : "s"} on ${routeCount} route${routeCount === 1 ? "" : "s"}`;
+  const title = shownView === "current" ? "Current Plan" : shownView === "proposal" ? "Optimized Plan" : "Current vs. Optimized";
 
   const reviewed = phase.kind === "result" && committable(phase.proposal) && phase.proposal.changes.length > 0 ? phase.proposal : null;
   const place: ReviewPlace | null = review === null ? null : { position: reviewPosition(review.days, date), next: nextToReview(review.days, date)?.serviceDate ?? null,
@@ -345,10 +341,8 @@ export default function DispatchBoard({ metroId, timezone, date, searchSeconds, 
               overlay={<>
                 <div className={styles.mapTopBar}>
                   {switchable && <MapViewSwitch view={view} onChange={next => { chooseView(next); setSelected(null); }} />}
-                  {/* Beside the plan switch the title only repeats it and the legend explains the dashed lines: only its heading stays, for screen readers. */}
-                  <div className={phase.kind === "running" || switchable ? styles.visuallyHidden : styles.mapTitle}>
-                    <h2 id="map-heading">{title}</h2>{caption && !switchable && <span>{caption}</span>}
-                  </div>
+                  {/* The map is not titled on screen: the plan switch and the panel say which plan it shows. Its heading stays for screen readers. */}
+                  <h2 id="map-heading" className={styles.visuallyHidden}>{title}</h2>
                 </div>
                 <MapLegend currentRoute={shownView === "compare"} homes={legend.homes} depot={legend.depot} changed={shownView !== "current" && changedStops.size > 0} />
               </>}

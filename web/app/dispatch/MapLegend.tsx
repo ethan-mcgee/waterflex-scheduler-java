@@ -44,9 +44,9 @@ export default function MapLegend({ currentRoute, homes, depot, changed }: { cur
   }, [open]);
   const toggle = (next: boolean) => { toggled.current = true; setOpen(next); };
 
-  const routes: Entry[] = [{ label: "Technician's route", symbol: <span className={styles.legendLines}><i style={{ background: "#c2185b" }} /><i style={{ background: "#5e35b1" }} /><i style={{ background: "#00897b" }} /></span> }];
-  if (currentRoute) routes.push({ label: "Current route", symbol: <svg width="18" height="5"><line x1="0" y1="3" x2="22" y2="3" stroke="#69766f" strokeWidth="2" strokeDasharray="4 3" /></svg> });
-  if (changed) routes.push({ label: "Changed stop", symbol: <span className={styles.legendChanged} /> });
+  const routes: Entry[] = [{ label: "Technician's Route", symbol: <span className={styles.legendLines}><i style={{ background: "#c2185b" }} /><i style={{ background: "#5e35b1" }} /><i style={{ background: "#00897b" }} /></span> }];
+  if (currentRoute) routes.push({ label: "Current Route", symbol: <svg width="18" height="5"><line x1="0" y1="3" x2="22" y2="3" stroke="#69766f" strokeWidth="2" strokeDasharray="4 3" /></svg> });
+  if (changed) routes.push({ label: "Changed Stop", symbol: <span className={styles.legendChanged} /> });
   const places: Entry[] = [];
   if (homes) places.push({ label: "Home", symbol: <span className={styles.legendHome}>AB</span> });
   if (depot) places.push({ label: "Depot", symbol: <span className={styles.legendDepot}>{DEPOT_ICON}</span> });

@@ -6,8 +6,8 @@ export type Metric = { state: "known"; value: number } | { state: "loading" } | 
 export type PlanMetrics = { costCents: Metric; seconds: Metric; meters: Metric };
 
 const ROWS: Array<{ key: keyof PlanMetrics; label: string; short: string; format: (value: number) => string }> = [
-  { key: "costCents", label: "Estimated cost", short: "Est. cost", format: formatDollars },
-  { key: "seconds", label: "Drive time", short: "Drive time", format: formatDuration },
+  { key: "costCents", label: "Estimated Cost", short: "Est. Cost", format: formatDollars },
+  { key: "seconds", label: "Drive Time", short: "Drive Time", format: formatDuration },
   { key: "meters", label: "Distance", short: "Distance", format: formatMiles },
 ];
 

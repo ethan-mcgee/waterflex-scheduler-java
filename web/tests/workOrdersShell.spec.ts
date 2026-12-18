@@ -52,7 +52,7 @@ async function seed(): Promise<Fixture> {
 const frame = (page: Page) => page.locator("[data-portal-frame]");
 const calendar = (page: Page) => page.locator('[data-schedule-view="day"]');
 const unassigned = (page: Page) => page.getByRole("complementary", { name: "Place a job" });
-const reasonFilter = (page: Page) => page.getByRole("combobox", { name: "Reason code", exact: true });
+const reasonFilter = (page: Page) => page.getByRole("combobox", { name: "Reason Code", exact: true });
 /** Picks a reason code from the filter, which is a listbox rather than a native select so its options can show colors. */
 async function pickReason(page: Page, name: string) {
   await reasonFilter(page).click();
@@ -83,7 +83,7 @@ test.describe("the work orders section", () => {
     await expect(page.getByRole("heading", { name: "Work Orders Schedule" })).toBeVisible();
 
     const sections = page.getByRole("navigation", { name: "Pages", exact: true });
-    for (const [label, path, title] of [["Recurring", "recurring", "Recurring work orders"], ["Outstanding", "outstanding", "Outstanding work orders"],
+    for (const [label, path, title] of [["Recurring", "recurring", "Recurring Work Orders"], ["Outstanding", "outstanding", "Outstanding Work Orders"],
       ["Statistics", "statistics", "Work Orders Statistics"], ["Archive", "archive", "Work Orders Archive"], ["Schedule", "schedule", "Work Orders Schedule"]] as const) {
       await sections.getByRole("link", { name: label, exact: true }).click();
       await expect(page).toHaveURL(new RegExp(`/work-orders/${path}`));
@@ -91,13 +91,13 @@ test.describe("the work orders section", () => {
       await expect(sections.getByRole("link", { name: label, exact: true })).toHaveAttribute("aria-current", "page");
     }
     // A new work order is made on the schedule, so the menu has no page for it.
-    await expect(sections.getByRole("link", { name: "New work order" })).toHaveCount(0);
+    await expect(sections.getByRole("link", { name: "New Work Order" })).toHaveCount(0);
   });
 
   test("the placeholder sections show no rows and keep their filters disabled", async ({ page }) => {
     await page.goto("/work-orders/archive");
     await expect(page.getByRole("main").getByRole("status")).toContainText("Archive is not built yet");
-    for (const label of ["Technician", "Work order type", "Date from", "Date to"]) await expect(page.getByLabel(label, { exact: true })).toBeDisabled();
+    for (const label of ["Technician", "Work Order Type", "Date From", "Date To"]) await expect(page.getByLabel(label, { exact: true })).toBeDisabled();
     await expect(page.locator("table")).toHaveCount(0);
   });
 
@@ -116,7 +116,7 @@ test.describe("the work orders section", () => {
     // The card names the ZIP alone, and no longer carries the status clock.
     await expect(visit.locator("[data-card-place]")).toHaveText("68102");
     await expect(visit.getByRole("img", { name: "Scheduled" })).toHaveCount(0);
-    // The calendar draws no legend: each card names its reason code, and the Reason code filter shows the colors.
+    // The calendar draws no legend: each card names its reason code, and the Reason Code filter shows the colors.
     await expect(page.getByLabel("Schedule legend")).toHaveCount(0);
     await expect(unassigned(page).locator(`[data-waiting-order="${fixture.waitingJob}"]`)).toContainText("Wo repair call +1 more, 60 min");
     await expect(unassigned(page)).toContainText("Unassigned 1");
@@ -131,11 +131,11 @@ test.describe("the work orders section", () => {
     const waiting = unassigned(page).locator(`[data-waiting-order="${fixture.waitingJob}"]`);
     await expect(visit).toBeVisible();
 
-    await page.getByLabel("Work order type").selectOption({ label: "Repair" });
+    await page.getByLabel("Work Order Type").selectOption({ label: "Repair" });
     await expect(visit).toHaveCount(0);
     await expect(waiting).toBeVisible();
 
-    await page.getByRole("button", { name: "Clear filters" }).click();
+    await page.getByRole("button", { name: "Clear Filters" }).click();
     await pickReason(page, "Wo repair call");
     await expect(reasonFilter(page)).toHaveText("Wo repair call");
     await expect(visit).toHaveCount(0);
@@ -145,13 +145,13 @@ test.describe("the work orders section", () => {
     await expect(visit).toBeVisible();
     await expect(waiting).toBeVisible();
 
-    await page.getByRole("button", { name: "Clear filters" }).click();
+    await page.getByRole("button", { name: "Clear Filters" }).click();
     await page.getByLabel("Status", { exact: true }).selectOption({ label: "Scheduled" });
     await expect(visit).toBeVisible();
     await expect(waiting).toHaveCount(0);
     await expect(unassigned(page)).toContainText("No waiting jobs match these filters.");
 
-    await page.getByRole("button", { name: "Clear filters" }).click();
+    await page.getByRole("button", { name: "Clear Filters" }).click();
     await page.getByLabel("City / ZIP").fill("68005");
     await expect(visit).toHaveCount(0);
     await expect(waiting).toBeVisible();
@@ -163,11 +163,11 @@ test.describe("the work orders section", () => {
     await expect(unassigned(page)).toContainText("Unassigned 1");
   });
 
-  test("the Reason code filter shows the colors the calendar draws, answers a select's keys, and shows none on the map", async ({ page }) => {
+  test("the Reason Code filter shows the colors the calendar draws, answers a select's keys, and shows none on the map", async ({ page }) => {
     await page.goto(`/work-orders/schedule?metroId=${fixture.metroId}&date=${DATE}`);
     const visit = calendar(page).locator(`[data-appointment-id="${fixture.visit}"]`);
     await expect(visit).toBeVisible();
-    const list = page.getByRole("listbox", { name: "Reason code", exact: true });
+    const list = page.getByRole("listbox", { name: "Reason Code", exact: true });
     const swatchOf = (name: string) => list.getByRole("option", { name, exact: true }).locator("span[aria-hidden]");
 
     // The visit is drawn in its first reason code's color, and that code's option shows the same color.
@@ -393,7 +393,7 @@ test.describe("the work orders section", () => {
 
     await sections.getByRole("link", { name: "Technicians" }).click();
     await expect(page).toHaveURL(/\/technicians$/);
-    await sections.getByRole("link", { name: "Work orders" }).click();
+    await sections.getByRole("link", { name: "Work Orders" }).click();
     await expect(page).toHaveURL(/\/work-orders\/schedule$/);
     await expect(page.getByRole("heading", { name: "Thursday, 10/08/26" })).toBeVisible();
     await expect(map).toBeVisible();
@@ -444,7 +444,7 @@ test.describe("the work orders section", () => {
       await page.goto(`/work-orders/schedule?metroId=${fixture.metroId}&date=${DATE}`);
       // The day and the technician picker share the calendar's head row.
       const day = await box(page.locator(`h2[data-schedule-date="${DATE}"]`));
-      const picker = await box(page.getByRole("group", { name: "Display calendar for" }));
+      const picker = await box(page.getByRole("group", { name: "Display Calendar For" }));
       expect(picker.y).toBeLessThan(day.y + day.height);
       expect(day.y).toBeLessThan(picker.y + picker.height);
 
@@ -535,7 +535,7 @@ test.describe("the work orders section", () => {
     // The Schedule map has the same folded legend; opened, it lists its routes and places.
     await map.getByRole("button", { name: "Legend", exact: true }).click();
     const legend = map.getByRole("region", { name: "Map legend" });
-    await expect(legend.getByRole("list", { name: "Routes" })).toHaveText("Technician's route");
+    await expect(legend.getByRole("list", { name: "Routes" })).toHaveText("Technician's Route");
     await expect(legend.getByRole("list", { name: "Places" })).toHaveText(/Home\s*Depot/);
     await expect(legend).toContainText("Click a pin or home for details");
   });
@@ -627,8 +627,8 @@ test.describe("the work orders section", () => {
 
 test("every page opens in the one portal frame, under its own section, with no classic sidebar", async ({ page }) => {
   for (const [path, section, link] of [["/", "work-orders", null], ["/work-orders/schedule", "work-orders", "Schedule"],
-    ["/work-orders/follow-up", "work-orders", "Follow-up"], ["/work-orders/optimize", "work-orders", "Optimize"], ["/technicians", "technicians", "Roster"],
-    ["/technicians/time-off", "technicians", "Time off"], ["/branches", "branches", "Dealerships and depots"], ["/settings/solver", "settings", "Solver settings"]] as const) {
+    ["/work-orders/follow-up", "work-orders", "Follow-Up"], ["/work-orders/optimize", "work-orders", "Optimize"], ["/technicians", "technicians", "Roster"],
+    ["/technicians/time-off", "technicians", "Time Off"], ["/branches", "branches", "Dealerships and Depots"], ["/settings/solver", "settings", "Solver Settings"]] as const) {
     await page.goto(path);
     await expect(frame(page)).toHaveAttribute("data-section", section);
     await expect(page.locator(".app-sidebar, #client-switcher")).toHaveCount(0);
@@ -638,7 +638,7 @@ test("every page opens in the one portal frame, under its own section, with no c
   }
   await page.getByRole("navigation", { name: "Sections" }).getByRole("link", { name: "Technicians" }).click();
   await expect(page).toHaveURL(/\/technicians$/);
-  await page.getByRole("navigation", { name: "Sections" }).getByRole("link", { name: "Work orders" }).click();
+  await page.getByRole("navigation", { name: "Sections" }).getByRole("link", { name: "Work Orders" }).click();
   await expect(page).toHaveURL(/\/work-orders\/schedule/);
 });
 

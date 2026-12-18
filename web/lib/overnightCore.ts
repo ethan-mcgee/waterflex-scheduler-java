@@ -14,7 +14,7 @@ export const MAX_RUN_TIMES = 8;
 
 export { RUN_STATUSES, type RunStatus } from "./contracts";
 
-/** Whether a run still holds the client's one queued or running place, so it can be cancelled and blocks "Run now". */
+/** Whether a run still holds the client's one queued or running place, so it can be cancelled and blocks "Run Now". */
 export function runActive(status: RunStatus): boolean {
   return status === "QUEUED" || status === "RUNNING";
 }

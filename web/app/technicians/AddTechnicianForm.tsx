@@ -61,16 +61,16 @@ export default function AddTechnicianForm({ services, metros, dealerships, depot
   return (
     <div className={styles.modalBackdrop} role="presentation" onMouseDown={onClose}>
       <div className={styles.modal} role="dialog" aria-modal="true" aria-labelledby="add-technician-title" onMouseDown={(event) => event.stopPropagation()}>
-        <h2 id="add-technician-title" className={styles.modalTitle}>Add technician</h2>
+        <h2 id="add-technician-title" className={styles.modalTitle}>Add Technician</h2>
         <p className={styles.modalSubtitle}>Set up their profile and standard weekly schedule once. Exceptions can be layered on for specific dates later.</p>
           <>
             <div className={styles.fieldGrid}><div><label className={ui.sectionLabel} htmlFor="new-metro">Metro</label>
               <select id="new-metro" value={metroId} onChange={event => { const next = event.target.value; const first = depots.find(item => item.metroId === next); setMetroId(next); setDealershipId(first?.dealershipId ?? ""); setDepotId(first?.id ?? ""); }} style={inputStyle}>{metros.map(metro => <option key={metro.id} value={metro.id}>{metro.name}</option>)}</select></div>
               <div><label className={ui.sectionLabel} htmlFor="new-dealership">Dealership</label><select id="new-dealership" value={dealershipId} onChange={event => { const next = event.target.value; setDealershipId(next); setDepotId(depots.find(item => item.metroId === metroId && item.dealershipId === next)?.id ?? ""); }} style={inputStyle}>
-                <option value="">Choose a dealership</option>{dealerships.filter(item => depots.some(depot => depot.dealershipId === item.id && depot.metroId === metroId)).map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
+                <option value="">Choose a Dealership</option>{dealerships.filter(item => depots.some(depot => depot.dealershipId === item.id && depot.metroId === metroId)).map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
               </select></div>
               <div><label className={ui.sectionLabel} htmlFor="new-depot">Depot</label><select id="new-depot" value={depotId} onChange={event => setDepotId(event.target.value)} style={inputStyle}>
-                <option value="">Choose a depot</option>{depots.filter(item => item.metroId === metroId && item.dealershipId === dealershipId).map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
+                <option value="">Choose a Depot</option>{depots.filter(item => item.metroId === metroId && item.dealershipId === dealershipId).map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
               </select></div></div>
             <HomeAddressFields state={home} idPrefix="new" />
             <div className={styles.fieldGrid}>
@@ -88,7 +88,7 @@ export default function AddTechnicianForm({ services, metros, dealerships, depot
               <input id="new-phone" value={phone} placeholder="Required" onChange={(event) => setPhone(event.target.value)} style={inputStyle} />
             </div>
             <div style={{ marginBottom: "var(--space-7)" }}>
-              <label className={ui.sectionLabel} htmlFor="new-bio">Short bio <span className={styles.optional}>(optional)</span></label>
+              <label className={ui.sectionLabel} htmlFor="new-bio">Short Bio <span className={styles.optional}>(optional)</span></label>
               <textarea id="new-bio" value={bio} rows={5} placeholder="Optional" onChange={(event) => setBio(event.target.value)} style={{ ...inputStyle, width: "100%", resize: "vertical" }} />
             </div>
 
@@ -96,12 +96,12 @@ export default function AddTechnicianForm({ services, metros, dealerships, depot
             <ColorPicker value={color} onChange={setColor} />
 
             <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: "var(--space-3)" }}>
-              <label className={ui.sectionLabel} style={{ margin: 0 }}>Standard availability</label>
+              <label className={ui.sectionLabel} style={{ margin: 0 }}>Standard Availability</label>
               <span style={{ fontSize: "var(--text-xs)", color: "var(--quiet)" }}>Defaults to Mon-Fri, 8a-5p. Click to toggle.</span>
             </div>
             <StandardAvailabilityGrid days={days} onToggle={toggleDay} onHours={(dayOfWeek, field, value) => setDays(current => current.map(day => day.dayOfWeek === dayOfWeek ? { ...day, [field]: value } : day))} />
 
-            <label className={ui.sectionLabel} title="A work order's first reason code decides which technicians are qualified for it.">Reason code qualifications</label>
+            <label className={ui.sectionLabel} title="A work order's first reason code decides which technicians are qualified for it.">Reason Code Qualifications</label>
             <div style={{ marginBottom: "var(--space-7)" }}>
               <QualificationGroups className={styles.chipRow} services={services} held={new Set(quals)} disabled={false}
                 onToggle={(_group, serviceIds, qualified) => toggleGroup(serviceIds, qualified)} />
@@ -112,7 +112,7 @@ export default function AddTechnicianForm({ services, metros, dealerships, depot
             <div className={styles.modalActions}>
               <button type="button" className={ui.button} onClick={onClose}>Cancel</button>
               <button type="button" className={`${ui.button} ${ui.buttonBrand}`} disabled={invalid || busy} onClick={createTechnician}>
-                Create technician
+                Create Technician
               </button>
             </div>
           </>

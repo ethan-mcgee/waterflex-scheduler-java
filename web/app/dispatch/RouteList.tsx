@@ -37,7 +37,7 @@ export default function RouteList({ geometry, failure, technicians }: { geometry
   const routes = geometry === null ? [] : routesOf(geometry, technicians.map(tech => tech.id));
   const visits = routes.reduce((sum, item) => sum + item.visits, 0);
   return <section className={styles.routeList} aria-labelledby="routes-heading">
-    <div className={styles.titleRow}><h3 id="routes-heading">Current plan</h3>
+    <div className={styles.titleRow}><h3 id="routes-heading">Current Plan</h3>
       {geometry !== null && <span className={styles.caption}>{visits} visit{visits === 1 ? "" : "s"} on {routes.length} route{routes.length === 1 ? "" : "s"}</span>}</div>
     {geometry === null
       ? <p className={styles.caption}>{failure === null ? "Loading routes..." : `Routes unavailable: ${failure}`}</p>

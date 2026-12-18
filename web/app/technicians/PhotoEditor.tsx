@@ -242,14 +242,14 @@ export default function PhotoEditor({ technicianId, name, onClose, onSaved }: {
   return (
     <div className={`${styles.modalBackdrop} ${styles.photoBackdrop}`} role="presentation" onMouseDown={event => event.stopPropagation()}>
       <div className={`${styles.modal} ${styles.photoModal}`} role="dialog" aria-modal="true" aria-labelledby="photo-editor-title" onKeyDown={dialogKey}>
-        <h2 id="photo-editor-title" className={styles.modalTitle}>Profile photo</h2>
+        <h2 id="photo-editor-title" className={styles.modalTitle}>Profile Photo</h2>
         <p className={styles.modalSubtitle}>
           {step === "crop" ? `Drag and zoom so ${name}'s head fits the circle.` : step === "camera" ? "Center your face, then take the photo." : `Choose a photo of ${name}${camera ? " or take one with the camera" : ""}.`}
         </p>
 
         {step === "source" && <div className={styles.photoSources}>
-          <button type="button" className={`${ui.button} ${ui.buttonBrand}`} onClick={() => fileRef.current?.click()}>Choose a photo</button>
-          {camera && <button type="button" className={ui.button} onClick={() => void startCamera()}>Use camera</button>}
+          <button type="button" className={`${ui.button} ${ui.buttonBrand}`} onClick={() => fileRef.current?.click()}>Choose a Photo</button>
+          {camera && <button type="button" className={ui.button} onClick={() => void startCamera()}>Use Camera</button>}
         </div>}
         <input ref={fileRef} type="file" accept="image/jpeg,image/png,image/webp,image/gif" hidden data-photo-file
           onChange={event => { const file = event.target.files?.[0]; event.target.value = ""; if (file !== undefined) void open(file); }} />
@@ -258,7 +258,7 @@ export default function PhotoEditor({ technicianId, name, onClose, onSaved }: {
           <video ref={videoRef} className={styles.photoVideo} muted playsInline aria-label="Camera preview" />
           <div className={styles.modalActions}>
             <button type="button" className={ui.button} onClick={cancelCamera}>Cancel</button>
-            <button type="button" className={`${ui.button} ${ui.buttonBrand}`} onClick={() => void capture()}>Take photo</button>
+            <button type="button" className={`${ui.button} ${ui.buttonBrand}`} onClick={() => void capture()}>Take Photo</button>
           </div>
         </div>}
 
@@ -279,15 +279,15 @@ export default function PhotoEditor({ technicianId, name, onClose, onSaved }: {
               }} />
           </label>
           <div className={styles.photoSources}>
-            <button type="button" className={ui.button} disabled={busy} onClick={() => fileRef.current?.click()}>Choose another</button>
-            {camera && <button type="button" className={ui.button} disabled={busy} onClick={() => void startCamera()}>Use camera</button>}
+            <button type="button" className={ui.button} disabled={busy} onClick={() => fileRef.current?.click()}>Choose Another</button>
+            {camera && <button type="button" className={ui.button} disabled={busy} onClick={() => void startCamera()}>Use Camera</button>}
           </div>
         </>}
 
         {error && <p role="alert" className={styles.errorText}>{error}</p>}
         {step !== "camera" && <div className={styles.modalActions}>
           <button type="button" className={ui.button} disabled={busy} onClick={onClose}>Cancel</button>
-          {step === "crop" && <button type="button" className={`${ui.button} ${ui.buttonBrand}`} disabled={busy} onClick={() => void save()}>Save photo</button>}
+          {step === "crop" && <button type="button" className={`${ui.button} ${ui.buttonBrand}`} disabled={busy} onClick={() => void save()}>Save Photo</button>}
         </div>}
       </div>
     </div>

@@ -33,13 +33,13 @@ export function useNewWorkOrderOpener(open: () => void, disabled: boolean) {
 }
 
 /**
- * "New work order" in the schedule's title row, beside the view switch. On the calendar it opens the form at once; on
+ * "New Work Order" in the schedule's title row, beside the view switch. On the calendar it opens the form at once; on
  * the map, which has no calendar to place on, it opens the calendar with the form. It waits while a moved visit holds
  * a picked place, which has to be saved, put back or cancelled first.
  */
 export function NewWorkOrderButton({ calendarHref }: { calendarHref: string }) {
   const opener = useContext(OpenerContext)?.opener ?? null;
-  const label = <><Plus size={14} aria-hidden />New work order</>;
+  const label = <><Plus size={14} aria-hidden />New Work Order</>;
   if (opener === null) return <Button href={calendarHref}>{label}</Button>;
   return <Button onClick={opener.open} disabled={opener.disabled}
     title={opener.disabled ? "Save, put back or cancel the visit being moved first." : undefined}>{label}</Button>;

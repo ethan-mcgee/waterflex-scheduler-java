@@ -13,8 +13,8 @@ import styles from "./settings.module.css";
 type Run = z.infer<typeof overnightRun>;
 type Settings = z.infer<typeof overnightSettings>;
 
-const STATUS_LABEL: Record<Run["status"], string> = { QUEUED: "Waiting for the overnight worker", RUNNING: "Running", FINISHED: "Finished",
-  ABANDONED: "Stopped before it finished", CANCELLED: "Cancelled" };
+const STATUS_LABEL: Record<Run["status"], string> = { QUEUED: "Waiting for the Overnight Worker", RUNNING: "Running", FINISHED: "Finished",
+  ABANDONED: "Stopped Before It Finished", CANCELLED: "Cancelled" };
 /** What a queued run says when no worker has reported lately, so it would never start. */
 export const NO_WORKER = "No overnight worker is running. Start the stack with docker compose up.";
 const LOST_CONTACT = "Lost contact with the portal. Retrying.";
@@ -42,7 +42,7 @@ async function fetchSettings(): Promise<{ settings: Settings } | { error: string
   catch (error) { return { error: error instanceof PortalUnreachable ? LOST_CONTACT : errorMessage(error) }; }
 }
 
-/** A client's overnight optimization: when it runs, "Run now", and what the latest runs proposed. */
+/** A client's overnight optimization: when it runs, "Run Now", and what the latest runs proposed. */
 /** `zoneLabel` names the client's clock, which run times are in; null while the client has no branch to take it from. */
 export default function OvernightSettings({ initialTimes, zoneLabel }: { initialTimes: string[]; zoneLabel: string | null }) {
   const [times, setTimes] = useState<string[]>(initialTimes);
@@ -92,23 +92,23 @@ export default function OvernightSettings({ initialTimes, zoneLabel }: { initial
   }
 
   return (
-    <section className={ui.card} aria-label="Overnight optimization">
-      <h2>Overnight optimization</h2>
+    <section className={ui.card} aria-label="Overnight Optimization">
+      <h2>Overnight Optimization</h2>
       <p className={ui.sectionLabel}>
         Proposes an optimized day for every day ahead in each of this client&apos;s metros: ten weekdays, or the booking horizon and any later booked day when the horizon follows the schedule. Improvements wait on the
         dispatch board for a dispatcher to apply them. A run re-plans booked visits only: work orders in Unassigned are placed by a dispatcher. {zoneLabel === null ? "Times follow the client's time zone, which comes from its main branch; add a branch to set it." : `Times are ${zoneLabel}.`}
       </p>
       <div className={styles.times}>
-        {times.length === 0 && <span>Manual only: runs start with Run now.</span>}
+        {times.length === 0 && <span>Manual only: runs start with Run Now.</span>}
         {times.map(time => <span key={time} className={styles.time}>{time}
           <button type="button" className={ui.iconButton} aria-label={`Remove ${time}`} disabled={busy} onClick={() => void save(times.filter(item => item !== time))}>x</button>
         </span>)}
       </div>
       <div className={styles.actions}>
-        <label>Add a run time <input type="time" value={added} onChange={event => setAdded(event.target.value)} /></label>
+        <label>Add a Run Time <input type="time" value={added} onChange={event => setAdded(event.target.value)} /></label>
         <button type="button" className={ui.button} disabled={busy || added === "" || times.includes(added) || times.length >= MAX_RUN_TIMES}
           onClick={() => void save([...times, added].sort())}>Add</button>
-        <button type="button" className={`${ui.button} ${ui.buttonBrand}`} disabled={busy || current !== null} onClick={() => void runNow()}>Run now</button>
+        <button type="button" className={`${ui.button} ${ui.buttonBrand}`} disabled={busy || current !== null} onClick={() => void runNow()}>Run Now</button>
         {current !== null && <CancelOvernightRun key={current.runId} runId={current.runId} buttonClass={ui.button} confirmButtonClass={`${ui.button} ${ui.buttonBrand}`}
           questionClass={styles.actions}
           onDone={message => { setStatus({ kind: "saved", text: message }); void load(); }}
@@ -120,7 +120,7 @@ export default function OvernightSettings({ initialTimes, zoneLabel }: { initial
         {runs.length === 0 && <span>No runs yet.</span>}
         {runs.map(run => <details key={run.runId} open={run.status === "RUNNING"}>
           <summary>
-            {run.trigger === "MANUAL" ? "Run now" : `Scheduled ${new Date(run.scheduledFor ?? run.createdAt).toLocaleString()}`}
+            {run.trigger === "MANUAL" ? "Run Now" : `Scheduled ${new Date(run.scheduledFor ?? run.createdAt).toLocaleString()}`}
             {" | "}{statusLabel(run, workerSilent)}{" | "}{summary(run)}
           </summary>
           <ul>{run.days.map(day => <li key={`${day.metroId}|${day.serviceDate}`}>

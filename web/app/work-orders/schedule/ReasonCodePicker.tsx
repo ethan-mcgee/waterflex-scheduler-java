@@ -11,7 +11,7 @@ export interface ReasonCodeOption {
   bufferPct: number;
 }
 
-const LABELS = ["Reason code", "Second reason code", "Third reason code"] as const;
+const LABELS = ["Reason Code", "Second Reason Code", "Third Reason Code"] as const;
 
 /** "Softener service (SOFT), 60 min", as every list of reason codes names one. */
 export const reasonCodeText = (option: ReasonCodeOption) => `${option.name} (${option.code}), ${option.estDurationMin} min`;
@@ -96,15 +96,15 @@ export default function ReasonCodePicker({ options, value, onChange, disabled }:
   const set = (index: number, code: string) => onChange(value.map((item, at) => at === index ? code : item));
   const canAdd = value.length < MAX_REASON_CODES && value.every(code => code !== "");
   return <div className={styles.serviceFieldset}>
-    {options.length === 0 && <div className={styles.error}>No reason codes are active. Add them under Settings, Reason codes.</div>}
+    {options.length === 0 && <div className={styles.error}>No reason codes are active. Add them under Settings, Reason Codes.</div>}
     {value.map((code, index) => <div key={index} className={styles.reasonRow}>
-      <ReasonCodeField id={`${id}-${index}`} label={LABELS[index] ?? `Reason code ${index + 1}`} value={code} disabled={disabled}
+      <ReasonCodeField id={`${id}-${index}`} label={LABELS[index] ?? `Reason Code ${index + 1}`} value={code} disabled={disabled}
         options={options.filter(option => option.code === code || !value.includes(option.code))} onChoose={next => set(index, next)} />
       {index > 0 && <button type="button" className={styles.linkButton} disabled={disabled}
-        onClick={() => onChange(value.filter((_, at) => at !== index))}>Remove {LABELS[index]?.toLowerCase() ?? "code"}</button>}
+        onClick={() => onChange(value.filter((_, at) => at !== index))}>Remove {LABELS[index] ?? "Code"}</button>}
     </div>)}
     {canAdd && <button type="button" className={styles.linkButton} disabled={disabled} onClick={() => onChange([...value, ""])}>
-      Add another reason code
+      Add Another Reason Code
     </button>}
   </div>;
 }

@@ -17,7 +17,7 @@ import { todayInTz } from "./date";
 /**
  * The portal's overnight optimization, acting as the host for each client: a run asks the scheduling API for a daily
  * proposal of every day ahead in every metro the client serves, and keeps each one for a dispatcher to review. Nothing
- * is applied. Runs are queued in the database, by "Run now" or by the client's run times, and a worker claims them.
+ * is applied. Runs are queued in the database, by "Run Now" or by the client's run times, and a worker claims them.
  */
 
 export { ABANDON_AFTER_MINUTES } from "./overnightCore";
@@ -61,7 +61,7 @@ export async function loadRunMinutes(clientId: string): Promise<number[]> {
   return rows.map(row => row.localMinute);
 }
 
-/** Replaces the client's run times; none leaves runs to "Run now". */
+/** Replaces the client's run times; none leaves runs to "Run Now". */
 export async function saveRunMinutes(clientId: string, minutes: readonly number[]): Promise<number[]> {
   for (const minute of minutes) timeOf(minute);
   await prisma.$transaction(async tx => {

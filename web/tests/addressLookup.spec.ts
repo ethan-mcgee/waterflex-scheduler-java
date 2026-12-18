@@ -24,11 +24,11 @@ for (const form of ["technician", "depot", "edit"] as const) {
         try { await route.fulfill({ status: responseStatus, json: { error: responseMessage } }); } catch { /* Address edit aborted this request. */ }
       });
       await page.goto(form === "technician" ? "/technicians" : "/dealerships");
-      if (form === "technician") await page.getByRole("button", { name: "+ Add technician" }).click();
-      if (form === "edit") await page.getByRole("button", { name: "Edit details" }).last().click();
-      if (form === "depot") await page.getByLabel("Depot name").fill("Retained lookup depot");
+      if (form === "technician") await page.getByRole("button", { name: "+ Add Technician" }).click();
+      if (form === "edit") await page.getByRole("button", { name: "Edit Details" }).last().click();
+      if (form === "depot") await page.getByLabel("Depot Name").fill("Retained lookup depot");
       const street = page.getByLabel("Street address").last();
-      const zip = page.getByLabel("Postal code").last();
+      const zip = page.getByLabel("Postal Code").last();
       await street.fill("2825 S 170th Plz");
       await page.getByLabel(/^city$/i).last().fill("Omaha");
       await page.getByLabel(/^state$/i).last().fill("NE");
@@ -50,15 +50,15 @@ for (const form of ["technician", "depot", "edit"] as const) {
       release?.();
       await expect(page.getByText(message, { exact: true })).toHaveCount(0);
       if (form === "edit") {
-        await page.getByRole("button", { name: "Confirm pin", exact: true }).click();
-        await expect(page.getByText("Pin confirmed", { exact: true })).toBeVisible();
+        await page.getByRole("button", { name: "Confirm Pin", exact: true }).click();
+        await expect(page.getByText("Pin Confirmed", { exact: true })).toBeVisible();
       } else if (form === "depot") await expect(page.getByText("Pin: 41.230000, -96.180000")).toBeVisible();
       else await expect(page.getByText("Review the located home pin. Drag it to adjust the location.")).toBeVisible();
       status = 404; message = "No verified pin found for this address.";
       await zip.fill("68103");
-      await expect(page.getByText("Pin confirmed", { exact: true })).toHaveCount(0);
+      await expect(page.getByText("Pin Confirmed", { exact: true })).toHaveCount(0);
       await expect(page.getByText(message, { exact: true })).toBeVisible();
-      await expect(page.getByRole("button", { name: form === "edit" ? "Save depot details" : form === "depot" ? "Create depot" : "Create technician", exact: true })).toBeDisabled();
+      await expect(page.getByRole("button", { name: form === "edit" ? "Save Depot Details" : form === "depot" ? "Create Depot" : "Create Technician", exact: true })).toBeDisabled();
       await expect(street).toHaveValue("2825 S 170th Plz");
     } finally {
       release?.();

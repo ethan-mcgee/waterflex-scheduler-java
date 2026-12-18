@@ -45,13 +45,13 @@ export function changesByTechnician<C extends PlanChange>(changes: readonly C[],
 }
 
 /** How a technician's route sees one of its changes, as the What Changed list heads it. */
-export type ChangeLabel = "Moved in" | "Moved out" | "New stop order" | "New time";
-const LABEL_ORDER: readonly ChangeLabel[] = ["Moved in", "Moved out", "New stop order", "New time"];
+export type ChangeLabel = "Moved In" | "Moved Out" | "New Stop Order" | "New Time";
+const LABEL_ORDER: readonly ChangeLabel[] = ["Moved In", "Moved Out", "New Stop Order", "New Time"];
 
 export function changeLabel(entry: RouteChange<PlanChange>): ChangeLabel {
-  if (entry.direction === "out") return "Moved out";
+  if (entry.direction === "out") return "Moved Out";
   const kind = changeKind(entry.change);
-  return kind === "Reassigned" ? "Moved in" : kind === "Resequenced" ? "New stop order" : "New time";
+  return kind === "Reassigned" ? "Moved In" : kind === "Resequenced" ? "New Stop Order" : "New Time";
 }
 
 /** A route's changes under one heading per label, in a fixed order; within a label the route's own order is kept. */

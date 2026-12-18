@@ -64,8 +64,8 @@ export async function openEditProfile(page: Page) {
   await page.goto("/technicians");
   await page.getByRole("button", { name: NAME }).click();
   await expect(page.getByRole("heading", { level: 2, name: NAME })).toBeVisible();
-  await page.getByRole("button", { name: "Edit profile" }).click();
-  const profile = page.getByRole("dialog", { name: "Edit profile" });
+  await page.getByRole("button", { name: "Edit Profile" }).click();
+  const profile = page.getByRole("dialog", { name: "Edit Profile" });
   await expect(profile).toBeVisible();
   return profile;
 }

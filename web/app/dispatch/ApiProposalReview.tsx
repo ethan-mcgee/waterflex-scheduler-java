@@ -9,7 +9,7 @@ import styles from "@/app/dispatch/dispatch.module.css";
 export type ApiProposal = z.infer<typeof apiProposal>;
 
 const STATE_LABEL: Record<ApiProposal["state"], string> = {
-  OPEN: "Ready to apply", COMMITTED: "Applied", REFUSED: "Cannot be applied", DENIED: "Denied", NOT_COMMITTABLE: "Nothing to apply",
+  OPEN: "Ready to Apply", COMMITTED: "Applied", REFUSED: "Cannot Be Applied", DENIED: "Denied", NOT_COMMITTABLE: "Nothing to Apply",
 };
 
 /** A daily proposal from the scheduling API: what it changes, and applying it when the scheduler found an improvement. */
@@ -42,7 +42,7 @@ export default function ApiProposalReview({ proposal, timezone, technicianName, 
   return <section className={styles.optimizationPanel} aria-label="Optimization proposal">
     <div className={styles.optimizationHeader}>
       <div><strong>{STATE_LABEL[proposal.state]}</strong><span>{proposal.overnightRunId !== null ? "Overnight proposal" : "Proposal"} {proposal.proposalId.slice(0, 12)} | {new Date(proposal.createdAt).toLocaleString()}</span></div>
-      {proposal.state === "OPEN" && <button className={styles.applyButton} disabled={disabled || busy} onClick={() => void apply()}>{busy ? "Applying..." : "Apply proposal"}</button>}
+      {proposal.state === "OPEN" && <button className={styles.applyButton} disabled={disabled || busy} onClick={() => void apply()}>{busy ? "Applying..." : "Apply Proposal"}</button>}
     </div>
     <p>Scheduler decision: {proposal.decision.replaceAll("_", " ").toLowerCase()}. {proposal.reason}.</p>
     <p>Modeled fleet cost of these routes: ${formatCents(proposal.costCents)}.</p>
@@ -51,7 +51,7 @@ export default function ApiProposalReview({ proposal, timezone, technicianName, 
     {proposal.unresolvedAppointmentIds.length > 0 && <p role="alert">Unresolved appointments: {proposal.unresolvedAppointmentIds.join(", ")}.</p>}
     {proposal.skippedTechnicianDays.map(day => <p key={day.technicianId} role="alert">{technicianName(day.technicianId)} was left as scheduled: {day.message}</p>)}
     {message && <p role="status" className={message.startsWith("Applied") ? undefined : styles.error}>{message}</p>}
-    <div className={styles.changeList}><strong>Appointment changes</strong>
+    <div className={styles.changeList}><strong>Appointment Changes</strong>
       {proposal.changes.length === 0 && <span>No appointment changes proposed.</span>}
       {proposal.changes.map(change => <span key={change.appointmentId}>{change.appointmentId.slice(0, 8)}: {technicianName(change.fromTechnicianId)} to {technicianName(change.toTechnicianId)},
         {" "}stop {change.fromSequence + 1} to {change.toSequence + 1}, start {time(change.fromStart)} to {time(change.toStart)}</span>)}

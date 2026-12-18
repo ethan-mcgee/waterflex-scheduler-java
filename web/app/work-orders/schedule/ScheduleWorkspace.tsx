@@ -71,7 +71,7 @@ export default function ScheduleWorkspace({ view, calendar, day, metroId, timezo
 
   const picker = (
     <fieldset className={styles.picker}>
-      <legend>{view === "map" ? "Show routes for" : "Display calendar for"}</legend>
+      <legend>{view === "map" ? "Show Routes For" : "Display Calendar For"}</legend>
       {shownTechnicians.map(tech => <Chip key={tech.id} onRemove={() => setHidden(current => new Set([...current, tech.id]))} removeLabel={`Hide ${tech.name}`}>
         <span className={styles.chipDot} style={{ background: tech.color }} />{tech.name}
       </Chip>)}
@@ -93,18 +93,18 @@ export default function ScheduleWorkspace({ view, calendar, day, metroId, timezo
   const nothingMatches = filtered && cards.length === 0 && waiting.length === 0 && day !== null && (day.cards.length > 0 || day.waiting.length > 0);
   const mapView = day === null ? null : nothingMatches
     ? <EmptyState icon={ListFilter} title="No work orders match these filters"
-      actions={<button type="button" className={styles.outlinedButton} onClick={() => setFilters(NO_FILTERS)}>Clear filters</button>}>
+      actions={<button type="button" className={styles.outlinedButton} onClick={() => setFilters(NO_FILTERS)}>Clear Filters</button>}>
       Try removing a filter, or check another day.
     </EmptyState>
     : <RoutesMap day={day} technicians={mapTechnicians} cards={cards} waiting={waiting} view={view === "dual" ? "dual" : "map"} />;
 
   return <>
     <FilterBar canClear={filtered} onClear={() => setFilters(NO_FILTERS)} className={styles.filters}>
-      <SelectField label="Work order type" value={filters.type} onChange={type => set({ type })} options={typeOptions}
+      <SelectField label="Work Order Type" value={filters.type} onChange={type => set({ type })} options={typeOptions}
         disabled={typeOptions.length === 0 && filters.type === ""} hint={typeOptions.length === 0 ? "No work order on screen has a type." : undefined} />
       <SelectField label="Status" value={filters.status} onChange={status => set({ status })}
         options={STATUSES.map(status => ({ value: status, label: STATUS_LABEL[status] }))} />
-      <SwatchSelectField label="Reason code" value={filters.reason} onChange={reason => set({ reason })} options={reasonOptions} />
+      <SwatchSelectField label="Reason Code" value={filters.reason} onChange={reason => set({ reason })} options={reasonOptions} />
       <SelectField label="Branch" value="" options={[]} disabled hint={NOT_YET} />
       <TextField label="City / ZIP" value={filters.place} onChange={place => set({ place })} />
     </FilterBar>

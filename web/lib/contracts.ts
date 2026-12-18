@@ -321,6 +321,16 @@ export const timeOffCategories = [
   "Bereavement", "Jury duty / civic obligation", "Other",
 ] as const;
 export type TimeOffCategory = (typeof timeOffCategories)[number];
+/** How each category reads on screen, in title case; the category itself is the stored and sent value. */
+const TIME_OFF_CATEGORY_LABEL: Record<TimeOffCategory, string> = {
+  "Vacation / personal travel": "Vacation / Personal Travel", "Medical appointment": "Medical Appointment", Illness: "Illness",
+  "Family emergency": "Family Emergency", Bereavement: "Bereavement", "Jury duty / civic obligation": "Jury Duty / Civic Obligation", Other: "Other",
+};
+/** A stored category as it reads on screen; one this portal does not know is shown as stored. */
+export function timeOffCategoryLabel(category: string): string {
+  const known = timeOffCategories.find(item => item === category);
+  return known === undefined ? category : TIME_OFF_CATEGORY_LABEL[known];
+}
 export const timeOffRequest = z.object({ technicianId: text, firstDate: date, lastDate: date,
   startMin: minute, endMin: minute, category: z.enum(timeOffCategories), reason: text }).refine(v => v.firstDate <= v.lastDate && v.startMin < v.endMin, "Invalid absence interval");
 export const testRadiusMi = z.union([z.literal(10), z.literal(20), z.literal(30), z.literal(45), z.literal(65)]);

@@ -14,7 +14,7 @@ type Change = ApiProposal["changes"][number];
 type Group = { technicianId: string; entries: Array<RouteChange<Change>> };
 
 const UNKNOWN_COLOR = "#69766f";
-const LABEL_KEY: Readonly<Record<ChangeLabel, string>> = { "Moved in": "in", "Moved out": "out", "New stop order": "order", "New time": "time" };
+const LABEL_KEY: Readonly<Record<ChangeLabel, string>> = { "Moved In": "in", "Moved Out": "out", "New Stop Order": "order", "New Time": "time" };
 
 function plural(count: number, word: string): string {
   return `${count} ${word}${count === 1 ? "" : "s"}`;
@@ -37,8 +37,8 @@ function VisitChange({ entry, label, customer, nameOf, colorOf, timezone, select
   const parts = changedParts(change);
   const was = `stop ${change.fromSequence + 1} at ${clock(change.fromStart, timezone)}`;
   const now = `stop ${change.toSequence + 1} at ${clock(change.toStart, timezone)}`;
-  const how = label === "Moved in" ? `moved in from ${nameOf(change.fromTechnicianId)}`
-    : label === "Moved out" ? `moved out to ${nameOf(change.toTechnicianId)}` : label.toLowerCase();
+  const how = label === "Moved In" ? `moved in from ${nameOf(change.fromTechnicianId)}`
+    : label === "Moved Out" ? `moved out to ${nameOf(change.toTechnicianId)}` : label.toLowerCase();
   return <button type="button" className={styles.changeVisit} aria-current={selected ? "true" : undefined} onClick={onSelect}
     aria-label={`${customer}, ${how}: ${was}, now ${now}`} title={customer}>
     <TechnicianDot name={nameOf(change.fromTechnicianId)} color={colorOf(change.fromTechnicianId)} />

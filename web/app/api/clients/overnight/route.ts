@@ -14,7 +14,7 @@ export async function GET(request: NextRequest) {
   return NextResponse.json({ times: minutes.map(timeOf), runs, workerSeenAt: worker.seenAt?.toISOString() ?? null, workerSilent: worker.silent });
 }
 
-/** Replaces the active client's run times; an empty list leaves runs to "Run now". */
+/** Replaces the active client's run times; an empty list leaves runs to "Run Now". */
 export async function PUT(request: NextRequest) {
   const parsed = await readBody(request, runTimes);
   if (!parsed.success) return NextResponse.json({ error: "Run times must be distinct 24-hour times such as 02:00, at most eight" }, { status: 400 });

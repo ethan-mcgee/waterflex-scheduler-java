@@ -1,5 +1,5 @@
 // The portal's overnight optimization, end to end against a running scheduler and the fixture router: run times
-// queue one run per time however many processes fire them, "Run now" queues at most one run per client, a run
+// queue one run per time however many processes fire them, "Run Now" queues at most one run per client, a run
 // proposes each day through the public API and applies nothing, and a dispatcher applies an overnight improvement
 // from the dispatch board's proposals. Runs whose worker stops are abandoned and keep no half-recorded day. A user
 // cancels a queued or running run, and the day in flight at the scheduler with it; workers report they are alive. The
@@ -124,7 +124,7 @@ async function main() {
     assert.equal(scheduled.trigger, "SCHEDULED");
     assert.equal(scheduled.scheduledFor?.toISOString(), localMinute(TODAY, 120, false, ZONE).toISOString());
 
-    // "Run now" while a run is queued returns that run instead of queuing another.
+    // "Run Now" while a run is queued returns that run instead of queuing another.
     const asked = await requestRun(clientId);
     assert.equal(asked.alreadyActive, true);
     assert.equal(asked.run.runId, scheduled.id);
@@ -160,7 +160,7 @@ async function main() {
     assert.equal((await recentRuns(clientId))[0]?.days.find(day => day.serviceDate === DATE)?.proposal?.state, "APPLIED");
     assert.equal(await enqueueDueRuns(due), 0, "A run time that already ran is not queued again");
 
-    // "Run now" queues a manual run; two workers claiming at once get it once. A stopping worker abandons it.
+    // "Run Now" queues a manual run; two workers claiming at once get it once. A stopping worker abandons it.
     const manual = await requestRun(clientId);
     assert.equal(manual.alreadyActive, false);
     assert.equal(manual.run.trigger, "MANUAL");
@@ -196,7 +196,7 @@ const noSchedulerCall = async () => { throw new Error("No day was in flight, so 
 
 /** Cancelling a run: while it waits, while a day is in flight, between days, and while it waits out a busy scheduler. */
 async function cancelling() {
-  // A queued run: only its client may cancel it, it ends without a start, and the client may Run now again.
+  // A queued run: only its client may cancel it, it ends without a start, and the client may Run Now again.
   const queued = required(await activeRun(clientId), "the queued run");
   assert.equal(queued.status, "QUEUED");
   assert.equal(await cancelRun(otherClientId, queued.runId, { cancelAtScheduler: noSchedulerCall }), null, "Another client cannot cancel the run");

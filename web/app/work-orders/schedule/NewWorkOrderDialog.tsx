@@ -94,11 +94,11 @@ type Busy = "lookup" | "create" | "followUp" | "update" | "replace" | "discard";
 /**
  * The new work order window, opened from the schedule's title row or by double-clicking open time on the calendar. Its
  * three columns are the customer (a WaterFlex account, or a typed address), the work order, and the service location:
- * a typed address is looked up as soon as it is complete and its pin checked on the map here. "Find times" takes the
+ * a typed address is looked up as soon as it is complete and its pin checked on the map here. "Find Times" takes the
  * work order in and asks the booking service for its recommended times, which take the map's place; booking one
- * confirms it. "Place it myself" hands the job, with the times still held, to the Unassigned column, to be dragged
+ * confirms it. "Place It Myself" hands the job, with the times still held, to the Unassigned column, to be dragged
  * onto a technician as any waiting job is; before times are found, it takes the work order in and does the same, the
- * column asking the booking service. "Request follow-up", offered in its place only when no location can be confirmed,
+ * column asking the booking service. "Request Follow-Up", offered in its place only when no location can be confirmed,
  * takes it in without one.
  *
  * Every field stays editable once saved. Changing the customer or the place (the map comes back for a new address) or
@@ -463,12 +463,12 @@ export default function NewWorkOrderDialog({ services, accountsAvailable, timezo
     {mode === "address" && <>
       <div className={styles.street}>
         <div className={styles.field}>
-          <label className={styles.label} htmlFor={`${fieldId}-line1`}>Street address</label>
+          <label className={styles.label} htmlFor={`${fieldId}-line1`}>Street Address</label>
           <input id={`${fieldId}-line1`} className={styles.input} required placeholder="Street address" autoComplete="off" value={form.line1}
             onChange={event => updateField("line1", event.target.value)} />
         </div>
         <div className={styles.field}>
-          <label className={styles.label} htmlFor={`${fieldId}-line2`}>Apt, suite</label>
+          <label className={styles.label} htmlFor={`${fieldId}-line2`}>Apt, Suite</label>
           <input id={`${fieldId}-line2`} className={styles.input} placeholder="Optional" aria-label="Apt, suite, etc." autoComplete="off" value={form.line2}
             onChange={event => updateField("line2", event.target.value)} />
         </div>
@@ -483,7 +483,7 @@ export default function NewWorkOrderDialog({ services, accountsAvailable, timezo
         {textField("postalCode", "ZIP")}
       </div>
     </>}
-    <div className={styles.row}>{textField("firstName", "First name")}{textField("lastName", "Last name")}</div>
+    <div className={styles.row}>{textField("firstName", "First Name")}{textField("lastName", "Last Name")}</div>
     <div className={styles.contactRow}>
       {textField("email", "Email", "email")}
       <div className={styles.field}>
@@ -536,20 +536,20 @@ export default function NewWorkOrderDialog({ services, accountsAvailable, timezo
       {map}
       <div className={styles.locationActions}>
         {lookup !== null && lookup.candidates.length > 1 && lookup.candidates.map((candidate, index) => <button key={`${candidate.lat}-${candidate.lng}`}
-          type="button" className={styles.linkButton} disabled={locked} onClick={() => placePin(candidate, true)}>Use location {index + 1}</button>)}
-        {failedHere && <button type="button" className={styles.linkButton} disabled={locked} onClick={() => void lookupLocation()}>Retry address lookup</button>}
+          type="button" className={styles.linkButton} disabled={locked} onClick={() => placePin(candidate, true)}>Use Location {index + 1}</button>)}
+        {failedHere && <button type="button" className={styles.linkButton} disabled={locked} onClick={() => void lookupLocation()}>Retry Address Lookup</button>}
         {mapUnavailable && <button type="button" className={styles.linkButton} disabled={locked}
-          onClick={() => { setMapStatus("loading"); setMapVersion(version => version + 1); }}>Retry map</button>}
+          onClick={() => { setMapStatus("loading"); setMapVersion(version => version + 1); }}>Retry Map</button>}
       </div>
     </>;
   })();
 
   const locationSummary = <div className={styles.locationSummary} data-location-summary>
-    <strong>{mode === "account" ? "Located by WaterFlex" : "Pin confirmed"}</strong>
+    <strong>{mode === "account" ? "Located by WaterFlex" : "Pin Confirmed"}</strong>
     {mode === "account" && account !== null ? accountAddress(account) : lookup?.text ?? `${form.line1}, ${form.city}, ${form.state} ${form.postalCode}`}
   </div>;
 
-  const again = <button type="button" className={styles.linkButton} disabled={locked} onClick={searchAgain}>Search again</button>;
+  const again = <button type="button" className={styles.linkButton} disabled={locked} onClick={searchAgain}>Search Again</button>;
   const timesList = (() => {
     if (stale) return <p className={styles.locationNote} role="status">The work order changed since these times were found. Find times again.</p>;
     if (times === null) return <><p className={styles.locationNote} role="status">The held times were given back.</p><div className={styles.timesActions}>{again}</div></>;
@@ -578,25 +578,25 @@ export default function NewWorkOrderDialog({ services, accountsAvailable, timezo
 
   // Saved and still at the place it was saved for, the column shows that place and the times; a new place brings the map back.
   const showsTimes = saved !== null && !placeChanged;
-  const location = <div className={styles.locationColumn} aria-label={showsTimes ? "Times" : "Service location"} role="group"
+  const location = <div className={styles.locationColumn} aria-label={showsTimes ? "Times" : "Service Location"} role="group"
     data-recommended-times={showsTimes ? times?.status : undefined}>
-    {showsTimes ? <>{locationSummary}<p className={styles.columnTitle}>Times from the booking service</p>{timesList}</>
-      : <><p className={styles.columnTitle}>3. Service location</p>{pinPicker}</>}
+    {showsTimes ? <>{locationSummary}<p className={styles.columnTitle}>Times From the Booking Service</p>{timesList}</>
+      : <><p className={styles.columnTitle}>3. Service Location</p>{pinPicker}</>}
   </div>;
 
   const progress = busy === "create" ? "Saving the work order..." : busy === "followUp" ? "Sending the work order to follow-up..."
     : busy === "update" ? "Saving the changes..." : busy === "replace" ? "Saving the new customer and address..." : "";
-  const findButton = <button type="submit" className={styles.footButton} disabled={!canFind}>{busy === "create" ? "Saving..." : "Find times"}</button>;
+  const findButton = <button type="submit" className={styles.footButton} disabled={!canFind}>{busy === "create" ? "Saving..." : "Find Times"}</button>;
 
   return (
     <div className={styles.dialogBackdrop} role="presentation">
       <div className={styles.dialog} role="dialog" aria-modal="true" aria-labelledby={`${fieldId}-title`} data-new-work-order>
-        <form ref={formRef} onSubmit={submit} aria-label="New work order" style={{ display: "contents" }}>
+        <form ref={formRef} onSubmit={submit} aria-label="New Work Order" style={{ display: "contents" }}>
           <div className={styles.dialogHead}>
-            <h2 id={`${fieldId}-title`}>New work order</h2>
+            <h2 id={`${fieldId}-title`}>New Work Order</h2>
             <div className={styles.modeSwitch} role="group" aria-label="Customer kind">
-              <button type="button" aria-pressed={mode === "account"} disabled={locked} onClick={() => switchMode("account")}>WaterFlex account</button>
-              <button type="button" aria-pressed={mode === "address"} disabled={locked} onClick={() => switchMode("address")}>Typed address</button>
+              <button type="button" aria-pressed={mode === "account"} disabled={locked} onClick={() => switchMode("account")}>WaterFlex Account</button>
+              <button type="button" aria-pressed={mode === "address"} disabled={locked} onClick={() => switchMode("address")}>Typed Address</button>
             </div>
             <button className={styles.dialogClose} type="button" aria-label="Close new work order" disabled={locked} onClick={requestClose}>×</button>
           </div>
@@ -610,18 +610,18 @@ export default function NewWorkOrderDialog({ services, accountsAvailable, timezo
             {error !== null ? <p role="alert" className={styles.footError}>{error}</p> : <p className={styles.footNote} role="status">{progress}</p>}
             {saved === null && noLocation && <button type="button" className={styles.linkButton} disabled={!canFollowUp} onClick={() => {
               if (formRef.current?.reportValidity()) void create("followUp");
-            }}>Request follow-up</button>}
+            }}>Request Follow-Up</button>}
             {saved === null && !noLocation && <button type="button" className={styles.footOutlined} disabled={!canFind} onClick={() => {
               if (formRef.current?.reportValidity()) void create("myself");
-            }}>Place it myself</button>}
+            }}>Place It Myself</button>}
             {saved === null && findButton}
             {saved !== null && <button type="button" className={hasTimes || stale ? styles.footOutlined : styles.footButton}
               disabled={locked || customerChanged} title={customerChanged ? "Find times again for the new customer or address first." : undefined}
-              onClick={() => void placeMyself()}>Place it myself</button>}
+              onClick={() => void placeMyself()}>Place It Myself</button>}
             {saved !== null && stale && findButton}
             {saved !== null && !stale && hasTimes && <button type="button" className={styles.footButton} disabled={selected === null || locked}
               onClick={() => void book()}>
-              {booking ? "Booking..." : selected === null ? "Choose a time" : "Book appointment"}</button>}
+              {booking ? "Booking..." : selected === null ? "Choose a Time" : "Book Appointment"}</button>}
           </div>
         </form>
         {closing && saved !== null && <div className={styles.confirmVeil}>
@@ -632,8 +632,8 @@ export default function NewWorkOrderDialog({ services, accountsAvailable, timezo
             {closeError !== null && <p role="alert" className={styles.error}>{closeError}</p>}
             <div className={styles.confirmActions}>
               <button type="button" className={styles.discardButton} disabled={holding} onClick={() => void discard()}>
-                {busy === "discard" ? "Discarding..." : "Discard work order"}</button>
-              <button type="button" className={styles.linkButton} disabled={holding} onClick={() => setClosing(false)}>Go back</button>
+                {busy === "discard" ? "Discarding..." : "Discard Work Order"}</button>
+              <button type="button" className={styles.linkButton} disabled={holding} onClick={() => setClosing(false)}>Go Back</button>
               <button type="button" className={styles.footButton} disabled={holding} onClick={() => void keep()}>
                 {busy === "update" ? "Saving..." : "Keep in Unassigned"}</button>
             </div>

@@ -39,7 +39,7 @@ export default function AccountSearch() {
   const term = query.trim();
   const shown = results !== null && results.query === term ? results.accounts : null;
   return <>
-    <div className={styles.search}><TextField label="Search accounts" value={query} onChange={setQuery} placeholder="Account number, name or street" /></div>
+    <div className={styles.search}><TextField label="Search Accounts" value={query} onChange={setQuery} placeholder="Account number, name or street" /></div>
     {error !== null && <p className={styles.error} role="alert">{error}</p>}
     {term.length >= MIN_QUERY && shown !== null && <Panel className={styles.panel} label="Matching accounts">
       <table className={styles.table}>

@@ -105,17 +105,23 @@ test("the board optimizes, compares and commits a metro day on the map", async (
     await prisma.technicianPhoto.create({ data: { technicianId: fixture.second.id, contentType: "image/jpeg", bytes: new Uint8Array(await halvesJpeg(page)) } });
     const calls = await mockApis(page, fixture);
     await page.goto(`/work-orders/optimize?metroId=${fixture.metroId}&date=${DATE}`);
-    await expect(page.getByRole("heading", { name: "Ready to optimize" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Ready to Optimize" })).toBeVisible();
     await expect(page.getByText("$1,846", { exact: true })).toBeVisible();
     await expect(page.getByText("1h 00m", { exact: true })).toBeVisible();
     await expect(page.getByText("20 mi", { exact: true })).toBeVisible();
+    // The map is not titled on screen, by a "Current Plan" pill or a visit count; its heading names it for screen readers.
+    const mapSection = page.locator('section[aria-labelledby="map-heading"]');
+    const mapHeading = mapSection.getByRole("heading", { name: "Current Plan", exact: true });
+    await expect(mapHeading).toBeAttached();
+    expect((await mapHeading.boundingBox())?.width ?? 0).toBeLessThanOrEqual(1);
+    await expect(mapSection.getByText(/\d+ visits? on \d+ routes?/)).toHaveCount(0);
     // The legend sits on the map folded to a pill; opened, it lists what the map draws, and focus moves into it.
     const legendPill = page.getByRole("button", { name: "Legend", exact: true });
     await expect(legendPill).toHaveAttribute("aria-expanded", "false");
     await expect(page.getByRole("region", { name: "Map legend" })).toHaveCount(0);
     await legendPill.click();
     const legend = page.getByRole("region", { name: "Map legend" });
-    await expect(legend.getByRole("list", { name: "Routes" })).toHaveText("Technician's route");
+    await expect(legend.getByRole("list", { name: "Routes" })).toHaveText("Technician's Route");
     await expect(legend.getByRole("list", { name: "Places" })).toHaveText(/Home\s*Depot/);
     await expect(legend.getByRole("button", { name: "Collapse legend" })).toBeFocused();
     await expect(legend).toContainText("Click a pin or home for details");
@@ -175,7 +181,7 @@ test("the board optimizes, compares and commits a metro day on the map", async (
     await expect(homePopup).toHaveCount(0);
 
     await page.getByRole("button", { name: "Optimize Routes" }).click();
-    await expect(page.getByRole("heading", { name: "Optimized plan ready to review" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Optimized Plan Ready to Review" })).toBeVisible();
     await expect(page.getByText("$1,500", { exact: true })).toBeVisible();
     await expect(page.getByText("−$346", { exact: true })).toBeVisible();
     await expect(page.getByRole("button", { name: "Compare" })).toHaveAttribute("aria-pressed", "true");
@@ -186,12 +192,12 @@ test("the board optimizes, compares and commits a metro day on the map", async (
     // A plan waiting for a decision has no caption.
     await expect(page.getByText(/Proposal made|Lower modeled cost/)).toHaveCount(0);
     // Beside the plan switch the map shows no title pill; its heading still names the map for screen readers.
-    await expect(page.getByRole("heading", { name: "Current vs. optimized" })).toBeAttached();
+    await expect(page.getByRole("heading", { name: "Current vs. Optimized" })).toBeAttached();
     await expect(page.getByText("Gray dashed lines are current routes")).toHaveCount(0);
     await expect(page.getByRole("button", { name: "Board Second Tech's home" })).toHaveCount(1);
     // Comparing, the legend adds the dashed current route and the changed stop.
     await page.getByRole("button", { name: "Legend", exact: true }).click();
-    await expect(page.getByRole("region", { name: "Map legend" }).getByRole("list", { name: "Routes" })).toHaveText(/Technician's route\s*Current route\s*Changed stop/);
+    await expect(page.getByRole("region", { name: "Map legend" }).getByRole("list", { name: "Routes" })).toHaveText(/Technician's Route\s*Current Route\s*Changed Stop/);
     await page.getByRole("button", { name: "Collapse legend" }).click();
     // The changes sit beside the map, by technician: the visit moves into the second route and out of the first.
     const panel = page.getByRole("complementary", { name: "What Changed" });
@@ -206,8 +212,8 @@ test("the board optimizes, compares and commits a metro day on the map", async (
     const toggle = gaining.getByRole("button", { name: /Board Second Tech/, expanded: true });
     await expect(toggle).toContainText("1 change");
     // A visit is headed by how the route sees it, then shown as its place before and after; the customer is its name.
-    await expect(gaining.getByRole("heading", { name: "Moved in", level: 4 })).toBeVisible();
-    await expect(losing.getByRole("heading", { name: "Moved out", level: 4 })).toBeVisible();
+    await expect(gaining.getByRole("heading", { name: "Moved In", level: 4 })).toBeVisible();
+    await expect(losing.getByRole("heading", { name: "Moved Out", level: 4 })).toBeVisible();
     const movedIn = gaining.getByRole("button", { name: "Board South, moved in from Board First Tech: stop 2 at 12:15 PM, now stop 1 at 12:05 PM" });
     // Both technicians are drawn as their initials in their color: the first's before the arrow, the second's after.
     await expect(movedIn).toHaveText(/^BT\s*Stop 2 · 12:15 PM\s*BT\s*Stop 1\s*·\s*12:05 PM$/);
@@ -237,30 +243,30 @@ test("the board optimizes, compares and commits a metro day on the map", async (
     await gaining.getByRole("button", { name: /Board South/ }).click();
     await expect(page.getByRole("complementary", { name: "Board South" })).toContainText("Stop 1 of 1 · Board Second Tech");
     // The visit has its own card beside the map's, not a strip inside it.
-    const mapCard = page.getByRole("region", { name: "Current vs. optimized", exact: true });
+    const mapCard = page.getByRole("region", { name: "Current vs. Optimized", exact: true });
     await expect(mapCard).toHaveCount(1);
     await expect(mapCard.getByRole("complementary", { name: "Board South" })).toHaveCount(0);
     await page.getByRole("complementary", { name: "Board South" }).getByRole("button", { name: /Close/ }).click();
 
     await page.getByRole("button", { name: "Optimized", exact: true }).click();
-    await expect(page.getByRole("heading", { name: "Optimized plan", exact: true })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Optimized Plan", exact: true })).toBeVisible();
     await page.locator("[data-stop-marker]").and(page.getByRole("button", { name: /Board South/ })).click();
     const detail = page.getByRole("complementary", { name: "Board South" });
     await expect(detail.getByRole("heading", { name: "Board South" })).toBeVisible();
-    await expect(detail).toContainText("Stop 1 of 1 · Board Second Tech · Optimized plan");
-    await expect(detail).toContainText("Rooftop match");
+    await expect(detail).toContainText("Stop 1 of 1 · Board Second Tech · Optimized Plan");
+    await expect(detail).toContainText("Rooftop Match");
     await expect(detail).toContainText("Scheduled");
     await detail.getByRole("button", { name: "Close stop details" }).click();
     await expect(detail).toHaveCount(0);
 
     page.once("dialog", dialog => void dialog.accept());
-    await page.getByRole("button", { name: "Commit optimized plan" }).click();
+    await page.getByRole("button", { name: "Commit Optimized Plan" }).click();
     await expect(page.getByRole("heading", { name: "The optimized plan is live" })).toBeVisible();
-    await expect(page.getByRole("button", { name: "Commit optimized plan" })).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "Commit Optimized Plan" })).toHaveCount(0);
     expect(calls.commit).toBe(1);
     await expect.poll(() => calls.current).toBe(2);
     await page.getByRole("button", { name: "Done" }).click();
-    await expect(page.getByRole("heading", { name: "Ready to optimize" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Ready to Optimize" })).toBeVisible();
   } finally { await fixture.cleanup(); }
 });
 
@@ -275,12 +281,12 @@ test("a commit the portal refuses is a notification, and the plan cannot be comm
     // Nothing warns ahead of time: the panel names no refusal until one happens.
     await expect(changes).not.toContainText("refused");
     page.once("dialog", dialog => void dialog.accept());
-    await page.getByRole("button", { name: "Commit optimized plan" }).click();
+    await page.getByRole("button", { name: "Commit Optimized Plan" }).click();
     await expect.poll(() => calls.commit).toBe(1);
     await expect(page.locator("[data-save-toast=error]").getByRole("alert"))
       .toHaveText("Plan not committed. The schedule changed since this proposal was made. Preview the day again.");
-    await expect(page.getByRole("button", { name: "Commit optimized plan" })).toBeDisabled();
-    await expect(page.getByRole("heading", { name: "Optimized plan ready to review" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Commit Optimized Plan" })).toBeDisabled();
+    await expect(page.getByRole("heading", { name: "Optimized Plan Ready to Review" })).toBeVisible();
     // Discarding the plan takes its notification with it.
     await page.getByRole("button", { name: "Discard" }).click();
     await expect(page.locator("[data-save-toast]")).toHaveCount(0);
@@ -292,21 +298,21 @@ test("a day that changed after the proposal cannot be committed, and an unpriced
   try {
     await mockApis(page, fixture, { currentCost: null, proposalGeometryStatus: 409 });
     await page.goto(`/work-orders/optimize?metroId=${fixture.metroId}&date=${DATE}`);
-    const costTile = page.getByRole("group", { name: "Estimated cost" });
+    const costTile = page.getByRole("group", { name: "Estimated Cost" });
     await expect(costTile).toContainText("Unavailable");
     await expect(costTile).not.toContainText("$0");
     await page.getByRole("button", { name: "Optimize Routes" }).click();
     // The refusal is a notification in the corner, not a line in the panel; the button stays disabled with the reason.
     const notice = page.locator("[data-save-toast=error]");
     await expect(notice.getByRole("alert")).toHaveText("This plan can no longer be applied. The schedule changed since this proposal was made. Preview the day again.");
-    await expect(page.getByRole("region", { name: "Optimized plan ready to review" }).getByRole("alert")).toHaveCount(0);
-    await expect(page.getByRole("button", { name: "Commit optimized plan" })).toBeDisabled();
+    await expect(page.getByRole("region", { name: "Optimized Plan Ready to Review" }).getByRole("alert")).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "Commit Optimized Plan" })).toBeDisabled();
     await notice.getByRole("button", { name: "Close" }).click();
     await expect(notice).toHaveCount(0);
-    await expect(page.getByRole("button", { name: "Commit optimized plan" })).toBeDisabled();
+    await expect(page.getByRole("button", { name: "Commit Optimized Plan" })).toBeDisabled();
     await expect(page.getByRole("group", { name: "Plan shown on map" })).toHaveCount(0);
     await page.getByRole("button", { name: "Discard" }).click();
-    await expect(page.getByRole("heading", { name: "Ready to optimize" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Ready to Optimize" })).toBeVisible();
   } finally { await fixture.cleanup(); }
 });
 
@@ -332,9 +338,9 @@ test("a running optimization can be cancelled and the board returns to ready", a
     });
     await page.goto(`/work-orders/optimize?metroId=${fixture.metroId}&date=${DATE}`);
     await page.getByRole("button", { name: "Optimize Routes" }).click();
-    await expect(page.getByRole("heading", { name: "Optimizing routes" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Optimizing Routes" })).toBeVisible();
     await page.getByRole("button", { name: "Cancel", exact: true }).click();
-    await expect(page.getByRole("heading", { name: "Ready to optimize" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Ready to Optimize" })).toBeVisible();
     await expect(page.getByText("Optimization cancelled. Nothing was changed.")).toBeVisible();
     expect(optimizeRequestId).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/);
     expect(cancelledId).toBe(optimizeRequestId);
@@ -362,7 +368,7 @@ test("the board reopens on the day, the optimized plan and the map view left, un
     const leaveAndReturn = async () => {
       await sections.getByRole("link", { name: "Technicians" }).click();
       await expect(page).toHaveURL(/\/technicians$/);
-      await sections.getByRole("link", { name: "Work orders" }).click();
+      await sections.getByRole("link", { name: "Work Orders" }).click();
       await page.getByRole("navigation", { name: "Pages", exact: true }).getByRole("link", { name: "Optimize", exact: true }).click();
       await expect(page).toHaveURL(/\/work-orders\/optimize$/);
     };
@@ -371,27 +377,27 @@ test("the board reopens on the day, the optimized plan and the map view left, un
     await expect(page.getByLabel("Dispatch date")).toHaveValue("2026-10-06");
     await leaveAndReturn();
     await expect(page.getByLabel("Dispatch date")).toHaveValue("2026-10-06");
-    await expect(page.getByRole("heading", { name: "Ready to optimize" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Ready to Optimize" })).toBeVisible();
 
     await page.getByRole("button", { name: "Previous day" }).click();
     await expect(page.getByLabel("Dispatch date")).toHaveValue(DATE);
     await page.getByRole("button", { name: "Optimize Routes" }).click();
-    await expect(page.getByRole("heading", { name: "Optimized plan ready to review" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Optimized Plan Ready to Review" })).toBeVisible();
     await page.getByRole("button", { name: "Optimized", exact: true }).click();
-    await expect(page.getByRole("heading", { name: "Optimized plan", exact: true })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Optimized Plan", exact: true })).toBeVisible();
 
     await leaveAndReturn();
     await expect(page.getByLabel("Dispatch date")).toHaveValue(DATE);
-    await expect(page.getByRole("heading", { name: "Optimized plan ready to review" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Optimized Plan Ready to Review" })).toBeVisible();
     await expect(page.getByRole("button", { name: "Optimized", exact: true })).toHaveAttribute("aria-pressed", "true");
-    await expect(page.getByRole("heading", { name: "Optimized plan", exact: true })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Optimized Plan", exact: true })).toBeVisible();
 
     // Discarded, it stays gone, though the portal still keeps it as open.
     await page.getByRole("button", { name: "Discard" }).click();
-    await expect(page.getByRole("heading", { name: "Ready to optimize" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Ready to Optimize" })).toBeVisible();
     await leaveAndReturn();
     await expect(page.getByLabel("Dispatch date")).toHaveValue(DATE);
-    await expect(page.getByRole("heading", { name: "Ready to optimize" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Ready to Optimize" })).toBeVisible();
   } finally { await fixture.cleanup(); }
 });
 
@@ -559,7 +565,7 @@ test("the changes sit in the panel, and a technician's avatar brings their route
     await mockKeptPlan(page, fixture);
     await page.goto(`/work-orders/optimize?metroId=${fixture.metroId}&date=${DATE}`);
     await page.getByRole("button", { name: "Optimize Routes" }).click();
-    const panel = page.getByRole("region", { name: "Optimized plan ready to review" }).getByRole("complementary", { name: "What Changed" });
+    const panel = page.getByRole("region", { name: "Optimized Plan Ready to Review" }).getByRole("complementary", { name: "What Changed" });
     await expect(panel).toBeVisible();
     const avatar = panel.getByRole("button", { name: "Highlight Board Second Tech's route" });
     await avatar.click();
@@ -568,7 +574,7 @@ test("the changes sit in the panel, and a technician's avatar brings their route
 
     // The board reopens the plan left on it, with its changes in the panel.
     await page.reload();
-    await expect(page.getByRole("heading", { name: "Optimized plan ready to review" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Optimized Plan Ready to Review" })).toBeVisible();
     await expect(panel.getByRole("region", { name: "Board Second Tech's changes" })).toBeVisible();
   } finally { await fixture.cleanup(); }
 });
@@ -645,7 +651,7 @@ test("the overnight plans are listed beside the panel, and a denied plan is deci
   try {
     await mockOvernightApis(page, fixture, night.runId);
     await page.goto(`/work-orders/optimize?metroId=${fixture.metroId}&date=${fixture.date}`);
-    const days = page.getByRole("navigation", { name: "Overnight plans" });
+    const days = page.getByRole("navigation", { name: "Overnight Plans" });
     const link = (date: string) => days.getByRole("link", { name: new RegExp(shortDate(date)) });
     // The column lists the days with no run or count lines above them; Approve all names how many plans wait.
     await expect(days.getByRole("button", { name: "Approve all 2" })).toBeVisible();
@@ -654,19 +660,19 @@ test("the overnight plans are listed beside the panel, and a denied plan is deci
     await expect(days.getByRole("heading", { level: 3 }).first()).not.toHaveText(/\d+$/);
     await expect(link(night.dates.waiting)).toHaveAttribute("aria-current", "date");
     await expect(link(night.dates.waiting)).toContainText("1 change to review");
-    await expect(link(night.dates.none)).toContainText("No better plan");
+    await expect(link(night.dates.none)).toContainText("No Better Plan");
     await expect(link(night.dates.later)).toContainText("1 change to review");
     await expect(link(night.dates.skipped)).toContainText("Skipped");
     await expect(link(night.dates.skipped)).toHaveAttribute("title", "The day is frozen after 6 a.m.");
-    await expect(link(night.dates.stale)).toContainText("Out of date");
+    await expect(link(night.dates.stale)).toContainText("Out of Date");
 
-    await expect(page.getByRole("heading", { name: "Overnight plan ready to review" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Overnight Plan Ready to Review" })).toBeVisible();
     await expect(page.getByText(`Day 1 of 2 to review. Next is ${shortDate(night.dates.later)}.`)).toBeVisible();
     await expect(page.getByRole("complementary", { name: "What Changed" })).not.toContainText("saves new versions");
 
     await page.getByRole("button", { name: "Deny" }).click();
-    await expect(page.getByRole("heading", { name: "Overnight plan denied" })).toBeVisible();
-    await expect(page.getByRole("button", { name: "Approve plan" })).toHaveCount(0);
+    await expect(page.getByRole("heading", { name: "Overnight Plan Denied" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Approve Plan" })).toHaveCount(0);
     await expect(link(night.dates.waiting)).toContainText("Denied");
     await expect(days.getByRole("button", { name: "Approve all 1" })).toBeVisible();
     const stored = await prisma.portalApiDailyProposal.findUniqueOrThrow({ where: { id: night.ids.waiting }, select: { deniedAt: true, receiptId: true } });
@@ -688,17 +694,17 @@ test("approving an overnight plan moves on to the next day, and Approve all appl
   try {
     const committed = await mockOvernightApis(page, fixture, night.runId);
     await page.goto(`/work-orders/optimize?metroId=${fixture.metroId}&date=${fixture.date}`);
-    await expect(page.getByRole("heading", { name: "Overnight plan ready to review" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Overnight Plan Ready to Review" })).toBeVisible();
     page.once("dialog", dialog => void dialog.accept());
-    await page.getByRole("button", { name: "Approve plan" }).click();
-    await expect(page.getByRole("heading", { name: "Overnight plan approved" })).toBeVisible();
+    await page.getByRole("button", { name: "Approve Plan" }).click();
+    await expect(page.getByRole("heading", { name: "Overnight Plan Approved" })).toBeVisible();
     await expect(page.getByRole("button", { name: `Review ${shortDate(night.dates.later)}` })).toBeVisible();
     await expect(page.getByText("1 day left to review")).toBeVisible();
     expect(committed).toEqual([night.ids.waiting]);
 
     // The commit was answered without the scheduler, so both plans still wait in the database: Approve all sends each.
     page.once("dialog", dialog => void dialog.accept());
-    await page.getByRole("navigation", { name: "Overnight plans" }).getByRole("button", { name: "Approve all 2" }).click();
+    await page.getByRole("navigation", { name: "Overnight Plans" }).getByRole("button", { name: "Approve all 2" }).click();
     await expect.poll(() => committed.length).toBe(3);
     expect(committed.slice(1).sort()).toEqual([night.ids.waiting, night.ids.later].sort());
     // Scoped to the page body: Next's route announcer is also an alert.
@@ -716,16 +722,16 @@ test("a newer overnight run that is still waiting can be cancelled from the colu
   try {
     await mockOvernightApis(page, fixture, night.runId);
     await page.goto(`/work-orders/optimize?metroId=${fixture.metroId}&date=${fixture.date}`);
-    const days = page.getByRole("navigation", { name: "Overnight plans" });
+    const days = page.getByRole("navigation", { name: "Overnight Plans" });
     await expect(days.getByRole("button", { name: "Approve all 2" })).toBeVisible();
     await expect(days).toContainText("Run waiting, but no overnight worker is running");
 
-    await days.getByRole("button", { name: "Cancel run" }).click();
+    await days.getByRole("button", { name: "Cancel Run" }).click();
     const question = days.getByRole("group", { name: "Cancel the overnight run" });
     await expect(question).toContainText("Days already proposed stay for review.");
-    await question.getByRole("button", { name: "Cancel run" }).click();
+    await question.getByRole("button", { name: "Cancel Run" }).click();
     await expect(page.getByText("Run cancelled. Days already proposed stay for review.")).toBeVisible();
-    await expect(days.getByRole("button", { name: "Cancel run" })).toHaveCount(0);
+    await expect(days.getByRole("button", { name: "Cancel Run" })).toHaveCount(0);
     await expect(days).not.toContainText("Run waiting");
     await expect(days.getByRole("button", { name: "Approve all 2" })).toBeVisible();
     const stored = await prisma.portalOvernightRun.findUniqueOrThrow({ where: { id: waitingId } });
@@ -744,7 +750,7 @@ test("the overnight plans fold to a strip that gives the map its width, and stay
   try {
     await mockOvernightApis(page, fixture, night.runId);
     await page.goto(`/work-orders/optimize?metroId=${fixture.metroId}&date=${fixture.date}`);
-    const days = page.getByRole("navigation", { name: "Overnight plans" });
+    const days = page.getByRole("navigation", { name: "Overnight Plans" });
     const mapCard = page.locator("section[aria-labelledby='map-heading']");
     const openWidth = (await mapCard.boundingBox())?.width ?? null;
     expect(openWidth).not.toBeNull();

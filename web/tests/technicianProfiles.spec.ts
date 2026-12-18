@@ -29,11 +29,11 @@ test("legacy contacts stay nullable and profile and pending week persist after r
     await page.goto("/technicians");
     for (const width of [1280, 390]) {
       await page.setViewportSize({ width, height: 900 });
-      await expect(page.getByText("Current weekly availability", { exact: true })).toBeVisible();
-      await expect(page.getByText("Upcoming schedule exceptions", { exact: true })).toBeVisible();
-      await expect(page.getByText("This week", { exact: true })).toHaveCount(0);
+      await expect(page.getByText("Current Weekly Availability", { exact: true })).toBeVisible();
+      await expect(page.getByText("Upcoming Schedule Exceptions", { exact: true })).toBeVisible();
+      await expect(page.getByText("This Week", { exact: true })).toHaveCount(0);
       const qualifications = await page.locator("[data-profile-qualifications]").boundingBox();
-      const availability = await page.getByText("Current weekly availability", { exact: true }).boundingBox();
+      const availability = await page.getByText("Current Weekly Availability", { exact: true }).boundingBox();
       expect(qualifications).not.toBeNull();
       expect(availability).not.toBeNull();
       // The sections keep a clear gap: 24 px before the portal's compact scale, 80% of it (19 px) on it.
@@ -42,7 +42,7 @@ test("legacy contacts stay nullable and profile and pending week persist after r
     await page.setViewportSize({ width: 1280, height: 900 });
     await expect(page.getByText("No email on file")).toBeVisible();
     await expect(page.locator("#move-date")).toHaveCount(0);
-    await page.getByRole("button", { name: "Edit profile" }).click();
+    await page.getByRole("button", { name: "Edit Profile" }).click();
     await expect(page.locator("#move-date")).toBeVisible();
     let movePayload: unknown = null;
     await page.route(`**/api/technicians/${technician.id}/depot-assignments`, route => {
@@ -52,16 +52,16 @@ test("legacy contacts stay nullable and profile and pending week persist after r
     const moveDate = addCalendarDays(new Intl.DateTimeFormat("en-CA", { timeZone: "America/Chicago", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date()), 30);
     await page.locator("#move-date").fill("13/45/2026");
     await expect(page.getByText("Enter a real date as MM/DD/YYYY.")).toBeVisible();
-    await expect(page.getByRole("button", { name: "Schedule depot move" })).toBeDisabled();
+    await expect(page.getByRole("button", { name: "Schedule Depot Move" })).toBeDisabled();
     await page.locator("#move-date").fill(formatUsDate(moveDate).replaceAll("/", ""));
     await expect(page.locator("#move-date")).toHaveValue(formatUsDate(moveDate));
     await page.locator("#move-depot").selectOption(nextDepot.id);
-    await page.getByRole("button", { name: "Schedule depot move" }).click();
+    await page.getByRole("button", { name: "Schedule Depot Move" }).click();
     await expect(page.getByText("Depot assignment scheduled.")).toBeVisible();
     expect(movePayload).toEqual({ depotId: nextDepot.id, effectiveDate: moveDate });
     await page.locator("#profile-name").fill("Updated Fixture");
     await page.getByRole("button", { name: "Use color #dc2626" }).click();
-    await page.getByRole("button", { name: "Save changes" }).click();
+    await page.getByRole("button", { name: "Save Changes" }).click();
     await expect(page.getByText("Profile saved.")).toBeVisible();
     await page.reload();
     await expect(page.getByText("Updated Fixture").first()).toBeVisible();
@@ -75,19 +75,19 @@ test("legacy contacts stay nullable and profile and pending week persist after r
     await expect(page.locator("[data-technician-column]").filter({ hasText: "Updated Fixture" })).toHaveCSS("border-top-color", "rgb(220, 38, 38)");
     await page.goto("/technicians");
 
-    await page.getByRole("button", { name: "Edit profile" }).click();
+    await page.getByRole("button", { name: "Edit Profile" }).click();
     await page.getByRole("switch", { name: "Saturday" }).check();
     await page.getByLabel("Sat start").fill("10:00");
     await page.getByLabel("Sat end").click();
     await page.getByRole("option", { name: "2:00 PM", exact: true }).click();
-    await page.getByRole("button", { name: "Save weekly availability" }).click();
+    await page.getByRole("button", { name: "Save Weekly Availability" }).click();
     await expect(page.getByText("Weekly availability scheduled.")).toBeVisible();
     await page.reload();
     await expect(page.getByText(/replacement weekly schedule is pending/)).toBeVisible();
-    await page.getByRole("button", { name: "Edit profile" }).click();
+    await page.getByRole("button", { name: "Edit Profile" }).click();
     await expect(page.getByText(/Pending replacement starts/)).toBeVisible();
     await page.getByRole("switch", { name: "Sunday" }).check();
-    await page.getByRole("button", { name: "Save weekly availability" }).click();
+    await page.getByRole("button", { name: "Save Weekly Availability" }).click();
     await expect(page.getByText("Weekly availability scheduled.")).toBeVisible();
     const versions = await prisma.technicianAvailabilityVersion.findMany({ where: { technicianId: technician.id }, include: { days: true } });
     const effective = await templateDate();
@@ -123,7 +123,7 @@ test("profile phone formats as typed and an address edit sends a confirmed pin",
       return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ success: true }) });
     });
     await page.goto("/technicians");
-    await page.getByRole("button", { name: "Edit profile" }).click();
+    await page.getByRole("button", { name: "Edit Profile" }).click();
     await expect(page.getByLabel("Phone")).toHaveValue("(402) 555-0100");
     await expect(page.getByLabel("Street address")).toHaveValue("1 Main St");
     await expect(page.getByText("Saved home pin is on file")).toBeVisible();
@@ -131,14 +131,14 @@ test("profile phone formats as typed and an address edit sends a confirmed pin",
     await expect(page.getByLabel("Phone")).toHaveValue("(512) 555-0142");
     await page.getByLabel("Phone").fill("(512) 55");
     await expect(page.getByText("Enter a phone number with at least 7 digits.")).toBeVisible();
-    await expect(page.getByRole("button", { name: "Save changes" })).toBeDisabled();
+    await expect(page.getByRole("button", { name: "Save Changes" })).toBeDisabled();
     await page.getByLabel("Phone").fill("+1 512-555-0142");
     await expect(page.getByLabel("Phone")).toHaveValue("(512) 555-0142");
     await page.getByLabel("Street address").fill("2 Main St");
-    await expect(page.getByRole("button", { name: "Save changes" })).toBeDisabled();
+    await expect(page.getByRole("button", { name: "Save Changes" })).toBeDisabled();
     await expect(page.getByText("Review the located home pin")).toBeVisible();
-    await expect(page.getByRole("button", { name: "Save changes" })).toBeEnabled();
-    await page.getByRole("button", { name: "Save changes" }).click();
+    await expect(page.getByRole("button", { name: "Save Changes" })).toBeEnabled();
+    await page.getByRole("button", { name: "Save Changes" }).click();
     await expect(page.getByText("Profile saved.")).toBeVisible();
     expect(patch).toMatchObject({ phone: "(512) 555-0142", address: { line1: "2 Main St", city: "Omaha", state: "NE", postalCode: "68102" },
       confirmedPin: { lat: 41.21, lng: -95.91 }, manuallyConfirmed: false });

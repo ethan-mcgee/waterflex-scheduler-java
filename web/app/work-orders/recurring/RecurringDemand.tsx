@@ -53,7 +53,7 @@ export default function RecurringDemand({ data, tab }: { data: DemandData; tab: 
       <Link href="/work-orders/recurring" aria-current={tab === "demand" ? "page" : undefined}>Demand</Link>
     </nav>
     <FilterBar canClear={filters.type !== "" || filters.branch !== "" || filters.place !== ""} onClear={() => setFilters(NO_FILTERS)}>
-      <SelectField label="Work order type" value={filters.type} options={types.map(type => ({ value: type, label: type }))}
+      <SelectField label="Work Order Type" value={filters.type} options={types.map(type => ({ value: type, label: type }))}
         onChange={type => setFilters({ ...filters, type })} disabled={types.length === 0} />
       <SelectField label="Branch" value={filters.branch} options={data.branches.map(branch => ({ value: branch.id, label: branch.name }))}
         onChange={branch => setFilters({ ...filters, branch })} />
@@ -61,14 +61,14 @@ export default function RecurringDemand({ data, tab }: { data: DemandData; tab: 
     </FilterBar>
     {tab === "list" ? <SeriesList series={series} branches={data.branches} /> : <div className={styles.layout}>
       <div className={styles.main}>
-        <Panel className={styles.gridPanel} label="Due, not booked, by branch and week">
+        <Panel className={styles.gridPanel} label="Due, Not Booked, by Branch and Week">
           <div className={styles.panelHead}>
-            <h2>Due, not booked, by branch and week</h2>
+            <h2>Due, Not Booked, by Branch and Week</h2>
             <span>Next {data.weeks.length} weeks</span>
           </div>
           <ul className={styles.legend} aria-label="Legend">
-            <li><span className={styles.swatchEnough} aria-hidden />Enough free time</li>
-            <li><span className={styles.swatchShort} aria-hidden />Short on time</li>
+            <li><span className={styles.swatchEnough} aria-hidden />Enough Free Time</li>
+            <li><span className={styles.swatchShort} aria-hidden />Short on Time</li>
             <li><span className={styles.swatchSelected} aria-hidden />Selected</li>
           </ul>
           <table className={styles.grid}>
@@ -114,11 +114,11 @@ export default function RecurringDemand({ data, tab }: { data: DemandData; tab: 
 
 /** The selected branch week: each weekday's working technicians, booked visits solid and reservations dashed. */
 function WeekSchedule({ branchName, week, days, today }: { branchName: string; week: string; days: readonly DemandDay[]; today: string }) {
-  return <Panel className={styles.weekPanel} label="On the schedule">
-    <div className={styles.panelHead}><h2>On the schedule · {branchName}, {weekLabel(week)}</h2></div>
+  return <Panel className={styles.weekPanel} label="On the Schedule">
+    <div className={styles.panelHead}><h2>On the Schedule · {branchName}, {weekLabel(week)}</h2></div>
     <ul className={styles.legend} aria-label="Week legend">
       <li><span className={styles.swatchBooked} aria-hidden />Booked</li>
-      <li><span className={styles.swatchReserved} aria-hidden />Reserved, not sent to the scheduler</li>
+      <li><span className={styles.swatchReserved} aria-hidden />Reserved, Not Sent to the Scheduler</li>
     </ul>
     <div className={styles.week}>
       {weekdays(week).map(date => {
@@ -192,18 +192,18 @@ function ReservePanel({ branch, week, today, series, days, onDone }: {
     <span>{hoursLabel(item.freeMin)} free, longest {longestLabel(item)}</span>
   </li>;
 
-  return <aside className={styles.reservePanel} aria-label="Reserve times">
+  return <aside className={styles.reservePanel} aria-label="Reserve Times">
     <div className={styles.reserveHead}>
-      <h2>{open.length === 0 ? "No customers left to reserve" : `Reserve times for ${open.length} customer${open.length === 1 ? "" : "s"}`}</h2>
+      <h2>{open.length === 0 ? "No customers left to reserve" : `Reserve Times for ${open.length} customer${open.length === 1 ? "" : "s"}`}</h2>
       <p>{branch.name} · due {weekLabel(week)} · not booked</p>
     </div>
     {open.length > 0 && <div className={styles.reserveBody}>
-      <h3>Days a technician is already in the area</h3>
+      <h3>Days a Technician Is Already in the Area</h3>
       {near.length === 0 ? <p className={styles.muted}>No technician has a visit near these customers this week.</p>
         : <ul className={styles.dayList} aria-label="Days in the area">{near.map(dayRow)}</ul>}
       {others.length > 0 && <>
-        <h3>Other working days</h3>
-        <ul className={styles.dayList} aria-label="Other working days">{others.map(dayRow)}</ul>
+        <h3>Other Working Days</h3>
+        <ul className={styles.dayList} aria-label="Other Working Days">{others.map(dayRow)}</ul>
       </>}
       <p className={freeMin >= openMin ? styles.enough : styles.shortText}>
         {hoursLabel(freeMin)} free on the chosen days for {hoursLabel(openMin, "up")} due. A visit needs one free stretch as long as its time.
@@ -221,8 +221,8 @@ function ReservePanel({ branch, week, today, series, days, onDone }: {
     </div>}
     {outcome !== null && <p className={styles.outcome} role="status">{outcome}</p>}
     <div className={styles.reserveBody}>
-      <h3>Customers due</h3>
-      <ul className={styles.customerList} aria-label="Customers due">
+      <h3>Customers Due</h3>
+      <ul className={styles.customerList} aria-label="Customers Due">
         {series.map(item => <li key={item.id} data-series={item.id}>
           <p><strong>{customerOf(item)}</strong> · {item.place}</p>
           <p className={styles.muted}>

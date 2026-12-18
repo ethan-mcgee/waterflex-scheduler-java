@@ -15,7 +15,7 @@ function allottedLine(workOrder: WorkOrderFields): string {
   return `${workOrder.durationMin} min, suggested by the reason codes`;
 }
 
-const callFirstText = (value: boolean | null) => value === null ? "Not recorded" : value ? "Yes" : "No";
+const callFirstText = (value: boolean | null) => value === null ? "Not Recorded" : value ? "Yes" : "No";
 const shown = (value: string | null) => value ?? "None";
 
 interface WorkOrderProps {
@@ -38,23 +38,23 @@ export default function WorkOrderPanel({ jobId, workOrder, codeOptions, onSaved 
     onSaved={() => { setEditing(false); onSaved(); }} onCancel={() => setEditing(false)} />;
   return <section className={styles.workOrder} aria-labelledby={`${id}-title`} data-work-order={jobId}>
     <div className={styles.workOrderHead}>
-      <h3 id={`${id}-title`}>Work order</h3>
-      <button type="button" className={styles.textButton} onClick={() => setEditing(true)}>Edit work order</button>
+      <h3 id={`${id}-title`}>Work Order</h3>
+      <button type="button" className={styles.textButton} onClick={() => setEditing(true)}>Edit Work Order</button>
     </div>
     <dl className={styles.detailList}>
-      <dt>Reason codes</dt>
+      <dt>Reason Codes</dt>
       <dd><ol className={styles.codeList}>{workOrder.reasonCodes.map(code => <li key={code.code}>{code.name} <small>({code.code})</small></li>)}</ol></dd>
-      <dt>Time allotted</dt>
+      <dt>Time Allotted</dt>
       <dd>{allottedLine(workOrder)}</dd>
-      <dt>Work order type</dt>
+      <dt>Work Order Type</dt>
       <dd>{shown(workOrder.workOrderType)}</dd>
-      <dt>Purchase order</dt>
+      <dt>Purchase Order</dt>
       <dd>{shown(workOrder.purchaseOrder)}</dd>
-      <dt>Call first</dt>
+      <dt>Call First</dt>
       <dd>{callFirstText(workOrder.callFirst)}</dd>
-      <dt>Customer request</dt>
+      <dt>Customer Request</dt>
       <dd>{shown(workOrder.customerRequest)}</dd>
-      <dt>Message to the technician</dt>
+      <dt>Message to the Technician</dt>
       <dd>{shown(workOrder.technicianMessage)}</dd>
     </dl>
   </section>;
@@ -104,16 +104,16 @@ function WorkOrderForm({ jobId, workOrder, codeOptions, onSaved, onCancel }: Wor
     }
   }
 
-  return <form className={styles.workOrderForm} onSubmit={save} aria-label="Edit work order">
-    <h3>Edit work order</h3>
+  return <form className={styles.workOrderForm} onSubmit={save} aria-label="Edit Work Order">
+    <h3>Edit Work Order</h3>
     {codeOptions === null
       ? <p className={styles.subtle}>A booked visit keeps its reason codes and time allotted: its day was planned with them.</p>
       : <fieldset className={styles.codeFields}>
-        <legend>Reason codes</legend>
+        <legend>Reason Codes</legend>
         {codes.map((code, index) => <div key={index} className={styles.codeField}>
-          <select className={styles.select} aria-label={index === 0 ? "Reason code" : `Reason code ${index + 1}`} value={code}
+          <select className={styles.select} aria-label={index === 0 ? "Reason Code" : `Reason Code ${index + 1}`} value={code}
             onChange={event => setCodes(current => current.map((item, at) => at === index ? event.target.value : item))}>
-            <option value="">Choose a reason code</option>
+            <option value="">Choose a Reason Code</option>
             {codeOptions.filter(option => option.code === code || !codes.includes(option.code)).map(option =>
               <option key={option.code} value={option.code}>{option.name}, {option.estDurationMin} min</option>)}
           </select>
@@ -121,31 +121,31 @@ function WorkOrderForm({ jobId, workOrder, codeOptions, onSaved, onCancel }: Wor
             Remove</button>}
         </div>)}
         {codes.length < MAX_REASON_CODES && codes.every(code => code !== "") &&
-          <button type="button" className={styles.textButton} onClick={() => setCodes(current => [...current, ""])}>Add another reason code</button>}
-        <label>Time allotted (minutes)
+          <button type="button" className={styles.textButton} onClick={() => setCodes(current => [...current, ""])}>Add Another Reason Code</button>}
+        <label>Time Allotted (minutes)
           <input className={styles.select} inputMode="numeric" value={allotted ?? (suggested === null ? "" : String(suggested))}
             onChange={event => setAllotted(event.target.value)} />
         </label>
         <span className={styles.subtle}>
           {suggested === null ? "Choose the reason codes to see the suggested time." : `Suggested from the reason codes: ${suggested} min.`}
-          {allotted !== null && suggested !== null && <> <button type="button" className={styles.textButton} onClick={() => setAllotted(null)}>Use the suggested time</button></>}
+          {allotted !== null && suggested !== null && <> <button type="button" className={styles.textButton} onClick={() => setAllotted(null)}>Use the Suggested Time</button></>}
         </span>
       </fieldset>}
-    <label>Work order type<input className={styles.select} maxLength={80} value={type} onChange={event => setType(event.target.value)} /></label>
-    <label>Purchase order<input className={styles.select} maxLength={80} value={purchaseOrder} onChange={event => setPurchaseOrder(event.target.value)} /></label>
-    <label>Call first
+    <label>Work Order Type<input className={styles.select} maxLength={80} value={type} onChange={event => setType(event.target.value)} /></label>
+    <label>Purchase Order<input className={styles.select} maxLength={80} value={purchaseOrder} onChange={event => setPurchaseOrder(event.target.value)} /></label>
+    <label>Call First
       <select className={styles.select} value={callFirst} onChange={event => setCallFirst(event.target.value === "yes" ? "yes" : event.target.value === "no" ? "no" : "")}>
-        {workOrder.callFirst === null && <option value="">Not recorded</option>}
+        {workOrder.callFirst === null && <option value="">Not Recorded</option>}
         <option value="yes">Yes</option>
         <option value="no">No</option>
       </select>
     </label>
-    <label>Customer request<textarea className={styles.select} rows={2} maxLength={1000} value={request} onChange={event => setRequest(event.target.value)} /></label>
-    <label>Message to the technician<textarea className={styles.select} rows={2} maxLength={1000} value={message} onChange={event => setMessage(event.target.value)} /></label>
+    <label>Customer Request<textarea className={styles.select} rows={2} maxLength={1000} value={request} onChange={event => setRequest(event.target.value)} /></label>
+    <label>Message to the Technician<textarea className={styles.select} rows={2} maxLength={1000} value={message} onChange={event => setMessage(event.target.value)} /></label>
     {timingProblem !== null && <p className={styles.deleteError} role="alert">{timingProblem}</p>}
     {error !== null && <p className={styles.deleteError} role="alert">{error}</p>}
     <div className={styles.panelActions}>
-      <button className={styles.button} type="submit" disabled={saving || timingProblem !== null}>{saving ? "Saving..." : "Save work order"}</button>
+      <button className={styles.button} type="submit" disabled={saving || timingProblem !== null}>{saving ? "Saving..." : "Save Work Order"}</button>
       <button className={styles.button} type="button" disabled={saving} onClick={onCancel}>Cancel</button>
     </div>
   </form>;

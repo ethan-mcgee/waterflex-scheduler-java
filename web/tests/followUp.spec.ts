@@ -25,14 +25,14 @@ test("follow-up lists a waiting request by name, and marks it contacted or shows
   const fixture = await seed();
   try {
     await page.goto("/work-orders/follow-up");
-    await expect(page.getByRole("heading", { name: "Manual follow-up", level: 1 })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Manual Follow-Up", level: 1 })).toBeVisible();
     const row = page.locator(`[data-follow-up="${fixture.jobId}"]`);
     await expect(row).toContainText("Follow Upcustomer");
-    await expect(row).toContainText("Address not verified");
+    await expect(row).toContainText("Address Not Verified");
     const status = row.locator("[data-status]");
     await expect(status).toHaveText("Waiting");
     // An unlocated request cannot be placed on the calendar until someone confirms where it is.
-    await expect(row.getByRole("link", { name: "Place on calendar" })).toHaveCount(0);
+    await expect(row.getByRole("link", { name: "Place on Calendar" })).toHaveCount(0);
 
     await page.route("**/api/dispatch/follow-up", route => route.fulfill({ status: 500, contentType: "application/json", body: "{}" }));
     await row.getByRole("button", { name: "Contacted" }).click();

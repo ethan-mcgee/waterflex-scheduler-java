@@ -127,7 +127,7 @@ export default function TechnicianRoster({ technicians, services, metros, dealer
     <PageHeader crumbs={["Technicians", "Roster"]} title="Technicians" description="Manage technician profiles, standard availability, and qualifications." />
     <div className={styles.layout}><div className={`${ui.card} ${styles.roster}`}>
       <label className={styles.search} htmlFor="technician-search"><input id="technician-search" placeholder="Search technicians" value={search} onChange={event => setSearch(event.target.value)} /></label>
-      <button type="button" className={`${ui.button} ${ui.buttonBrand}`} style={{ width: "100%", marginBottom: "var(--space-5)" }} onClick={() => setShowAddForm(true)}>+ Add technician</button>
+      <button type="button" className={`${ui.button} ${ui.buttonBrand}`} style={{ width: "100%", marginBottom: "var(--space-5)" }} onClick={() => setShowAddForm(true)}>+ Add Technician</button>
       <p className={ui.sectionLabel}>{filtered.length} technician{filtered.length === 1 ? "" : "s"}</p>
       <div className={styles.rosterList}>{filtered.map(item => {
         const override = item.overrides.find(entry => entry.date === today);
@@ -139,15 +139,15 @@ export default function TechnicianRoster({ technicians, services, metros, dealer
         </button>;
       })}</div></div>
       {tech ? <div className={`${ui.card} ${styles.detail}`}>
-        <div className={styles.detailHead}><div className={styles.detailId}><Avatar name={tech.name} color={profileFor(tech).color} photoUrl={tech.photoUrl} size={42} /><div><h2>{tech.name}</h2>{!tech.active && <span className={styles.inactive}>Inactive technician</span>}</div></div>
+        <div className={styles.detailHead}><div className={styles.detailId}><Avatar name={tech.name} color={profileFor(tech).color} photoUrl={tech.photoUrl} size={42} /><div><h2>{tech.name}</h2>{!tech.active && <span className={styles.inactive}>Inactive Technician</span>}</div></div>
           <div className={styles.detailActions}>
             <span className={`${ui.pill} ${ui.pillBrand}`}>{serviceGroups.filter(group => group.codes.every(service => tech.qualifications.includes(service.id))).length} of {serviceGroups.length} reason code groups qualified</span>
-            <button className={ui.button} type="button" onClick={() => { setModalError(""); setShowProfileModal(true); }}>Edit profile</button>
-            <button className={`${ui.button} ${ui.buttonBrand}`} type="button" disabled={busy} onClick={() => resetDraft(tech, true)}>+ Add exception</button>
+            <button className={ui.button} type="button" onClick={() => { setModalError(""); setShowProfileModal(true); }}>Edit Profile</button>
+            <button className={`${ui.button} ${ui.buttonBrand}`} type="button" disabled={busy} onClick={() => resetDraft(tech, true)}>+ Add Exception</button>
           </div></div>
 
         <p className={ui.sectionLabel}>Dealership: {dealerships.find(item => item.id === currentAssignment?.dealershipId)?.name ?? "Missing dealership"}</p>
-        <p className={ui.sectionLabel}>Current depot: {depots.find(item => item.id === currentAssignment?.depotId)?.name ?? "Missing depot assignment"}</p>
+        <p className={ui.sectionLabel}>Current Depot: {depots.find(item => item.id === currentAssignment?.depotId)?.name ?? "Missing depot assignment"}</p>
         {tech.depotAssignments.filter(item => item.effectiveDate > today).map(item => <p key={item.effectiveDate} className={styles.message}>
           Moves to {depots.find(depot => depot.id === item.depotId)?.name ?? "Unknown depot"} on {item.effectiveDate}.</p>)}
         <p className={ui.sectionLabel}>Profile</p>
@@ -156,16 +156,16 @@ export default function TechnicianRoster({ technicians, services, metros, dealer
           <p style={{ margin: 0, fontSize: "var(--text-sm)", color: profileFor(tech).bio ? "var(--ink)" : "var(--quiet)", fontStyle: profileFor(tech).bio ? "normal" : "italic" }}>{profileFor(tech).bio || "No bio provided yet."}</p>
         </div>
 
-        <p className={ui.sectionLabel} title="A work order's first reason code decides which technicians are qualified for it.">Reason code qualifications</p><div data-profile-qualifications><QualificationGroups className={`${styles.chipRow} ${styles.profileQualifications}`} services={services}
+        <p className={ui.sectionLabel} title="A work order's first reason code decides which technicians are qualified for it.">Reason Code Qualifications</p><div data-profile-qualifications><QualificationGroups className={`${styles.chipRow} ${styles.profileQualifications}`} services={services}
           held={new Set(tech.qualifications)} disabled={busy} onToggle={(group, _serviceIds, qualified) => { void toggleQualification(group, qualified); }} /></div>
 
-        <p className={ui.sectionLabel}>Current weekly availability</p>
+        <p className={ui.sectionLabel}>Current Weekly Availability</p>
         <StandardAvailabilityGrid days={versionFor(tech, today).days} />
-        {tech.availabilityVersions.find(version => version.effectiveDate > today) && <p className={styles.message}>A replacement weekly schedule is pending from {tech.availabilityVersions.find(version => version.effectiveDate > today)?.effectiveDate}. Open Edit profile to review it.</p>}
+        {tech.availabilityVersions.find(version => version.effectiveDate > today) && <p className={styles.message}>A replacement weekly schedule is pending from {tech.availabilityVersions.find(version => version.effectiveDate > today)?.effectiveDate}. Open Edit Profile to review it.</p>}
 
-        {showForm && <form onSubmit={saveShift} className={styles.overrideForm}><div className={styles.field}><label htmlFor="override-date">Date</label><input id="override-date" type="date" required value={date} min={today} disabled={editingDate != null} onChange={event => setDate(event.target.value)} /></div><div className={styles.checkboxField}><input id="override-available" type="checkbox" checked={available} onChange={event => setAvailable(event.target.checked)} /><label htmlFor="override-available">Available</label></div>{available && <><div className={styles.field}><label htmlFor="override-start">Start</label><input id="override-start" type="time" required value={start} onChange={event => setStart(event.target.value)} /></div><div className={styles.field}><label htmlFor="override-end">End</label><input id="override-end" type="time" required value={end} onChange={event => setEnd(event.target.value)} /></div></>}<button className={`${ui.button} ${ui.buttonBrand}`} type="submit" disabled={busy}>Save day</button><button className={ui.button} type="button" disabled={busy} onClick={() => { setShowForm(false); setEditingDate(null); }}>Cancel</button></form>}
-        {message && <p role="status" className={styles.message}>{message}</p>}<p className={ui.sectionLabel}>Upcoming schedule exceptions</p>
-        <div className={styles.overrideList}>{tech.overrides.length === 0 && <p className={styles.message}>No upcoming exceptions.</p>}{tech.overrides.map(item => <div key={item.date} className={styles.overrideRow}><span className={styles.overrideDate}>{item.date}</span><span className={`${ui.pill} ${item.available ? ui.pillSuccess : ui.pillDanger}`}>{item.available ? "Available" : "Off"}</span><span className={styles.overrideTime}>{!item.available ? "Full day" : formatInterval(item.shiftStartMin, item.shiftEndMin) ?? "Invalid shift hours"}</span><button type="button" className={ui.iconButton} aria-label={`Edit ${tech.name}'s exception for ${item.date}`} disabled={busy} onClick={() => { setDate(item.date); setAvailable(item.available); setStart(item.shiftStartMin == null ? fromMinutes(tech.shiftStartMin) : fromMinutes(item.shiftStartMin)); setEnd(item.shiftEndMin == null ? fromMinutes(tech.shiftEndMin) : fromMinutes(item.shiftEndMin)); setEditingDate(item.date); setShowForm(true); setMessage(""); }}>&#9998;</button><button type="button" className={ui.iconButton} aria-label={`Delete ${tech.name}'s exception for ${item.date}`} disabled={busy} onClick={() => deleteOverride(item)}>&#10005;</button></div>)}{tech.overridesTruncated && <p role="note" className={styles.message}>Showing the first 100 upcoming exceptions.</p>}</div>
+        {showForm && <form onSubmit={saveShift} className={styles.overrideForm}><div className={styles.field}><label htmlFor="override-date">Date</label><input id="override-date" type="date" required value={date} min={today} disabled={editingDate != null} onChange={event => setDate(event.target.value)} /></div><div className={styles.checkboxField}><input id="override-available" type="checkbox" checked={available} onChange={event => setAvailable(event.target.checked)} /><label htmlFor="override-available">Available</label></div>{available && <><div className={styles.field}><label htmlFor="override-start">Start</label><input id="override-start" type="time" required value={start} onChange={event => setStart(event.target.value)} /></div><div className={styles.field}><label htmlFor="override-end">End</label><input id="override-end" type="time" required value={end} onChange={event => setEnd(event.target.value)} /></div></>}<button className={`${ui.button} ${ui.buttonBrand}`} type="submit" disabled={busy}>Save Day</button><button className={ui.button} type="button" disabled={busy} onClick={() => { setShowForm(false); setEditingDate(null); }}>Cancel</button></form>}
+        {message && <p role="status" className={styles.message}>{message}</p>}<p className={ui.sectionLabel}>Upcoming Schedule Exceptions</p>
+        <div className={styles.overrideList}>{tech.overrides.length === 0 && <p className={styles.message}>No upcoming exceptions.</p>}{tech.overrides.map(item => <div key={item.date} className={styles.overrideRow}><span className={styles.overrideDate}>{item.date}</span><span className={`${ui.pill} ${item.available ? ui.pillSuccess : ui.pillDanger}`}>{item.available ? "Available" : "Off"}</span><span className={styles.overrideTime}>{!item.available ? "Full Day" : formatInterval(item.shiftStartMin, item.shiftEndMin) ?? "Invalid shift hours"}</span><button type="button" className={ui.iconButton} aria-label={`Edit ${tech.name}'s exception for ${item.date}`} disabled={busy} onClick={() => { setDate(item.date); setAvailable(item.available); setStart(item.shiftStartMin == null ? fromMinutes(tech.shiftStartMin) : fromMinutes(item.shiftStartMin)); setEnd(item.shiftEndMin == null ? fromMinutes(tech.shiftEndMin) : fromMinutes(item.shiftEndMin)); setEditingDate(item.date); setShowForm(true); setMessage(""); }}>&#9998;</button><button type="button" className={ui.iconButton} aria-label={`Delete ${tech.name}'s exception for ${item.date}`} disabled={busy} onClick={() => deleteOverride(item)}>&#10005;</button></div>)}{tech.overridesTruncated && <p role="note" className={styles.message}>Showing the first 100 upcoming exceptions.</p>}</div>
 
         {showProfileModal && <TechnicianProfileModal
           initial={profileFor(tech)}
@@ -182,12 +182,12 @@ export default function TechnicianRoster({ technicians, services, metros, dealer
           busy={busy}
           error={modalError}
           depotMove={<form onSubmit={moveDepot} className={styles.depotMoveForm}>
-            <div className={styles.field}><label htmlFor="move-depot">New depot</label><select id="move-depot" required value={moveDepotId} onChange={event => setMoveDepotId(event.target.value)}>
-              <option value="">Choose a depot</option>{depots.filter(item => item.dealershipId === moveDateAssignment?.dealershipId && item.id !== moveDateAssignment?.depotId).map(item =>
+            <div className={styles.field}><label htmlFor="move-depot">New Depot</label><select id="move-depot" required value={moveDepotId} onChange={event => setMoveDepotId(event.target.value)}>
+              <option value="">Choose a Depot</option>{depots.filter(item => item.dealershipId === moveDateAssignment?.dealershipId && item.id !== moveDateAssignment?.depotId).map(item =>
                 <option key={item.id} value={item.id}>{item.name} ({metros.find(metro => metro.id === item.metroId)?.name ?? item.metroId})</option>)}</select></div>
-            <div className={styles.field}><label htmlFor="move-date">Depot move effective</label>
+            <div className={styles.field}><label htmlFor="move-date">Depot Move Effective</label>
               <DateField id="move-date" value={moveDate} min={moveMin} today={today} onChange={text => { setMoveDate(text); setMoveDepotId(""); }} /></div>
-            <button className={`${ui.button} ${ui.buttonBrand}`} type="submit" disabled={busy || !moveIso || Boolean(dateFieldError(moveDate, moveMin)) || !moveDepotId}>Schedule depot move</button>
+            <button className={`${ui.button} ${ui.buttonBrand}`} type="submit" disabled={busy || !moveIso || Boolean(dateFieldError(moveDate, moveMin)) || !moveDepotId}>Schedule Depot Move</button>
           </form>}
         />}
       </div> : <div className={`${ui.card} ${styles.detail} ${styles.empty}`}>No technicians found</div>}

@@ -162,16 +162,16 @@ async function newJobCreated(page: Page, jobId: string) {
 }
 
 /** Opens the form from the title row, fills a typed address, waits for its pin on the map and asks for times. */
-async function startNewWorkOrder(page: Page, metroId: string, load = true, then: "Find times" | "Place it myself" = "Find times") {
+async function startNewWorkOrder(page: Page, metroId: string, load = true, then: "Find Times" | "Place It Myself" = "Find Times") {
   if (load) await page.goto(`/work-orders/schedule?metroId=${metroId}&date=${DATE}`);
   await titleNew(page).click();
   const form = page.getByRole("dialog");
-  await form.getByRole("button", { name: "Typed address" }).click();
-  for (const [label, value] of [["First name", "Fresh"], ["Last name", "Customer"], ["Email", "fresh@example.invalid"], ["Phone", "4025550111"],
+  await form.getByRole("button", { name: "Typed Address" }).click();
+  for (const [label, value] of [["First Name", "Fresh"], ["Last Name", "Customer"], ["Email", "fresh@example.invalid"], ["Phone", "4025550111"],
     ["City", "Omaha"], ["State", "NE"], ["ZIP", "68102"]] as const) await form.getByLabel(label, { exact: true }).fill(value);
   await form.getByPlaceholder("Street address").fill("2 Elm St");
   await chooseReasonCode(form, "UI_PLACE_TEST");
-  await form.getByLabel("Customer request").fill("Gate code 1234, dog in the yard");
+  await form.getByLabel("Customer Request").fill("Gate code 1234, dog in the yard");
   await expect(form.getByRole("button", { name: then })).toBeEnabled();
   await form.getByRole("button", { name: then }).click();
   return form;
@@ -190,7 +190,7 @@ const card = (page: Page, technicianId: string, appointmentId: string) => cell(p
  */
 const foot = (page: Page) => grid(page).locator("[data-ghost-foot], [data-ghost-save]");
 /** New work order in the page's title row, once the calendar has hydrated and made it a button. */
-const titleNew = (page: Page) => page.getByRole("button", { name: "New work order", exact: true });
+const titleNew = (page: Page) => page.getByRole("button", { name: "New Work Order", exact: true });
 const footSave = (page: Page) => foot(page).getByRole("button", { name: "Save" });
 /** The promise a move to the second route at 3:30 PM breaks, as its foot says it. */
 const breaksPromise = (page: Page) => foot(page).getByRole("alert").filter({ hasText: "Breaks the 1:00 PM to 3:00 PM promise" });
@@ -295,7 +295,7 @@ test.describe("placing and moving on the schedule", () => {
     await expect(list.locator(`[data-job-id="${fixture.unlocated}"]`)).toBeVisible();
     await expect(panel(page).locator("[data-placing-job]")).toHaveCount(0);
     // New work orders start from the title row; the column has no button of its own.
-    await expect(panel(page).getByRole("button", { name: "New work order" })).toHaveCount(0);
+    await expect(panel(page).getByRole("button", { name: "New Work Order" })).toHaveCount(0);
     await list.locator(`[data-job-id="${fixture.job}"]`).click();
 
     // Its card moves to the top, ahead of everything the placement shows, and the column shows that job alone:
@@ -309,7 +309,7 @@ test.describe("placing and moving on the schedule", () => {
     await expect(panel(page).locator("[data-recommended-times]")).toHaveCSS("border-bottom-width", "0px");
     await expect(panel(page).locator("[data-placement-state]")).toHaveCSS("border-bottom-width", "0px");
     const card = await settledBox(page, top);
-    const below = [panel(page).getByRole("button", { name: "Edit work order" }), panel(page).locator("[data-recommended-times]")];
+    const below = [panel(page).getByRole("button", { name: "Edit Work Order" }), panel(page).locator("[data-recommended-times]")];
     for (const item of below) expect((await settledBox(page, item)).y).toBeGreaterThan(card.y + card.height - 1);
     // The card names the job, so the placement shows no title of its own and no work order summary, only the button that edits it.
     await expect(panel(page).getByText("Placing", { exact: true })).toHaveCount(0);
@@ -449,7 +449,7 @@ test.describe("placing and moving on the schedule", () => {
     await expect(section).toContainText("Online booking is not connected for this client.");
     // The job can still be dragged: its places are on the grid.
     await expect(grid(page).locator("[data-place-window]")).toHaveCount(4);
-    await section.getByRole("button", { name: "Search again" }).click();
+    await section.getByRole("button", { name: "Search Again" }).click();
     await expect.poll(() => sent.searches).toHaveLength(2);
   });
 
@@ -512,7 +512,7 @@ test.describe("placing and moving on the schedule", () => {
     await expect(page.getByRole("radio")).toHaveCount(0);
     // The visit's details are a click away, on its own card.
     await details(page).click();
-    await expect(page.getByRole("dialog")).toContainText("Appointment details");
+    await expect(page.getByRole("dialog")).toContainText("Appointment Details");
     expect(sent.previews).toHaveLength(1);
   });
 
@@ -1160,10 +1160,10 @@ test.describe("placing and moving on the schedule", () => {
     await south.click();
     const window = place(page, fixture.second, undefined, undefined, utc(20, 30));
     await expect(window).toHaveAttribute("data-place-changes", "true");
-    await expect(window).toContainText("Changes the window");
+    await expect(window).toContainText("Changes the Window");
     const red = "rgb(194, 54, 43)";
     await expect(window).toHaveCSS("border-top-color", red);
-    await expect(window.getByText("Changes the window")).toHaveCSS("color", red);
+    await expect(window.getByText("Changes the Window")).toHaveCSS("color", red);
     // Picked, its warning and the edge of the foot under it are the same red.
     await window.click();
     await expect(breaksPromise(page)).toBeVisible();
@@ -1244,7 +1244,7 @@ test.describe("placing and moving on the schedule", () => {
     await place(page, fixture.second, undefined, undefined, utc(18)).click();
     await expect(foot(page)).toHaveAttribute("data-placement-state", "KEEPS_PROMISE");
     await details(page).click();
-    await expect(page.getByRole("dialog")).toContainText("Appointment details");
+    await expect(page.getByRole("dialog")).toContainText("Appointment Details");
     await blur(page);
     await page.keyboard.press("Enter");
     await page.keyboard.press("Escape");
@@ -1273,20 +1273,20 @@ test.describe("placing and moving on the schedule", () => {
       offersFound(fixture.job));
     const form = await startNewWorkOrder(page, fixture.metroId);
     // The times take the map's place. The fields stay open to edit, and nothing is said above them.
-    await expect(form.getByLabel("First name", { exact: true })).toBeEnabled();
-    await expect(form.getByLabel("Reason code", { exact: true })).toBeEnabled();
-    await expect(form.getByRole("button", { name: "Edit work order" })).toHaveCount(0);
-    await expect(form.locator("h2").locator("..")).toHaveText(/^New work order\s*WaterFlex account\s*Typed address\s*×$/);
+    await expect(form.getByLabel("First Name", { exact: true })).toBeEnabled();
+    await expect(form.getByLabel("Reason Code", { exact: true })).toBeEnabled();
+    await expect(form.getByRole("button", { name: "Edit Work Order" })).toHaveCount(0);
+    await expect(form.locator("h2").locator("..")).toHaveText(/^New Work Order\s*WaterFlex Account\s*Typed Address\s*×$/);
     const times = form.getByRole("group", { name: "Recommended times" });
     await expect(times.getByRole("radio")).toHaveCount(2);
     await expect(times.getByRole("radio").first()).toBeChecked();
     await expect(form.locator('[data-offer="offer-1"]')).toContainText("10:00 AM to 12:00 PM");
     await expect(form.locator('[data-offer="offer-1"]')).toContainText("Tue, Oct 6");
     await expect(form.locator('[data-offer="offer-1"]')).toContainText(/held for 4:\d\d/);
-    await expect(form.getByRole("button", { name: "Book appointment" })).toBeEnabled();
+    await expect(form.getByRole("button", { name: "Book Appointment" })).toBeEnabled();
     await form.locator('[data-offer="offer-2"]').click();
     await expect(form.locator('[data-offer="offer-2"]').getByRole("radio")).toBeChecked();
-    await form.getByRole("button", { name: "Book appointment" }).click();
+    await form.getByRole("button", { name: "Book Appointment" }).click();
 
     // Booked: the window closes, and the day it was booked opens with the note in the corner. Nothing went to Unassigned.
     await expect(page.getByRole("dialog")).toHaveCount(0);
@@ -1302,13 +1302,13 @@ test.describe("placing and moving on the schedule", () => {
     expect(sent.previews).toEqual([]);
   });
 
-  test("Place it myself hands the job, with the times already held, to the Unassigned column to drag as any waiting job", async ({ page }) => {
+  test("Place It Myself hands the job, with the times already held, to the Unassigned column to drag as any waiting job", async ({ page }) => {
     await newJobCreated(page, fixture.job);
     const sent = await mockPlacement(page, jobPreview(fixture), { status: 200, body: { saved: true, appointmentId: fixture.job, kind: "NEW", undoId: "undo-1" } },
       offersFound(fixture.job));
     const form = await startNewWorkOrder(page, fixture.metroId);
     await expect(form.locator('[data-offer="offer-1"]')).toBeVisible();
-    await form.getByRole("button", { name: "Place it myself" }).click();
+    await form.getByRole("button", { name: "Place It Myself" }).click();
 
     await expect(page.getByRole("dialog")).toHaveCount(0);
     // The column opens on the job, its card leading, with the same held times: the booking service is not asked again.
@@ -1333,15 +1333,15 @@ test.describe("placing and moving on the schedule", () => {
     expect(sent.releases).toEqual([{ jobId: fixture.job, offerId: "offer-1" }]);
   });
 
-  test("Place it myself before any times are found takes the work order in and hands it to Unassigned, which asks the booking service", async ({ page }) => {
+  test("Place It Myself before any times are found takes the work order in and hands it to Unassigned, which asks the booking service", async ({ page }) => {
     const created = await newJobCreated(page, fixture.job);
     const sent = await mockPlacement(page, jobPreview(fixture), { status: 200, body: { saved: true } }, offersFound(fixture.job));
     await page.goto(`/work-orders/schedule?metroId=${fixture.metroId}&date=${DATE}`);
     await titleNew(page).click();
     // With a location to place at, Place it myself stands where Request follow-up was.
-    await expect(page.getByRole("dialog").getByRole("button", { name: "Request follow-up" })).toHaveCount(0);
+    await expect(page.getByRole("dialog").getByRole("button", { name: "Request Follow-Up" })).toHaveCount(0);
     await page.keyboard.press("Escape");
-    await startNewWorkOrder(page, fixture.metroId, false, "Place it myself");
+    await startNewWorkOrder(page, fixture.metroId, false, "Place It Myself");
 
     await expect(page.getByRole("dialog")).toHaveCount(0);
     expect(created).toHaveLength(1);
@@ -1362,19 +1362,19 @@ test.describe("placing and moving on the schedule", () => {
     await page.route("**/api/book/select", route => route.fulfill({ status: 409, json: { error: "That window is no longer available. These are the current times.",
       offers: [offer("offer-3", 16, 18)], search: { outcome: "AVAILABLE", prescribedSearchCompleted: true, elapsedMs: 80, retryable: false } } }));
     const form = await startNewWorkOrder(page, fixture.metroId);
-    await form.getByRole("button", { name: "Book appointment" }).click();
+    await form.getByRole("button", { name: "Book Appointment" }).click();
     await expect(form.getByRole("alert")).toHaveText("That window is no longer available. These are the current times.");
     await expect(form.locator("[data-offer]")).toHaveCount(1);
     await expect(form.locator('[data-offer="offer-3"]').getByRole("radio")).toBeChecked();
-    await expect(form.getByRole("button", { name: "Book appointment" })).toBeEnabled();
+    await expect(form.getByRole("button", { name: "Book Appointment" })).toBeEnabled();
 
     // Searching again finds nothing: the times say so, and Place it myself is the way on.
     await page.route("**/api/book/refresh", route => route.fulfill({ json: { jobId: fixture.job, offers: [],
       search: { outcome: "NO_CANDIDATE_FOUND", prescribedSearchCompleted: true, elapsedMs: 40, retryable: false } } }));
-    await form.getByRole("button", { name: "Search again" }).click();
+    await form.getByRole("button", { name: "Search Again" }).click();
     await expect(form.getByRole("status").filter({ hasText: "The booking service found no time within the dealer's booking horizon." })).toBeVisible();
     await expect(form.getByRole("button", { name: /^Book / })).toHaveCount(0);
-    await expect(form.getByRole("button", { name: "Place it myself" })).toBeEnabled();
+    await expect(form.getByRole("button", { name: "Place It Myself" })).toBeEnabled();
     expect(sent.books).toEqual([]);
   });
 
@@ -1387,7 +1387,7 @@ test.describe("placing and moving on the schedule", () => {
     await page.keyboard.press("Escape");
     const ask = page.getByRole("alertdialog", { name: "Keep Fresh Customer's work order?" });
     await expect(ask).toBeVisible();
-    await ask.getByRole("button", { name: "Go back" }).click();
+    await ask.getByRole("button", { name: "Go Back" }).click();
     await expect(ask).toHaveCount(0);
     await expect(form.locator('[data-offer="offer-1"]')).toBeVisible();
     expect(sent.releases).toEqual([]);
@@ -1404,7 +1404,7 @@ test.describe("placing and moving on the schedule", () => {
     form = await startNewWorkOrder(page, fixture.metroId, false);
     await expect(form.locator('[data-offer="offer-1"]')).toBeVisible();
     await form.getByRole("button", { name: "Close new work order" }).click();
-    await ask.getByRole("button", { name: "Discard work order" }).click();
+    await ask.getByRole("button", { name: "Discard Work Order" }).click();
     await expect(page.getByRole("dialog")).toHaveCount(0);
     await expect(page.locator("[data-placement-saved]")).toContainText("Fresh Customer's work order was discarded.");
     expect(sent.releases).toHaveLength(2);
@@ -1420,18 +1420,18 @@ test.describe("placing and moving on the schedule", () => {
       const form = await startNewWorkOrder(page, fixture.metroId);
       await expect(form.locator('[data-offer="offer-1"]')).toBeVisible();
       // A detail does not change the times: they stay held, and the change is saved with the booking.
-      await form.getByLabel("Work order type").fill("Repair");
-      await form.getByLabel("Customer request").fill("Mornings only");
+      await form.getByLabel("Work Order Type").fill("Repair");
+      await form.getByLabel("Customer Request").fill("Mornings only");
       await expect(form.locator('[data-offer="offer-1"]')).toBeVisible();
       expect(sent.releases).toEqual([]);
       // Another reason code changes how long the visit is, so the held times are given back and Find times asked again.
-      await form.getByRole("button", { name: "Add another reason code" }).click();
-      await chooseReasonCode(form, "UI_PLACE_EXTRA", "Second reason code");
+      await form.getByRole("button", { name: "Add Another Reason Code" }).click();
+      await chooseReasonCode(form, "UI_PLACE_EXTRA", "Second Reason Code");
       expect(sent.releases).toEqual([{ jobId: fixture.job, offerId: "offer-1" }]);
       await expect(form.locator("[data-offer]")).toHaveCount(0);
       await expect(form.getByRole("status").filter({ hasText: "The work order changed since these times were found. Find times again." })).toBeVisible();
       await expect(form.getByRole("button", { name: /^Book / })).toHaveCount(0);
-      await form.getByRole("button", { name: "Find times" }).click();
+      await form.getByRole("button", { name: "Find Times" }).click();
       await expect(form.locator('[data-offer="offer-1"]')).toBeVisible();
       expect(sent.searches).toEqual([{ jobId: fixture.job }, { jobId: fixture.job }]);
       const saved = await prisma.job.findUniqueOrThrow({ where: { id: fixture.job },
@@ -1451,11 +1451,11 @@ test.describe("placing and moving on the schedule", () => {
     await form.getByPlaceholder("Street address").fill("4 Oak St");
     // The held times are given back, and the third column is the map again, looking up the new address.
     expect(sent.releases).toEqual([{ jobId: fixture.job, offerId: "offer-1" }]);
-    await expect(form.getByRole("group", { name: "Service location" }).getByLabel("Service location map")).toBeVisible();
+    await expect(form.getByRole("group", { name: "Service Location" }).getByLabel("Service location map")).toBeVisible();
     await expect(form.getByText("4 Oak St, Omaha, NE 68102")).toBeVisible();
-    await expect(form.getByRole("button", { name: "Place it myself" })).toBeDisabled();
+    await expect(form.getByRole("button", { name: "Place It Myself" })).toBeDisabled();
     // A saved job keeps its address, so the new one is taken in as a new job and the first is discarded.
-    await form.getByRole("button", { name: "Find times" }).click();
+    await form.getByRole("button", { name: "Find Times" }).click();
     await expect(form.locator('[data-offer="offer-1"]')).toBeVisible();
     expect(created).toHaveLength(2);
     expect(created[1]).toMatchObject({ line1: "4 Oak St", confirmedPin: { manuallyConfirmed: true } });
@@ -1470,10 +1470,10 @@ test.describe("placing and moving on the schedule", () => {
     const box = await settledBox(page, open);
     await page.mouse.dblclick(box.x + box.width / 2, box.y + 12);
     const form = page.getByRole("dialog");
-    await expect(form.getByRole("heading", { name: "New work order" })).toBeVisible();
+    await expect(form.getByRole("heading", { name: "New Work Order" })).toBeVisible();
     // Nothing comes from where it was opened: no technician, no time, no customer.
     await expect(form).not.toContainText("Place Second Tech");
-    await expect(form.getByLabel("First name", { exact: true })).toHaveValue("");
+    await expect(form.getByLabel("First Name", { exact: true })).toHaveValue("");
     await page.keyboard.press("Escape");
     await expect(page.getByRole("dialog")).toHaveCount(0);
 
@@ -1591,8 +1591,8 @@ test.describe("placing and moving on the schedule", () => {
     const warning = cell(page, fixture.first).locator(`[data-unheld-technician="${fixture.first}"]`);
     await expect(warning).toBeVisible();
     await expect(warning).toHaveAttribute("data-unheld-reason", "NO_ROOM_FOR_LUNCH");
-    await expect(warning).toContainText("No room for lunch");
-    await expect(warning).toHaveAttribute("aria-label", /No room for lunch between 10:30 AM and 1:30 PM/);
+    await expect(warning).toContainText("No Room for Lunch");
+    await expect(warning).toHaveAttribute("aria-label", /No Room for Lunch between 10:30 AM and 1:30 PM/);
     // The band spans the whole window, three hours from 10:30 AM on the timeline that starts at 8 AM.
     const box = await settledBox(page, warning), timeline = await settledBox(page, cell(page, fixture.first));
     const hour = await hourPx(page);
@@ -1600,7 +1600,7 @@ test.describe("placing and moving on the schedule", () => {
     expect(Math.abs(box.height - 3 * hour)).toBeLessThan(2);
     await expect(cell(page, fixture.first).locator("[data-lunch-technician]")).toHaveCount(0);
     // The header names it too, where no visit can cover it; the other technician's header does not.
-    await expect(page.locator(`[data-technician-column="${fixture.first}"] [data-technician-unheld="NO_ROOM_FOR_LUNCH"]`)).toHaveAccessibleName("No room for lunch");
+    await expect(page.locator(`[data-technician-column="${fixture.first}"] [data-technician-unheld="NO_ROOM_FOR_LUNCH"]`)).toHaveAccessibleName("No Room for Lunch");
     await expect(page.locator(`[data-technician-column="${fixture.second}"] [data-technician-unheld]`)).toHaveCount(0);
     // One day without room does not hide another technician's lunch.
     await expect(cell(page, fixture.second).locator(`[data-lunch-technician="${fixture.second}"]`)).toBeVisible();

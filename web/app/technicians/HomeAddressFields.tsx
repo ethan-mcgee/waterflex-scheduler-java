@@ -13,7 +13,7 @@ export default function HomeAddressFields({ state, idPrefix, hasSavedPin = false
   return (
     <>
       <div className={styles.fieldGrid}>{FIELDS.map(field =>
-        <div key={field}><label className={ui.sectionLabel} htmlFor={`${idPrefix}-${field}`}>{field === "line1" ? "Street address" : field === "postalCode" ? "Postal code" : field}</label>
+        <div key={field}><label className={ui.sectionLabel} htmlFor={`${idPrefix}-${field}`}>{field === "line1" ? "Street Address" : field === "postalCode" ? "Postal Code" : field === "city" ? "City" : "State"}</label>
           <input id={`${idPrefix}-${field}`} value={address[field]} onChange={event => updateAddress(field, event.target.value)} style={inputStyle} /></div>)}</div>
       <div style={{ margin: "var(--space-5) 0" }}>
         {hasSavedPin && !state.dirty ? <p>Saved home pin is on file. Change the address to look up a new pin.</p> :
@@ -24,7 +24,7 @@ export default function HomeAddressFields({ state, idPrefix, hasSavedPin = false
               onDrag={state.movePin} />
           </div>
           {!mapAvailable && <p role="status">Map placement is unavailable at this address. A located house pin can still be used; manual confirmation requires the map.</p>}
-          {(selectedCandidate.precision === "APPROXIMATE" || pinMoved) && <button type="button" className={ui.button} disabled={!mapAvailable} onClick={state.confirmPin}>Confirm home pin</button>}
+          {(selectedCandidate.precision === "APPROXIMATE" || pinMoved) && <button type="button" className={ui.button} disabled={!mapAvailable} onClick={state.confirmPin}>Confirm Home Pin</button>}
           {pinConfirmed && <span role="status"> Home pin confirmed</span>}
         </>}
       </div>

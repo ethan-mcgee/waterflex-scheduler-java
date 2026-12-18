@@ -1,4 +1,4 @@
-// The portal's overnight worker: queues each client's due run times and works through queued runs ("Run now" and
+// The portal's overnight worker: queues each client's due run times and works through queued runs ("Run Now" and
 // scheduled), one at a time, asking the scheduling API for a proposal of every day ahead. Proposals wait for a
 // dispatcher; nothing is applied. Any number of workers may run; the database hands each run to one of them.
 //   DATABASE_URL=... SCHEDULER_API_URL=... SCHEDULER_API_TOKEN_<CLIENT ID>=... npm run overnight:worker

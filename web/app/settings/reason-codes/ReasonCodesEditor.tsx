@@ -73,13 +73,13 @@ export default function ReasonCodesEditor({ codes }: { codes: readonly ReasonCod
       <label>Label<input className={styles.input} required maxLength={120} value={draft.name} onChange={event => setDraft({ ...draft, name: event.target.value })} /></label>
       <label>Minutes<input className={styles.input} required inputMode="numeric" value={draft.minutes} onChange={event => setDraft({ ...draft, minutes: event.target.value })} /></label>
       <label>Buffer (%)<input className={styles.input} required inputMode="decimal" value={draft.buffer} onChange={event => setDraft({ ...draft, buffer: event.target.value })} /></label>
-      <Button type="submit" disabled={busy}>Add reason code</Button>
+      <Button type="submit" disabled={busy}>Add Reason Code</Button>
     </form>
     {error !== null && <p className={styles.error} role="alert">{error}</p>}
-    <Panel className={styles.panel} label="Reason codes">
+    <Panel className={styles.panel} label="Reason Codes">
       <table className={styles.table}>
         <thead><tr><th>Code</th><th>Label</th><th className={styles.numeric}>Minutes</th><th className={styles.numeric}>Buffer (%)</th>
-          <th className={styles.numeric}>Suggests (min)</th><th className={styles.numeric}>Qualified technicians</th><th>Status</th><th><span className="sr-only">Actions</span></th></tr></thead>
+          <th className={styles.numeric}>Suggests (min)</th><th className={styles.numeric}>Qualified Technicians</th><th>Status</th><th><span className="sr-only">Actions</span></th></tr></thead>
         <tbody>{codes.length === 0 ? <tr><td colSpan={8}>No reason codes yet. Add one above, or import WaterFlex&apos;s list.</td></tr> : codes.map(row => {
           const open = editing?.code === row.code ? editing : null;
           return <tr key={row.code} className={row.active ? undefined : styles.retired} data-reason-code={row.code}>

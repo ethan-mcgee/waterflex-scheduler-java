@@ -49,12 +49,12 @@ test("days group into this week, next week, then weeks by their Monday, in date 
   // Friday 2026-12-18: its week runs from Monday the 14th.
   const groups = weekGroups([day("2026-12-29"), day("2026-12-21"), day("2026-12-18"), day("2026-12-19"), day("2026-12-28")], "2026-12-18");
   assert.deepEqual(groups.map(group => [group.label, group.days.map(item => item.serviceDate)]), [
-    ["This week", ["2026-12-18", "2026-12-19"]],
-    ["Next week", ["2026-12-21"]],
+    ["This Week", ["2026-12-18", "2026-12-19"]],
+    ["Next Week", ["2026-12-21"]],
     ["Week of Dec 28", ["2026-12-28", "2026-12-29"]],
   ]);
   // A Sunday belongs to the week that began the Monday before.
-  assert.deepEqual(weekGroups([day("2026-12-20")], "2026-12-14").map(group => group.label), ["This week"]);
+  assert.deepEqual(weekGroups([day("2026-12-20")], "2026-12-14").map(group => group.label), ["This Week"]);
   assert.deepEqual(weekGroups([day("2026-12-13")], "2026-12-14").map(group => group.label), ["Earlier"]);
   assert.deepEqual(weekGroups([], "2026-12-14"), []);
 });

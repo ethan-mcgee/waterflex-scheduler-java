@@ -141,47 +141,47 @@ export default function TestingPage() {
     ? [(Date.parse(request.serviceDate) - Date.parse(calendarDateInTz(new Date(request.startedAt), run.timeZone))) / 86400000] : []);
   const accountsSetup = setup?.source === "ACCOUNTS";
   return <div className={styles.page}>
-    <PageHeader crumbs={["Booking test", "Sequential booking test"]} title="Sequential booking test"
+    <PageHeader crumbs={["Booking Test", "Sequential Booking Test"]} title="Sequential Booking Test"
       description="Book distinct real addresses across the active client's service area with the current booking search, then review the road routes those bookings produce. Runs never optimize." />
-    <p><strong>Booking horizon today:</strong> {horizonLabel(run ? run.currentHorizon : horizon, run ? run.timeZone : setup?.timeZone ?? null)}.</p>
+    <p><strong>Booking Horizon Today:</strong> {horizonLabel(run ? run.currentHorizon : horizon, run ? run.timeZone : setup?.timeZone ?? null)}.</p>
     {setup === null && <p role="status" className={styles.warning}>The active client has no branch yet, so it has no service area to test. Add a branch first.</p>}
-    <section className={styles.panel}><h2>New run</h2><fieldset disabled={busy || driving} className={styles.controls}>
+    <section className={styles.panel}><h2>New Run</h2><fieldset disabled={busy || driving} className={styles.controls}>
       <label>Requests<input type="number" min="1" max="100" value={config.count} onChange={event => setConfig({ ...config, count: Number(event.target.value) })} /></label>
-      <label>Random seed (optional)<input type="number" min="0" max="4294967295" value={config.seed ?? ""} placeholder="Generated securely" onChange={event => setConfig({ ...config, seed: event.target.value === "" ? null : Number(event.target.value) })} /></label>
-      <label>Generation radius<select value={config.radiusMi} onChange={event => setConfig({ ...config, radiusMi: testRadiusMi.parse(Number(event.target.value)) })}>
+      <label>Random Seed (Optional)<input type="number" min="0" max="4294967295" value={config.seed ?? ""} placeholder="Generated securely" onChange={event => setConfig({ ...config, seed: event.target.value === "" ? null : Number(event.target.value) })} /></label>
+      <label>Generation Radius<select value={config.radiusMi} onChange={event => setConfig({ ...config, radiusMi: testRadiusMi.parse(Number(event.target.value)) })}>
         {TEST_RADIUS_PRESETS.map(radius => <option key={radius} value={radius}>{radius} miles</option>)}</select></label>
-      <label>Offer selection<select value={config.policy} onChange={event => setConfig({ ...config, policy: testConfig.shape.policy.parse(event.target.value) })}>
-        <option value="earliest">Earliest offered window</option><option value="first">Scheduler&apos;s first offer</option><option value="random">Seeded random</option></select></label>
-      {!accountsSetup && FAKE_SERVICE_CODES.map((code, index) => <label key={code}>{code.replaceAll("_", " ")} weight<input type="number" min="0" max="100" value={config.weights[index]} onChange={event => setConfig({ ...config, weights: config.weights.map((weight, item) => item === index ? Number(event.target.value) : weight) })} /></label>)}
-      <button onClick={() => void start()}>Start new run</button>
+      <label>Offer Selection<select value={config.policy} onChange={event => setConfig({ ...config, policy: testConfig.shape.policy.parse(event.target.value) })}>
+        <option value="earliest">Earliest Offered Window</option><option value="first">Scheduler&apos;s First Offer</option><option value="random">Seeded Random</option></select></label>
+      {!accountsSetup && FAKE_SERVICE_CODES.map((code, index) => <label key={code}>{code.replaceAll("_", " ")} Weight<input type="number" min="0" max="100" value={config.weights[index]} onChange={event => setConfig({ ...config, weights: config.weights.map((weight, item) => item === index ? Number(event.target.value) : weight) })} /></label>)}
+      <button onClick={() => void start()}>Start New Run</button>
     </fieldset>
       {accountsSetup && <p>Each request books a different one of this client&apos;s {setup.locatedAccounts.toLocaleString()} located WaterFlex accounts, chosen at random within the radius of its branches, and asks for a reason code drawn in the proportions of its work order history.</p>}
       <p>A blank seed generates and saves a cryptographically random unsigned seed. An explicit seed reproduces {accountsSetup ? "the accounts chosen" : "candidate order"} when the map, Nominatim data, and database state are unchanged.</p></section>
-    <section className={styles.panel}><label>Run history<select aria-label="Run history" value={run?.id ?? ""} disabled={busy || driving} onChange={event => { if (event.target.value) void load(event.target.value); }}>
-      <option value="">Choose a saved run</option>{runs.map(item => <option key={item.id} value={item.id}>{new Date(item.createdAt).toLocaleString()} | {item.status} | {item.config.radiusMi} mi | {item.generation && !item.generation.completedAt ? `${item.generation.acceptedCount}/${item.generation.targetCount} addresses | ` : ""}seed {item.config.seed} | {item.id.slice(0, 8)}</option>)}</select></label>
+    <section className={styles.panel}><label>Run History<select aria-label="Run History" value={run?.id ?? ""} disabled={busy || driving} onChange={event => { if (event.target.value) void load(event.target.value); }}>
+      <option value="">Choose a Saved Run</option>{runs.map(item => <option key={item.id} value={item.id}>{new Date(item.createdAt).toLocaleString()} | {item.status} | {item.config.radiusMi} mi | {item.generation && !item.generation.completedAt ? `${item.generation.acceptedCount}/${item.generation.targetCount} addresses | ` : ""}seed {item.config.seed} | {item.id.slice(0, 8)}</option>)}</select></label>
       {run && <><h2>{run.status} {driving ? "(progressing in this tab)" : ["COMPLETED", "STOPPED", "PURGED"].includes(run.status) ? "(saved history)" : "(read-only until Resume)"}</h2>
         <p>Run {run.id} | {run.config.source === "ACCOUNTS" ? "WaterFlex accounts" : "generated addresses"} | {run.config.policy} | {run.config.radiusMi}-mile generation radius | seed {run.config.seed}</p>
         <div className={styles.controls}>
           <button disabled={busy || driving || ["COMPLETED", "STOPPED", "PURGED"].includes(run.status)} onClick={() => void control("resume")}>Resume</button>
           <button disabled={busy || run.status !== "RUNNING"} onClick={() => void control("pause")}>Pause</button>
           <button disabled={busy || ["COMPLETED", "STOPPED", "PURGED"].includes(run.status)} onClick={() => void control("stop")}>Stop</button>
-          <button disabled={busy} onClick={() => void load(run.id)}>Reload progress</button>
-          <button className={styles.danger} disabled={busy || driving || !["PAUSED", "STOPPED", "COMPLETED", "PURGED"].includes(run.status)} onClick={() => void purge()}>Delete generated appointments</button>
+          <button disabled={busy} onClick={() => void load(run.id)}>Reload Progress</button>
+          <button className={styles.danger} disabled={busy || driving || !["PAUSED", "STOPPED", "COMPLETED", "PURGED"].includes(run.status)} onClick={() => void purge()}>Delete Generated Appointments</button>
         </div>
         {run.purgedAt && <p>Purged {run.purgedCount ?? 0} generated appointment(s) at {new Date(run.purgedAt).toLocaleString()}. This cleanup is complete and idempotent.</p>}
         <p>Pause and Stop finish the current operation. Stop is final. Purge removes only this run&apos;s generated booking records.</p>
-        {run.generation && <section className={styles.generation} aria-labelledby="generation-heading"><h3 id="generation-heading">{run.config.source === "ACCOUNTS" ? "Choosing accounts" : "Finding routable addresses"}</h3>
-          <progress aria-label={run.config.source === "ACCOUNTS" ? "Choosing accounts" : "Finding routable addresses"} max={run.generation.targetCount} value={run.generation.acceptedCount} />
+        {run.generation && <section className={styles.generation} aria-labelledby="generation-heading"><h3 id="generation-heading">{run.config.source === "ACCOUNTS" ? "Choosing Accounts" : "Finding Routable Addresses"}</h3>
+          <progress aria-label={run.config.source === "ACCOUNTS" ? "Choosing Accounts" : "Finding Routable Addresses"} max={run.generation.targetCount} value={run.generation.acceptedCount} />
           <p aria-live="polite"><strong>{run.generation.acceptedCount} of {run.generation.targetCount} addresses ready.</strong> {generationStatus(run)}</p>
           <p>{run.generation.candidatesTried} candidates examined in {run.generation.batches} batches. Active elapsed time: {duration(run.generation.elapsedMs)}.</p>
           {run.generation.consecutiveNoProgressBatches >= 3 && !run.generation.completedAt && <p role="status" className={styles.warning}>No new addresses were found in the last {run.generation.consecutiveNoProgressBatches} batches. Searching will continue until you Pause or Stop the run.</p>}
         </section>}
-        <div className={styles.stats}><span>Requested <strong>{run.config.count}</strong></span><span>Booked <strong>{booked.length}</strong></span><span>No offer <strong>{noOffer.length}</strong></span>
-          <span>Errors <strong>{run.requests.filter(request => request.status === "ERROR").length}</strong></span><span>Offer availability <strong>{completed.length ? `${(100 * booked.length / completed.length).toFixed(1)}%` : "n/a"}</strong></span>
-          <span>Mean offers / completed request <strong>{mean(completed.map(request => request.offers.length))}</strong></span><span>Mean booking latency <strong>{mean(booked.map(request => request.elapsedMs / 1000))} s</strong></span><span>Mean days until service <strong>{mean(daysUntil)}</strong></span>
-          <span>Mean insertion <strong>{measured(stages => stages.insertionMs)}</strong></span><span>Mean refinement <strong>{measured(stages => stages.refinementMs)}</strong></span></div>
+        <div className={styles.stats}><span>Requested <strong>{run.config.count}</strong></span><span>Booked <strong>{booked.length}</strong></span><span>No Offer <strong>{noOffer.length}</strong></span>
+          <span>Errors <strong>{run.requests.filter(request => request.status === "ERROR").length}</strong></span><span>Offer Availability <strong>{completed.length ? `${(100 * booked.length / completed.length).toFixed(1)}%` : "n/a"}</strong></span>
+          <span>Mean Offers / Completed Request <strong>{mean(completed.map(request => request.offers.length))}</strong></span><span>Mean Booking Latency <strong>{mean(booked.map(request => request.elapsedMs / 1000))} s</strong></span><span>Mean Days Until Service <strong>{mean(daysUntil)}</strong></span>
+          <span>Mean Insertion <strong>{measured(stages => stages.insertionMs)}</strong></span><span>Mean Refinement <strong>{measured(stages => stages.refinementMs)}</strong></span></div>
         {run.error && <p role="alert" className={styles.error}>{run.error}</p>}
-        <div className={styles.scroll}><table><thead><tr><th>#</th><th>Location</th><th>Service</th><th>Offered windows</th><th>Chosen window</th><th>Outcome</th><th>Searched days</th><th>Insertion</th><th>Refinement</th><th>Elapsed</th></tr></thead><tbody>
+        <div className={styles.scroll}><table><thead><tr><th>#</th><th>Location</th><th>Service</th><th>Offered Windows</th><th>Chosen Window</th><th>Outcome</th><th>Searched Days</th><th>Insertion</th><th>Refinement</th><th>Elapsed</th></tr></thead><tbody>
           {run.requests.map(request => <tr key={request.id}><td>{request.ordinal + 1}</td><td>{request.input.location.accountNumber !== undefined && <>Account {request.input.location.accountNumber}<br /></>}{request.input.location.line1}<br />{request.input.location.city}, {request.input.location.state} {request.input.location.postalCode}</td><td>{request.input.serviceCode.replaceAll("_", " ")}</td>
             <td>{request.offers.map(offer => <div key={offer.offerId}>{windowLabel(offer, run.timeZone)}</div>)}</td><td>{request.selected ? windowLabel(request.selected, run.timeZone) : "None"}</td><td>{request.status}{request.error && <div className={styles.error}>{request.error}</div>}</td>
             <td>{searchedDays(stagesByRequest.get(request.id) ?? null)}</td>
@@ -191,9 +191,9 @@ export default function TestingPage() {
         {!routeDates.length && <p>Routes appear after requests are booked.</p>}
         {routeDates.map(date => <article key={date} className={styles.preview} aria-label={`Routes for ${date}`}><h3>{date}</h3>
           <div className={styles.testMap}><DispatchMap technicians={run.technicians} appointments={NO_APPOINTMENTS} timezone={run.timeZone} metroId={run.config.metroId} date={date} /></div>
-          <Link href={`/work-orders/schedule?date=${date}`}>View schedule</Link>{" | "}<Link href={`/work-orders/optimize?date=${date}`}>Open the day in Optimize</Link>
+          <Link href={`/work-orders/schedule?date=${date}`}>View Schedule</Link>{" | "}<Link href={`/work-orders/optimize?date=${date}`}>Open the Day in Optimize</Link>
         </article>)}
-        {run.previews.length > 0 && <><h2>Saved proposals</h2><p>This run predates booking-only tests and saved a daily optimization proposal per day.</p>
+        {run.previews.length > 0 && <><h2>Saved Proposals</h2><p>This run predates booking-only tests and saved a daily optimization proposal per day.</p>
           {run.previews.map(preview => {
             const saved = preview.result;
             // An older run's preview is the client's daily proposal for the day, applied as on the dispatch board.

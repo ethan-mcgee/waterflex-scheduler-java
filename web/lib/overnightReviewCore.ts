@@ -74,7 +74,7 @@ const dayNumber = (date: string) => Date.parse(`${date}T00:00:00Z`) / DAY_MS;
 const mondayOf = (date: string) => { const day = dayNumber(date); return day - ((day + 3) % 7); };
 const isoOf = (day: number) => new Date(day * DAY_MS).toISOString().slice(0, 10);
 
-/** One week of days as the column lists them: "This week", "Next week", then "Week of Dec 28" by its Monday. */
+/** One week of days as the column lists them: "This Week", "Next Week", then "Week of Dec 28" by its Monday. */
 export interface WeekGroup<T> { label: string; days: T[] }
 
 export function weekGroups<T extends { serviceDate: string }>(days: readonly T[], today: string): Array<WeekGroup<T>> {
@@ -85,7 +85,7 @@ export function weekGroups<T extends { serviceDate: string }>(days: readonly T[]
     groups.set(week, [...(groups.get(week) ?? []), day]);
   }
   return [...groups].map(([week, list]) => ({ days: list,
-    label: week === thisWeek ? "This week" : week === thisWeek + 7 ? "Next week" : week < thisWeek ? "Earlier"
+    label: week === thisWeek ? "This Week" : week === thisWeek + 7 ? "Next Week" : week < thisWeek ? "Earlier"
       : `Week of ${new Intl.DateTimeFormat("en-US", { timeZone: "UTC", month: "short", day: "numeric" }).format(new Date(`${isoOf(week)}T00:00:00Z`))}` }));
 }
 

@@ -261,21 +261,6 @@
 }
 .mapTopBar .viewSwitch { position: static; flex: none; }
 
-.mapTitle {
-  display: flex;
-  min-width: 0;
-  align-items: baseline;
-  gap: var(--space-4);
-  height: 30px;
-  box-sizing: border-box;
-  padding: 7px var(--space-6);
-  border-radius: 999px;
-  background: var(--surface);
-  box-shadow: 0 4px 10px rgba(24, 25, 25, 0.16);
-  white-space: nowrap;
-}
-.mapTitle h2 { margin: 0; font-size: var(--text-md); font-weight: 650; line-height: 16px; }
-.mapTitle span { overflow: hidden; color: var(--ink-soft); font-size: var(--text-xs); text-overflow: ellipsis; }
 
 .stack { display: flex; flex-direction: column; gap: var(--space-1); min-width: 0; }
 .inkSoft { color: var(--ink-soft); }

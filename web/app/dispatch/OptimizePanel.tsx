@@ -22,15 +22,15 @@ const overnight = (proposal: ApiProposal) => proposal.overnightRunId !== null;
 
 /** The verdict at the top of the result, from the scheduler's decision and what has happened to the proposal since. */
 function verdict(proposal: ApiProposal): { pill: string; tone: string | undefined; headline: string } {
-  const plan = overnight(proposal) ? "Overnight plan" : "The optimized plan";
+  const plan = overnight(proposal) ? "Overnight Plan" : "Optimized Plan";
   if (proposal.state === "COMMITTED") return overnight(proposal)
-    ? { pill: "Approved", tone: styles.pill_solid, headline: "Overnight plan approved" }
+    ? { pill: "Approved", tone: styles.pill_solid, headline: "Overnight Plan Approved" }
     : { pill: "Applied", tone: styles.pill_good, headline: "The optimized plan is live" };
-  if (proposal.state === "DENIED") return { pill: "Denied", tone: styles.pill_neutral, headline: `${plan} denied` };
-  if (proposal.state === "REFUSED") return { pill: "Cannot be applied", tone: styles.pill_warn, headline: proposal.refusal ?? "This proposal can no longer be applied" };
-  if (proposal.decision === "IMPROVED") return { pill: "Improved", tone: styles.pill_good, headline: overnight(proposal) ? "Overnight plan ready to review" : "Optimized plan ready to review" };
-  if (proposal.decision === "NO_IMPROVEMENT") return { pill: "No improvement", tone: styles.pill_neutral, headline: "Your current plan is already the best found" };
-  return { pill: "Rejected by policy", tone: styles.pill_warn, headline: "The optimized plan was not accepted" };
+  if (proposal.state === "DENIED") return { pill: "Denied", tone: styles.pill_neutral, headline: `${plan} Denied` };
+  if (proposal.state === "REFUSED") return { pill: "Cannot Be Applied", tone: styles.pill_warn, headline: proposal.refusal ?? "This proposal can no longer be applied" };
+  if (proposal.decision === "IMPROVED") return { pill: "Improved", tone: styles.pill_good, headline: overnight(proposal) ? "Overnight Plan Ready to Review" : "Optimized Plan Ready to Review" };
+  if (proposal.decision === "NO_IMPROVEMENT") return { pill: "No Improvement", tone: styles.pill_neutral, headline: "Your current plan is already the best found" };
+  return { pill: "Rejected by Policy", tone: styles.pill_warn, headline: "The optimized plan was not accepted" };
 }
 
 type Props = {
@@ -74,7 +74,7 @@ function Notices({ blockers, warnings }: { blockers: ReactNode[]; warnings: stri
 /** After a day is decided: on to the next day waiting, else optimizing this one again. */
 function NextStep({ review, onReview, again }: { review: ReviewPlace | null; onReview: (date: string) => void; again: ReactNode }) {
   if (review === null || review.next === null) return <div className={styles.panelFoot}>
-    {review !== null && <p className={styles.reviewDone}><strong>Review complete</strong><span>Every overnight plan in this run is decided.</span></p>}
+    {review !== null && <p className={styles.reviewDone}><strong>Review Complete</strong><span>Every overnight plan in this run is decided.</span></p>}
     {again}
   </div>;
   const next = review.next;
@@ -93,7 +93,7 @@ export default function OptimizePanel({ phase, timezone, current, optimized, sea
   routes, changes, review, onOptimize, onDiscard, onCommit, onDeny, onReview, onCancel, cancelling }: Props) {
   if (phase.kind === "running") return <section aria-labelledby="optimize-heading" aria-live="polite" className={styles.panel}>
     <div className={styles.panelHead}>
-      <h2 id="optimize-heading">Optimizing routes</h2>
+      <h2 id="optimize-heading">Optimizing Routes</h2>
       <ProgressSteps step={phase.step} startedAt={phase.startedAt} searchSeconds={searchSeconds} />
       <PlanTiles current={current} optimized={null} />
     </div>
@@ -105,7 +105,7 @@ export default function OptimizePanel({ phase, timezone, current, optimized, sea
 
   if (phase.kind === "ready") return <section aria-labelledby="optimize-heading" className={styles.panel}>
     <div className={styles.panelHead}>
-      <h2 id="optimize-heading">Ready to optimize</h2>
+      <h2 id="optimize-heading">Ready to Optimize</h2>
       <PlanTiles current={current} optimized={null} />
       <Notices blockers={blockers} warnings={warnings} />
     </div>
@@ -127,7 +127,7 @@ export default function OptimizePanel({ phase, timezone, current, optimized, sea
     : open ? null
     : `${overnight(proposal) ? "Overnight proposal" : "Proposal"} made ${time(proposal.createdAt)}. ${proposal.reason}`;
   const again = <button type="button" className={`${styles.secondaryButton} ${styles.wide}`} onClick={onOptimize} disabled={busy || blockers.length > 0}>
-    {ROUTE_ICON}{overnight(proposal) ? "Optimize this day again" : "Re-run"}</button>;
+    {ROUTE_ICON}{overnight(proposal) ? "Optimize This Day Again" : "Re-Run"}</button>;
 
   let foot: ReactNode;
   if (open && overnight(proposal)) {
@@ -136,7 +136,7 @@ export default function OptimizePanel({ phase, timezone, current, optimized, sea
       <div className={styles.footRow}>
         <button type="button" className={styles.secondaryButton} onClick={onDeny} disabled={busy}>{X_ICON}{denying ? "Denying..." : "Deny"}</button>
         <button type="button" className={`${styles.primaryButton} ${styles.grow}`} onClick={onCommit} disabled={busy || commitBlockedReason !== null}
-          title={commitBlockedReason ?? undefined}>{CHECK_ICON}{committing ? "Approving..." : "Approve plan"}</button>
+          title={commitBlockedReason ?? undefined}>{CHECK_ICON}{committing ? "Approving..." : "Approve Plan"}</button>
       </div>
       {place !== null && <span className={`${styles.caption} ${styles.centered}`}>
         Day {place.index} of {place.of} to review.{next === null ? "" : ` Next is ${shortDate(next)}.`}</span>}
@@ -144,9 +144,9 @@ export default function OptimizePanel({ phase, timezone, current, optimized, sea
   } else if (open) {
     foot = <div className={styles.panelFoot}>
       <button type="button" className={`${styles.primaryButton} ${styles.wide}`} onClick={onCommit} disabled={busy || commitBlockedReason !== null}
-        title={commitBlockedReason ?? undefined}>{CHECK_ICON}{committing ? "Committing..." : "Commit optimized plan"}</button>
+        title={commitBlockedReason ?? undefined}>{CHECK_ICON}{committing ? "Committing..." : "Commit Optimized Plan"}</button>
       <div className={styles.footRow}>
-        <button type="button" className={`${styles.secondaryButton} ${styles.grow}`} onClick={onOptimize} disabled={busy || blockers.length > 0}>Re-run</button>
+        <button type="button" className={`${styles.secondaryButton} ${styles.grow}`} onClick={onOptimize} disabled={busy || blockers.length > 0}>Re-Run</button>
         <button type="button" className={`${styles.secondaryButton} ${styles.grow}`} onClick={onDiscard} disabled={busy}>Discard</button>
       </div>
     </div>;
@@ -155,7 +155,7 @@ export default function OptimizePanel({ phase, timezone, current, optimized, sea
   } else {
     foot = <div className={styles.panelFoot}>
       <div className={styles.footRow}>
-        <button type="button" className={`${styles.secondaryButton} ${styles.grow}`} onClick={onOptimize} disabled={busy || blockers.length > 0}>Re-run</button>
+        <button type="button" className={`${styles.secondaryButton} ${styles.grow}`} onClick={onOptimize} disabled={busy || blockers.length > 0}>Re-Run</button>
         <button type="button" className={`${styles.secondaryButton} ${styles.grow}`} onClick={onDiscard} disabled={busy}>{proposal.state === "COMMITTED" ? "Done" : "Discard"}</button>
       </div>
     </div>;

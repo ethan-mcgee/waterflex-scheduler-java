@@ -65,7 +65,7 @@ export function currentVerdict(placement: PlacementState | null): Verdict | null
 function RecommendedTimes({ offers, now, timezone, onBook, onSearch }: {
   offers: JobOffers; now: number; timezone: string; onBook: (offerId: string) => void; onSearch: () => void;
 }) {
-  const again = (busy: boolean) => <button className={styles.textButton} type="button" disabled={busy} onClick={onSearch}>Search again</button>;
+  const again = (busy: boolean) => <button className={styles.textButton} type="button" disabled={busy} onClick={onSearch}>Search Again</button>;
   const body = (() => {
     if (offers.status === "searching") return <>
       <p role="status" className={styles.subtle}>Searching the booking service...</p>
@@ -76,7 +76,7 @@ function RecommendedTimes({ offers, now, timezone, onBook, onSearch }: {
     return <>
       {offers.offers.length === 0
         ? <p role="status" className={styles.subtle}>{offers.message ?? "The booking service found no time. Drag the job onto a technician, or search again."}</p>
-        : <ul className={styles.offerList} aria-label="Recommended times">
+        : <ul className={styles.offerList} aria-label="Recommended Times">
           {offers.offers.map(item => {
             const left = Date.parse(item.expiresAt) - now;
             return <li key={item.offerId} className={styles.offerRow} data-offer={item.offerId}>
@@ -93,7 +93,7 @@ function RecommendedTimes({ offers, now, timezone, onBook, onSearch }: {
     </>;
   })();
   return <section className={styles.recommended} data-recommended-times={offers.status} aria-busy={offers.status === "searching"}>
-    <h3 className={styles.optionsTitle}>Recommended times</h3>
+    <h3 className={styles.optionsTitle}>Recommended Times</h3>
     {body}
   </section>;
 }
@@ -121,7 +121,7 @@ function PlacementCard({ placement, timezone, recommended, onEditWorkOrder, onAc
       <h2 className={styles.srOnly}>Placing {placement.subject.label}</h2>
       <div className={styles.placeHeaderActions}>
         {onEditWorkOrder !== null && <button className={styles.button} type="button" aria-haspopup="dialog"
-          onClick={onEditWorkOrder}>Edit work order</button>}
+          onClick={onEditWorkOrder}>Edit Work Order</button>}
       </div>
       <div className={styles.placeHeaderActions}>
         <button className={styles.button} type="button" onClick={onCancel}>Cancel</button>

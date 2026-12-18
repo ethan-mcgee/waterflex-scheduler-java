@@ -62,12 +62,12 @@ test("a route heads its changes moved in, moved out, new stop order, then new ti
   const changes = [change("x", "a", "b", 2, 1), change("y", "b", "b", 3, 0), change("z", "b", "b", 1, 1), change("v", "b", "b", 4, 2), change("w", "b", "c", 0, 0)];
   const [route] = changesByTechnician(changes, ["b"]);
   if (route === undefined) throw new Error("Technician b has changes");
-  assert.deepEqual(route.entries.map(entry => changeLabel(entry)), ["New stop order", "Moved in", "New time", "New stop order", "Moved out"]);
+  assert.deepEqual(route.entries.map(entry => changeLabel(entry)), ["New Stop Order", "Moved In", "New Time", "New Stop Order", "Moved Out"]);
   assert.deepEqual(changesByLabel(route.entries).map(group => [group.label, group.entries.map(entry => entry.change.appointmentId)]), [
-    ["Moved in", ["x"]],
-    ["Moved out", ["w"]],
-    ["New stop order", ["y", "v"]],
-    ["New time", ["z"]],
+    ["Moved In", ["x"]],
+    ["Moved Out", ["w"]],
+    ["New Stop Order", ["y", "v"]],
+    ["New Time", ["z"]],
   ]);
   assert.deepEqual(changesByLabel([]), []);
 });

@@ -9,7 +9,7 @@ export const dynamic = "force-dynamic";
 export default async function RecurringWorkOrdersPage({ searchParams: query }: { searchParams: Promise<{ tab?: string }> }) {
   const searchParams = await query;
   const data = await loadDemand((await activeClient()).id);
-  const header = <PageHeader crumbs={["Work Orders", "Recurring"]} title="Recurring work orders"
+  const header = <PageHeader crumbs={["Work Orders", "Recurring"]} title="Recurring Work Orders"
     description="Customers' recurring services by branch and week, against the free time technicians have. Reserved times are planning marks: the scheduler sees a visit once its work order is placed on the calendar." />;
   if (data === null) return <>
     {header}
