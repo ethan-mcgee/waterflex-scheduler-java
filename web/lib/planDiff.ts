@@ -44,6 +44,35 @@ export function changesByTechnician<C extends PlanChange>(changes: readonly C[],
   });
 }
 
+/** How a technician's route sees one of its changes, as the What Changed list heads it. */
+export type ChangeLabel = "Moved in" | "Moved out" | "New stop order" | "New time";
+const LABEL_ORDER: readonly ChangeLabel[] = ["Moved in", "Moved out", "New stop order", "New time"];
+
+export function changeLabel(entry: RouteChange<PlanChange>): ChangeLabel {
+  if (entry.direction === "out") return "Moved out";
+  const kind = changeKind(entry.change);
+  return kind === "Reassigned" ? "Moved in" : kind === "Resequenced" ? "New stop order" : "New time";
+}
+
+/** A route's changes under one heading per label, in a fixed order; within a label the route's own order is kept. */
+export function changesByLabel<C extends PlanChange>(entries: ReadonlyArray<RouteChange<C>>): Array<{ label: ChangeLabel; entries: Array<RouteChange<C>> }> {
+  return LABEL_ORDER.map(label => ({ label, entries: entries.filter(entry => changeLabel(entry) === label) })).filter(group => group.entries.length > 0);
+}
+
+/**
+ * Which parts of a visit's place the plan alters, so the list can darken only those: its technician, its stop (another
+ * stop number, or any stop on another route) and its start, to the minute the list shows.
+ */
+export function changedParts(change: PlanChange & { fromStart: string; toStart: string }): { technician: boolean; stop: boolean; time: boolean } {
+  const minute = (iso: string) => {
+    const at = Date.parse(iso);
+    if (Number.isNaN(at)) throw new Error(`Invalid start ${iso} for appointment ${change.appointmentId}`);
+    return Math.floor(at / 60_000);
+  };
+  const technician = change.fromTechnicianId !== change.toTechnicianId;
+  return { technician, stop: technician || change.fromSequence !== change.toSequence, time: minute(change.fromStart) !== minute(change.toStart) };
+}
+
 export function changedAppointmentIds(changes: readonly PlanChange[]): Set<string> {
   return new Set(changes.map(change => change.appointmentId));
 }

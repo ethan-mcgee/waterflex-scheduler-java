@@ -1,12 +1,12 @@
 "use client";
 
-import { useState } from "react";
-import { ChevronDown, ChevronUp } from "lucide-react";
+import { useState, type CSSProperties } from "react";
+import { ArrowRight, ChevronDown, ChevronUp } from "lucide-react";
 import styles from "@/app/dispatch/dispatch.module.css";
 import type { ApiProposal } from "@/app/dispatch/ApiProposalReview";
 import type { BoardAppointment, BoardTechnician } from "@/app/dispatch/types";
 import { clock } from "@/app/dispatch/format";
-import { changeKind, changesByTechnician, type RouteChange } from "@/lib/planDiff";
+import { changedParts, changesByLabel, changesByTechnician, type ChangeLabel, type RouteChange } from "@/lib/planDiff";
 import { initials } from "@/lib/workOrdersDayCore";
 import AvatarPhoto from "@/app/components/AvatarPhoto";
 
@@ -14,67 +14,74 @@ type Change = ApiProposal["changes"][number];
 type Group = { technicianId: string; entries: Array<RouteChange<Change>> };
 
 const UNKNOWN_COLOR = "#69766f";
+const LABEL_KEY: Readonly<Record<ChangeLabel, string>> = { "Moved in": "in", "Moved out": "out", "New stop order": "order", "New time": "time" };
 
 function plural(count: number, word: string): string {
   return `${count} ${word}${count === 1 ? "" : "s"}`;
 }
 
-/** What a route's changes amount to, in the order a dispatcher weighs them: visits gained, lost, resequenced, retimed. */
-function summary(entries: ReadonlyArray<RouteChange<Change>>): string {
-  const count = (test: (entry: RouteChange<Change>) => boolean) => entries.filter(test).length;
-  const parts = [
-    [count(entry => entry.direction === "in" && changeKind(entry.change) === "Reassigned"), "moved in"],
-    [count(entry => entry.direction === "out"), "moved out"],
-    [count(entry => changeKind(entry.change) === "Resequenced"), "resequenced"],
-    [count(entry => changeKind(entry.change) === "Retimed"), "retimed"],
-  ] as const;
-  return parts.filter(([n]) => n > 0).map(([n, label]) => `${n} ${label}`).join(" · ");
+/** A technician as a small solid circle in their color, as the map draws their home. */
+function TechnicianDot({ name, color }: { name: string; color: string }) {
+  return <span className={styles.changeDot} style={{ background: color }} title={name} aria-hidden>{initials(name)}</span>;
 }
 
-/** One technician's route changes: the visits it now has, at their new stop and time, then the ones it gives away. */
-function RouteChanges({ group, technician, nameOf, byId, timezone, open, onToggle, focused, onFocus, selectedId, onSelectVisit }: {
-  group: Group; technician: BoardTechnician | undefined; nameOf: (id: string) => string; byId: ReadonlyMap<string, BoardAppointment>; timezone: string;
-  open: boolean; onToggle: () => void; focused: boolean; onFocus: () => void; selectedId: string | null; onSelectVisit: (appointmentId: string) => void;
+/**
+ * One visit as its place before and after: the technician, stop and start it had, then the ones it gets, with only the
+ * parts that change in dark. The customer is its name for screen readers and its tooltip.
+ */
+function VisitChange({ entry, label, customer, nameOf, colorOf, timezone, selected, onSelect }: {
+  entry: RouteChange<Change>; label: ChangeLabel; customer: string; nameOf: (id: string) => string; colorOf: (id: string) => string; timezone: string;
+  selected: boolean; onSelect: () => void;
+}) {
+  const { change } = entry;
+  const parts = changedParts(change);
+  const was = `stop ${change.fromSequence + 1} at ${clock(change.fromStart, timezone)}`;
+  const now = `stop ${change.toSequence + 1} at ${clock(change.toStart, timezone)}`;
+  const how = label === "Moved in" ? `moved in from ${nameOf(change.fromTechnicianId)}`
+    : label === "Moved out" ? `moved out to ${nameOf(change.toTechnicianId)}` : label.toLowerCase();
+  return <button type="button" className={styles.changeVisit} aria-current={selected ? "true" : undefined} onClick={onSelect}
+    aria-label={`${customer}, ${how}: ${was}, now ${now}`} title={customer}>
+    <TechnicianDot name={nameOf(change.fromTechnicianId)} color={colorOf(change.fromTechnicianId)} />
+    <span>Stop {change.fromSequence + 1} · {clock(change.fromStart, timezone)}</span>
+    <ArrowRight size={12} aria-hidden />
+    {parts.technician && <TechnicianDot name={nameOf(change.toTechnicianId)} color={colorOf(change.toTechnicianId)} />}
+    <span data-changed={parts.stop}>Stop {change.toSequence + 1}</span>
+    <span aria-hidden>·</span>
+    <span data-changed={parts.time}>{clock(change.toStart, timezone)}</span>
+  </button>;
+}
+
+/**
+ * One technician's changes: a band in their color with their avatar (which brings their route forward on the map), name
+ * and change count, folding the list away; then the visits, headed by how the route sees them.
+ */
+function RouteChanges({ group, technician, nameOf, colorOf, byId, timezone, open, onToggle, focused, onFocus, selectedId, onSelectVisit }: {
+  group: Group; technician: BoardTechnician | undefined; nameOf: (id: string) => string; colorOf: (id: string) => string;
+  byId: ReadonlyMap<string, BoardAppointment>; timezone: string; open: boolean; onToggle: () => void; focused: boolean; onFocus: () => void;
+  selectedId: string | null; onSelectVisit: (appointmentId: string) => void;
 }) {
   const name = nameOf(group.technicianId);
-  const color = technician?.color ?? UNKNOWN_COLOR;
-  return <section className={styles.changeRoute} style={{ borderLeftColor: color }} aria-label={`${name}'s changes`}>
-    <div className={styles.changeRouteHead}>
-      <button type="button" className={styles.changeFocus} style={{ borderColor: color }} aria-pressed={focused} onClick={onFocus}
+  const tint: CSSProperties & Record<"--tech", string> = { "--tech": colorOf(group.technicianId) };
+  return <section className={styles.changeRoute} style={tint} aria-label={`${name}'s changes`}>
+    <div className={styles.changeRouteHead} data-open={open ? "" : undefined}>
+      <button type="button" className={styles.changeFocus} aria-pressed={focused} onClick={onFocus}
         aria-label={`Highlight ${name}'s route`} title={focused ? "Show every route" : `Highlight ${name}'s route on the map`}>
         <AvatarPhoto src={technician?.photoUrl ?? null} fallback={initials(name)} /></button>
-      <button type="button" className={styles.changeToggle} onClick={onToggle} aria-expanded={open}>
-        <span><strong>{name}</strong><small>{summary(group.entries)}</small></span>
+      <button type="button" className={styles.changeToggle} onClick={onToggle} aria-expanded={open} title={open ? "Collapse" : "Expand"}>
+        <strong>{name}</strong><small>{plural(group.entries.length, "change")}</small>
         {open ? <ChevronUp size={14} aria-hidden /> : <ChevronDown size={14} aria-hidden />}
       </button>
     </div>
-    {open && <ol className={styles.changeVisits}>
-      {group.entries.map(({ change, direction }) => {
-        const appointment = byId.get(change.appointmentId);
-        const customer = appointment?.customerName ?? change.appointmentId;
-        const kind = changeKind(change);
-        const moved = kind === "Reassigned";
-        const label = direction === "out" ? "Moved out" : moved ? "Moved in" : kind;
-        const detail = direction === "out"
-          ? `To ${nameOf(change.toTechnicianId)}, ${clock(change.toStart, timezone)} · stop ${change.toSequence + 1}`
-          : `Was ${clock(change.fromStart, timezone)} · stop ${change.fromSequence + 1}${moved ? ` with ${nameOf(change.fromTechnicianId)}` : ""}`;
-        return <li key={`${change.appointmentId}:${direction}`}>
-          <button type="button" className={styles.changeVisit} aria-current={selectedId === change.appointmentId ? "true" : undefined}
-            data-direction={direction} onClick={() => onSelectVisit(change.appointmentId)} title="Show this visit's place in the plan">
-            {direction === "out"
-              ? <span className={styles.changeStopOut} aria-hidden>→</span>
-              : <span className={styles.changeStop} style={{ background: color }} aria-hidden>{change.toSequence + 1}</span>}
-            <span className={styles.changeBody}>
-              <span>{direction === "in" && <mark>{clock(change.toStart, timezone)}</mark>} <strong>{customer}</strong></span>
-              {appointment && <small>{appointment.serviceName}</small>}
-              <small>{detail}</small>
-            </span>
-            <span className={`${styles.changeKind} ${direction === "out" ? styles.kindMovedOut : kind === "Reassigned" ? styles.kindReassigned
-              : kind === "Resequenced" ? styles.kindResequenced : styles.kindRetimed}`}>{label}</span>
-          </button>
-        </li>;
-      })}
-    </ol>}
+    {open && changesByLabel(group.entries).map(({ label, entries }) => <div key={label} className={styles.changeLabelGroup} data-label={LABEL_KEY[label]}>
+      <h4>{label}</h4>
+      <ol className={styles.changeVisits}>
+        {entries.map(entry => <li key={`${entry.change.appointmentId}:${entry.direction}`}>
+          <VisitChange entry={entry} label={label} customer={byId.get(entry.change.appointmentId)?.customerName ?? entry.change.appointmentId}
+            nameOf={nameOf} colorOf={colorOf} timezone={timezone} selected={selectedId === entry.change.appointmentId}
+            onSelect={() => onSelectVisit(entry.change.appointmentId)} />
+        </li>)}
+      </ol>
+    </div>)}
   </section>;
 }
 
@@ -95,6 +102,7 @@ export default function ChangesPanel({ proposal, appointments, technicians, time
   const byId = new Map(appointments.map(item => [item.id, item]));
   const techById = new Map(technicians.map(item => [item.id, item]));
   const nameOf = (id: string) => techById.get(id)?.name ?? id;
+  const colorOf = (id: string) => techById.get(id)?.color ?? UNKNOWN_COLOR;
   const groups = changesByTechnician(proposal.changes, technicians.map(tech => tech.id));
   // Every route starts open: the panel is there to review what the plan moves, and each route's list is short.
   const [closed, setClosed] = useState<ReadonlySet<string>>(() => new Set());
@@ -104,7 +112,7 @@ export default function ChangesPanel({ proposal, appointments, technicians, time
 
   return <aside className={styles.changesPanel} aria-labelledby="changes-heading">
     <h3 id="changes-heading">What Changed</h3>
-    {groups.map(group => <RouteChanges key={group.technicianId} group={group} technician={techById.get(group.technicianId)} nameOf={nameOf} byId={byId}
+    {groups.map(group => <RouteChanges key={group.technicianId} group={group} technician={techById.get(group.technicianId)} nameOf={nameOf} colorOf={colorOf} byId={byId}
       timezone={timezone} open={!closed.has(group.technicianId)}
       onToggle={() => setClosed(current => { const next = new Set(current); if (!next.delete(group.technicianId)) next.add(group.technicianId); return next; })}
       focused={focusTechnicianId === group.technicianId} onFocus={() => toggleFocus(group.technicianId)} selectedId={selectedId} onSelectVisit={onSelectVisit} />)}

@@ -199,13 +199,26 @@ test("the board optimizes, compares and commits a metro day on the map", async (
     await expect(page.getByRole("heading", { level: 1, name: "Optimize Routes", exact: true })).toBeVisible();
     const gaining = panel.getByRole("region", { name: "Board Second Tech's changes" });
     const losing = panel.getByRole("region", { name: "Board First Tech's changes" });
-    await expect(gaining).toContainText("1 moved in");
     await expect(gaining.getByRole("button", { name: "Highlight Board Second Tech's route" }).locator("[data-avatar-photo] img")).toBeVisible();
     await expect(losing.getByRole("button", { name: "Highlight Board First Tech's route" })).toHaveText("BT");
-    await expect(gaining.getByRole("button", { name: /Board South/ })).toContainText("Moved in");
-    await expect(gaining.getByRole("button", { name: /Board South/ })).toContainText("with Board First Tech");
-    await expect(losing.getByRole("button", { name: /Board South/ })).toContainText("Moved out");
-    await expect(losing.getByRole("button", { name: /Board South/ })).toContainText("To Board Second Tech");
+    // Each technician's band names them and counts their changes, and folds their list away.
+    const toggle = gaining.getByRole("button", { name: /Board Second Tech/, expanded: true });
+    await expect(toggle).toContainText("1 change");
+    // A visit is headed by how the route sees it, then shown as its place before and after; the customer is its name.
+    await expect(gaining.getByRole("heading", { name: "Moved in", level: 4 })).toBeVisible();
+    await expect(losing.getByRole("heading", { name: "Moved out", level: 4 })).toBeVisible();
+    const movedIn = gaining.getByRole("button", { name: "Board South, moved in from Board First Tech: stop 2 at 12:15 PM, now stop 1 at 12:05 PM" });
+    // Both technicians are drawn as their initials in their color: the first's before the arrow, the second's after.
+    await expect(movedIn).toHaveText(/^BT\s*Stop 2 · 12:15 PM\s*BT\s*Stop 1\s*·\s*12:05 PM$/);
+    await expect(movedIn).not.toContainText("Softener service");
+    await expect(losing.getByRole("button", { name: "Board South, moved out to Board Second Tech: stop 2 at 12:15 PM, now stop 1 at 12:05 PM" })).toBeVisible();
+    // Only what changes is dark: here the technician's stop and the start both change.
+    await expect(movedIn.locator("[data-changed=true]")).toHaveCount(2);
+    await toggle.click();
+    await expect(gaining.getByRole("button", { name: /Board Second Tech/, expanded: false })).toContainText("1 change");
+    await expect(movedIn).toHaveCount(0);
+    await gaining.getByRole("button", { name: /Board Second Tech/, expanded: false }).click();
+    await expect(movedIn).toBeVisible();
     await expect(page.getByRole("button", { name: /Board South.*\(changed\)/ })).toHaveCSS("box-shadow", /rgb\(12, 89, 179\)/);
 
     const highlight = gaining.getByRole("button", { name: "Highlight Board Second Tech's route" });
