@@ -4,8 +4,8 @@ import { proposalChanges } from "./apiDispatchCore";
 import { currentLastModified } from "./apiReceipt";
 import type { TechnicianDayKey } from "./apiBookingCore";
 import { changedAfter, reviewDay, type OvernightReview, type StoredDay } from "./overnightReviewCore";
+import { RUN_STATUSES } from "./overnightCore";
 
-const STATUSES = ["QUEUED", "RUNNING", "FINISHED", "ABANDONED"] as const;
 const OUTCOMES = ["PROPOSED", "SKIPPED", "FAILED"] as const;
 
 function member<T extends string>(values: readonly T[], value: string, what: string): T {
@@ -45,6 +45,6 @@ export async function overnightReview(clientId: string, metroId: string, today: 
         changedSince: changedSince.get(plan.row.id) ?? null } };
     return reviewDay(stored);
   });
-  return { runId: run.id, status: member(STATUSES, run.status, "status"), startedAt: run.startedAt?.toISOString() ?? null,
+  return { runId: run.id, status: member(RUN_STATUSES, run.status, "status"), startedAt: run.startedAt?.toISOString() ?? null,
     finishedAt: run.finishedAt?.toISOString() ?? null, days };
 }

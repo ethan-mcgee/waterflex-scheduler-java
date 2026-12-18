@@ -1,6 +1,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { BUSY_RETRIES, busyRetryDelayMs, dueSlot, MAX_BUSY_WAIT_MS, minuteOf, overnightDates, overnightEnd, runTimes, SCHEDULE_GRACE_MS, timeOf } from "./overnightCore";
+import { BUSY_RETRIES, busyRetryDelayMs, dueSlot, MAX_BUSY_WAIT_MS, minuteOf, overnightDates, overnightEnd, RUN_STATUSES, runActive, runTimes, SCHEDULE_GRACE_MS,
+  timeOf, WORKER_BEAT_MS, WORKER_SILENT_AFTER_MS, workerSilent } from "./overnightCore";
+import { overnightRun } from "./contracts";
 
 const CHICAGO = "America/Chicago";
 
@@ -87,4 +89,21 @@ test("a Pacific client's run times and days follow its own clock", () => {
   // At 12:00 UTC it is 07:00 in Chicago, past the cutoff, but 05:00 in Los Angeles, so Pacific today is still open.
   assert.equal(overnightDates(new Date("2026-10-14T12:00:00Z"), CHICAGO)[0], "2026-10-15");
   assert.equal(overnightDates(new Date("2026-10-14T12:00:00Z"), pacific)[0], "2026-10-14");
+});
+
+test("only a queued or running run is active, and a cancelled run has ended", () => {
+  assert.deepEqual(RUN_STATUSES.filter(runActive), ["QUEUED", "RUNNING"]);
+  assert.equal(runActive("CANCELLED"), false);
+  const run = { runId: "r", trigger: "MANUAL", scheduledFor: null, createdAt: "2026-12-18T20:19:06.000Z", startedAt: null, finishedAt: "2026-12-18T20:30:00.000Z", days: [] };
+  assert.equal(overnightRun.safeParse({ ...run, status: "CANCELLED" }).success, true, "A run cancelled before it started is read");
+  assert.equal(overnightRun.safeParse({ ...run, status: "STOPPED" }).success, false);
+});
+
+test("no worker is running when none ever reported or the last went quiet for more than four beats", () => {
+  const now = new Date("2026-12-18T20:30:00Z");
+  assert.ok(WORKER_SILENT_AFTER_MS >= 4 * WORKER_BEAT_MS, "A worker is not called gone after one late beat");
+  assert.equal(workerSilent(null, now), true, "A worker that never reported is not assumed to be running");
+  assert.equal(workerSilent(new Date(now.getTime() - WORKER_BEAT_MS), now), false);
+  assert.equal(workerSilent(new Date(now.getTime() - WORKER_SILENT_AFTER_MS), now), false);
+  assert.equal(workerSilent(new Date(now.getTime() - WORKER_SILENT_AFTER_MS - 1), now), true);
 });

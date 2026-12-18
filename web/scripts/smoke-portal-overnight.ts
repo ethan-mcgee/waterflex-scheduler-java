@@ -1,7 +1,8 @@
 // The portal's overnight optimization, end to end against a running scheduler and the fixture router: run times
 // queue one run per time however many processes fire them, "Run now" queues at most one run per client, a run
 // proposes each day through the public API and applies nothing, and a dispatcher applies an overnight improvement
-// from the dispatch board's proposals. Runs whose worker stops are abandoned and keep no half-recorded day. The
+// from the dispatch board's proposals. Runs whose worker stops are abandoned and keep no half-recorded day. A user
+// cancels a queued or running run, and the day in flight at the scheduler with it; workers report they are alive. The
 // scheduler must route this smoke's metro to the fixture router:
 //   ROUTING_METRO_URLS=api-overnight-smoke=http://127.0.0.1:18001   SCHEDULER_TEST_URL=http://127.0.0.1:18000
 import assert from "node:assert/strict";
@@ -11,8 +12,10 @@ import { issueToken } from "./smokeTokens";
 import { storeSolverSettings } from "../lib/clientSettingsStore";
 import { addCalendarDays, todayInTz } from "../lib/date";
 import { localMinute } from "../lib/zonedTime";
-import { apiProposalHistory, commitApiProposal } from "../lib/apiDispatch";
-import { abandonStaleRuns, claimRun, enqueueDueRuns, executeRun, loadRunMinutes, recentRuns, requestRun, saveRunMinutes } from "../lib/overnight";
+import { apiProposalHistory, commitApiProposal, DispatchRefused, OPTIMIZATION_CANCELLED, proposeApiDay } from "../lib/apiDispatch";
+import { abandonStaleRuns, activeRun, beatWorker, cancelRun, claimRun, enqueueDueRuns, executeRun, loadRunMinutes, recentRuns, requestRun, saveRunMinutes,
+  workerState } from "../lib/overnight";
+import { required } from "../lib/contracts";
 import { tokenVariable } from "../lib/schedulerApi";
 
 const METRO = "api-overnight-smoke";
@@ -179,9 +182,114 @@ async function main() {
     assert.equal(abandoned?.status, "ABANDONED");
     assert.equal(abandoned.days.length, 0);
     assert.equal((await requestRun(clientId)).alreadyActive, false, "An abandoned run no longer blocks a new one");
+
+    await cancelling();
+    await workerHeartbeat();
     console.log("Portal overnight smoke passed");
   } finally {
     await removeMetro();
+  }
+}
+
+const storedRun = (runId: string) => prisma.portalOvernightRun.findUniqueOrThrow({ where: { id: runId } });
+const noSchedulerCall = async () => { throw new Error("No day was in flight, so the scheduler must not be asked to cancel one"); };
+
+/** Cancelling a run: while it waits, while a day is in flight, between days, and while it waits out a busy scheduler. */
+async function cancelling() {
+  // A queued run: only its client may cancel it, it ends without a start, and the client may Run now again.
+  const queued = required(await activeRun(clientId), "the queued run");
+  assert.equal(queued.status, "QUEUED");
+  assert.equal(await cancelRun(otherClientId, queued.runId, { cancelAtScheduler: noSchedulerCall }), null, "Another client cannot cancel the run");
+  const cancelled = await cancelRun(clientId, queued.runId, { cancelAtScheduler: noSchedulerCall });
+  assert.ok(cancelled !== null && "cancelled" in cancelled);
+  assert.equal(cancelled.cancelled.status, "CANCELLED");
+  assert.equal(cancelled.cancelled.startedAt, null, "A run cancelled while waiting never started");
+  assert.ok(cancelled.cancelled.finishedAt !== null);
+  const again = await cancelRun(clientId, queued.runId, { cancelAtScheduler: noSchedulerCall });
+  assert.ok(again !== null && "ended" in again, "A run that ended cannot be cancelled again");
+  assert.equal(await activeRun(clientId), null);
+  assert.equal(await cancelRun(clientId, randomUUID(), { cancelAtScheduler: noSchedulerCall }), null, "An unknown run is not found");
+
+  // A running run with a day in flight: the day is cancelled at the scheduler, the run ends CANCELLED, and the days
+  // done before it keep their proposals while the day in flight records nothing.
+  const running = (await requestRun(clientId)).run.runId;
+  assert.equal(await claimOwn(), running);
+  let inFlight: string | null = null;
+  let reachedDay!: () => void;
+  const reached = new Promise<void>(resolve => { reachedDay = resolve; });
+  let landCancel!: () => void;
+  const cancelLanded = new Promise<void>(resolve => { landCancel = resolve; });
+  const blockOnDate = async (...args: Parameters<typeof proposeApiDay>) => {
+    const [, , serviceDate, , requestId] = args;
+    if (serviceDate !== DATE) return proposeApiDay(...args);
+    inFlight = required(requestId, "the in-flight request id");
+    reachedDay();
+    await cancelLanded;
+    // What the scheduler answers once the request is cancelled there.
+    throw new DispatchRefused(409, OPTIMIZATION_CANCELLED);
+  };
+  const execution = executeRun(running, clientId, { propose: blockOnDate, dates: async () => [FROZEN_DATE, EMPTY_DATE, DATE] });
+  await reached;
+  assert.equal((await storedRun(running)).currentRequestId, inFlight, "The run names the day in flight");
+  const askedScheduler: string[] = [];
+  const stopped = await cancelRun(clientId, running, { cancelAtScheduler: async (_client, requestId) => { askedScheduler.push(requestId); return "CANCELLING"; } });
+  landCancel();
+  assert.ok(stopped !== null && "cancelled" in stopped);
+  assert.equal(await execution, "CANCELLED", "The worker reports the run as cancelled");
+  assert.deepEqual(askedScheduler, [inFlight], "The day in flight is cancelled at the scheduler");
+  const afterCancel = await storedRun(running);
+  assert.equal(afterCancel.status, "CANCELLED");
+  assert.equal(afterCancel.currentRequestId, null);
+  const cancelledDays = new Map(required((await recentRuns(clientId)).find(item => item.runId === running), "the cancelled run").days.map(day => [day.serviceDate, day]));
+  assert.equal(cancelledDays.get(FROZEN_DATE)?.outcome, "SKIPPED");
+  assert.equal(cancelledDays.get(EMPTY_DATE)?.outcome, "PROPOSED", "A day proposed before the cancel stays for review");
+  assert.equal(cancelledDays.has(DATE), false, "The day in flight records nothing");
+
+  // Cancelled between two days: the next day is never sent to the scheduler.
+  const between = (await requestRun(clientId)).run.runId;
+  assert.equal(await claimOwn(), between);
+  const sentDates: string[] = [];
+  const cancelAfterFirst = async (...args: Parameters<typeof proposeApiDay>) => {
+    sentDates.push(args[2]);
+    const proposed = await proposeApiDay(...args);
+    assert.ok(await cancelRun(clientId, between, { cancelAtScheduler: noSchedulerCall }), "The day was recorded, so none is in flight");
+    return proposed;
+  };
+  assert.equal(await executeRun(between, clientId, { propose: cancelAfterFirst, dates: async () => [EMPTY_DATE, DATE] }), "CANCELLED");
+  assert.deepEqual(sentDates, [EMPTY_DATE], "No day is sent after the cancel");
+
+  // Cancelled while it waits out a busy scheduler: it asks no more, and a cancel the scheduler cannot take still holds.
+  const busy = (await requestRun(clientId)).run.runId;
+  assert.equal(await claimOwn(), busy);
+  let attempts = 0, sleeps = 0;
+  const alwaysBusy = async () => { attempts++; throw new DispatchRefused(429, "The scheduler is busy. Try again shortly.", 60_000); };
+  const sleepAndCancel = async () => {
+    sleeps++;
+    const result = await cancelRun(clientId, busy, { cancelAtScheduler: async () => { throw new Error("The scheduler cannot be reached"); } });
+    assert.ok(result !== null && "cancelled" in result, "A failed cancel at the scheduler still cancels the run");
+  };
+  assert.equal(await executeRun(busy, clientId, { propose: alwaysBusy, sleep: sleepAndCancel, dates: async () => [DATE] }), "CANCELLED");
+  assert.equal(attempts, 1, "No day is asked again after the cancel");
+  assert.equal(sleeps, 1, "The wait stops at the first check after the cancel");
+  assert.equal((await storedRun(busy)).status, "CANCELLED");
+  assert.equal((await requestRun(clientId)).alreadyActive, false, "A cancelled run no longer blocks a new one");
+}
+
+/** A worker's reports: the first records its start, later ones only move when it was seen, and a reporting worker is running. */
+async function workerHeartbeat() {
+  const workerId = randomUUID();
+  try {
+    await beatWorker(workerId);
+    const first = await prisma.portalOvernightWorker.findUniqueOrThrow({ where: { id: workerId } });
+    await beatWorker(workerId);
+    const second = await prisma.portalOvernightWorker.findUniqueOrThrow({ where: { id: workerId } });
+    assert.equal(second.startedAt.toISOString(), first.startedAt.toISOString(), "A worker keeps its start time");
+    assert.ok(second.seenAt >= first.seenAt);
+    const state = await workerState();
+    assert.equal(state.silent, false, "A worker that just reported is running");
+    assert.ok(state.seenAt !== null && state.seenAt >= second.seenAt);
+  } finally {
+    await prisma.portalOvernightWorker.deleteMany({ where: { id: workerId } });
   }
 }
 

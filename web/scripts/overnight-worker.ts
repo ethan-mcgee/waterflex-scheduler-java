@@ -3,8 +3,11 @@
 // dispatcher; nothing is applied. Any number of workers may run; the database hands each run to one of them.
 //   DATABASE_URL=... SCHEDULER_API_URL=... SCHEDULER_API_TOKEN_<CLIENT ID>=... npm run overnight:worker
 // On SIGTERM or SIGINT the worker stops after the day in progress and abandons its run; the days done stay recorded.
+// Every 30 seconds, whatever it is doing, the worker reports that it is alive, so Solver Settings can say when none is.
+import { randomUUID } from "node:crypto";
 import { prisma } from "../lib/prisma";
-import { abandonStaleRuns, claimRun, enqueueDueRuns, executeRun } from "../lib/overnight";
+import { abandonStaleRuns, beatWorker, claimRun, enqueueDueRuns, executeRun } from "../lib/overnight";
+import { WORKER_BEAT_MS } from "../lib/overnightCore";
 
 function tickMs(): number {
   const value = process.env.OVERNIGHT_TICK_SECONDS;
@@ -41,14 +44,32 @@ async function tick() {
   }
 }
 
+const workerId = randomUUID();
+let beatFailing = false;
+async function beat() {
+  try {
+    await beatWorker(workerId);
+    if (beatFailing) console.log("Overnight worker heartbeat recorded again");
+    beatFailing = false;
+  } catch (error) {
+    // Logged once per outage: the heartbeat retries on its own every beat.
+    if (!beatFailing) console.error("Overnight worker heartbeat failed", error);
+    beatFailing = true;
+  }
+}
+
 async function main() {
   const interval = tickMs();
-  console.log(`Overnight worker started, checking every ${interval / 1000} s`);
-  while (!stopping) {
-    try { await tick(); }
-    catch (error) { console.error("Overnight worker tick failed", error); }
-    if (!stopping) await pause(interval);
-  }
+  await beat();
+  const heartbeat = setInterval(() => { void beat(); }, WORKER_BEAT_MS);
+  console.log(`Overnight worker ${workerId} started, checking every ${interval / 1000} s`);
+  try {
+    while (!stopping) {
+      try { await tick(); }
+      catch (error) { console.error("Overnight worker tick failed", error); }
+      if (!stopping) await pause(interval);
+    }
+  } finally { clearInterval(heartbeat); }
   console.log("Overnight worker stopped");
 }
 

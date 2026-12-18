@@ -6,6 +6,7 @@ import { prisma } from "@/lib/prisma";
 import { activeClient } from "@/lib/activeClient";
 import { todayInTz, tomorrowInTz } from "@/lib/date";
 import { overnightReview } from "@/lib/overnightReview";
+import { activeRun } from "@/lib/overnight";
 import { loadSolverSettings } from "@/lib/clientSettingsStore";
 import { MapPinOff } from "lucide-react";
 import DispatchBoard from "@/app/dispatch/DispatchBoard";
@@ -76,6 +77,8 @@ export default async function OptimizePage({
   // The latest overnight run's days in this metro, from the metro's today on, for the dispatcher to approve or deny.
   const today = todayInTz(metro.timezone);
   const review = await overnightReview(clientId, metro.id, today);
+  // A run still waiting or running, which may have no days here yet: the column shows it so it can be cancelled.
+  const active = await activeRun(clientId);
 
   const boardTechnicians = technicians.map((t) => ({
     id: t.id,
@@ -120,6 +123,7 @@ export default async function OptimizePage({
     technicians={boardTechnicians}
     appointments={boardAppointments}
     review={review}
+    activeRun={active}
     today={today}
   />;
 }

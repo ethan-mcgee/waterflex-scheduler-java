@@ -809,20 +809,33 @@ model ClientOvernightTime {
 // One overnight optimization run for a client; the table is the run queue. Partial unique indexes (one run per
 // scheduled time, one queued or running run per client) are in the migration.
 model PortalOvernightRun {
-  id           String               @id @db.Uuid
-  clientId     String
-  client       Client               @relation(fields: [clientId], references: [id], onDelete: Restrict, onUpdate: Restrict)
-  trigger      String
-  scheduledFor DateTime?            @db.Timestamptz(6)
-  status       String
-  createdAt    DateTime             @default(dbgenerated("clock_timestamp()")) @db.Timestamptz(6)
-  startedAt    DateTime?            @db.Timestamptz(6)
-  heartbeatAt  DateTime?            @db.Timestamptz(6)
-  finishedAt   DateTime?            @db.Timestamptz(6)
-  days         PortalOvernightDay[]
+  id               String               @id @db.Uuid
+  clientId         String
+  client           Client               @relation(fields: [clientId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  trigger          String
+  scheduledFor     DateTime?            @db.Timestamptz(6)
+  status           String
+  createdAt        DateTime             @default(dbgenerated("clock_timestamp()")) @db.Timestamptz(6)
+  startedAt        DateTime?            @db.Timestamptz(6)
+  heartbeatAt      DateTime?            @db.Timestamptz(6)
+  finishedAt       DateTime?            @db.Timestamptz(6)
+  /// The scheduler request of the day a running run is calculating; null between days and once the run ends.
+  currentRequestId String?              @db.Uuid
+  days             PortalOvernightDay[]
 
   @@index([clientId, createdAt], map: "portal_overnight_run_client")
   @@map("portal_overnight_run")
+}
+
+// One overnight worker process, which reports every 30 seconds; the portal reads the latest report to tell whether
+// any worker is running.
+model PortalOvernightWorker {
+  id        String   @id @db.Uuid
+  startedAt DateTime @db.Timestamptz(6)
+  seenAt    DateTime @db.Timestamptz(6)
+
+  @@index([seenAt], map: "portal_overnight_worker_seen")
+  @@map("portal_overnight_worker")
 }
 
 // What an overnight run did for one metro day: the proposal it kept for a dispatcher, or why it kept none.

@@ -701,3 +701,35 @@ test("approving an overnight plan moves on to the next day, and Approve all appl
     await expect(page.getByRole("main").getByRole("alert")).toHaveCount(0);
   } finally { await night.cleanup(); await fixture.cleanup(); }
 });
+
+test("a newer overnight run that is still waiting can be cancelled from the column, and the plans already made stay for review", async ({ page }) => {
+  const fixture = await seed(addCalendarDays(todayInTz("America/Chicago"), 1));
+  const night = await seedOvernight(fixture).catch(async (error: unknown) => { await clearOvernight(fixture); await fixture.cleanup(); throw error; });
+  // The one run a client may have waiting: no worker is running in the browser suite, so it would never start.
+  await prisma.portalOvernightRun.deleteMany({ where: { clientId: DEFAULT_CLIENT_ID, status: { in: ["QUEUED", "RUNNING"] } } });
+  const waitingId = randomUUID();
+  await prisma.portalOvernightRun.create({ data: { id: waitingId, clientId: DEFAULT_CLIENT_ID, trigger: "MANUAL", status: "QUEUED" } });
+  try {
+    await mockOvernightApis(page, fixture, night.runId);
+    await page.goto(`/work-orders/optimize?metroId=${fixture.metroId}&date=${fixture.date}`);
+    const days = page.getByRole("navigation", { name: "Overnight plans" });
+    await expect(days).toContainText("2 to review");
+    await expect(days).toContainText("Newer: Run waiting, but no overnight worker is running");
+
+    await days.getByRole("button", { name: "Cancel run" }).click();
+    const question = days.getByRole("group", { name: "Cancel the overnight run" });
+    await expect(question).toContainText("Days already proposed stay for review.");
+    await question.getByRole("button", { name: "Cancel run" }).click();
+    await expect(page.getByText("Run cancelled. Days already proposed stay for review.")).toBeVisible();
+    await expect(days.getByRole("button", { name: "Cancel run" })).toHaveCount(0);
+    await expect(days).not.toContainText("Newer:");
+    await expect(days).toContainText("2 to review");
+    const stored = await prisma.portalOvernightRun.findUniqueOrThrow({ where: { id: waitingId } });
+    expect(stored.status).toBe("CANCELLED");
+    expect(stored.startedAt).toBeNull();
+    expect(stored.finishedAt).not.toBeNull();
+  } finally {
+    await prisma.portalOvernightRun.deleteMany({ where: { id: waitingId } });
+    await night.cleanup(); await fixture.cleanup();
+  }
+});

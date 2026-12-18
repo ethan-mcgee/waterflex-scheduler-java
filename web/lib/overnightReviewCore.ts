@@ -3,6 +3,8 @@
  * happened to its plan, and how the days are grouped and walked through. Pure rules; lib/overnightReview.ts reads them.
  */
 
+import type { RunStatus } from "./contracts";
+
 /**
  * Where a day of an overnight run stands for a dispatcher:
  * - WAITING: an improved plan that can be approved or denied.
@@ -26,7 +28,7 @@ export interface ReviewDay {
 
 export interface OvernightReview {
   runId: string;
-  status: "QUEUED" | "RUNNING" | "FINISHED" | "ABANDONED";
+  status: RunStatus;
   /** When the run started, or null while it waits for the worker. */
   startedAt: string | null;
   finishedAt: string | null;

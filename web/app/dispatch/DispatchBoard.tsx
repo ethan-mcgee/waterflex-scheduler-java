@@ -23,6 +23,7 @@ import type { SaveToastState } from "@/app/work-orders/schedule/useSaveNotice";
 import { shiftDate, shortDate } from "@/app/dispatch/format";
 import { changedAppointmentIds, changedRouteTechnicianIds } from "@/lib/planDiff";
 import { nextToReview, reviewPosition, toReview, type OvernightReview } from "@/lib/overnightReviewCore";
+import type { ActiveRun } from "@/lib/overnightCore";
 import { DISPATCH_DAY_COOKIE, DISPATCH_PLAN_COOKIE, DISPATCH_VIEW_COOKIE, forgottenCookie, planToOpen, sessionCookie, type DispatchPlanView } from "@/lib/dispatchMemoryCore";
 
 const DispatchMap = dynamic(() => import("@/app/dispatch/DispatchMap"), { ssr: false, loading: () => <div className={styles.mapLoading}>Loading map...</div> });
@@ -31,6 +32,8 @@ type BoardProps = { metroId: string; timezone: string; date: string; searchSecon
   technicians: BoardTechnician[]; appointments: BoardAppointment[];
   /** The latest overnight run's days in this metro from today on, or null when no run covers them; `today` is the metro's date. */
   review: OvernightReview | null; today: string;
+  /** The client's overnight run still waiting or running, which may have no days in this metro yet; null when none. */
+  activeRun: ActiveRun | null;
   /** The optimized plan left on the board earlier this session, and the map view it was shown in, to open again. */
   rememberedPlan: string | null; rememberedView: DispatchPlanView | null };
 
@@ -81,7 +84,7 @@ function DateStepper({ metroId, date }: { metroId: string; date: string }) {
  * which takes the rest of the window. A metro day's routes are optimized, reviewed and committed through the public
  * scheduling API; an overnight plan is approved or denied, and the column walks the dispatcher through the days.
  */
-export default function DispatchBoard({ metroId, timezone, date, searchSeconds, technicians, appointments, review, today, rememberedPlan, rememberedView }: BoardProps) {
+export default function DispatchBoard({ metroId, timezone, date, searchSeconds, technicians, appointments, review, activeRun, today, rememberedPlan, rememberedView }: BoardProps) {
   const router = useRouter();
   const [phase, setPhase] = useState<Phase>({ kind: "ready" });
   // What to open on arrival, as the board mounted: a later refresh does not open a plan again.
@@ -311,9 +314,11 @@ export default function DispatchBoard({ metroId, timezone, date, searchSeconds, 
       actions={<DateStepper metroId={metroId} date={date} />} />
     {error && <p role="alert" className={styles.banner}>{error}</p>}
     <div className={styles.workspace} data-dispatch-workspace>
-      <div className={styles.reviewCard} data-with-days={review === null ? undefined : ""}>
-        {review !== null && <OvernightDays review={review} today={today} date={date} metroId={metroId} timezone={timezone} approving={approving}
-          onApproveAll={() => void approveAll()} />}
+      <div className={styles.reviewCard} data-with-days={review === null && activeRun === null ? undefined : ""}>
+        {(review !== null || activeRun !== null) && <OvernightDays review={review} activeRun={activeRun} today={today} date={date} metroId={metroId} timezone={timezone}
+          approving={approving} onApproveAll={() => void approveAll()}
+          onCancelled={message => { setToast({ id: ++toastId.current, message, tone: "saved", undoId: null }); router.refresh(); }}
+          onCancelRefused={message => notifyRefused(`Run not cancelled. ${message}`)} />}
         <OptimizePanel phase={phase} timezone={timezone} current={current} optimized={optimized} searchSeconds={searchSeconds} blockers={blockers} warnings={warnings}
           commitBlockedReason={commitBlockedReason} committing={committing || approving !== null} denying={denying} review={place}
           routes={<RouteList geometry={currentDrawn} failure={currentFailure} technicians={technicians} />}

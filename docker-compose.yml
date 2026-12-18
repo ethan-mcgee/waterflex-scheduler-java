@@ -161,9 +161,8 @@ services:
       token-bootstrap: { condition: service_completed_successfully }
     ports: ["127.0.0.1:3001:3000"]
   # Each client's overnight optimization through the public scheduling API, at the client's run times and on "Run
-  # now": docker compose --profile overnight up. Proposals wait for a dispatcher.
+  # now". It starts with the stack, since without it "Run now" only queues a run. Proposals wait for a dispatcher.
   overnight-worker:
-    profiles: ["overnight"]
     image: waterflex-scheduler-web:local
     pull_policy: build
     build: ./web

@@ -1,6 +1,8 @@
 import Link from "next/link";
 import styles from "@/app/dispatch/dispatch.module.css";
 import { shortDate } from "@/app/dispatch/format";
+import CancelOvernightRun from "@/app/components/CancelOvernightRun";
+import type { ActiveRun } from "@/lib/overnightCore";
 import { toReview, weekGroups, type OvernightReview, type ReviewDay, type ReviewStatus } from "@/lib/overnightReviewCore";
 
 /** How each status reads in the column: its mark, its line under the date, and the tone of both. */
@@ -15,33 +17,51 @@ const LOOK: Record<ReviewStatus, { mark: string; tone: string; label: (day: Revi
   FAILED: { mark: "!", tone: "bad", label: () => "Failed" },
 };
 
-function runCaption(review: OvernightReview, timezone: string): string {
+function runCaption(run: { status: OvernightReview["status"]; startedAt: string | null }, timezone: string, workerSilent: boolean): string {
   const time = (iso: string) => new Intl.DateTimeFormat("en-US", { timeZone: timezone, weekday: "short", hour: "numeric", minute: "2-digit" }).format(new Date(iso));
-  if (review.status === "QUEUED" || review.startedAt === null) return "Run waiting to start";
-  if (review.status === "RUNNING") return `Running since ${time(review.startedAt)}`;
-  if (review.status === "ABANDONED") return `Run ${time(review.startedAt)}, stopped early`;
-  return `Run ${time(review.startedAt)}`;
+  if (run.status === "QUEUED") return workerSilent ? "Run waiting, but no overnight worker is running" : "Run waiting to start";
+  if (run.status === "CANCELLED") return run.startedAt === null ? "Run cancelled before it started" : `Run ${time(run.startedAt)}, cancelled`;
+  if (run.startedAt === null) throw new Error(`An overnight run that is ${run.status.toLowerCase()} has no start time`);
+  if (run.status === "RUNNING") return `Running since ${time(run.startedAt)}`;
+  if (run.status === "ABANDONED") return `Run ${time(run.startedAt)}, stopped early`;
+  return `Run ${time(run.startedAt)}`;
 }
 
 /**
  * The days of the latest overnight run in this metro, grouped by week, beside the plan panel: each opens its day on the
  * board, and shows whether its plan waits for a dispatcher or what became of it. Approve all applies every waiting plan.
+ * A run still waiting or running can be cancelled here, also before it has days in this metro; the days of the latest
+ * run that has some stay for review meanwhile.
  */
-export default function OvernightDays({ review, today, date, metroId, timezone, approving, onApproveAll }: {
-  review: OvernightReview; today: string; date: string; metroId: string; timezone: string;
+export default function OvernightDays({ review, activeRun, today, date, metroId, timezone, approving, onApproveAll, onCancelled, onCancelRefused }: {
+  /** The latest run with days in this metro; null when only `activeRun` has anything to show. */
+  review: OvernightReview | null;
+  activeRun: ActiveRun | null;
+  today: string; date: string; metroId: string; timezone: string;
   /** How far an Approve all has got, or null when none is running. */
   approving: { done: number; of: number } | null;
   onApproveAll: () => void;
+  onCancelled: (message: string) => void;
+  onCancelRefused: (message: string) => void;
 }) {
-  const waiting = toReview(review.days).length;
+  const waiting = review === null ? 0 : toReview(review.days).length;
+  // The active run has its own line when its days are not the ones listed.
+  const separate = activeRun !== null && (review === null || review.runId !== activeRun.runId);
+  const silent = activeRun?.workerSilent ?? false;
   return <nav className={styles.overnightDays} aria-labelledby="overnight-heading">
     <div className={styles.overnightHead}>
       <h2 id="overnight-heading">Overnight plans</h2>
-      <p className={styles.caption}>{runCaption(review, timezone)}</p>
-      <p className={styles.caption}>{waiting === 0 ? "Nothing left to review" : `${waiting} to review`}</p>
+      {review !== null && <p className={styles.caption}>{runCaption(review, timezone, review.runId === activeRun?.runId && silent)}</p>}
+      {review !== null && <p className={styles.caption}>{waiting === 0 ? "Nothing left to review" : `${waiting} to review`}</p>}
+      {separate && <p className={styles.caption}>{review === null ? "" : "Newer: "}{runCaption(activeRun, timezone, silent)}</p>}
+      {activeRun !== null && <div className={styles.overnightCancel}>
+        <CancelOvernightRun key={activeRun.runId} runId={activeRun.runId} buttonClass={`${styles.secondaryButton} ${styles.wide}`}
+          confirmButtonClass={`${styles.primaryButton} ${styles.wide}`} questionClass={styles.overnightCancelQuestion}
+          onDone={onCancelled} onError={onCancelRefused} />
+      </div>}
     </div>
     <div className={styles.overnightList}>
-      {weekGroups(review.days, today).map(group => <section key={group.label} aria-label={group.label} className={styles.overnightWeek}>
+      {review !== null && weekGroups(review.days, today).map(group => <section key={group.label} aria-label={group.label} className={styles.overnightWeek}>
         <h3 className={styles.overnightWeekLabel}>{group.label} <span>{group.days.length}</span></h3>
         <ul>
           {group.days.map(day => {

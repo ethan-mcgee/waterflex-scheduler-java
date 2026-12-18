@@ -162,15 +162,29 @@ export const apiProposal = z.object({ proposalId: text, serviceDate: date, creat
   overnightRunId: text.nullable(),
 }).strict();
 export const apiProposals = z.object({ proposals: z.array(apiProposal) }).strict();
-export const overnightRun = z.object({ runId: text, trigger: z.enum(["SCHEDULED", "MANUAL"]), status: z.enum(["QUEUED", "RUNNING", "FINISHED", "ABANDONED"]),
+/**
+ * Where an overnight run stands (lib/overnight.ts). QUEUED waits for a worker and RUNNING is being worked; the rest have
+ * ended: FINISHED covered every day, ABANDONED stopped early (its worker stopped or went silent), and CANCELLED was
+ * stopped by a user.
+ */
+export const RUN_STATUSES = ["QUEUED", "RUNNING", "FINISHED", "ABANDONED", "CANCELLED"] as const;
+export type RunStatus = typeof RUN_STATUSES[number];
+export const overnightRun = z.object({ runId: text, trigger: z.enum(["SCHEDULED", "MANUAL"]), status: z.enum(RUN_STATUSES),
   scheduledFor: instant.nullable(), createdAt: instant, startedAt: instant.nullable(), finishedAt: instant.nullable(),
   days: z.array(z.object({ metroId: text, serviceDate: date, outcome: z.enum(["PROPOSED", "SKIPPED", "FAILED"]), message: text.nullable(),
     proposal: z.object({ proposalId: text, decision: z.enum(["IMPROVED", "NO_IMPROVEMENT", "REJECTED_BY_POLICY"]),
       state: z.enum(["WAITING", "APPLIED", "REFUSED", "DENIED", "NOTHING_TO_APPLY"]) }).strict().nullable() }).strict()),
 }).strict();
-export const overnightSettings = z.object({ times: z.array(text), runs: z.array(overnightRun) }).strict();
+/**
+ * `workerSeenAt`: when an overnight worker last reported it was alive, null when none has in the last day. `workerSilent`:
+ * whether no worker is running now, by the database's clock, so a queued run would never start.
+ */
+export const overnightSettings = z.object({ times: z.array(text), runs: z.array(overnightRun), workerSeenAt: instant.nullable(),
+  workerSilent: z.boolean() }).strict();
 export const overnightTimesSaved = z.object({ times: z.array(text) }).strict();
 export const overnightRunRequested = z.object({ run: overnightRun, alreadyActive: z.boolean() }).strict();
+export const overnightCancelRequest = z.object({ runId: z.uuid() }).strict();
+export const overnightRunCancelled = z.object({ run: overnightRun }).strict();
 export const commitProposalRequest = z.object({ proposalId: text }).strict();
 export const denyProposalRequest = z.object({ proposalId: text }).strict();
 /**
