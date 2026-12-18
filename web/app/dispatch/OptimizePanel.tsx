@@ -92,9 +92,11 @@ function NextStep({ review, onReview, again }: { review: ReviewPlace | null; onR
 export default function OptimizePanel({ phase, timezone, current, optimized, searchSeconds, blockers, warnings, commitBlockedReason, committing, denying,
   routes, changes, review, onOptimize, onDiscard, onCommit, onDeny, onReview, onCancel, cancelling }: Props) {
   if (phase.kind === "running") return <section aria-labelledby="optimize-heading" aria-live="polite" className={styles.panel}>
-    <h2 id="optimize-heading">Optimizing routes</h2>
-    <ProgressSteps step={phase.step} startedAt={phase.startedAt} searchSeconds={searchSeconds} />
-    <PlanTiles current={current} optimized={null} />
+    <div className={styles.panelHead}>
+      <h2 id="optimize-heading">Optimizing routes</h2>
+      <ProgressSteps step={phase.step} startedAt={phase.startedAt} searchSeconds={searchSeconds} />
+      <PlanTiles current={current} optimized={null} />
+    </div>
     <div className={styles.panelScroll}>{routes}</div>
     {phase.step === "optimizing" && onCancel !== null && <div className={styles.panelFoot}>
       <button type="button" className={`${styles.secondaryButton} ${styles.wide}`} onClick={onCancel} disabled={cancelling}>{cancelling ? "Cancelling..." : "Cancel"}</button>
@@ -102,9 +104,11 @@ export default function OptimizePanel({ phase, timezone, current, optimized, sea
   </section>;
 
   if (phase.kind === "ready") return <section aria-labelledby="optimize-heading" className={styles.panel}>
-    <h2 id="optimize-heading">Ready to optimize</h2>
-    <PlanTiles current={current} optimized={null} />
-    <Notices blockers={blockers} warnings={warnings} />
+    <div className={styles.panelHead}>
+      <h2 id="optimize-heading">Ready to optimize</h2>
+      <PlanTiles current={current} optimized={null} />
+      <Notices blockers={blockers} warnings={warnings} />
+    </div>
     <div className={styles.panelScroll}>{routes}</div>
     <div className={styles.panelFoot}>
       <button type="button" className={`${styles.primaryButton} ${styles.wide}`} disabled={blockers.length > 0} onClick={onOptimize}>{ROUTE_ICON}Optimize Routes</button>
@@ -158,13 +162,16 @@ export default function OptimizePanel({ phase, timezone, current, optimized, sea
   }
 
   return <section aria-labelledby="optimize-heading" className={styles.panel}>
-    <div className={styles.stack}>
-      <div className={styles.verdict}><span className={tone}>{pill}</span><h2 id="optimize-heading">{headline}</h2></div>
-      {caption !== null && <span className={styles.caption}>{caption}</span>}
+    <div className={styles.panelHead}>
+      <div className={styles.stack}>
+        <div className={styles.verdict}><span className={tone}>{pill}</span><h2 id="optimize-heading">{headline}</h2></div>
+        {caption !== null && <span className={styles.caption}>{caption}</span>}
+      </div>
+      {/* A refusal is a notification when it happens; the panel only keeps what the dispatcher must fix first. */}
+      {open && blockers.length > 0 && <p role="alert" className={styles.banner}>Resolve the problems listed below before {overnight(proposal) ? "approving" : "committing"}.</p>}
+      <PlanTiles current={current} optimized={optimized} />
+      <Notices blockers={blockers} warnings={warnings} />
     </div>
-    {commitBlockedReason !== null && open && <p role="alert" className={styles.banner}>{commitBlockedReason}</p>}
-    <PlanTiles current={current} optimized={optimized} />
-    <Notices blockers={blockers} warnings={warnings} />
     <div className={styles.panelScroll}>{changes ?? routes}</div>
     {foot}
   </section>;

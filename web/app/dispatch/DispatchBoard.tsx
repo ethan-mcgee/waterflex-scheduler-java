@@ -18,6 +18,8 @@ import MapViewSwitch from "@/app/dispatch/MapViewSwitch";
 import MapLegend from "@/app/dispatch/MapLegend";
 import ChangesPanel from "@/app/dispatch/ChangesPanel";
 import StopDetail, { type StopPlacement } from "@/app/dispatch/StopDetail";
+import SaveToast from "@/app/work-orders/schedule/SaveToast";
+import type { SaveToastState } from "@/app/work-orders/schedule/useSaveNotice";
 import { shiftDate, shortDate } from "@/app/dispatch/format";
 import { changedAppointmentIds, changedRouteTechnicianIds } from "@/lib/planDiff";
 import { nextToReview, reviewPosition, toReview, type OvernightReview } from "@/lib/overnightReviewCore";
@@ -95,6 +97,11 @@ export default function DispatchBoard({ metroId, timezone, date, searchSeconds, 
   const [committing, setCommitting] = useState(false);
   const [denying, setDenying] = useState(false);
   const [commitError, setCommitError] = useState<string | null>(null);
+  // A refusal (a commit, approval or denial the portal turned down, or a plan found out of date) is a notification in
+  // the corner, the schedule's own, staying until it is closed; the plan keeps its button disabled with the reason.
+  const [toast, setToast] = useState<SaveToastState | null>(null);
+  const toastId = useRef(0);
+  const notifyRefused = useCallback((message: string) => setToast({ id: ++toastId.current, message, tone: "error", undoId: null }), []);
   const [revision, setRevision] = useState(0);
   /** The running optimization's scheduler request, so the dispatcher can cancel it; null when none is running. */
   const [running, setRunning] = useState<string | null>(null);
@@ -103,7 +110,7 @@ export default function DispatchBoard({ metroId, timezone, date, searchSeconds, 
   const [approving, setApproving] = useState<{ done: number; of: number } | null>(null);
 
   const showResult = useCallback((proposal: ApiProposal) => {
-    setProposalGeometry(null); setCommitError(null); setFocus(null); setSelected(null);
+    setProposalGeometry(null); setCommitError(null); setFocus(null); setSelected(null); setToast(null);
     setView(committable(proposal) ? "compare" : "current");
     // An improved proposal is mapped before its result shows; anything else has no optimized routes to draw.
     setPhase(committable(proposal) ? { kind: "running", step: "mapping", startedAt: Date.now(), proposal } : { kind: "result", proposal });
@@ -146,13 +153,14 @@ export default function DispatchBoard({ metroId, timezone, date, searchSeconds, 
   const onCurrentGeometry = useCallback((result: GeometryResult) => setCurrentGeometry(result), []);
   const onProposalGeometry = useCallback((result: GeometryResult) => {
     setProposalGeometry(result);
+    if ("error" in result && result.status === 409) notifyRefused(`This plan can no longer be applied. ${result.error}`);
     setPhase(current => current.kind === "running" && current.step === "mapping" && current.proposal !== null ? { kind: "result", proposal: current.proposal } : current);
-  }, []);
+  }, [notifyRefused]);
   const onSelectStop = useCallback((id: string, plan: "current" | "proposal") => setSelected({ id, plan }), []);
 
   async function optimize() {
     const startedAt = Date.now();
-    setError(null); setCommitError(null); setProposalGeometry(null); setView("current"); setFocus(null); setSelected(null);
+    setError(null); setCommitError(null); setProposalGeometry(null); setView("current"); setFocus(null); setSelected(null); setToast(null);
     forgetPlan();
     setPhase({ kind: "running", step: "optimizing", startedAt, proposal: null });
     const requestId = crypto.randomUUID();
@@ -206,7 +214,11 @@ export default function DispatchBoard({ metroId, timezone, date, searchSeconds, 
     try {
       showApplied(await applyPlan(proposal.proposalId));
       router.refresh();
-    } catch (cause) { setCommitError(errorMessage(cause)); }
+    } catch (cause) {
+      const message = errorMessage(cause);
+      setCommitError(message);
+      notifyRefused(`${proposal.overnightRunId === null ? "Plan not committed." : "Plan not approved."} ${message}`);
+    }
     finally { setCommitting(false); }
   }
 
@@ -222,7 +234,11 @@ export default function DispatchBoard({ metroId, timezone, date, searchSeconds, 
       setPhase({ kind: "result", proposal: denied });
       setView("current"); setFocus(null); setSelected(null);
       router.refresh();
-    } catch (cause) { setCommitError(errorMessage(cause)); }
+    } catch (cause) {
+      const message = errorMessage(cause);
+      setCommitError(message);
+      notifyRefused(`Plan not denied. ${message}`);
+    }
     finally { setDenying(false); }
   }
 
@@ -248,7 +264,7 @@ export default function DispatchBoard({ metroId, timezone, date, searchSeconds, 
 
   function discard() {
     forgetPlan();
-    setPhase({ kind: "ready" }); setProposalGeometry(null); setView("current"); setFocus(null); setSelected(null); setCommitError(null);
+    setPhase({ kind: "ready" }); setProposalGeometry(null); setView("current"); setFocus(null); setSelected(null); setCommitError(null); setToast(null);
   }
 
   const blockers: ReactNode[] = [];
@@ -332,6 +348,7 @@ export default function DispatchBoard({ metroId, timezone, date, searchSeconds, 
       {placement !== null && selectedAppointment !== undefined &&
         <StopDetail appointment={selectedAppointment} placement={placement} timezone={timezone} onClose={() => setSelected(null)} />}
     </div>
+    <SaveToast toast={toast} undoable={false} undoing={false} onUndo={() => undefined} onClose={() => setToast(null)} />
   </div>;
 }
 

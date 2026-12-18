@@ -93,6 +93,16 @@
   overscroll-behavior: contain;
 }
 
+/* The panel's three zones: its headline and figures, a middle that scrolls, its actions; a line between each. */
+.panelHead {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: var(--space-6);
+  padding-bottom: var(--space-6);
+  border-bottom: 1px solid var(--line);
+}
+
 .panelFoot {
   display: flex;
   flex: none;

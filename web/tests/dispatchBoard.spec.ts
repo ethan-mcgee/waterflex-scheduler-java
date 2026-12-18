@@ -84,7 +84,7 @@ function proposal(fixture: Fixture, state: "OPEN" | "COMMITTED" = "OPEN") {
 
 const json = (body: unknown, status = 200) => ({ status, contentType: "application/json", body: JSON.stringify(body) });
 
-async function mockApis(page: Page, fixture: Fixture, options: { currentCost?: number | null; proposalGeometryStatus?: number } = {}) {
+async function mockApis(page: Page, fixture: Fixture, options: { currentCost?: number | null; proposalGeometryStatus?: number; commitStatus?: number } = {}) {
   const calls = { current: 0, commit: 0 };
   await page.route("http://localhost:8083/**", route => route.fulfill({ status: 404 }));
   await page.route("**/api/dispatch/geometry?**", route => { calls.current++; return route.fulfill(json(geometry(fixture, "current", options.currentCost === undefined ? 184600 : options.currentCost))); });
@@ -92,7 +92,8 @@ async function mockApis(page: Page, fixture: Fixture, options: { currentCost?: n
     route.fulfill(json(route.request().method() === "GET" ? { proposals: [] } : proposal(fixture))));
   await page.route("**/api/dispatch/proposals/board-proposal/geometry", route => route.fulfill(options.proposalGeometryStatus === 409
     ? json({ error: "The schedule changed since this proposal was made. Preview the day again." }, 409) : json(geometry(fixture, "proposal", 150000))));
-  await page.route("**/api/dispatch/proposals/commit", route => { calls.commit++; return route.fulfill(json(proposal(fixture, "COMMITTED"))); });
+  await page.route("**/api/dispatch/proposals/commit", route => { calls.commit++; return route.fulfill(options.commitStatus === 409
+    ? json({ error: "The schedule changed since this proposal was made. Preview the day again." }, 409) : json(proposal(fixture, "COMMITTED"))); });
   return calls;
 }
 
@@ -263,6 +264,29 @@ test("the board optimizes, compares and commits a metro day on the map", async (
   } finally { await fixture.cleanup(); }
 });
 
+test("a commit the portal refuses is a notification, and the plan cannot be committed again", async ({ page }) => {
+  const fixture = await seed();
+  try {
+    const calls = await mockApis(page, fixture, { commitStatus: 409 });
+    await page.goto(`/work-orders/optimize?metroId=${fixture.metroId}&date=${DATE}`);
+    await page.getByRole("button", { name: "Optimize Routes" }).click();
+    const changes = page.getByRole("complementary", { name: "What Changed" });
+    await expect(changes).toBeVisible();
+    // Nothing warns ahead of time: the panel names no refusal until one happens.
+    await expect(changes).not.toContainText("refused");
+    page.once("dialog", dialog => void dialog.accept());
+    await page.getByRole("button", { name: "Commit optimized plan" }).click();
+    await expect.poll(() => calls.commit).toBe(1);
+    await expect(page.locator("[data-save-toast=error]").getByRole("alert"))
+      .toHaveText("Plan not committed. The schedule changed since this proposal was made. Preview the day again.");
+    await expect(page.getByRole("button", { name: "Commit optimized plan" })).toBeDisabled();
+    await expect(page.getByRole("heading", { name: "Optimized plan ready to review" })).toBeVisible();
+    // Discarding the plan takes its notification with it.
+    await page.getByRole("button", { name: "Discard" }).click();
+    await expect(page.locator("[data-save-toast]")).toHaveCount(0);
+  } finally { await fixture.cleanup(); }
+});
+
 test("a day that changed after the proposal cannot be committed, and an unpriced day is never shown as free", async ({ page }) => {
   const fixture = await seed();
   try {
@@ -272,7 +296,13 @@ test("a day that changed after the proposal cannot be committed, and an unpriced
     await expect(costTile).toContainText("Unavailable");
     await expect(costTile).not.toContainText("$0");
     await page.getByRole("button", { name: "Optimize Routes" }).click();
-    await expect(page.getByRole("alert").filter({ hasText: "The schedule changed since this proposal was made." })).toBeVisible();
+    // The refusal is a notification in the corner, not a line in the panel; the button stays disabled with the reason.
+    const notice = page.locator("[data-save-toast=error]");
+    await expect(notice.getByRole("alert")).toHaveText("This plan can no longer be applied. The schedule changed since this proposal was made. Preview the day again.");
+    await expect(page.getByRole("region", { name: "Optimized plan ready to review" }).getByRole("alert")).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "Commit optimized plan" })).toBeDisabled();
+    await notice.getByRole("button", { name: "Close" }).click();
+    await expect(notice).toHaveCount(0);
     await expect(page.getByRole("button", { name: "Commit optimized plan" })).toBeDisabled();
     await expect(page.getByRole("group", { name: "Plan shown on map" })).toHaveCount(0);
     await page.getByRole("button", { name: "Discard" }).click();
@@ -628,7 +658,7 @@ test("the overnight plans are listed beside the panel, and a denied plan is deci
 
     await expect(page.getByRole("heading", { name: "Overnight plan ready to review" })).toBeVisible();
     await expect(page.getByText(`Day 1 of 2 to review. Next is ${shortDate(night.dates.later)}.`)).toBeVisible();
-    await expect(page.getByRole("complementary", { name: "What Changed" })).toContainText("Approving saves new versions of 2 technician days");
+    await expect(page.getByRole("complementary", { name: "What Changed" })).not.toContainText("saves new versions");
 
     await page.getByRole("button", { name: "Deny" }).click();
     await expect(page.getByRole("heading", { name: "Overnight plan denied" })).toBeVisible();

@@ -106,9 +106,7 @@ export default function ChangesPanel({ proposal, appointments, technicians, time
   const groups = changesByTechnician(proposal.changes, technicians.map(tech => tech.id));
   // Every route starts open: the panel is there to review what the plan moves, and each route's list is short.
   const [closed, setClosed] = useState<ReadonlySet<string>>(() => new Set());
-  const days = proposal.routes.length + proposal.skippedTechnicianDays.length;
   const toggleFocus = (technicianId: string) => onFocus(focusTechnicianId === technicianId ? null : technicianId);
-  const [action, refused] = proposal.overnightRunId === null ? ["Committing", "the commit is refused and you can re-run"] : ["Approving", "approving is refused"];
 
   return <aside className={styles.changesPanel} aria-labelledby="changes-heading">
     <h3 id="changes-heading">What Changed</h3>
@@ -116,6 +114,5 @@ export default function ChangesPanel({ proposal, appointments, technicians, time
       timezone={timezone} open={!closed.has(group.technicianId)}
       onToggle={() => setClosed(current => { const next = new Set(current); if (!next.delete(group.technicianId)) next.add(group.technicianId); return next; })}
       focused={focusTechnicianId === group.technicianId} onFocus={() => toggleFocus(group.technicianId)} selectedId={selectedId} onSelectVisit={onSelectVisit} />)}
-    <p className={styles.caption}>{action} saves new versions of {plural(days, "technician day")}. If someone edits one of them first, {refused}.</p>
   </aside>;
 }
