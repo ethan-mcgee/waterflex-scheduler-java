@@ -3,6 +3,9 @@
 import { useEffect, useRef } from "react";
 import { scheduleVersionAnswer } from "@/lib/contracts";
 
+/** A week's schedule version as a page was rendered with it. */
+export interface ScheduleVersionStamp { monday: string; version: string }
+
 /** How often the page asks whether the schedule changed while its tab is in view. */
 const CHECK_EVERY_MS = 20_000;
 
