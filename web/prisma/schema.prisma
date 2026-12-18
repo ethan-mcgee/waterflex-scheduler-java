@@ -638,6 +638,7 @@ model PortalApiDailyProposal {
   receiptId        String?             @unique
   committedAt      DateTime?           @db.Timestamptz(6)
   commitRefusal    String?
+  deniedAt         DateTime?           @db.Timestamptz(6)
   createdAt        DateTime            @default(dbgenerated("clock_timestamp()")) @db.Timestamptz(6)
   overnightDay     PortalOvernightDay?
 

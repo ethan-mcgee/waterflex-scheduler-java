@@ -25,8 +25,9 @@ export class DispatchRefused extends Error {
 export const CHANGED = "The schedule changed since this proposal was made. Preview the day again.";
 export const NO_TECHNICIANS = "No technician of this client works in this metro on that day.";
 export const OPTIMIZATION_CANCELLED = "Optimization cancelled. Nothing was changed.";
+export const DENIED = "A dispatcher denied this plan, so it can no longer be applied.";
 
-export type ProposalState = "OPEN" | "COMMITTED" | "REFUSED" | "NOT_COMMITTABLE";
+export type ProposalState = "OPEN" | "COMMITTED" | "REFUSED" | "DENIED" | "NOT_COMMITTABLE";
 
 export interface ApiProposalView {
   proposalId: string;
@@ -38,6 +39,8 @@ export interface ApiProposalView {
   state: ProposalState;
   committedAt: string | null;
   refusal: string | null;
+  /** When a dispatcher denied the plan; null unless the state is DENIED. */
+  deniedAt: string | null;
   routes: DailyProposal["routes"];
   unresolvedAppointmentIds: string[];
   skippedTechnicianDays: DailyProposal["skippedTechnicianDays"];
@@ -57,10 +60,10 @@ export function storedProposalOf(row: PortalApiDailyProposal) {
 export function view(row: PortalApiDailyProposal, overnightRunId: string | null): ApiProposalView {
   const { proposal, baseline } = storedProposalOf(row);
   const state: ProposalState = row.receiptId !== null ? "COMMITTED" : row.commitRefusal !== null ? "REFUSED"
-    : proposal.decision === "IMPROVED" ? "OPEN" : "NOT_COMMITTABLE";
+    : row.deniedAt !== null ? "DENIED" : proposal.decision === "IMPROVED" ? "OPEN" : "NOT_COMMITTABLE";
   return { proposalId: row.id, serviceDate: row.serviceDate.toISOString().slice(0, 10), createdAt: row.createdAt.toISOString(),
     decision: proposal.decision, reason: proposal.reason, costCents: proposal.costCents, state,
-    committedAt: row.committedAt?.toISOString() ?? null, refusal: row.commitRefusal,
+    committedAt: row.committedAt?.toISOString() ?? null, refusal: row.commitRefusal, deniedAt: row.deniedAt?.toISOString() ?? null,
     routes: proposal.routes, unresolvedAppointmentIds: proposal.unresolvedAppointmentIds, skippedTechnicianDays: proposal.skippedTechnicianDays,
     changes: proposalChanges(baseline, proposal), overnightRunId };
 }
@@ -205,22 +208,24 @@ export async function commitAtScheduler(clientId: string, proposalRow: PortalApi
 
 /** Records a proposal's receipt inside the transaction that writes it. */
 export async function recordReceipt(tx: Prisma.TransactionClient, proposalId: string, receipt: CommitReceipt): Promise<void> {
-  const recorded = await tx.portalApiDailyProposal.updateMany({ where: { id: proposalId, receiptId: null, commitRefusal: null },
+  const recorded = await tx.portalApiDailyProposal.updateMany({ where: { id: proposalId, receiptId: null, commitRefusal: null, deniedAt: null },
     data: { receiptId: receipt.receiptId, committedAt: new Date() } });
-  if (recorded.count !== 1) throw new StaleReceipt(`Proposal ${proposalId} was already applied or refused`);
+  if (recorded.count !== 1) throw new StaleReceipt(`Proposal ${proposalId} was already applied, refused or denied`);
 }
 
-/** Records that a proposal can never be applied; true unless it was already applied or refused. */
+/** Records that a proposal can never be applied; true unless it was already applied, refused or denied. */
 export async function markRefused(proposalId: string, message: string): Promise<boolean> {
-  const marked = await prisma.portalApiDailyProposal.updateMany({ where: { id: proposalId, receiptId: null, commitRefusal: null }, data: { commitRefusal: message } });
+  const marked = await prisma.portalApiDailyProposal.updateMany({ where: { id: proposalId, receiptId: null, commitRefusal: null, deniedAt: null },
+    data: { commitRefusal: message } });
   return marked.count === 1;
 }
 
-/** Records that the proposal can no longer be applied, unless a concurrent commit already applied it. */
+/** Records that the proposal can no longer be applied, unless a concurrent commit already applied it or a dispatcher denied it. */
 async function refuse(clientId: string, proposalId: string, message: string): Promise<ApiProposalView> {
   const marked = await markRefused(proposalId, message);
   const row = await loadDailyProposal(clientId, proposalId);
   if (row.receiptId !== null) return dailyView(row);
+  if (row.deniedAt !== null) throw new DispatchRefused(409, DENIED);
   throw new DispatchRefused(409, marked ? message : row.commitRefusal ?? message);
 }
 
@@ -233,6 +238,7 @@ export async function commitApiProposal(clientId: string, proposalId: string): P
   const row = await loadDailyProposal(clientId, proposalId);
   if (row.receiptId !== null) return dailyView(row);
   if (row.commitRefusal !== null) throw new DispatchRefused(409, row.commitRefusal);
+  if (row.deniedAt !== null) throw new DispatchRefused(409, DENIED);
   const committed = await commitAtScheduler(clientId, row);
   if ("refused" in committed) return refuse(clientId, proposalId, committed.refused);
   const { receipt, routed } = committed;
@@ -243,4 +249,23 @@ export async function commitApiProposal(clientId: string, proposalId: string): P
     throw error;
   }
   return dailyView(await loadDailyProposal(clientId, proposalId));
+}
+
+/**
+ * Denies an improved daily proposal: it stays on the board as decided and can never be applied. Nothing is asked of the
+ * scheduler, which keeps no schedule of its own. Denying a denied proposal returns it unchanged; one already applied or
+ * refused, or one with nothing to apply, cannot be denied. A commit that lands first wins, and the denial is refused.
+ */
+export async function denyApiProposal(clientId: string, proposalId: string): Promise<ApiProposalView> {
+  const row = await loadDailyProposal(clientId, proposalId);
+  if (row.deniedAt !== null) return dailyView(row);
+  if (row.receiptId !== null) throw new DispatchRefused(409, "This plan was already applied.");
+  if (row.commitRefusal !== null) throw new DispatchRefused(409, row.commitRefusal);
+  if (row.decision !== "IMPROVED") throw new DispatchRefused(409, "Only an improved plan can be denied.");
+  await prisma.portalApiDailyProposal.updateMany({ where: { id: proposalId, clientId, kind: "DAILY", receiptId: null, commitRefusal: null, deniedAt: null },
+    data: { deniedAt: new Date() } });
+  const after = await loadDailyProposal(clientId, proposalId);
+  if (after.deniedAt !== null) return dailyView(after);
+  // A commit or a refusal landed between the read and the update.
+  throw new DispatchRefused(409, after.receiptId !== null ? "This plan was already applied." : after.commitRefusal ?? CHANGED);
 }

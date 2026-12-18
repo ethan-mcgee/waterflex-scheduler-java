@@ -9,7 +9,7 @@ import styles from "@/app/dispatch/dispatch.module.css";
 export type ApiProposal = z.infer<typeof apiProposal>;
 
 const STATE_LABEL: Record<ApiProposal["state"], string> = {
-  OPEN: "Ready to apply", COMMITTED: "Applied", REFUSED: "Cannot be applied", NOT_COMMITTABLE: "Nothing to apply",
+  OPEN: "Ready to apply", COMMITTED: "Applied", REFUSED: "Cannot be applied", DENIED: "Denied", NOT_COMMITTABLE: "Nothing to apply",
 };
 
 /** A daily proposal from the scheduling API: what it changes, and applying it when the scheduler found an improvement. */

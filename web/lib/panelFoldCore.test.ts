@@ -3,11 +3,9 @@ import assert from "node:assert/strict";
 import { panelFoldKey, panelOpen, parsePanelFold } from "./panelFoldCore";
 
 test("each panel is remembered per view, so Dual keeps its own fold apart from Map and the calendar", () => {
-  const keys = new Set([panelFoldKey("routes", "map"), panelFoldKey("routes", "dual"), panelFoldKey("unassigned", "day"), panelFoldKey("unassigned", "dual"),
-    panelFoldKey("changes", "board")]);
-  assert.equal(keys.size, 5);
+  const keys = new Set([panelFoldKey("routes", "map"), panelFoldKey("routes", "dual"), panelFoldKey("unassigned", "day"), panelFoldKey("unassigned", "dual")]);
+  assert.equal(keys.size, 4);
   assert.equal(panelFoldKey("routes", "map"), "waterflex.schedule.fold.routes.map", "Folds already stored keep their keys");
-  assert.equal(panelFoldKey("changes", "board"), "waterflex.dispatch.fold.changes");
 });
 
 test("the map legend has one fold for every map, so opening it on the schedule opens it on the dispatch board too", () => {

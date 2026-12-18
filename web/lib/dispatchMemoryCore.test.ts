@@ -36,3 +36,12 @@ test("a plan that was committed, refused or found nothing better is not opened a
   assert.equal(planToOpen([proposal("mine", { decision: "NO_IMPROVEMENT" })], "mine"), null);
   assert.equal(planToOpen([proposal("other")], "mine"), null);
 });
+
+test("a denied overnight plan is not opened again, whether it was left on the board or not", () => {
+  const denied = proposal("night", { state: "DENIED", overnightRunId: "run" });
+  assert.equal(planToOpen([denied], "night"), null);
+  assert.equal(planToOpen([denied], null), null);
+  // An older overnight plan still waiting for a dispatcher opens instead.
+  const waiting = proposal("older", { overnightRunId: "run" });
+  assert.deepEqual(planToOpen([denied, waiting], "night"), { proposal: waiting, left: false });
+});

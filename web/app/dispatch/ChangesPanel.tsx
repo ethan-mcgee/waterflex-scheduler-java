@@ -1,13 +1,12 @@
 "use client";
 
 import { useState } from "react";
-import { ChevronDown, ChevronUp, PanelLeftClose, PanelLeftOpen } from "lucide-react";
+import { ChevronDown, ChevronUp } from "lucide-react";
 import styles from "@/app/dispatch/dispatch.module.css";
 import type { ApiProposal } from "@/app/dispatch/ApiProposalReview";
 import type { BoardAppointment, BoardTechnician } from "@/app/dispatch/types";
 import { clock } from "@/app/dispatch/format";
 import { changeKind, changesByTechnician, type RouteChange } from "@/lib/planDiff";
-import { usePanelFold } from "@/app/work-orders/schedule/usePanelFold";
 import { initials } from "@/lib/workOrdersDayCore";
 import AvatarPhoto from "@/app/components/AvatarPhoto";
 
@@ -80,8 +79,8 @@ function RouteChanges({ group, technician, nameOf, byId, timezone, open, onToggl
 }
 
 /**
- * The optimized plan's changes beside the map, as the schedule's Routes panel is: one card per technician whose route
- * changes, showing where each visit moves, folding to technician avatars. Open or folded is remembered in the browser.
+ * The optimized plan's changes in the side panel: one card per technician whose route changes, showing where each visit
+ * moves. A technician's avatar brings their route forward on the map; a visit shows its place in the plan.
  */
 export default function ChangesPanel({ proposal, appointments, technicians, timezone, focusTechnicianId, onFocus, selectedId, onSelectVisit }: {
   proposal: ApiProposal;
@@ -93,7 +92,6 @@ export default function ChangesPanel({ proposal, appointments, technicians, time
   selectedId: string | null;
   onSelectVisit: (appointmentId: string) => void;
 }) {
-  const [expanded, setExpanded] = usePanelFold("changes", "board", true);
   const byId = new Map(appointments.map(item => [item.id, item]));
   const techById = new Map(technicians.map(item => [item.id, item]));
   const nameOf = (id: string) => techById.get(id)?.name ?? id;
@@ -102,33 +100,16 @@ export default function ChangesPanel({ proposal, appointments, technicians, time
   const [closed, setClosed] = useState<ReadonlySet<string>>(() => new Set());
   const days = proposal.routes.length + proposal.skippedTechnicianDays.length;
   const toggleFocus = (technicianId: string) => onFocus(focusTechnicianId === technicianId ? null : technicianId);
-
-  if (!expanded) return <aside className={styles.changesRail} aria-label="Technicians with changes">
-    <button type="button" className={styles.railButton} onClick={() => setExpanded(true)} aria-label="Expand changes" title="Show what changes">
-      <PanelLeftOpen size={14} aria-hidden /></button>
-    {groups.map(group => {
-      const name = nameOf(group.technicianId), technician = techById.get(group.technicianId);
-      const color = technician?.color ?? UNKNOWN_COLOR, photo = technician?.photoUrl ?? null;
-      return <button key={group.technicianId} type="button" className={styles.railAvatar} style={{ background: color, ...(photo === null ? {} : { borderColor: color }) }}
-        aria-pressed={focusTechnicianId === group.technicianId} aria-label={`Highlight ${name}'s route, ${plural(group.entries.length, "change")}`}
-        title={`Bring ${name}'s route forward`} onClick={() => toggleFocus(group.technicianId)}>
-        <AvatarPhoto src={photo} fallback={initials(name)} /><b aria-hidden>{group.entries.length}</b>
-      </button>;
-    })}
-  </aside>;
+  const [action, refused] = proposal.overnightRunId === null ? ["Committing", "the commit is refused and you can re-run"] : ["Approving", "approving is refused"];
 
   return <aside className={styles.changesPanel} aria-labelledby="changes-heading">
-    <div className={styles.changesTitle}>
-      <h2 id="changes-heading">What changes</h2>
-      <button type="button" className={styles.railButton} onClick={() => setExpanded(false)} aria-label="Collapse changes" title="Fold to technicians">
-        <PanelLeftClose size={14} aria-hidden /></button>
-    </div>
+    <h3 id="changes-heading">What changes</h3>
     <p className={styles.caption}>{plural(proposal.changes.length, "visit")} on {plural(groups.length, "route")}. Select a visit to see its place on the map,
       or a technician to highlight their route.</p>
     {groups.map(group => <RouteChanges key={group.technicianId} group={group} technician={techById.get(group.technicianId)} nameOf={nameOf} byId={byId}
       timezone={timezone} open={!closed.has(group.technicianId)}
       onToggle={() => setClosed(current => { const next = new Set(current); if (!next.delete(group.technicianId)) next.add(group.technicianId); return next; })}
       focused={focusTechnicianId === group.technicianId} onFocus={() => toggleFocus(group.technicianId)} selectedId={selectedId} onSelectVisit={onSelectVisit} />)}
-    <p className={styles.caption}>Committing saves new versions of {plural(days, "technician day")}. If someone edits one of them first, the commit is refused and you can re-run.</p>
+    <p className={styles.caption}>{action} saves new versions of {plural(days, "technician day")}. If someone edits one of them first, {refused}.</p>
   </aside>;
 }

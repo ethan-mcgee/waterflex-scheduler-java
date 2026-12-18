@@ -151,7 +151,8 @@ const proposalLunch = z.object({ start: instant, end: instant }).strict()
 // A daily proposal from the public scheduling API, as the portal keeps it (lib/apiDispatch.ts).
 export const apiProposal = z.object({ proposalId: text, serviceDate: date, createdAt: instant,
   decision: z.enum(["IMPROVED", "NO_IMPROVEMENT", "REJECTED_BY_POLICY"]), reason: text, costCents: z.int().nonnegative(),
-  state: z.enum(["OPEN", "COMMITTED", "REFUSED", "NOT_COMMITTABLE"]), committedAt: instant.nullable(), refusal: text.nullable(),
+  state: z.enum(["OPEN", "COMMITTED", "REFUSED", "DENIED", "NOT_COMMITTABLE"]), committedAt: instant.nullable(), refusal: text.nullable(),
+  deniedAt: instant.nullable(),
   routes: z.array(z.object({ technicianId: text, serviceDate: date, stops: z.array(z.object({ appointmentId: text, sequence: z.int().nonnegative(),
     plannedStart: instant, plannedEnd: instant, arrivalBufferStart: instant.optional() }).strict()), lunch: proposalLunch.optional() }).strict()),
   unresolvedAppointmentIds: z.array(text),
@@ -165,12 +166,13 @@ export const overnightRun = z.object({ runId: text, trigger: z.enum(["SCHEDULED"
   scheduledFor: instant.nullable(), createdAt: instant, startedAt: instant.nullable(), finishedAt: instant.nullable(),
   days: z.array(z.object({ metroId: text, serviceDate: date, outcome: z.enum(["PROPOSED", "SKIPPED", "FAILED"]), message: text.nullable(),
     proposal: z.object({ proposalId: text, decision: z.enum(["IMPROVED", "NO_IMPROVEMENT", "REJECTED_BY_POLICY"]),
-      state: z.enum(["WAITING", "APPLIED", "REFUSED", "NOTHING_TO_APPLY"]) }).strict().nullable() }).strict()),
+      state: z.enum(["WAITING", "APPLIED", "REFUSED", "DENIED", "NOTHING_TO_APPLY"]) }).strict().nullable() }).strict()),
 }).strict();
 export const overnightSettings = z.object({ times: z.array(text), runs: z.array(overnightRun) }).strict();
 export const overnightTimesSaved = z.object({ times: z.array(text) }).strict();
 export const overnightRunRequested = z.object({ run: overnightRun, alreadyActive: z.boolean() }).strict();
 export const commitProposalRequest = z.object({ proposalId: text }).strict();
+export const denyProposalRequest = z.object({ proposalId: text }).strict();
 /**
  * What a work order says beyond its customer and place. `serviceCode` is its first reason code and `extraReasonCodes`
  * its second and third; `durationMin` is the dispatcher's time allotted, without which the codes' suggestion is used.

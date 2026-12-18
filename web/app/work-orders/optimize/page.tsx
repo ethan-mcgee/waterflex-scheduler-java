@@ -4,7 +4,8 @@ import { date as dateContract } from "@/lib/contracts";
 import { DISPATCH_DAY_COOKIE, DISPATCH_PLAN_COOKIE, DISPATCH_VIEW_COOKIE, rememberedDay, rememberedPlan, rememberedPlanView } from "@/lib/dispatchMemoryCore";
 import { prisma } from "@/lib/prisma";
 import { activeClient } from "@/lib/activeClient";
-import { tomorrowInTz } from "@/lib/date";
+import { todayInTz, tomorrowInTz } from "@/lib/date";
+import { overnightReview } from "@/lib/overnightReview";
 import { loadSolverSettings } from "@/lib/clientSettingsStore";
 import { MapPinOff } from "lucide-react";
 import DispatchBoard from "@/app/dispatch/DispatchBoard";
@@ -12,7 +13,10 @@ import { EmptyState } from "@/app/portal/ui";
 
 export const dynamic = "force-dynamic";
 
-/** Work orders, Optimize: the dispatch board, where a metro day's routes are optimized, reviewed and committed. */
+/**
+ * Work orders, Optimize: the dispatch board, where a metro day's routes are optimized, reviewed and committed, and the
+ * overnight run's plans for the days ahead are approved or denied.
+ */
 export default async function OptimizePage({
   searchParams: query,
 }: {
@@ -69,6 +73,10 @@ export default async function OptimizePage({
   const settings = await loadSolverSettings(clientId);
   const searchSeconds = settings === null ? null : settings.costSearchSeconds + settings.fairnessSearchSeconds;
 
+  // The latest overnight run's days in this metro, from the metro's today on, for the dispatcher to approve or deny.
+  const today = todayInTz(metro.timezone);
+  const review = await overnightReview(clientId, metro.id, today);
+
   const boardTechnicians = technicians.map((t) => ({
     id: t.id,
     name: t.name,
@@ -112,5 +120,7 @@ export default async function OptimizePage({
     rememberedView={rememberedPlanView(jar.get(DISPATCH_VIEW_COOKIE)?.value)}
     technicians={boardTechnicians}
     appointments={boardAppointments}
+    review={review}
+    today={today}
   />;
 }

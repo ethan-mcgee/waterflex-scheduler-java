@@ -30,7 +30,7 @@ export interface OvernightDayView {
   outcome: DayOutcome;
   message: string | null;
   /** The kept proposal's decision and whether it waits for a dispatcher, was applied, or can no longer be applied. */
-  proposal: { proposalId: string; decision: string; state: "WAITING" | "APPLIED" | "REFUSED" | "NOTHING_TO_APPLY" } | null;
+  proposal: { proposalId: string; decision: string; state: "WAITING" | "APPLIED" | "REFUSED" | "DENIED" | "NOTHING_TO_APPLY" } | null;
 }
 
 export interface OvernightRunView {
@@ -229,12 +229,12 @@ function dayView(day: Prisma.PortalOvernightRunGetPayload<{ include: typeof runI
   if ((outcome === "PROPOSED") !== (day.proposal !== null)) throw new Error(`Overnight day ${day.runId} ${day.metroId} does not match its proposal`);
   const proposal = day.proposal === null ? null : { proposalId: day.proposal.id, decision: day.proposal.decision,
     state: day.proposal.receiptId !== null ? "APPLIED" as const : day.proposal.commitRefusal !== null ? "REFUSED" as const
-      : day.proposal.decision === "IMPROVED" ? "WAITING" as const : "NOTHING_TO_APPLY" as const };
+      : day.proposal.deniedAt !== null ? "DENIED" as const : day.proposal.decision === "IMPROVED" ? "WAITING" as const : "NOTHING_TO_APPLY" as const };
   return { metroId: day.metroId, serviceDate: day.serviceDate.toISOString().slice(0, 10), outcome, message: day.message, proposal };
 }
 
 const runInclude = Prisma.validator<Prisma.PortalOvernightRunInclude>()({ days: { orderBy: [{ metroId: "asc" }, { serviceDate: "asc" }],
-  include: { proposal: { select: { id: true, decision: true, receiptId: true, commitRefusal: true } } } } });
+  include: { proposal: { select: { id: true, decision: true, receiptId: true, commitRefusal: true, deniedAt: true } } } } });
 
 function toView(run: Prisma.PortalOvernightRunGetPayload<{ include: typeof runInclude }>): OvernightRunView {
   return { runId: run.id, trigger: member(TRIGGERS, run.trigger, "trigger"), status: member(STATUSES, run.status, "status"),

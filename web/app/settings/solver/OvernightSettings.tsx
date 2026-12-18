@@ -21,7 +21,7 @@ function summary(run: Run): string {
 
 function dayText(day: Run["days"][number]): string {
   if (day.proposal === null) return `${day.outcome === "SKIPPED" ? "Skipped" : "Failed"}: ${day.message ?? "no reason recorded"}`;
-  const state = { WAITING: "improvement waiting for approval", APPLIED: "applied", REFUSED: "can no longer be applied", NOTHING_TO_APPLY: "no improvement found" };
+  const state = { WAITING: "improvement waiting for approval", APPLIED: "applied", REFUSED: "can no longer be applied", DENIED: "denied", NOTHING_TO_APPLY: "no improvement found" };
   return state[day.proposal.state];
 }
 

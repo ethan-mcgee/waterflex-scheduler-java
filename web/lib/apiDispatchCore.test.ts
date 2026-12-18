@@ -84,7 +84,7 @@ test("a proposal whose route has a lunch reaches the page: every route the sched
   assert.equal(dailyProposal.safeParse(withLunch).success, true, "The scheduler's answer");
   // The page is sent the stored routes as they are (lib/apiDispatch.ts view).
   const sent = { proposalId: withLunch.proposalId, serviceDate: DATE, createdAt: "2026-10-11T21:04:17.123Z", decision: withLunch.decision,
-    reason: withLunch.reason, costCents: withLunch.costCents, state: "OPEN", committedAt: null, refusal: null, routes: withLunch.routes,
+    reason: withLunch.reason, costCents: withLunch.costCents, state: "OPEN", committedAt: null, refusal: null, deniedAt: null, routes: withLunch.routes,
     unresolvedAppointmentIds: [], skippedTechnicianDays: [], changes: [], overnightRunId: null };
   assert.equal(apiProposal.safeParse(sent).success, true, "A route with a lunch is not an invalid response");
   assert.equal(apiProposal.safeParse({ ...sent, routes: [{ ...withLunch.routes[0], lunch: { start: at("12:00"), end: at("11:00") } }] }).success, false,

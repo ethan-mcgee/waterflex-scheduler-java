@@ -2,20 +2,22 @@ import { test, expect, type Page } from "@playwright/test";
 import { createPrismaClient } from "../lib/portalDatabase";
 import { initialAvailability } from "../lib/technicianAvailability";
 import { DEFAULT_CLIENT_ID } from "../lib/clients";
-import { cancelRequestBody, previewRequest } from "../lib/contracts";
-import { longDate } from "../app/dispatch/format";
+import { randomUUID } from "node:crypto";
+import { cancelRequestBody, commitProposalRequest, previewRequest } from "../lib/contracts";
+import { addCalendarDays, todayInTz } from "../lib/date";
+import { longDate, shortDate } from "../app/dispatch/format";
 import { halvesJpeg } from "./technicianPhotoFixture";
 
 const prisma = createPrismaClient();
 test.afterAll(async () => { await prisma.$disconnect(); });
 
 const DATE = "2026-10-05";
-const at = (hour: number, minute = 0) => `${DATE}T${String(hour).padStart(2, "0")}:${String(minute).padStart(2, "0")}:00.000Z`;
+const at = (hour: number, minute = 0, date = DATE) => `${date}T${String(hour).padStart(2, "0")}:${String(minute).padStart(2, "0")}:00.000Z`;
 
-type Fixture = { metroId: string; first: { id: string }; second: { id: string }; north: string; south: string; cleanup: () => Promise<void> };
+type Fixture = { date: string; metroId: string; first: { id: string }; second: { id: string }; north: string; south: string; cleanup: () => Promise<void> };
 
 /** A metro day with two technicians: the first has two visits, the second none, and the depot sends routes out from the depot and home at night. */
-async function seed(): Promise<Fixture> {
+async function seed(date = DATE): Promise<Fixture> {
   const metro = await prisma.metro.create({ data: { name: "Board browser metro", timezone: "America/Chicago" } });
   const dealership = await prisma.dealership.create({ data: { clientId: DEFAULT_CLIENT_ID, name: "Board browser dealership" } });
   const depot = await prisma.depot.create({ data: { metroId: metro.id, dealershipId: dealership.id, name: "Board browser depot", lat: 41.25, lng: -95.93,
@@ -31,13 +33,13 @@ async function seed(): Promise<Fixture> {
     const address = await prisma.address.create({ data: { customerId: customer.id, line1: `${sequence + 1} Main St`, city: "Omaha", state: "NE", postalCode: "68102", lat, lng: -95.9,
       geocodePrecision: "ROOFTOP", pinConfirmedAt: pinned ? new Date("2026-09-01T00:00:00Z") : null } });
     const job = await prisma.job.create({ data: { customerId: customer.id, addressId: address.id, serviceId: service.id, durationMin: 45, status: "SCHEDULED" } });
-    const appointment = await prisma.appointment.create({ data: { jobId: job.id, technicianId: first.id, serviceDate: new Date(`${DATE}T00:00:00Z`),
-      windowStart: new Date(at(hour)), windowEnd: new Date(at(hour + 2)), plannedStart: new Date(at(hour, 15)), plannedEnd: new Date(at(hour + 1)), sequence } });
+    const appointment = await prisma.appointment.create({ data: { jobId: job.id, technicianId: first.id, serviceDate: new Date(`${date}T00:00:00Z`),
+      windowStart: new Date(at(hour, 0, date)), windowEnd: new Date(at(hour + 2, 0, date)), plannedStart: new Date(at(hour, 15, date)), plannedEnd: new Date(at(hour + 1, 0, date)), sequence } });
     return { customer, address, job, appointment };
   };
   const north = await visit("North", 41.28, 0, 15, true);
   const south = await visit("South", 41.22, 1, 17, false);
-  return { metroId: metro.id, first, second, north: north.appointment.id, south: south.appointment.id, cleanup: async () => {
+  return { date, metroId: metro.id, first, second, north: north.appointment.id, south: south.appointment.id, cleanup: async () => {
     for (const item of [north, south]) {
       await prisma.appointment.delete({ where: { id: item.appointment.id } }); await prisma.job.delete({ where: { id: item.job.id } });
       await prisma.address.delete({ where: { id: item.address.id } }); await prisma.customer.delete({ where: { id: item.customer.id } });
@@ -55,24 +57,24 @@ const leg = (technicianId: string, legIndex: number, from: [number, number], to:
 function geometry(fixture: Fixture, phase: "current" | "proposal", costCents: number | null) {
   const depot: [number, number] = [-95.93, 41.25], firstHome: [number, number] = [-95.95, 41.3], secondHome: [number, number] = [-95.95, 41.2];
   const north: [number, number] = [-95.9, 41.28], south: [number, number] = [-95.9, 41.22];
-  const { first, second } = fixture;
+  const { first, second, date } = fixture;
   const moved = phase === "proposal";
-  const stops = [{ id: fixture.north, technicianId: first.id, sequence: 0, plannedStart: at(15, 15), lat: north[1], lng: north[0] },
-    { id: fixture.south, technicianId: moved ? second.id : first.id, sequence: moved ? 0 : 1, plannedStart: moved ? at(17, 5) : at(17, 15), lat: south[1], lng: south[0] }];
+  const stops = [{ id: fixture.north, technicianId: first.id, sequence: 0, plannedStart: at(15, 15, date), lat: north[1], lng: north[0] },
+    { id: fixture.south, technicianId: moved ? second.id : first.id, sequence: moved ? 0 : 1, plannedStart: at(17, moved ? 5 : 15, date), lat: south[1], lng: south[0] }];
   const features = moved
     ? [leg(first.id, 0, depot, north), leg(first.id, 1, north, firstHome), leg(second.id, 0, depot, south), leg(second.id, 1, south, secondHome)]
     : [leg(first.id, 0, depot, north), leg(first.id, 1, north, south), leg(first.id, 2, south, firstHome)];
   const endpoint = (technicianId: string, home: [number, number]) => ({ technicianId, departure: "DEPOT", returnTo: "HOME",
     departureLat: depot[1], departureLng: depot[0], returnLat: home[1], returnLng: home[0] });
   const seconds = features.length * 1200, meters = features.length * 10729;
-  return { type: "FeatureCollection", routingIdentity: "board-test", serviceDate: DATE, phase, features, stops,
+  return { type: "FeatureCollection", routingIdentity: "board-test", serviceDate: date, phase, features, stops,
     endpoints: [endpoint(first.id, firstHome), endpoint(second.id, secondHome)], skippedTechnicianDays: [],
     totals: costCents === null ? { seconds, meters, costCents: null, costUnavailableReason: "The current plan does not hold within its shifts" } : { seconds, meters, costCents } };
 }
 
 function proposal(fixture: Fixture, state: "OPEN" | "COMMITTED" = "OPEN") {
   return { proposalId: "board-proposal", serviceDate: DATE, createdAt: "2026-10-04T15:00:00Z", decision: "IMPROVED", reason: "Lower modeled cost", costCents: 150000,
-    state, committedAt: state === "COMMITTED" ? "2026-10-04T15:05:00Z" : null, refusal: null,
+    state, committedAt: state === "COMMITTED" ? "2026-10-04T15:05:00Z" : null, refusal: null, deniedAt: null,
     routes: [{ technicianId: fixture.first.id, serviceDate: DATE, stops: [{ appointmentId: fixture.north, sequence: 0, plannedStart: at(15, 15), plannedEnd: at(16) }] },
       { technicianId: fixture.second.id, serviceDate: DATE, stops: [{ appointmentId: fixture.south, sequence: 0, plannedStart: at(17, 5), plannedEnd: at(17, 50) }] }],
     unresolvedAppointmentIds: [], skippedTechnicianDays: [],
@@ -493,32 +495,151 @@ test("the map's own zoom buttons zoom it, and fit to the day brings back the day
   } finally { await fixture.cleanup(); }
 });
 
-test("the changes fold to technician avatars beside the map, and stay folded or open when the dispatcher comes back", async ({ page }) => {
+test("the changes sit in the panel, and a technician's avatar brings their route forward on the map", async ({ page }) => {
   const fixture = await seed();
   try {
     await mockKeptPlan(page, fixture);
     await page.goto(`/work-orders/optimize?metroId=${fixture.metroId}&date=${DATE}`);
     await page.getByRole("button", { name: "Optimize routes" }).click();
-    const panel = page.getByRole("complementary", { name: "What changes" });
+    const panel = page.getByRole("region", { name: "Optimized plan ready to review" }).getByRole("complementary", { name: "What changes" });
     await expect(panel).toBeVisible();
-    await panel.getByRole("button", { name: "Collapse changes" }).click();
-    const rail = page.getByRole("complementary", { name: "Technicians with changes" });
-    await expect(panel).toHaveCount(0);
-    const avatar = rail.getByRole("button", { name: "Highlight Board Second Tech's route, 1 change" });
-    await expect(avatar).toBeVisible();
-    await expect(rail.getByRole("button", { name: "Highlight Board First Tech's route, 1 change" })).toBeVisible();
+    const avatar = panel.getByRole("button", { name: "Highlight Board Second Tech's route" });
     await avatar.click();
     await expect(avatar).toHaveAttribute("aria-pressed", "true");
     await expect(page.getByRole("button", { name: /Board North/ })).toHaveAttribute("data-dimmed", "");
 
-    // The board reopens the plan left on it, with the changes still folded; opened again, they stay open.
-    await page.reload();
-    await expect(page.getByRole("heading", { name: "Optimized plan ready to review" })).toBeVisible();
-    await expect(rail).toBeVisible();
-    await rail.getByRole("button", { name: "Expand changes" }).click();
-    await expect(panel).toBeVisible();
+    // The board reopens the plan left on it, with its changes in the panel.
     await page.reload();
     await expect(page.getByRole("heading", { name: "Optimized plan ready to review" })).toBeVisible();
     await expect(panel.getByRole("region", { name: "Board Second Tech's changes" })).toBeVisible();
   } finally { await fixture.cleanup(); }
+});
+
+/**
+ * An overnight run over the fixture's metro, as the worker stores it: tomorrow's plan moves the south visit to the
+ * second technician; the next day has no better plan; the third waits too; the fourth was skipped; and the fifth's plan
+ * is out of date, as the first technician's day changed after it was made.
+ */
+async function seedOvernight(fixture: Fixture) {
+  const day = (offset: number) => addCalendarDays(fixture.date, offset);
+  const dates = { waiting: fixture.date, none: day(1), later: day(2), skipped: day(7), stale: day(8) };
+  const { first, second } = fixture;
+  const plan = async (date: string, decision: "IMPROVED" | "NO_IMPROVEMENT") => {
+    const id = `board-night-${date}-${randomUUID().slice(0, 8)}`, moved = decision === "IMPROVED";
+    const baseline = [{ appointmentId: fixture.north, technicianId: first.id, sequence: 0, plannedStart: at(15, 15, date) },
+      { appointmentId: fixture.south, technicianId: first.id, sequence: 1, plannedStart: at(17, 15, date) }];
+    const stop = (appointmentId: string, sequence: number, hour: number, minute: number) =>
+      ({ appointmentId, sequence, plannedStart: at(hour, minute, date), plannedEnd: new Date(Date.parse(at(hour, minute, date)) + 45 * 60_000).toISOString() });
+    const routes = moved
+      ? [{ technicianId: first.id, serviceDate: date, stops: [stop(fixture.north, 0, 15, 15)] }, { technicianId: second.id, serviceDate: date, stops: [stop(fixture.south, 0, 17, 5)] }]
+      : [{ technicianId: first.id, serviceDate: date, stops: [stop(fixture.north, 0, 15, 15), stop(fixture.south, 1, 17, 15)] }];
+    const proposal = { proposalId: id, inputRevision: "a".repeat(64), decision, reason: moved ? "Lower modeled cost" : "No lower-cost plan found",
+      routes, unresolvedAppointmentIds: [], skippedTechnicianDays: [], costCents: 150000, overtimeMinutes: 0 };
+    await prisma.portalApiDailyProposal.create({ data: { id, clientId: DEFAULT_CLIENT_ID, metroId: fixture.metroId, serviceDate: new Date(`${date}T00:00:00Z`),
+      requestId: randomUUID(), kind: "DAILY", decision, proposal, technicianDays: [{ technicianId: first.id, serviceDate: date }, { technicianId: second.id, serviceDate: date }], baseline } });
+    return id;
+  };
+  const ids = { waiting: await plan(dates.waiting, "IMPROVED"), none: await plan(dates.none, "NO_IMPROVEMENT"), later: await plan(dates.later, "IMPROVED"),
+    stale: await plan(dates.stale, "IMPROVED") };
+  // The first technician's day changes a minute after the plans were made.
+  await prisma.technicianDayChange.upsert({ where: { technicianId_serviceDate: { technicianId: first.id, serviceDate: new Date(`${dates.stale}T00:00:00Z`) } },
+    create: { technicianId: first.id, serviceDate: new Date(`${dates.stale}T00:00:00Z`), changedAt: new Date(Date.now() + 60_000) },
+    update: { changedAt: new Date(Date.now() + 60_000) } });
+  const runId = randomUUID();
+  const stamp = (date: string) => new Date(`${date}T00:00:00Z`);
+  await prisma.portalOvernightRun.create({ data: { id: runId, clientId: DEFAULT_CLIENT_ID, trigger: "MANUAL", status: "FINISHED", startedAt: new Date(), heartbeatAt: new Date(), finishedAt: new Date(),
+    days: { create: [
+      { metroId: fixture.metroId, serviceDate: stamp(dates.waiting), outcome: "PROPOSED", proposalId: ids.waiting },
+      { metroId: fixture.metroId, serviceDate: stamp(dates.none), outcome: "PROPOSED", proposalId: ids.none },
+      { metroId: fixture.metroId, serviceDate: stamp(dates.later), outcome: "PROPOSED", proposalId: ids.later },
+      { metroId: fixture.metroId, serviceDate: stamp(dates.skipped), outcome: "SKIPPED", message: "The day is frozen after 6 a.m." },
+      { metroId: fixture.metroId, serviceDate: stamp(dates.stale), outcome: "PROPOSED", proposalId: ids.stale },
+    ] } } });
+  return { dates, ids, runId, cleanup: async () => {
+    await prisma.portalOvernightRun.delete({ where: { id: runId } });
+    await prisma.portalApiDailyProposal.deleteMany({ where: { id: { in: Object.values(ids) } } });
+  } };
+}
+
+/** Removes every overnight run and plan stored for the fixture's metro, which no other test uses. */
+async function clearOvernight(fixture: Fixture) {
+  await prisma.portalOvernightRun.deleteMany({ where: { days: { some: { metroId: fixture.metroId } } } });
+  await prisma.portalApiDailyProposal.deleteMany({ where: { metroId: fixture.metroId } });
+}
+
+/** The board's scheduler calls for an overnight day: the drawn days, and commits that answer with the plan applied. */
+async function mockOvernightApis(page: Page, fixture: Fixture, runId: string) {
+  const committed: string[] = [];
+  await page.route("http://localhost:8083/**", route => route.fulfill({ status: 404 }));
+  await page.route("**/api/dispatch/geometry?**", route => route.fulfill(json(geometry(fixture, "current", 184600))));
+  await page.route(/\/api\/dispatch\/proposals\/board-night-[^/]+\/geometry$/, route => route.fulfill(json(geometry(fixture, "proposal", 150000))));
+  await page.route("**/api/dispatch/proposals/commit", route => {
+    const { proposalId } = commitProposalRequest.parse(route.request().postDataJSON());
+    committed.push(proposalId);
+    return route.fulfill(json({ ...proposal(fixture, "COMMITTED"), proposalId, serviceDate: fixture.date, overnightRunId: runId }));
+  });
+  return committed;
+}
+
+test("the overnight plans are listed beside the panel, and a denied plan is decided for good and the next day is offered", async ({ page }) => {
+  const fixture = await seed(addCalendarDays(todayInTz("America/Chicago"), 1));
+  const night = await seedOvernight(fixture).catch(async (error: unknown) => { await clearOvernight(fixture); await fixture.cleanup(); throw error; });
+  try {
+    await mockOvernightApis(page, fixture, night.runId);
+    await page.goto(`/work-orders/optimize?metroId=${fixture.metroId}&date=${fixture.date}`);
+    const days = page.getByRole("navigation", { name: "Overnight plans" });
+    const link = (date: string) => days.getByRole("link", { name: new RegExp(shortDate(date)) });
+    await expect(days).toContainText("2 to review");
+    await expect(link(night.dates.waiting)).toHaveAttribute("aria-current", "date");
+    await expect(link(night.dates.waiting)).toContainText("1 change to review");
+    await expect(link(night.dates.none)).toContainText("No better plan");
+    await expect(link(night.dates.later)).toContainText("1 change to review");
+    await expect(link(night.dates.skipped)).toContainText("Skipped");
+    await expect(link(night.dates.skipped)).toHaveAttribute("title", "The day is frozen after 6 a.m.");
+    await expect(link(night.dates.stale)).toContainText("Out of date");
+
+    await expect(page.getByRole("heading", { name: "Overnight plan ready to review" })).toBeVisible();
+    await expect(page.getByText(`Day 1 of 2 to review. Next is ${shortDate(night.dates.later)}.`)).toBeVisible();
+    await expect(page.getByRole("complementary", { name: "What changes" })).toContainText("Approving saves new versions of 2 technician days");
+
+    await page.getByRole("button", { name: "Deny" }).click();
+    await expect(page.getByRole("heading", { name: "Overnight plan denied" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Approve plan" })).toHaveCount(0);
+    await expect(link(night.dates.waiting)).toContainText("Denied");
+    await expect(days).toContainText("1 to review");
+    const stored = await prisma.portalApiDailyProposal.findUniqueOrThrow({ where: { id: night.ids.waiting }, select: { deniedAt: true, receiptId: true } });
+    expect(stored.deniedAt).not.toBeNull();
+    expect(stored.receiptId).toBeNull();
+    // A denied plan can never be committed.
+    const refused = await page.request.post("/api/dispatch/proposals/commit", { data: { proposalId: night.ids.waiting } });
+    expect(refused.status()).toBe(409);
+
+    await page.getByRole("button", { name: `Review ${shortDate(night.dates.later)}` }).click();
+    await expect(page).toHaveURL(new RegExp(`date=${night.dates.later}`));
+    await expect(link(night.dates.later)).toHaveAttribute("aria-current", "date");
+  } finally { await night.cleanup(); await fixture.cleanup(); }
+});
+
+test("approving an overnight plan moves on to the next day, and Approve all applies every plan still waiting", async ({ page }) => {
+  const fixture = await seed(addCalendarDays(todayInTz("America/Chicago"), 1));
+  const night = await seedOvernight(fixture).catch(async (error: unknown) => { await clearOvernight(fixture); await fixture.cleanup(); throw error; });
+  try {
+    const committed = await mockOvernightApis(page, fixture, night.runId);
+    await page.goto(`/work-orders/optimize?metroId=${fixture.metroId}&date=${fixture.date}`);
+    await expect(page.getByRole("heading", { name: "Overnight plan ready to review" })).toBeVisible();
+    page.once("dialog", dialog => void dialog.accept());
+    await page.getByRole("button", { name: "Approve plan" }).click();
+    await expect(page.getByRole("heading", { name: "Overnight plan approved" })).toBeVisible();
+    await expect(page.getByRole("button", { name: `Review ${shortDate(night.dates.later)}` })).toBeVisible();
+    await expect(page.getByText("1 day left to review")).toBeVisible();
+    expect(committed).toEqual([night.ids.waiting]);
+
+    // The commit was answered without the scheduler, so both plans still wait in the database: Approve all sends each.
+    page.once("dialog", dialog => void dialog.accept());
+    await page.getByRole("navigation", { name: "Overnight plans" }).getByRole("button", { name: "Approve all 2" }).click();
+    await expect.poll(() => committed.length).toBe(3);
+    expect(committed.slice(1).sort()).toEqual([night.ids.waiting, night.ids.later].sort());
+    // Scoped to the page body: Next's route announcer is also an alert.
+    await expect(page.getByRole("main").getByRole("alert")).toHaveCount(0);
+  } finally { await night.cleanup(); await fixture.cleanup(); }
 });
