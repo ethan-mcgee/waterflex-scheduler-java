@@ -291,7 +291,7 @@ export default function DispatchBoard({ metroId, metroName, timezone, date, sear
   const currentFailure = currentGeometry !== null && "error" in currentGeometry ? currentGeometry.error : null;
 
   return <div className={styles.board} data-fit-screen data-tight-page>
-    <PageHeader className={styles.boardHeader} crumbs={["Work Orders", "Optimize"]} title="Optimize routes" description={`${metroName} · ${longDate(date)}`}
+    <PageHeader className={styles.boardHeader} crumbs={["Work Orders", "Optimize"]} title="Optimize Routes" description={`${metroName} · ${longDate(date)}`}
       actions={<DateStepper metroId={metroId} date={date} />} />
     {error && <p role="alert" className={styles.banner}>{error}</p>}
     <div className={styles.workspace} data-dispatch-workspace>

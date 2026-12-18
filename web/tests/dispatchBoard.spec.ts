@@ -173,7 +173,7 @@ test("the board optimizes, compares and commits a metro day on the map", async (
     await page.keyboard.press("Enter");
     await expect(homePopup).toHaveCount(0);
 
-    await page.getByRole("button", { name: "Optimize routes" }).click();
+    await page.getByRole("button", { name: "Optimize Routes" }).click();
     await expect(page.getByRole("heading", { name: "Optimized plan ready to review" })).toBeVisible();
     await expect(page.getByText("$1,500", { exact: true })).toBeVisible();
     await expect(page.getByText("−$346", { exact: true })).toBeVisible();
@@ -191,7 +191,10 @@ test("the board optimizes, compares and commits a metro day on the map", async (
     await expect(page.getByRole("region", { name: "Map legend" }).getByRole("list", { name: "Routes" })).toHaveText(/Technician's route\s*Current route\s*Changed stop/);
     await page.getByRole("button", { name: "Collapse legend" }).click();
     // The changes sit beside the map, by technician: the visit moves into the second route and out of the first.
-    const panel = page.getByRole("complementary", { name: "What changes" });
+    const panel = page.getByRole("complementary", { name: "What Changed" });
+    await expect(panel.getByRole("heading", { name: "What Changed", exact: true })).toBeVisible();
+    await expect(panel).not.toContainText("Select a visit");
+    await expect(page.getByRole("heading", { level: 1, name: "Optimize Routes", exact: true })).toBeVisible();
     const gaining = panel.getByRole("region", { name: "Board Second Tech's changes" });
     const losing = panel.getByRole("region", { name: "Board First Tech's changes" });
     await expect(gaining).toContainText("1 moved in");
@@ -249,7 +252,7 @@ test("a day that changed after the proposal cannot be committed, and an unpriced
     const costTile = page.getByRole("group", { name: "Estimated cost" });
     await expect(costTile).toContainText("Unavailable");
     await expect(costTile).not.toContainText("$0");
-    await page.getByRole("button", { name: "Optimize routes" }).click();
+    await page.getByRole("button", { name: "Optimize Routes" }).click();
     await expect(page.getByRole("alert").filter({ hasText: "The schedule changed since this proposal was made." })).toBeVisible();
     await expect(page.getByRole("button", { name: "Commit optimized plan" })).toBeDisabled();
     await expect(page.getByRole("group", { name: "Plan shown on map" })).toHaveCount(0);
@@ -279,7 +282,7 @@ test("a running optimization can be cancelled and the board returns to ready", a
       return route.fulfill(json({ outcome: "CANCELLING" }));
     });
     await page.goto(`/work-orders/optimize?metroId=${fixture.metroId}&date=${DATE}`);
-    await page.getByRole("button", { name: "Optimize routes" }).click();
+    await page.getByRole("button", { name: "Optimize Routes" }).click();
     await expect(page.getByRole("heading", { name: "Optimizing routes" })).toBeVisible();
     await page.getByRole("button", { name: "Cancel", exact: true }).click();
     await expect(page.getByRole("heading", { name: "Ready to optimize" })).toBeVisible();
@@ -323,7 +326,7 @@ test("the board reopens on the day, the optimized plan and the map view left, un
 
     await page.getByRole("button", { name: "Previous day" }).click();
     await expect(page.getByText(longDate(DATE))).toBeVisible();
-    await page.getByRole("button", { name: "Optimize routes" }).click();
+    await page.getByRole("button", { name: "Optimize Routes" }).click();
     await expect(page.getByRole("heading", { name: "Optimized plan ready to review" })).toBeVisible();
     await page.getByRole("button", { name: "Optimized", exact: true }).click();
     await expect(page.getByRole("heading", { name: "Optimized plan", exact: true })).toBeVisible();
@@ -357,8 +360,8 @@ test("the board fits the window and never scrolls the page, with and without the
       await page.goto(`/work-orders/optimize?metroId=${fixture.metroId}&date=${DATE}`);
       await expect(page.locator("[data-stop-marker]")).toHaveCount(2);
       expect(await overflow(), `ready at ${width}x${height}`).toEqual({ down: 0, across: 0 });
-      await page.getByRole("button", { name: "Optimize routes" }).click();
-      await expect(page.getByRole("heading", { name: "What changes" })).toBeVisible();
+      await page.getByRole("button", { name: "Optimize Routes" }).click();
+      await expect(page.getByRole("heading", { name: "What Changed" })).toBeVisible();
       await page.screenshot({ path: test.info().outputPath(`dispatch-${width}x${height}.png`) });
       expect(await overflow(), `with changes at ${width}x${height}`).toEqual({ down: 0, across: 0 });
       const map = await page.locator('section[aria-labelledby="map-heading"]').boundingBox();
@@ -506,8 +509,8 @@ test("the changes sit in the panel, and a technician's avatar brings their route
   try {
     await mockKeptPlan(page, fixture);
     await page.goto(`/work-orders/optimize?metroId=${fixture.metroId}&date=${DATE}`);
-    await page.getByRole("button", { name: "Optimize routes" }).click();
-    const panel = page.getByRole("region", { name: "Optimized plan ready to review" }).getByRole("complementary", { name: "What changes" });
+    await page.getByRole("button", { name: "Optimize Routes" }).click();
+    const panel = page.getByRole("region", { name: "Optimized plan ready to review" }).getByRole("complementary", { name: "What Changed" });
     await expect(panel).toBeVisible();
     const avatar = panel.getByRole("button", { name: "Highlight Board Second Tech's route" });
     await avatar.click();
@@ -606,7 +609,7 @@ test("the overnight plans are listed beside the panel, and a denied plan is deci
 
     await expect(page.getByRole("heading", { name: "Overnight plan ready to review" })).toBeVisible();
     await expect(page.getByText(`Day 1 of 2 to review. Next is ${shortDate(night.dates.later)}.`)).toBeVisible();
-    await expect(page.getByRole("complementary", { name: "What changes" })).toContainText("Approving saves new versions of 2 technician days");
+    await expect(page.getByRole("complementary", { name: "What Changed" })).toContainText("Approving saves new versions of 2 technician days");
 
     await page.getByRole("button", { name: "Deny" }).click();
     await expect(page.getByRole("heading", { name: "Overnight plan denied" })).toBeVisible();

@@ -107,7 +107,7 @@ export default function OptimizePanel({ phase, timezone, current, optimized, sea
     <Notices blockers={blockers} warnings={warnings} />
     <div className={styles.panelScroll}>{routes}</div>
     <div className={styles.panelFoot}>
-      <button type="button" className={`${styles.primaryButton} ${styles.wide}`} disabled={blockers.length > 0} onClick={onOptimize}>{ROUTE_ICON}Optimize routes</button>
+      <button type="button" className={`${styles.primaryButton} ${styles.wide}`} disabled={blockers.length > 0} onClick={onOptimize}>{ROUTE_ICON}Optimize Routes</button>
     </div>
   </section>;
 

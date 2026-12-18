@@ -962,7 +962,7 @@
 .details dd { margin: 0; }
 
 /*
- * What changes: the middle of the plan panel. One card per technician whose route changes, its border in the
+ * What Changed: the middle of the plan panel. One card per technician whose route changes, its border in the
  * technician's color.
  */
 .changesPanel { display: flex; flex-direction: column; gap: var(--space-4); }

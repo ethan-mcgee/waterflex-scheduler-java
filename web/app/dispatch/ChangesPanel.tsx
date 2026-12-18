@@ -103,9 +103,7 @@ export default function ChangesPanel({ proposal, appointments, technicians, time
   const [action, refused] = proposal.overnightRunId === null ? ["Committing", "the commit is refused and you can re-run"] : ["Approving", "approving is refused"];
 
   return <aside className={styles.changesPanel} aria-labelledby="changes-heading">
-    <h3 id="changes-heading">What changes</h3>
-    <p className={styles.caption}>{plural(proposal.changes.length, "visit")} on {plural(groups.length, "route")}. Select a visit to see its place on the map,
-      or a technician to highlight their route.</p>
+    <h3 id="changes-heading">What Changed</h3>
     {groups.map(group => <RouteChanges key={group.technicianId} group={group} technician={techById.get(group.technicianId)} nameOf={nameOf} byId={byId}
       timezone={timezone} open={!closed.has(group.technicianId)}
       onToggle={() => setClosed(current => { const next = new Set(current); if (!next.delete(group.technicianId)) next.add(group.technicianId); return next; })}
