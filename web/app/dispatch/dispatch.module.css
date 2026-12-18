@@ -53,7 +53,19 @@
 .mapCard .mapLayout { flex: 1 1 0; min-height: 0; flex-wrap: nowrap; gap: 0; }
 .mapCard .mapPane { height: auto; }
 .mapCard .mapFrame { min-height: 0; border-radius: 0; }
-.mapCard .stopDetail { max-height: none; border-radius: 0; border-width: 0 0 0 1px; }
+
+/* A selected visit: its own card to the right of the map, as wide and as tall as the plan card, scrolling inside. */
+.workspace > .stopDetail {
+  flex: none;
+  width: 320px;
+  min-width: 0;
+  max-height: none;
+  box-sizing: border-box;
+  padding: var(--space-6);
+  gap: var(--space-6);
+  background: var(--surface);
+  box-shadow: var(--shadow);
+}
 
 /* The plan panel: its figures on top, a middle that scrolls, and its actions held at the bottom. */
 .panel {

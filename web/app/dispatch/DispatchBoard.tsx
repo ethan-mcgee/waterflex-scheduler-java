@@ -326,10 +326,11 @@ export default function DispatchBoard({ metroId, timezone, date, searchSeconds, 
               </>}
               onSelectStop={onSelectStop} onCurrentGeometry={onCurrentGeometry} onProposalGeometry={onProposalGeometry} />
           </div>
-          {placement !== null && selectedAppointment !== undefined &&
-            <StopDetail appointment={selectedAppointment} placement={placement} timezone={timezone} onClose={() => setSelected(null)} />}
         </div>
       </section>
+      {/* A selected visit gets its own card beside the map, as the plan has its own card before it. */}
+      {placement !== null && selectedAppointment !== undefined &&
+        <StopDetail appointment={selectedAppointment} placement={placement} timezone={timezone} onClose={() => setSelected(null)} />}
     </div>
   </div>;
 }

@@ -235,6 +235,10 @@ test("the board optimizes, compares and commits a metro day on the map", async (
     // Selecting a visit in the panel shows its place in the plan, as selecting its pin does.
     await gaining.getByRole("button", { name: /Board South/ }).click();
     await expect(page.getByRole("complementary", { name: "Board South" })).toContainText("Stop 1 of 1 · Board Second Tech");
+    // The visit has its own card beside the map's, not a strip inside it.
+    const mapCard = page.getByRole("region", { name: "Current vs. optimized", exact: true });
+    await expect(mapCard).toHaveCount(1);
+    await expect(mapCard.getByRole("complementary", { name: "Board South" })).toHaveCount(0);
     await page.getByRole("complementary", { name: "Board South" }).getByRole("button", { name: /Close/ }).click();
 
     await page.getByRole("button", { name: "Optimized", exact: true }).click();
