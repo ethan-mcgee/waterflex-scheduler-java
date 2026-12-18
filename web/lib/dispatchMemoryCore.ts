@@ -61,12 +61,16 @@ export function forgottenCookie(name: string): string {
 /**
  * The plan to open on the board's day, newest first in `proposals`: the one the dispatcher left on the board while it
  * can still be committed, else an overnight improvement waiting for a dispatcher. Null when neither is there.
+ * A plan made before a plan for the same day was committed is never opened: it was made against a schedule the commit
+ * replaced, so the scheduler would refuse it, though it reads as open until someone tries.
  */
 export function planToOpen<P extends { proposalId: string; decision: string; state: string; overnightRunId: string | null }>(
   proposals: readonly P[], remembered: string | null): { proposal: P; left: boolean } | null {
+  const committed = proposals.findIndex(item => item.state === "COMMITTED");
+  const current = committed === -1 ? proposals : proposals.slice(0, committed);
   const left = remembered === null ? undefined
-    : proposals.find(item => item.proposalId === remembered && item.decision === "IMPROVED" && item.state === "OPEN");
+    : current.find(item => item.proposalId === remembered && item.decision === "IMPROVED" && item.state === "OPEN");
   if (left !== undefined) return { proposal: left, left: true };
-  const waiting = proposals.find(item => item.overnightRunId !== null && item.state === "OPEN");
+  const waiting = current.find(item => item.overnightRunId !== null && item.state === "OPEN");
   return waiting === undefined ? null : { proposal: waiting, left: false };
 }
