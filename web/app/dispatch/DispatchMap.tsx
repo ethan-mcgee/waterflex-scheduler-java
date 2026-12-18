@@ -43,8 +43,11 @@ type Props = {
   timezone: string;
   metroId: string;
   date: string;
-  /** Bumped after the current plan changes, to draw it again. */
-  revision?: number;
+  /**
+   * Changes when the current plan changes, to fetch it again: a counter the board bumps, or a text the schedule builds
+   * from the day's visits. The routes already drawn stay until the new ones arrive.
+   */
+  revision?: number | string;
   /** An improved proposal whose optimized routes are drawn beside the current ones. */
   proposalId?: string | null;
   view?: MapView;
@@ -70,12 +73,14 @@ export default function DispatchMap({ technicians, appointments, timezone, metro
   // Before any plan has loaded, the fit button would frame the homes and visits, so the map opens there.
   const [openingBox] = useState<FitBox | null>(() => fitBox(dayFitPoints({ plans: [], homes, visits: appointments })));
   const { map, loaded, streets, satellite, fellBack } = useMapInstance(element, openingBox, metroId);
-  // Each fetched plan is stored with the request it answers, so a new metro day, revision or proposal starts empty
-  // without a reset inside the effect.
-  const currentKey = `${metroId}|${date}|${revision}`, proposalKey = proposalId === null ? null : `${proposalId}|${date}`;
-  const [currentFetch, setCurrentFetch] = useState<{ key: string; geometry: GeometryResponse | null; error: string | null } | null>(null);
+  // Each fetched plan is stored with the request it answers, so a new metro day or proposal starts empty without a
+  // reset inside the effect. A new revision of the same day keeps the routes drawn until its own arrive, so the map
+  // never flashes empty or reframes while they load; its error, though, is only ever shown for the revision it answers.
+  const dayKey = `${metroId}|${date}`;
+  const currentKey = `${dayKey}|${revision}`, proposalKey = proposalId === null ? null : `${proposalId}|${date}`;
+  const [currentFetch, setCurrentFetch] = useState<{ key: string; dayKey: string; geometry: GeometryResponse | null; error: string | null } | null>(null);
   const [proposalFetch, setProposalFetch] = useState<{ key: string; geometry: GeometryResponse } | null>(null);
-  const current = currentFetch !== null && currentFetch.key === currentKey ? currentFetch.geometry : null;
+  const current = currentFetch !== null && currentFetch.dayKey === dayKey ? currentFetch.geometry : null;
   const proposal = proposalFetch !== null && proposalFetch.key === proposalKey ? proposalFetch.geometry : null;
   const fetchError = currentFetch !== null && currentFetch.key === currentKey ? currentFetch.error : null;
   const callbacks = useRef({ onCurrentGeometry, onProposalGeometry, onSelectStop });
@@ -89,17 +94,17 @@ export default function DispatchMap({ technicians, appointments, timezone, metro
     const request = new AbortController();
     void fetchGeometry(`/api/dispatch/geometry?${new URLSearchParams({ metroId, date })}`, date, "current", request.signal).then(result => {
       if (request.signal.aborted) return;
-      setCurrentFetch("geometry" in result ? { key: currentKey, geometry: result.geometry, error: null }
-        : { key: currentKey, geometry: null, error: `${result.error} Stop markers remain visible.` });
+      setCurrentFetch("geometry" in result ? { key: currentKey, dayKey, geometry: result.geometry, error: null }
+        : { key: currentKey, dayKey, geometry: null, error: `${result.error} Stop markers remain visible.` });
       callbacks.current.onCurrentGeometry?.(result);
     }).catch((cause: unknown) => {
       if (request.signal.aborted) return;
       const message = errorMessage(cause, "Road routes are unavailable.");
-      setCurrentFetch({ key: currentKey, geometry: null, error: `${message} Stop markers remain visible.` });
+      setCurrentFetch({ key: currentKey, dayKey, geometry: null, error: `${message} Stop markers remain visible.` });
       callbacks.current.onCurrentGeometry?.({ error: message, status: null });
     });
     return () => request.abort();
-  }, [loaded, metroId, date, revision, currentKey]);
+  }, [loaded, metroId, date, revision, currentKey, dayKey]);
 
   useEffect(() => {
     if (proposalId === null || proposalKey === null) return;
@@ -129,7 +134,7 @@ export default function DispatchMap({ technicians, appointments, timezone, metro
   // The fit button frames what the map shows now: the optimized routes too while they are drawn.
   const shownBox = useMemo(() => fitBox(dayFitPoints({ plans: [current, proposal !== null && view !== "current" ? proposal : null], homes, visits: appointments })),
     [current, proposal, view, homes, appointments]);
-  const shownKey = boxKey(shownBox), dayKey = `${metroId}|${date}`;
+  const shownKey = boxKey(shownBox);
   const latest = useRef({ shownBox, dayKey });
   useLayoutEffect(() => { latest.current = { shownBox, dayKey }; });
   /** The metro day on which the user has moved the map themselves; the map then stays where they put it. */

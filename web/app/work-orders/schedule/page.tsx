@@ -4,7 +4,8 @@ import type { ReactNode } from "react";
 import { CalendarDays, Columns2, Map as MapIcon, MapPinOff } from "lucide-react";
 import { date as dateContract } from "@/lib/contracts";
 import { activeClient } from "@/lib/activeClient";
-import { todayInTz } from "@/lib/date";
+import { mondayOfWeek, todayInTz } from "@/lib/date";
+import { scheduleVersion } from "@/lib/scheduleVersion";
 import { openingView, rememberedDay, rememberedView, SCHEDULE_DAY_COOKIE, SCHEDULE_VIEW_COOKIE } from "@/lib/scheduleMemoryCore";
 import { clientMetros, loadWorkOrdersDay } from "@/lib/workOrdersDay";
 import { EmptyState, PageHeader, SegmentedToggle, type ToggleItem } from "@/app/portal/ui";
@@ -53,6 +54,10 @@ export default async function WorkOrdersSchedulePage({ searchParams: query }: {
   const date = validDate(searchParams.date) ? searchParams.date : validDate(searchParams.week) ? searchParams.week
     : rememberedDay(jar.get(SCHEDULE_DAY_COOKIE)?.value) ?? todayInTz(metro.timezone);
 
+  // Map View has no calendar to notice changes, so it is given the week's version to check itself. It is read before
+  // the day, as the calendar reads its own, so a change that lands while the page loads is seen as newer, never missed.
+  const monday = mondayOfWeek(date);
+  const mapVersion = view === "map" ? { monday, version: await scheduleVersion(clientId, monday) } : null;
   const [calendar, day] = await Promise.all([
     view === "map" ? null : loadCalendar(clientId, metro, date),
     view === "map" || view === "dual" ? loadWorkOrdersDay(clientId, metro, date) : null,
@@ -69,7 +74,7 @@ export default async function WorkOrdersSchedulePage({ searchParams: query }: {
       {metros.map(item => <Link key={item.id} href={scheduleHref({ metroId: item.id, view, date })}
         aria-current={item.id === metro.id ? "page" : undefined}>{item.name}</Link>)}
     </nav>}
-    <ScheduleWorkspace key={`${metro.id}|${view}`} view={view} day={day} metroId={metro.id} timezone={metro.timezone} date={date}
+    <ScheduleWorkspace key={`${metro.id}|${view}`} view={view} day={day} mapVersion={mapVersion} metroId={metro.id} timezone={metro.timezone} date={date}
       calendar={calendar === null ? null : { ...calendar, metroId: metro.id, timezone: metro.timezone, date, placeJobId: searchParams.placeJob ?? null,
         startNew: searchParams.new === "1" }} />
   </div></NewWorkOrderProvider>;
