@@ -647,7 +647,11 @@ test("the overnight plans are listed beside the panel, and a denied plan is deci
     await page.goto(`/work-orders/optimize?metroId=${fixture.metroId}&date=${fixture.date}`);
     const days = page.getByRole("navigation", { name: "Overnight plans" });
     const link = (date: string) => days.getByRole("link", { name: new RegExp(shortDate(date)) });
-    await expect(days).toContainText("2 to review");
+    // The column lists the days with no run or count lines above them; Approve all names how many plans wait.
+    await expect(days.getByRole("button", { name: "Approve all 2" })).toBeVisible();
+    await expect(days.locator("p")).toHaveCount(0);
+    // A week's heading is its label alone, with no count of its days.
+    await expect(days.getByRole("heading", { level: 3 }).first()).not.toHaveText(/\d+$/);
     await expect(link(night.dates.waiting)).toHaveAttribute("aria-current", "date");
     await expect(link(night.dates.waiting)).toContainText("1 change to review");
     await expect(link(night.dates.none)).toContainText("No better plan");
@@ -664,7 +668,7 @@ test("the overnight plans are listed beside the panel, and a denied plan is deci
     await expect(page.getByRole("heading", { name: "Overnight plan denied" })).toBeVisible();
     await expect(page.getByRole("button", { name: "Approve plan" })).toHaveCount(0);
     await expect(link(night.dates.waiting)).toContainText("Denied");
-    await expect(days).toContainText("1 to review");
+    await expect(days.getByRole("button", { name: "Approve all 1" })).toBeVisible();
     const stored = await prisma.portalApiDailyProposal.findUniqueOrThrow({ where: { id: night.ids.waiting }, select: { deniedAt: true, receiptId: true } });
     expect(stored.deniedAt).not.toBeNull();
     expect(stored.receiptId).toBeNull();
@@ -713,8 +717,8 @@ test("a newer overnight run that is still waiting can be cancelled from the colu
     await mockOvernightApis(page, fixture, night.runId);
     await page.goto(`/work-orders/optimize?metroId=${fixture.metroId}&date=${fixture.date}`);
     const days = page.getByRole("navigation", { name: "Overnight plans" });
-    await expect(days).toContainText("2 to review");
-    await expect(days).toContainText("Newer: Run waiting, but no overnight worker is running");
+    await expect(days.getByRole("button", { name: "Approve all 2" })).toBeVisible();
+    await expect(days).toContainText("Run waiting, but no overnight worker is running");
 
     await days.getByRole("button", { name: "Cancel run" }).click();
     const question = days.getByRole("group", { name: "Cancel the overnight run" });
@@ -722,8 +726,8 @@ test("a newer overnight run that is still waiting can be cancelled from the colu
     await question.getByRole("button", { name: "Cancel run" }).click();
     await expect(page.getByText("Run cancelled. Days already proposed stay for review.")).toBeVisible();
     await expect(days.getByRole("button", { name: "Cancel run" })).toHaveCount(0);
-    await expect(days).not.toContainText("Newer:");
-    await expect(days).toContainText("2 to review");
+    await expect(days).not.toContainText("Run waiting");
+    await expect(days.getByRole("button", { name: "Approve all 2" })).toBeVisible();
     const stored = await prisma.portalOvernightRun.findUniqueOrThrow({ where: { id: waitingId } });
     expect(stored.status).toBe("CANCELLED");
     expect(stored.startedAt).toBeNull();
@@ -732,4 +736,34 @@ test("a newer overnight run that is still waiting can be cancelled from the colu
     await prisma.portalOvernightRun.deleteMany({ where: { id: waitingId } });
     await night.cleanup(); await fixture.cleanup();
   }
+});
+
+test("the overnight plans fold to a strip that gives the map its width, and stay folded from day to day", async ({ page }) => {
+  const fixture = await seed(addCalendarDays(todayInTz("America/Chicago"), 1));
+  const night = await seedOvernight(fixture).catch(async (error: unknown) => { await clearOvernight(fixture); await fixture.cleanup(); throw error; });
+  try {
+    await mockOvernightApis(page, fixture, night.runId);
+    await page.goto(`/work-orders/optimize?metroId=${fixture.metroId}&date=${fixture.date}`);
+    const days = page.getByRole("navigation", { name: "Overnight plans" });
+    const mapCard = page.locator("section[aria-labelledby='map-heading']");
+    const openWidth = (await mapCard.boundingBox())?.width ?? null;
+    expect(openWidth).not.toBeNull();
+
+    await days.getByRole("button", { name: "Hide overnight plans" }).click();
+    const show = days.getByRole("button", { name: "Show overnight plans" });
+    await expect(show).toHaveAttribute("aria-expanded", "false");
+    await expect(days.getByRole("link")).toHaveCount(0);
+    await expect.poll(async () => (await mapCard.boundingBox())?.width ?? 0).toBeGreaterThan((openWidth ?? 0) + 100);
+
+    // Another day opens with the column still folded, for the rest of the session.
+    await page.goto(`/work-orders/optimize?metroId=${fixture.metroId}&date=${night.dates.later}`);
+    await expect(days.getByRole("button", { name: "Show overnight plans" })).toBeVisible();
+    await expect(days.getByRole("link")).toHaveCount(0);
+
+    await days.getByRole("button", { name: "Show overnight plans" }).click();
+    await expect(days.getByRole("button", { name: "Hide overnight plans" })).toHaveAttribute("aria-expanded", "true");
+    await expect(days.getByRole("link", { name: new RegExp(shortDate(night.dates.later)) })).toHaveAttribute("aria-current", "date");
+    await page.reload();
+    await expect(days.getByRole("button", { name: "Hide overnight plans" })).toBeVisible();
+  } finally { await night.cleanup(); await fixture.cleanup(); }
 });

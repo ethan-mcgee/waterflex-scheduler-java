@@ -24,7 +24,8 @@ import { shiftDate, shortDate } from "@/app/dispatch/format";
 import { changedAppointmentIds, changedRouteTechnicianIds } from "@/lib/planDiff";
 import { nextToReview, reviewPosition, toReview, type OvernightReview } from "@/lib/overnightReviewCore";
 import type { ActiveRun } from "@/lib/overnightCore";
-import { DISPATCH_DAY_COOKIE, DISPATCH_PLAN_COOKIE, DISPATCH_VIEW_COOKIE, forgottenCookie, planToOpen, sessionCookie, type DispatchPlanView } from "@/lib/dispatchMemoryCore";
+import { DISPATCH_DAY_COOKIE, DISPATCH_PLAN_COOKIE, DISPATCH_VIEW_COOKIE, daysFoldedCookie, forgottenCookie, planToOpen, sessionCookie,
+  type DispatchPlanView } from "@/lib/dispatchMemoryCore";
 
 const DispatchMap = dynamic(() => import("@/app/dispatch/DispatchMap"), { ssr: false, loading: () => <div className={styles.mapLoading}>Loading map...</div> });
 
@@ -35,7 +36,9 @@ type BoardProps = { metroId: string; timezone: string; date: string; searchSecon
   /** The client's overnight run still waiting or running, which may have no days in this metro yet; null when none. */
   activeRun: ActiveRun | null;
   /** The optimized plan left on the board earlier this session, and the map view it was shown in, to open again. */
-  rememberedPlan: string | null; rememberedView: DispatchPlanView | null };
+  rememberedPlan: string | null; rememberedView: DispatchPlanView | null;
+  /** Whether the overnight plans column was left folded this session. */
+  rememberedDaysFolded: boolean };
 
 const LOADING: Metric = { state: "loading" };
 const committable = (proposal: ApiProposal) => proposal.decision === "IMPROVED" && proposal.state === "OPEN";
@@ -84,7 +87,8 @@ function DateStepper({ metroId, date }: { metroId: string; date: string }) {
  * which takes the rest of the window. A metro day's routes are optimized, reviewed and committed through the public
  * scheduling API; an overnight plan is approved or denied, and the column walks the dispatcher through the days.
  */
-export default function DispatchBoard({ metroId, timezone, date, searchSeconds, technicians, appointments, review, activeRun, today, rememberedPlan, rememberedView }: BoardProps) {
+export default function DispatchBoard({ metroId, timezone, date, searchSeconds, technicians, appointments, review, activeRun, today, rememberedPlan, rememberedView,
+  rememberedDaysFolded }: BoardProps) {
   const router = useRouter();
   const [phase, setPhase] = useState<Phase>({ kind: "ready" });
   // What to open on arrival, as the board mounted: a later refresh does not open a plan again.
@@ -106,6 +110,9 @@ export default function DispatchBoard({ metroId, timezone, date, searchSeconds, 
   const toastId = useRef(0);
   const notifyRefused = useCallback((message: string) => setToast({ id: ++toastId.current, message, tone: "error", undoId: null }), []);
   const [revision, setRevision] = useState(0);
+  // The overnight plans column, folded away to give the map its width; kept for the session as the day changes.
+  const [daysFolded, setDaysFolded] = useState(rememberedDaysFolded);
+  const foldDays = (folded: boolean) => { setDaysFolded(folded); document.cookie = daysFoldedCookie(folded); };
   /** The running optimization's scheduler request, so the dispatcher can cancel it; null when none is running. */
   const [running, setRunning] = useState<string | null>(null);
   const [cancelling, setCancelling] = useState(false);
@@ -316,7 +323,7 @@ export default function DispatchBoard({ metroId, timezone, date, searchSeconds, 
     <div className={styles.workspace} data-dispatch-workspace>
       <div className={styles.reviewCard} data-with-days={review === null && activeRun === null ? undefined : ""}>
         {(review !== null || activeRun !== null) && <OvernightDays review={review} activeRun={activeRun} today={today} date={date} metroId={metroId} timezone={timezone}
-          approving={approving} onApproveAll={() => void approveAll()}
+          approving={approving} onApproveAll={() => void approveAll()} folded={daysFolded} onFold={foldDays}
           onCancelled={message => { setToast({ id: ++toastId.current, message, tone: "saved", undoId: null }); router.refresh(); }}
           onCancelRefused={message => notifyRefused(`Run not cancelled. ${message}`)} />}
         <OptimizePanel phase={phase} timezone={timezone} current={current} optimized={optimized} searchSeconds={searchSeconds} blockers={blockers} warnings={warnings}

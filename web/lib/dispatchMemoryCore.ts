@@ -15,6 +15,20 @@ export const DISPATCH_VIEW_COOKIE = "wf_dispatch_view";
 /** The cookie that keeps the optimized plan left on the board, by proposal ID, so it is opened again on return. */
 export const DISPATCH_PLAN_COOKIE = "wf_dispatch_plan";
 
+/** The cookie that keeps the overnight plans column folded away; absent, the column is open. */
+export const DISPATCH_DAYS_COOKIE = "wf_dispatch_days";
+const FOLDED = "folded";
+
+/** Whether the overnight plans column was left folded; anything but the folded value reads as open. */
+export function rememberedDaysFolded(raw: string | undefined): boolean {
+  return raw === FOLDED;
+}
+
+/** The `document.cookie` assignment that keeps the overnight plans column folded or open for this browser session. */
+export function daysFoldedCookie(folded: boolean): string {
+  return folded ? sessionCookie(DISPATCH_DAYS_COOKIE, FOLDED) : forgottenCookie(DISPATCH_DAYS_COOKIE);
+}
+
 export const DISPATCH_PLAN_VIEWS = ["current", "proposal", "compare"] as const;
 export type DispatchPlanView = (typeof DISPATCH_PLAN_VIEWS)[number];
 

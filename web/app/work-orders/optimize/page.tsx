@@ -1,7 +1,8 @@
 import { cookies } from "next/headers";
 import { photoUrl } from "@/lib/technicianPhotoCore";
 import { date as dateContract } from "@/lib/contracts";
-import { DISPATCH_DAY_COOKIE, DISPATCH_PLAN_COOKIE, DISPATCH_VIEW_COOKIE, rememberedDay, rememberedPlan, rememberedPlanView } from "@/lib/dispatchMemoryCore";
+import { DISPATCH_DAY_COOKIE, DISPATCH_DAYS_COOKIE, DISPATCH_PLAN_COOKIE, DISPATCH_VIEW_COOKIE, rememberedDay, rememberedDaysFolded, rememberedPlan,
+  rememberedPlanView } from "@/lib/dispatchMemoryCore";
 import { prisma } from "@/lib/prisma";
 import { activeClient } from "@/lib/activeClient";
 import { todayInTz, tomorrowInTz } from "@/lib/date";
@@ -120,6 +121,7 @@ export default async function OptimizePage({
     date={date}
     rememberedPlan={rememberedPlan(jar.get(DISPATCH_PLAN_COOKIE)?.value)}
     rememberedView={rememberedPlanView(jar.get(DISPATCH_VIEW_COOKIE)?.value)}
+    rememberedDaysFolded={rememberedDaysFolded(jar.get(DISPATCH_DAYS_COOKIE)?.value)}
     technicians={boardTechnicians}
     appointments={boardAppointments}
     review={review}
