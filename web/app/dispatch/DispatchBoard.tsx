@@ -18,14 +18,14 @@ import MapViewSwitch from "@/app/dispatch/MapViewSwitch";
 import MapLegend from "@/app/dispatch/MapLegend";
 import ChangesPanel from "@/app/dispatch/ChangesPanel";
 import StopDetail, { type StopPlacement } from "@/app/dispatch/StopDetail";
-import { longDate, shiftDate, shortDate } from "@/app/dispatch/format";
+import { shiftDate, shortDate } from "@/app/dispatch/format";
 import { changedAppointmentIds, changedRouteTechnicianIds } from "@/lib/planDiff";
 import { nextToReview, reviewPosition, toReview, type OvernightReview } from "@/lib/overnightReviewCore";
 import { DISPATCH_DAY_COOKIE, DISPATCH_PLAN_COOKIE, DISPATCH_VIEW_COOKIE, forgottenCookie, planToOpen, sessionCookie, type DispatchPlanView } from "@/lib/dispatchMemoryCore";
 
 const DispatchMap = dynamic(() => import("@/app/dispatch/DispatchMap"), { ssr: false, loading: () => <div className={styles.mapLoading}>Loading map...</div> });
 
-type BoardProps = { metroId: string; metroName: string; timezone: string; date: string; searchSeconds: number | null;
+type BoardProps = { metroId: string; timezone: string; date: string; searchSeconds: number | null;
   technicians: BoardTechnician[]; appointments: BoardAppointment[];
   /** The latest overnight run's days in this metro from today on, or null when no run covers them; `today` is the metro's date. */
   review: OvernightReview | null; today: string;
@@ -79,7 +79,7 @@ function DateStepper({ metroId, date }: { metroId: string; date: string }) {
  * which takes the rest of the window. A metro day's routes are optimized, reviewed and committed through the public
  * scheduling API; an overnight plan is approved or denied, and the column walks the dispatcher through the days.
  */
-export default function DispatchBoard({ metroId, metroName, timezone, date, searchSeconds, technicians, appointments, review, today, rememberedPlan, rememberedView }: BoardProps) {
+export default function DispatchBoard({ metroId, timezone, date, searchSeconds, technicians, appointments, review, today, rememberedPlan, rememberedView }: BoardProps) {
   const router = useRouter();
   const [phase, setPhase] = useState<Phase>({ kind: "ready" });
   // What to open on arrival, as the board mounted: a later refresh does not open a plan again.
@@ -291,7 +291,7 @@ export default function DispatchBoard({ metroId, metroName, timezone, date, sear
   const currentFailure = currentGeometry !== null && "error" in currentGeometry ? currentGeometry.error : null;
 
   return <div className={styles.board} data-fit-screen data-tight-page>
-    <PageHeader className={styles.boardHeader} crumbs={["Work Orders", "Optimize"]} title="Optimize Routes" description={`${metroName} · ${longDate(date)}`}
+    <PageHeader className={styles.boardHeader} crumbs={["Work Orders", "Optimize"]} title="Optimize Routes"
       actions={<DateStepper metroId={metroId} date={date} />} />
     {error && <p role="alert" className={styles.banner}>{error}</p>}
     <div className={styles.workspace} data-dispatch-workspace>

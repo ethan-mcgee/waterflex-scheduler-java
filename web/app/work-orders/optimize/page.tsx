@@ -112,7 +112,6 @@ export default async function OptimizePage({
   return <DispatchBoard
     key={`${metro.id}|${date}`}
     metroId={metro.id}
-    metroName={metro.name}
     searchSeconds={searchSeconds}
     timezone={metro.timezone}
     date={date}

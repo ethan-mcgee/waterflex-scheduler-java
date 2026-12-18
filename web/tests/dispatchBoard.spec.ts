@@ -178,9 +178,11 @@ test("the board optimizes, compares and commits a metro day on the map", async (
     await expect(page.getByText("$1,500", { exact: true })).toBeVisible();
     await expect(page.getByText("−$346", { exact: true })).toBeVisible();
     await expect(page.getByRole("button", { name: "Compare" })).toHaveAttribute("aria-pressed", "true");
-    // The header names the metro and day, not the time zone, and a plan waiting for a decision has no caption.
-    await expect(page.getByText(`Board browser metro · ${longDate(DATE)}`, { exact: true })).toBeVisible();
+    // The header has no line under its title, so the panel and map take the height: the date stepper names the day.
+    await expect(page.getByText("Board browser metro")).toHaveCount(0);
+    await expect(page.getByText(longDate(DATE))).toHaveCount(0);
     await expect(page.getByText("America/Chicago")).toHaveCount(0);
+    // A plan waiting for a decision has no caption.
     await expect(page.getByText(/Proposal made|Lower modeled cost/)).toHaveCount(0);
     // Beside the plan switch the map shows no title pill; its heading still names the map for screen readers.
     await expect(page.getByRole("heading", { name: "Current vs. optimized" })).toBeAttached();
@@ -319,20 +321,20 @@ test("the board reopens on the day, the optimized plan and the map view left, un
     };
     await page.goto(`/work-orders/optimize?metroId=${fixture.metroId}&date=${DATE}`);
     await page.getByRole("button", { name: "Next day" }).click();
-    await expect(page.getByText(longDate("2026-10-06"))).toBeVisible();
+    await expect(page.getByLabel("Dispatch date")).toHaveValue("2026-10-06");
     await leaveAndReturn();
-    await expect(page.getByText(longDate("2026-10-06"))).toBeVisible();
+    await expect(page.getByLabel("Dispatch date")).toHaveValue("2026-10-06");
     await expect(page.getByRole("heading", { name: "Ready to optimize" })).toBeVisible();
 
     await page.getByRole("button", { name: "Previous day" }).click();
-    await expect(page.getByText(longDate(DATE))).toBeVisible();
+    await expect(page.getByLabel("Dispatch date")).toHaveValue(DATE);
     await page.getByRole("button", { name: "Optimize Routes" }).click();
     await expect(page.getByRole("heading", { name: "Optimized plan ready to review" })).toBeVisible();
     await page.getByRole("button", { name: "Optimized", exact: true }).click();
     await expect(page.getByRole("heading", { name: "Optimized plan", exact: true })).toBeVisible();
 
     await leaveAndReturn();
-    await expect(page.getByText(longDate(DATE))).toBeVisible();
+    await expect(page.getByLabel("Dispatch date")).toHaveValue(DATE);
     await expect(page.getByRole("heading", { name: "Optimized plan ready to review" })).toBeVisible();
     await expect(page.getByRole("button", { name: "Optimized", exact: true })).toHaveAttribute("aria-pressed", "true");
     await expect(page.getByRole("heading", { name: "Optimized plan", exact: true })).toBeVisible();
@@ -341,7 +343,7 @@ test("the board reopens on the day, the optimized plan and the map view left, un
     await page.getByRole("button", { name: "Discard" }).click();
     await expect(page.getByRole("heading", { name: "Ready to optimize" })).toBeVisible();
     await leaveAndReturn();
-    await expect(page.getByText(longDate(DATE))).toBeVisible();
+    await expect(page.getByLabel("Dispatch date")).toHaveValue(DATE);
     await expect(page.getByRole("heading", { name: "Ready to optimize" })).toBeVisible();
   } finally { await fixture.cleanup(); }
 });
