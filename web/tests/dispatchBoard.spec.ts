@@ -178,7 +178,13 @@ test("the board optimizes, compares and commits a metro day on the map", async (
     await expect(page.getByText("$1,500", { exact: true })).toBeVisible();
     await expect(page.getByText("−$346", { exact: true })).toBeVisible();
     await expect(page.getByRole("button", { name: "Compare" })).toHaveAttribute("aria-pressed", "true");
-    await expect(page.getByRole("heading", { name: "Current vs. optimized" })).toBeVisible();
+    // The header names the metro and day, not the time zone, and a plan waiting for a decision has no caption.
+    await expect(page.getByText(`Board browser metro · ${longDate(DATE)}`, { exact: true })).toBeVisible();
+    await expect(page.getByText("America/Chicago")).toHaveCount(0);
+    await expect(page.getByText(/Proposal made|Lower modeled cost/)).toHaveCount(0);
+    // Beside the plan switch the map shows no title pill; its heading still names the map for screen readers.
+    await expect(page.getByRole("heading", { name: "Current vs. optimized" })).toBeAttached();
+    await expect(page.getByText("Gray dashed lines are current routes")).toHaveCount(0);
     await expect(page.getByRole("button", { name: "Board Second Tech's home" })).toHaveCount(1);
     // Comparing, the legend adds the dashed current route and the changed stop.
     await page.getByRole("button", { name: "Legend", exact: true }).click();

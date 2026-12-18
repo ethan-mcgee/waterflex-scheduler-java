@@ -19,13 +19,13 @@ function plural(count: number, word: string): string {
   return `${count} ${word}${count === 1 ? "" : "s"}`;
 }
 
-/** What a route's changes amount to, in the order a dispatcher weighs them: visits gained, lost, reordered, retimed. */
+/** What a route's changes amount to, in the order a dispatcher weighs them: visits gained, lost, resequenced, retimed. */
 function summary(entries: ReadonlyArray<RouteChange<Change>>): string {
   const count = (test: (entry: RouteChange<Change>) => boolean) => entries.filter(test).length;
   const parts = [
     [count(entry => entry.direction === "in" && changeKind(entry.change) === "Reassigned"), "moved in"],
     [count(entry => entry.direction === "out"), "moved out"],
-    [count(entry => changeKind(entry.change) === "Resequenced"), "reordered"],
+    [count(entry => changeKind(entry.change) === "Resequenced"), "resequenced"],
     [count(entry => changeKind(entry.change) === "Retimed"), "retimed"],
   ] as const;
   return parts.filter(([n]) => n > 0).map(([n, label]) => `${n} ${label}`).join(" · ");

@@ -116,8 +116,11 @@ export default function OptimizePanel({ phase, timezone, current, optimized, sea
   const open = proposal.decision === "IMPROVED" && proposal.state === "OPEN";
   const busy = committing || denying;
   const time = (iso: string) => new Intl.DateTimeFormat("en-US", { timeZone: timezone, hour: "numeric", minute: "2-digit" }).format(new Date(iso));
+  // A plan waiting for a decision needs no caption: its figures and changes say what it does. A plan that found nothing
+  // better keeps the scheduler's reason, the only word on why.
   const caption = proposal.state === "COMMITTED" && proposal.committedAt !== null ? `Approved ${time(proposal.committedAt)}. The new routes are live.`
     : proposal.state === "DENIED" && proposal.deniedAt !== null ? `Denied ${time(proposal.deniedAt)}. The current plan stays.`
+    : open ? null
     : `${overnight(proposal) ? "Overnight proposal" : "Proposal"} made ${time(proposal.createdAt)}. ${proposal.reason}`;
   const again = <button type="button" className={`${styles.secondaryButton} ${styles.wide}`} onClick={onOptimize} disabled={busy || blockers.length > 0}>
     {ROUTE_ICON}{overnight(proposal) ? "Optimize this day again" : "Re-run"}</button>;
@@ -157,7 +160,7 @@ export default function OptimizePanel({ phase, timezone, current, optimized, sea
   return <section aria-labelledby="optimize-heading" className={styles.panel}>
     <div className={styles.stack}>
       <div className={styles.verdict}><span className={tone}>{pill}</span><h2 id="optimize-heading">{headline}</h2></div>
-      <span className={styles.caption}>{caption}</span>
+      {caption !== null && <span className={styles.caption}>{caption}</span>}
     </div>
     {commitBlockedReason !== null && open && <p role="alert" className={styles.banner}>{commitBlockedReason}</p>}
     <PlanTiles current={current} optimized={optimized} />

@@ -291,7 +291,7 @@ export default function DispatchBoard({ metroId, metroName, timezone, date, sear
   const currentFailure = currentGeometry !== null && "error" in currentGeometry ? currentGeometry.error : null;
 
   return <div className={styles.board} data-fit-screen data-tight-page>
-    <PageHeader className={styles.boardHeader} crumbs={["Work Orders", "Optimize"]} title="Optimize routes" description={`${metroName} · ${longDate(date)} · ${timezone}`}
+    <PageHeader className={styles.boardHeader} crumbs={["Work Orders", "Optimize"]} title="Optimize routes" description={`${metroName} · ${longDate(date)}`}
       actions={<DateStepper metroId={metroId} date={date} />} />
     {error && <p role="alert" className={styles.banner}>{error}</p>}
     <div className={styles.workspace} data-dispatch-workspace>
@@ -317,8 +317,9 @@ export default function DispatchBoard({ metroId, metroName, timezone, date, sear
               overlay={<>
                 <div className={styles.mapTopBar}>
                   {switchable && <MapViewSwitch view={view} onChange={next => { chooseView(next); setSelected(null); }} />}
-                  <div className={phase.kind === "running" ? styles.visuallyHidden : styles.mapTitle}>
-                    <h2 id="map-heading">{title}</h2>{caption && <span>{caption}</span>}
+                  {/* Beside the plan switch the title only repeats it and the legend explains the dashed lines: only its heading stays, for screen readers. */}
+                  <div className={phase.kind === "running" || switchable ? styles.visuallyHidden : styles.mapTitle}>
+                    <h2 id="map-heading">{title}</h2>{caption && !switchable && <span>{caption}</span>}
                   </div>
                 </div>
                 <MapLegend currentRoute={shownView === "compare"} homes={legend.homes} depot={legend.depot} changed={shownView !== "current" && changedStops.size > 0} />
