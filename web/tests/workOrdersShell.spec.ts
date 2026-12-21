@@ -68,6 +68,49 @@ const computedColor = (page: Page, color: string) => page.evaluate(value => {
   return computed;
 }, color);
 
+type RoutesAnswer = { status: number; body: unknown };
+
+/**
+ * The day's road routes as the geometry route answers them, with the one booked visit on the given technician's route.
+ * The routes time it at 10:20, five minutes after its booked start, so a pin drawn from the routes can be told from one
+ * drawn from the visits while no routes are drawn.
+ */
+function routesOf(fixture: Fixture, technicianId: string): RoutesAnswer {
+  const depot = { lat: 41.25, lng: -95.93 }, home = { lat: 41.3, lng: -95.95 };
+  const endpoint = (id: string) => ({ technicianId: id, departure: "DEPOT", returnTo: "HOME",
+    departureLat: depot.lat, departureLng: depot.lng, returnLat: home.lat, returnLng: home.lng });
+  // A day with stops has their road legs; one leg from the depot to the visit stands for the route.
+  const leg = { type: "Feature", properties: { technicianId, interval: `${technicianId}:0`, legIndex: 0, seconds: 1200, meters: 10000 },
+    geometry: { type: "LineString", coordinates: [[depot.lng, depot.lat], [-95.9, 41.27]] } };
+  return { status: 200, body: { type: "FeatureCollection", routingIdentity: "shell-test", serviceDate: DATE, phase: "current", features: [leg],
+    stops: [{ id: fixture.visit, technicianId, sequence: 0, plannedStart: at(15, 20).toISOString(), lat: 41.27, lng: -95.9 }],
+    endpoints: [endpoint(fixture.first), endpoint(fixture.second)], skippedTechnicianDays: [], totals: { seconds: 0, meters: 0, costCents: 0 } } };
+}
+
+/**
+ * Serves the day's road routes, counting the requests. A test sets `next` to change what later requests get, and
+ * `held` to keep them waiting until it settles.
+ */
+async function serveRoutes(page: Page, first: RoutesAnswer) {
+  const served: { count: number; next: RoutesAnswer; held: Promise<void> | null } = { count: 0, next: first, held: null };
+  await page.route("**/api/dispatch/geometry?**", async route => {
+    served.count++;
+    const answer = served.next;
+    if (served.held !== null) await served.held;
+    await route.fulfill({ status: answer.status, contentType: "application/json", body: JSON.stringify(answer.body) });
+  });
+  return served;
+}
+
+/** Moves the booked visit to the second technician, as another dispatcher would, behind the page's back. */
+const moveVisit = (fixture: Fixture) => prisma.appointment.update({ where: { id: fixture.visit }, data: { technicianId: fixture.second } });
+/** Returning to the tab makes the page check the schedule's version at once, rather than at its next twenty second check. */
+const returnToTab = (page: Page) => page.evaluate(() => { window.dispatchEvent(new Event("focus")); });
+const pinOf = (page: Page) => page.locator("[data-work-orders-map] [data-stop-marker]");
+/** The pin's name when it is drawn from the routes (`routesOf`), and when it is drawn from the visits alone. */
+const routedPin = (technician: string) => new RegExp(`^${technician}, stop 1: .*planned 10:20 AM$`);
+const visitPin = (technician: string) => new RegExp(`^${technician}, stop 1: .*planned 10:15 AM$`);
+
 test.describe("the work orders section", () => {
   let fixture: Fixture;
   test.beforeEach(async ({ page }) => {
@@ -555,6 +598,68 @@ test.describe("the work orders section", () => {
     await pin.focus();
     await page.keyboard.press("Enter");
     await expect(map.locator(".maplibregl-popup-content")).toContainText("Wo First Tech, stop 1");
+  });
+
+  test("in Dual View a moved visit redraws the map without a reload, the old routes staying until the new ones arrive", async ({ page }) => {
+    const served = await serveRoutes(page, routesOf(fixture, fixture.first));
+    await page.goto(`/work-orders/schedule?metroId=${fixture.metroId}&view=dual&date=${DATE}`);
+    await expect(pinOf(page)).toHaveAttribute("aria-label", routedPin("Wo First Tech"));
+    const before = served.count;
+
+    let release = () => {};
+    served.held = new Promise(resolve => { release = resolve; });
+    served.next = routesOf(fixture, fixture.second);
+    await moveVisit(fixture);
+    await expect.poll(async () => { await returnToTab(page); return served.count; }).toBeGreaterThan(before);
+    // The page now has the moved visit, but its routes are still on their way: the map keeps drawing the old ones
+    // rather than flashing empty and falling back to pins from the visits.
+    await page.waitForTimeout(300);
+    await expect(pinOf(page)).toHaveAttribute("aria-label", routedPin("Wo First Tech"));
+    release();
+    await expect(pinOf(page)).toHaveAttribute("aria-label", routedPin("Wo Second Tech"));
+    await expect(pinOf(page)).toHaveCount(1);
+  });
+
+  test("Map View notices another dispatcher's move by itself and redraws its routes panel and map", async ({ page }) => {
+    const served = await serveRoutes(page, routesOf(fixture, fixture.first));
+    await page.goto(`/work-orders/schedule?metroId=${fixture.metroId}&view=map&date=${DATE}`);
+    await expect(pinOf(page)).toHaveAttribute("aria-label", routedPin("Wo First Tech"));
+    const firstRoute = page.getByRole("region", { name: "Wo First Tech's route" }), secondRoute = page.getByRole("region", { name: "Wo Second Tech's route" });
+    await expect(firstRoute.getByRole("button")).toContainText("1 stop");
+    await expect(secondRoute.getByRole("button")).toContainText("0 stops");
+    const before = served.count;
+
+    served.next = routesOf(fixture, fixture.second);
+    await moveVisit(fixture);
+    await expect.poll(async () => { await returnToTab(page); return served.count; }).toBeGreaterThan(before);
+    await expect(firstRoute.getByRole("button")).toContainText("0 stops");
+    await expect(secondRoute.getByRole("button")).toContainText("1 stop");
+    await expect(pinOf(page)).toHaveAttribute("aria-label", routedPin("Wo Second Tech"));
+  });
+
+  test("when the moved day's routes cannot be drawn, the map says so and pins the visits where they now are", async ({ page }) => {
+    const served = await serveRoutes(page, routesOf(fixture, fixture.first));
+    await page.goto(`/work-orders/schedule?metroId=${fixture.metroId}&view=map&date=${DATE}`);
+    await expect(pinOf(page)).toHaveAttribute("aria-label", routedPin("Wo First Tech"));
+    const before = served.count;
+
+    served.next = { status: 503, body: { error: "Road routes are down." } };
+    await moveVisit(fixture);
+    await expect.poll(async () => { await returnToTab(page); return served.count; }).toBeGreaterThan(before);
+    await expect(page.locator("[data-work-orders-map]").getByText("Road routes are down. Stop markers remain visible.")).toBeVisible();
+    await expect(pinOf(page)).toHaveAttribute("aria-label", visitPin("Wo Second Tech"));
+  });
+
+  test("filtering or hiding a technician leaves the map's routes as they are, asking for none again", async ({ page }) => {
+    const served = await serveRoutes(page, routesOf(fixture, fixture.first));
+    await page.goto(`/work-orders/schedule?metroId=${fixture.metroId}&view=dual&date=${DATE}`);
+    await expect(pinOf(page)).toHaveAttribute("aria-label", routedPin("Wo First Tech"));
+    const before = served.count;
+    await page.getByLabel("Work Order Type").selectOption({ label: "Maintenance" });
+    await page.getByRole("button", { name: "Hide Wo Second Tech" }).click();
+    await page.waitForTimeout(1000);
+    expect(served.count).toBe(before);
+    await expect(pinOf(page)).toHaveAttribute("aria-label", routedPin("Wo First Tech"));
   });
 
   test("the map opens framed as the fit button frames the day, after a resize, after leaving the schedule and on another day", async ({ page }) => {
