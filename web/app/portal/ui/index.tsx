@@ -113,3 +113,16 @@ export function EmptyState({ icon: Icon, title, children, actions }: { icon: Luc
 export function CloseButton({ onClick, label }: { onClick: () => void; label: string }) {
   return <button type="button" className={styles.close} onClick={onClick} aria-label={label}><X size={16} aria-hidden /></button>;
 }
+
+/**
+ * Says that the values a form was opened with changed elsewhere while the user was editing (owner's rule, 2026-12-21):
+ * the draft is kept, and Load Their Changes replaces it with the current values.
+ */
+export function ChangedElsewhere({ message, onLoad }: { message: string; onLoad: () => void }) {
+  return (
+    <div className={styles.changedElsewhere} role="status" data-changed-elsewhere>
+      <span>{message}</span>
+      <Button variant="outlined" onClick={onLoad}>Load Their Changes</Button>
+    </div>
+  );
+}

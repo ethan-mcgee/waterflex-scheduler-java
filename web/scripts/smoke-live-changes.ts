@@ -1,0 +1,173 @@
+// The live triggers against a migrated database: every table a portal page shows announces its topic for its own client
+// and moves that client's live version once per transaction, at commit; another client hears nothing and keeps its
+// version; a rolled back transaction tells no one; an overnight run's heartbeat is silent; and many transactions writing
+// one client at once all finish, with the version moved once for each. Uses throwaway clients and removes them.
+import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
+import { Client } from "pg";
+import { prisma } from "../lib/prisma";
+import { portalConnection } from "../lib/portalDatabase";
+import { LIVE_CHANNEL, listenedSchema, parseLiveChange, type LiveChange } from "../lib/liveChangesCore";
+import { liveVersion } from "../lib/liveVersion";
+import { storeSolverSettings } from "../lib/clientSettingsStore";
+
+const run = randomUUID().slice(0, 8);
+const one = `live-it-${run}`, other = `live-it-other-${run}`;
+const DAY = new Date("2031-03-03T00:00:00Z");
+/** Valid solver settings, as scripts/smoke-client-settings.ts saves them. */
+const settings = { regularHourly: "30", overtimeHourly: "45", mileagePerMile: "0.67", travelBufferPercent: "20",
+  travelBufferMinutes: 5, arrivalBufferPercent: 25, arrivalBufferMinMinutes: 15, arrivalBufferMaxMinutes: 60, fairnessBudgetPercent: "2", offerLimit: 4, windowHours: 4, bookingHorizonWeekdays: 10, horizonMode: "FIXED" as const, horizonLeadWeekdays: 2, horizonFullPercent: 85, dailySearch: "TABU_KOPT" as const, costSearchSeconds: 10, fairnessSearchSeconds: 5, unimprovedSearchSeconds: null, bookingDeadlineMs: 5000, regularWindowThreshold: 2 };
+const settle = () => new Promise(resolve => setTimeout(resolve, 150));
+
+async function main() {
+  const url = process.env.DATABASE_URL;
+  if (url === undefined || url === "") throw new Error("DATABASE_URL is not set.");
+  const connection = portalConnection(url);
+  const schema = listenedSchema(connection.schema);
+  const listener = new Client({ connectionString: connection.connectionString });
+  const heard: LiveChange[] = [];
+  await listener.connect();
+  listener.on("notification", message => {
+    if (message.channel !== LIVE_CHANNEL) return;
+    const change = parseLiveChange(message.payload ?? "");
+    if (change !== null && change.schema === schema && (change.clientId === one || change.clientId === other)) heard.push(change);
+  });
+  await listener.query(`LISTEN ${LIVE_CHANNEL}`);
+  const metro = await prisma.metro.create({ data: { name: `Live smoke ${run}`, timezone: "America/Chicago" } });
+  await prisma.client.createMany({ data: [{ id: one, name: "Live smoke" }, { id: other, name: "Live smoke other" }] });
+  try {
+    /** Runs `write` and returns what it announced and how far it moved the client's version. */
+    const change = async (write: () => Promise<unknown>) => {
+      const before = BigInt(await liveVersion(one));
+      heard.length = 0;
+      await write();
+      await settle();
+      const topics = heard.filter(item => item.clientId === one).map(item => item.topic).sort();
+      return { topics, moved: Number(BigInt(await liveVersion(one)) - before), toOther: heard.filter(item => item.clientId === other).length };
+    };
+    const expect = async (label: string, write: () => Promise<unknown>, topics: string[]) => {
+      const result = await change(write);
+      assert.deepEqual(result, { topics: [...topics].sort(), moved: 1, toOther: 0 }, label);
+    };
+
+    assert.equal(await liveVersion(one), "0", "A client with no change yet starts at version 0");
+    const otherBefore = await liveVersion(other);
+
+    // Rows that carry their client.
+    const dealership = await prisma.dealership.create({ data: { clientId: one, name: "Live dealer" } });
+    await expect("a dealership renamed", () => prisma.dealership.update({ where: { id: dealership.id }, data: { name: "Live dealer 2" } }), ["branches"]);
+    const service = await prisma.serviceCatalog.create({ data: { clientId: one, code: `LV${run}`, name: "Live service", estDurationMin: 30 } });
+    await expect("a reason code renamed", () => prisma.serviceCatalog.update({ where: { id: service.id }, data: { name: "Live service 2" } }), ["reason_codes"]);
+    await expect("an overnight run time added", () => prisma.clientOvernightTime.create({ data: { clientId: one, localMinute: 120 } }), ["settings"]);
+    await expect("solver settings saved", async () => { assert.ok("saved" in await storeSolverSettings(one, null, settings)); }, ["settings"]);
+    await expect("a lunch rule added", () => prisma.clientLunchRule.create({ data: { clientId: one, effectiveDate: DAY, enabled: true, durationMinutes: 30,
+      earliestStartMinute: 660, latestEndMinute: 840, order: "LUNCH_THEN_DRIVE" } }), ["settings"]);
+    const account = await prisma.account.create({ data: { clientId: one, accountNumber: `A${run}`, line1: "1 Main", city: "Omaha", state: "NE",
+      postalCode: "68102", source: "smoke", importedAt: new Date() } });
+    // An import of many accounts in one transaction announces once and moves the version once.
+    await expect("an import of many accounts", () => prisma.account.createMany({ data: Array.from({ length: 200 }, (_, index) => ({ clientId: one,
+      accountNumber: `B${run}-${index}`, line1: "2 Main", city: "Omaha", state: "NE", postalCode: "68102", source: "smoke", importedAt: new Date() })) }), ["accounts"]);
+    await expect("a recurring series added", () => prisma.recurringSeries.create({ data: { clientId: one, accountId: account.id, serviceId: service.id,
+      intervalUnit: "MONTH", intervalCount: 3, startDate: DAY } }), ["schedule"]);
+
+    // A depot and its policy belong to their dealership's client.
+    const depot = await prisma.depot.create({ data: { metroId: metro.id, dealershipId: dealership.id, name: "Live depot", lat: 41.25, lng: -95.93 } });
+    await expect("a depot renamed", () => prisma.depot.update({ where: { id: depot.id }, data: { name: "Live depot 2" } }), ["branches"]);
+    await expect("a depot policy added", () => prisma.depotEndpointPolicy.create({ data: { depotId: depot.id, effectiveDate: DAY, departure: "DEPOT", returnTo: "HOME" } }), ["branches"]);
+
+    // A technician tells the schedule and the roster; the rows that belong to a technician tell theirs.
+    const technician = await prisma.technician.create({ data: { clientId: one, name: "Live tech", color: "#123456", homeLat: 41.2, homeLng: -95.9,
+      shiftStartMin: 480, shiftEndMin: 1020 } });
+    const technicianTopics = (await change(() => prisma.technician.update({ where: { id: technician.id }, data: { name: "Live tech 2" } }))).topics;
+    assert.ok(technicianTopics.includes("schedule") && technicianTopics.includes("roster"), `A technician tells the schedule and the roster: ${technicianTopics.join(", ")}`);
+    await expect("a photo stored", () => prisma.technicianPhoto.create({ data: { technicianId: technician.id, contentType: "image/jpeg", bytes: Buffer.from([1, 2, 3]) } }), ["roster"]);
+    const roster = async (label: string, write: () => Promise<unknown>) => {
+      const result = await change(write);
+      assert.ok(result.topics.includes("roster"), `${label}: ${result.topics.join(", ")}`);
+      assert.deepEqual([result.moved, result.toOther], [1, 0], label);
+    };
+    // These also stamp the technician's days (the facts triggers), so the schedule may hear them too.
+    await roster("a qualification added", () => prisma.technicianQualification.create({ data: { technicianId: technician.id, serviceId: service.id } }));
+    await roster("a depot assignment", () => prisma.technicianDepotAssignment.create({ data: { technicianId: technician.id, effectiveDate: DAY, depotId: depot.id } }));
+    const version = await prisma.technicianAvailabilityVersion.create({ data: { technicianId: technician.id, effectiveDate: DAY } });
+    await roster("an availability day", () => prisma.technicianAvailabilityDay.create({ data: { versionId: version.id, dayOfWeek: 1, available: true, shiftStartMin: 480, shiftEndMin: 1020 } }));
+    await roster("a shift override", () => prisma.technicianShiftOverride.create({ data: { technicianId: technician.id, serviceDate: DAY } }));
+    const request = await prisma.timeOffRequest.create({ data: { technicianId: technician.id, category: "Other", reason: "Live smoke" } });
+    const interval = await change(() => prisma.timeOffInterval.create({ data: { requestId: request.id, serviceDate: DAY, startMin: 480, endMin: 600 } }));
+    assert.ok(interval.topics.includes("time_off"), `A time off interval tells time off: ${interval.topics.join(", ")}`);
+    assert.deepEqual([interval.moved, interval.toOther], [1, 0]);
+    // A report's progress is shown on the Time Off page as it is analyzed.
+    await expect("a time off report started", () => prisma.timeOffReport.create({ data: { requestId: request.id, status: "QUEUED" } }), ["time_off"]);
+    await expect("a time off report's progress", () => prisma.timeOffReport.update({ where: { requestId: request.id }, data: { status: "ANALYZING", progress: 40 } }), ["time_off"]);
+
+    // The overnight run's heartbeat is silent; its status is not.
+    const runId = randomUUID();
+    await expect("an overnight run queued", () => prisma.portalOvernightRun.create({ data: { id: runId, clientId: one, trigger: "MANUAL", status: "QUEUED" } }), ["overnight"]);
+    await expect("an overnight run started", () => prisma.portalOvernightRun.update({ where: { id: runId },
+      data: { status: "RUNNING", startedAt: new Date(), heartbeatAt: new Date() } }), ["overnight"]);
+    assert.deepEqual(await change(() => prisma.portalOvernightRun.update({ where: { id: runId }, data: { heartbeatAt: new Date() } })),
+      { topics: [], moved: 0, toOther: 0 }, "A heartbeat tells no one and moves nothing");
+    // A day the run finishes belongs to the run's client; the run's id is a uuid, so this proves the lookup's cast.
+    await expect("an overnight day finished", () => prisma.portalOvernightDay.create({ data: { runId, metroId: metro.id, serviceDate: DAY, outcome: "SKIPPED", message: "No visits booked" } }), ["overnight"]);
+    await prisma.portalOvernightRun.delete({ where: { id: runId } });
+
+    // A rolled back transaction tells no one and moves nothing.
+    const rolledBack = await change(async () => {
+      await prisma.$transaction(async tx => {
+        await tx.dealership.update({ where: { id: dealership.id }, data: { name: "Never kept" } });
+        throw new Error("rolled back on purpose");
+      }).catch((error: unknown) => { if (!(error instanceof Error) || error.message !== "rolled back on purpose") throw error; });
+    });
+    assert.deepEqual(rolledBack, { topics: [], moved: 0, toOther: 0 }, "A rolled back transaction is silent");
+
+    // Several tables in one transaction: each topic once, the version once.
+    await expect("one transaction over several tables", () => prisma.$transaction([
+      prisma.dealership.update({ where: { id: dealership.id }, data: { name: "Live dealer 3" } }),
+      prisma.serviceCatalog.update({ where: { id: service.id }, data: { name: "Live service 3" } }),
+      prisma.dealership.update({ where: { id: dealership.id }, data: { name: "Live dealer 4" } }),
+    ]), ["branches", "reason_codes"]);
+
+    // Many transactions writing one client at once all finish, none deadlocked, and each moves the version once.
+    const before = BigInt(await liveVersion(one));
+    await Promise.all(Array.from({ length: 20 }, (_, index) => prisma.$transaction(async tx => {
+      await tx.dealership.update({ where: { id: dealership.id }, data: { name: `Concurrent ${index}` } });
+      await tx.serviceCatalog.update({ where: { id: service.id }, data: { name: `Concurrent ${index}` } });
+    })));
+    assert.equal(BigInt(await liveVersion(one)) - before, 20n, "Twenty concurrent transactions move the version twenty times");
+
+    assert.equal(await liveVersion(other), otherBefore, "Another client's version never moved");
+    console.log("Live triggers: topics, versions, isolation, rollback, heartbeat and concurrency hold");
+  } finally {
+    await listener.end();
+    // Children first: most foreign keys here restrict deletes.
+    for (const step of [
+      () => prisma.timeOffReport.deleteMany({ where: { request: { technician: { clientId: one } } } }),
+      () => prisma.timeOffInterval.deleteMany({ where: { request: { technician: { clientId: one } } } }),
+      () => prisma.timeOffRequest.deleteMany({ where: { technician: { clientId: one } } }),
+      () => prisma.technicianShiftOverride.deleteMany({ where: { technician: { clientId: one } } }),
+      () => prisma.technicianAvailabilityDay.deleteMany({ where: { version: { technician: { clientId: one } } } }),
+      () => prisma.technicianAvailabilityVersion.deleteMany({ where: { technician: { clientId: one } } }),
+      () => prisma.technicianDepotAssignment.deleteMany({ where: { technician: { clientId: one } } }),
+      () => prisma.technicianQualification.deleteMany({ where: { technician: { clientId: one } } }),
+      () => prisma.technicianPhoto.deleteMany({ where: { technician: { clientId: one } } }),
+      () => prisma.technicianDayChange.deleteMany({ where: { technician: { clientId: one } } }),
+      () => prisma.technician.deleteMany({ where: { clientId: one } }),
+      () => prisma.recurringSeries.deleteMany({ where: { clientId: one } }),
+      () => prisma.account.deleteMany({ where: { clientId: one } }),
+      () => prisma.depotEndpointPolicy.deleteMany({ where: { depot: { dealership: { clientId: one } } } }),
+      () => prisma.depot.deleteMany({ where: { dealership: { clientId: one } } }),
+      () => prisma.dealership.deleteMany({ where: { clientId: one } }),
+      () => prisma.serviceCatalog.deleteMany({ where: { clientId: one } }),
+      () => prisma.clientLunchRule.deleteMany({ where: { clientId: one } }),
+      () => prisma.clientSolverSettings.deleteMany({ where: { clientId: one } }),
+      () => prisma.clientOvernightTime.deleteMany({ where: { clientId: one } }),
+      // A run left by a failure part-way; its days go with it.
+      () => prisma.portalOvernightRun.deleteMany({ where: { clientId: { in: [one, other] } } }),
+      () => prisma.client.deleteMany({ where: { id: { in: [one, other] } } }),
+      () => prisma.metro.delete({ where: { id: metro.id } }),
+    ]) await step();
+    await prisma.$disconnect();
+  }
+}
+
+main().catch((error: unknown) => { console.error(error); process.exitCode = 1; });

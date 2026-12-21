@@ -45,6 +45,10 @@ const settle = () => new Promise(resolve => setImmediate(resolve));
 test("a payload is read as schema, client and a known topic, and anything else is not a change", () => {
   assert.deepEqual(parseLiveChange("public|hurst-water|schedule"), { schema: "public", clientId: "hurst-water", topic: "schedule" });
   assert.deepEqual(parseLiveChange("nullability_ui|default|overnight"), { schema: "nullability_ui", clientId: "default", topic: "overnight" });
+  // Every topic a trigger names is read; the payload is the trigger's, so a topic the portal does not know is refused.
+  for (const topic of ["roster", "time_off", "branches", "settings", "reason_codes", "accounts"])
+    assert.deepEqual(parseLiveChange(`public|default|${topic}`), { schema: "public", clientId: "default", topic });
+  assert.equal(parseLiveChange("public|default|timeoff"), null);
   for (const payload of ["", "public|default", "public|default|weather", "|default|schedule", "public||schedule", "public|default|schedule|extra"])
     assert.equal(parseLiveChange(payload), null, payload);
   assert.equal(listenedSchema(null), "public");

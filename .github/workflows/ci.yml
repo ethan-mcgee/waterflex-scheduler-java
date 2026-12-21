@@ -288,6 +288,9 @@ jobs:
       - name: Portal overnight optimization smoke
         working-directory: web
         run: node ../infra/run-check.mjs test:portal-overnight:integration npm run test:portal-overnight:integration
+      - name: Live change triggers smoke
+        working-directory: web
+        run: node ../infra/run-check.mjs test:live-changes:integration npm run test:live-changes:integration
       - name: Public API depot and assignment changes smoke
         working-directory: web
         run: node ../infra/run-check.mjs test:api-master-data:integration npm run test:api-master-data:integration
