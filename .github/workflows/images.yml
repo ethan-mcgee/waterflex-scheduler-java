@@ -1,8 +1,9 @@
 name: Images
 
-# Builds the scheduler VM's two images and pushes them to GHCR, tagged as infra/image-revisions.sh names them: the
-# scheduler image by its commit, the routing image by the last commit that changed what it is built from. The VM pulls
-# them (infra/release-vm.sh, infra/deploy-vm.ps1), so it never runs the Maven build.
+# Builds the scheduler VM's images and pushes them to GHCR, tagged as infra/image-revisions.sh names them: the scheduler
+# image by its commit, the routing image by the last commit that changed what it is built from, and the patched
+# third-party images (infra/images) by the last commit that changed any of them. The VM pulls them
+# (infra/release-vm.sh, infra/deploy-vm.ps1), so it never runs the Maven build.
 #
 # Built after CI passes on a push to main, and on request for any commit (a branch under test on the VM, or a commit CI
 # skipped because only Markdown changed): gh workflow run images.yml -f ref=<commit>. Pull requests never trigger it, so
@@ -44,7 +45,7 @@ jobs:
       - uses: actions/checkout@v7
         with:
           ref: ${{ env.REF }}
-          # The routing image's tag is a commit from history (infra/image-revisions.sh).
+          # The routing and third-party images' tags are commits from history (infra/image-revisions.sh).
           fetch-depth: 0
           persist-credentials: false
       - name: Log in to GHCR
@@ -64,21 +65,21 @@ jobs:
         run: |
           set -euo pipefail
           registry="ghcr.io/${OWNER,,}"
-          read -r engine routing < <(bash infra/image-revisions.sh HEAD)
+          read -r engine routing vendor < <(bash infra/image-revisions.sh HEAD)
           {
             echo "### VM images for \`$(git rev-parse HEAD)\`"
             echo
           } >> "$GITHUB_STEP_SUMMARY"
-          # An image is pushed once: the routing image of a commit that left routing alone is already there.
+          # An image is pushed once: the routing image of a commit that left routing alone, say, is already there.
           publish() {
-            local name=$1 dockerfile=$2 revision=$3
+            local name=$1 dockerfile=$2 revision=$3 context=${4:-.}
             local image="$registry/$name:$revision"
             if docker manifest inspect "$image" > /dev/null 2>&1; then
               echo "== $image is already in GHCR"
             else
               echo "== Building $image"
               # The release name is not known yet (a tag comes later); the VM's .env supplies it at run time.
-              docker build -f "$dockerfile" --build-arg RELEASE=unreleased --build-arg "REVISION=$revision" -t "$image" .
+              docker build -f "$dockerfile" --build-arg RELEASE=unreleased --build-arg "REVISION=$revision" -t "$image" "$context"
               label=$(docker image inspect --format '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$image")
               [[ $label == "$revision" ]] || { echo "$image carries revision '$label'" >&2; exit 1; }
               docker push --quiet "$image"
@@ -88,3 +89,9 @@ jobs:
           }
           publish waterflex-scheduler-engine scheduler-service/Dockerfile "$engine"
           publish waterflex-scheduler-routing routing-service/Dockerfile "$routing"
+          # A commit older than infra/images has none.
+          if [[ $vendor != none ]]; then
+            for name in nginx postgres prometheus nominatim; do
+              publish "waterflex-scheduler-$name" "infra/images/$name/Dockerfile" "$vendor" "infra/images/$name"
+            done
+          fi
