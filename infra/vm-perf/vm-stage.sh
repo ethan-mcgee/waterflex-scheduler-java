@@ -9,14 +9,14 @@
 # (it reloads the road graph for minutes). Writes out/<stage>/stage.json: when the stage began and what each container
 # runs with. Refuses to start under MIN_FREE_GB of free disk. On failure the caller runs vm-restore.sh.
 #
-# SCHEDULER_REVISION and ROUTING_REVISION pin the stage to the images of the commits under test (infra/image-revisions.sh
-# names them); an image not on the VM yet is pulled from SCHEDULER_IMAGE_REGISTRY (default ghcr.io/ethan-mcgee) or
+# SCHEDULER_REVISION, ROUTING_REVISION and VENDOR_REVISION (nginx and Postgres) pin the stage to the images of the
+# commits under test (infra/image-revisions.sh names them); an image not on the VM yet is pulled from SCHEDULER_IMAGE_REGISTRY (default ghcr.io/ethan-mcgee) or
 # shipped beforehand with infra/ship-images.sh. A pinned scheduler serves the release name "unreleased". The workstation
 # (infra/deploy-vm.ps1) refuses a commit whose migrations differ from the live release's before it calls this, because
 # scheduler-admin runs the pinned image's migrations on the production database.
 source "$(dirname "$0")/common.sh"
 
-ALLOWED='^(SCHEDULER_REVISION|ROUTING_REVISION|SCHEDULER_(BOOKING|DAILY)_(CPUS|MEMORY|SEARCH_CAPACITY|DB_POOL_SIZE)|SCHEDULER_DAILY_BACKGROUND_LIMIT|SCHEDULER_BOOKING_BACKGROUND_LIMIT|ROUTING_(CPUS|MEMORY)|SCHEDULER_DB_(CPUS|MEMORY)|SCHEDULER_PROXY_CPUS|SCHEDULER_STUDY_PROFILES)$'
+ALLOWED='^(SCHEDULER_REVISION|ROUTING_REVISION|VENDOR_REVISION|SCHEDULER_(BOOKING|DAILY)_(CPUS|MEMORY|SEARCH_CAPACITY|DB_POOL_SIZE)|SCHEDULER_DAILY_BACKGROUND_LIMIT|SCHEDULER_BOOKING_BACKGROUND_LIMIT|ROUTING_(CPUS|MEMORY)|SCHEDULER_DB_(CPUS|MEMORY)|SCHEDULER_PROXY_CPUS|SCHEDULER_STUDY_PROFILES)$'
 
 stage=${1:-}
 valid_stage "$stage" || die "usage: vm-stage.sh <stage: lowercase letters, digits, dashes> [KEY=VALUE ...]"
@@ -40,18 +40,22 @@ free=$(free_gb)
 registry=${SCHEDULER_IMAGE_REGISTRY:-ghcr.io/ethan-mcgee}
 pinned_engine=""
 for pair in "${overrides[@]}"; do
+  images=()
   case $pair in
-    SCHEDULER_REVISION=*) image=waterflex-scheduler-engine:${pair#*=}; pinned_engine=1 ;;
-    ROUTING_REVISION=*) image=waterflex-scheduler-routing:${pair#*=} ;;
-    *) continue ;;
+    SCHEDULER_REVISION=*) images=("waterflex-scheduler-engine:${pair#*=}"); pinned_engine=1 ;;
+    ROUTING_REVISION=*) images=("waterflex-scheduler-routing:${pair#*=}") ;;
+    # A live release older than infra/images names the upstream images and has no use for these.
+    VENDOR_REVISION=*) if grep -q VENDOR_REVISION "${LIVE_FILES[0]}"; then images=("waterflex-scheduler-nginx:${pair#*=}" "waterflex-scheduler-postgres:${pair#*=}"); fi ;;
   esac
-  if ! docker image inspect "$image" > /dev/null 2>&1; then
-    log "stage $stage: pulling $registry/$image"
-    docker pull --quiet "$registry/$image" > /dev/null || die "$image is not on the VM and could not be pulled; ship it with infra/ship-images.sh"
-    docker tag "$registry/$image" "$image"
-  fi
-  label=$(docker image inspect --format '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$image")
-  [[ $label == "${image##*:}" ]] || die "$image was built from '$label'; remove it (docker image rm $image)"
+  for image in ${images[@]+"${images[@]}"}; do
+    if ! docker image inspect "$image" > /dev/null 2>&1; then
+      log "stage $stage: pulling $registry/$image"
+      docker pull --quiet "$registry/$image" > /dev/null || die "$image is not on the VM and could not be pulled; ship it with infra/ship-images.sh"
+      docker tag "$registry/$image" "$image"
+    fi
+    label=$(docker image inspect --format '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$image")
+    [[ $label == "${image##*:}" ]] || die "$image was built from '$label'; remove it (docker image rm $image)"
+  done
 done
 
 # What an earlier start of this stage left (one that failed before the workstation copied it) is moved aside to

@@ -1,9 +1,11 @@
 #!/usr/bin/env bash
-# Deploy one release to the scheduler VM: check out its git tag, bring the scheduler image tagged by the tag's commit and
-# the routing image tagged by the last commit that changed what it is built from (so a release that leaves routing alone
-# reuses it and does not reload the road graph), record the release in the env file and start the stack on it. Run it
-# on the VM from this repository's checkout, which stays at the tag. Rolling back is the same command with the earlier
-# tag; its images are reused while they are still on the VM. From a workstation, infra/deploy-vm.ps1 runs it for you.
+# Deploy one release to the scheduler VM: check out its git tag, bring its images, record the release in the env file and
+# start the stack on it. The scheduler image is tagged by the tag's commit, the routing image by the last commit that
+# changed what it is built from, and the patched third-party images by the last commit that changed them (infra/images).
+# So a release that leaves routing alone reuses its image and does not reload the road graph, and one that leaves the
+# third-party images alone does not restart the database or the proxy. Run it on the VM from this repository's checkout,
+# which stays at the tag. Rolling back is the same command with the earlier tag; its images are reused while they are
+# still on the VM. From a workstation, infra/deploy-vm.ps1 runs it for you.
 #
 #   bash infra/release-vm.sh v2026.11.13.1
 #
@@ -17,7 +19,7 @@
 # missing image here instead, for the sandbox; the VM itself (2 vCPU) should never run the Maven build.
 #
 # ENV_FILE (default deploy/vm/.env) holds the stack's settings; the script changes only SCHEDULER_RELEASE,
-# SCHEDULER_REVISION, ROUTING_REVISION and the two pull policies (missing) in it. COMPOSE_FILE (default
+# SCHEDULER_REVISION, ROUTING_REVISION, VENDOR_REVISION and the three pull policies (missing) in it. COMPOSE_FILE (default
 # deploy/vm/docker-compose.yml) lets the sandbox rehearse a release, and RELEASE_REMOTE (default origin) is where tags and
 # main are read. Every release is appended to deploy/vm/releases.log, with the registry digest of each image it pulled.
 set -euo pipefail
@@ -55,19 +57,29 @@ main() {
 
   # The image tags come from this checkout's infra/image-revisions.sh, before the checkout, so a rollback to a tag older
   # than that script still gets them.
-  local revisions revision routing previous
+  local revisions revision routing vendor previous
   revisions=$(bash infra/image-revisions.sh "$tag") || fail "could not name $tag's images"
-  read -r revision routing <<<"$revisions"
+  read -r revision routing vendor <<<"$revisions"
   previous=$(sed -n 's/^SCHEDULER_RELEASE=\([^[:space:]]*\).*/\1/p' "$env_file" | tail -n 1)
   git -c advice.detachedHead=false checkout --quiet --detach "$tag"
   # The shell's values win over the env file's while Compose resolves the image names and build arguments. With the
   # policies at missing, `up` starts the images checked below instead of rebuilding them (and restarting what runs them).
   export SCHEDULER_RELEASE=$tag SCHEDULER_REVISION=$revision ROUTING_REVISION=$routing
   export SCHEDULER_PULL_POLICY=missing ROUTING_PULL_POLICY=missing
+  # "none" for a tag older than infra/images: its Compose file names the upstream images and reads neither value.
+  export VENDOR_REVISION=$vendor VENDOR_PULL_POLICY=missing
 
-  local images expected
+  # Prometheus and address lookup are profiles. One this VM runs belongs to the release, however it was started
+  # (COMPOSE_PROFILES in the env file, or --profile by hand); one it does not run is neither pulled nor started.
+  local service
+  for service in prometheus:monitoring nominatim:nominatim; do
+    if [[ -n $("${compose[@]}" --profile "${service#*:}" ps --all --quiet "${service%:*}") ]]; then compose+=(--profile "${service#*:}"); fi
+  done
+
+  local images expected name vendored=(nginx postgres prometheus nominatim)
   images=$("${compose[@]}" config --images | grep '^waterflex-scheduler-' | sort -u || true)
-  expected=$(printf '%s\n' "waterflex-scheduler-engine:$revision" "waterflex-scheduler-routing:$routing")
+  expected=$(printf '%s\n' "waterflex-scheduler-engine:$revision" "waterflex-scheduler-routing:$routing"
+    printf "waterflex-scheduler-%s:$vendor\n" "${vendored[@]}")
   grep -qx "waterflex-scheduler-engine:$revision" <<<"$images" || fail "the scheduler image is not tagged $revision; is SCHEDULER_IMAGE set in $env_file or the shell?"
   if grep -vxF "$expected" <<<"$images"; then fail "the images above are not the release's"; fi
 
@@ -99,6 +111,8 @@ main() {
   }
   obtain scheduler-admin "waterflex-scheduler-engine:$revision" "$revision"
   obtain routing-omaha "waterflex-scheduler-routing:$routing" "$routing"
+  declare -A runs=([nginx]=scheduler-proxy [postgres]=scheduler-db [prometheus]=prometheus [nominatim]=nominatim)
+  for name in "${vendored[@]}"; do obtain "${runs[$name]}" "waterflex-scheduler-$name:$vendor" "$vendor"; done
 
   # Recorded before the start, so a later `docker compose up` brings back this release even if this start fails.
   set_key() {
@@ -107,8 +121,10 @@ main() {
   set_key SCHEDULER_RELEASE "$tag"
   set_key SCHEDULER_REVISION "$revision"
   set_key ROUTING_REVISION "$routing"
+  set_key VENDOR_REVISION "$vendor"
   set_key SCHEDULER_PULL_POLICY missing
   set_key ROUTING_PULL_POLICY missing
+  set_key VENDOR_PULL_POLICY missing
 
   echo "== Starting $tag (migrations first; a new road graph takes minutes to load)"
   if ! "${compose[@]}" up -d --wait --wait-timeout 900; then
@@ -119,8 +135,8 @@ main() {
   running=$("${compose[@]}" ps --format '{{.Image}}' | grep '^waterflex-scheduler-' | sort -u || true)
   if grep -vxF "$expected" <<<"$running"; then fail "the containers above do not run $tag"; fi
 
-  printf '%s %s %s routing=%s previous=%s %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$tag" "$revision" "$routing" "${previous:-none}" "${sources[*]}" >> "$log"
-  echo "== $tag ($revision, routing $routing) is running; recorded in $log"
+  printf '%s %s %s routing=%s vendor=%s previous=%s %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$tag" "$revision" "$routing" "$vendor" "${previous:-none}" "${sources[*]}" >> "$log"
+  echo "== $tag ($revision, routing $routing, third-party $vendor) is running; recorded in $log"
 }
 
 main "$@"

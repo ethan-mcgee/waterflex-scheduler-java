@@ -72,18 +72,23 @@ function Read-Vm([string]$Command) {
     $result.Output.Trim()
 }
 
-# The two image tags of a commit, from infra/image-revisions.sh (the names release-vm.sh and images.yml use).
+# The three image tags of a commit, from infra/image-revisions.sh (the names release-vm.sh and images.yml use).
 function Get-ImageRevision([string]$Ref) {
     $ErrorActionPreference = 'Continue'
     $output = & $gitBash (Join-Path $repo 'infra/image-revisions.sh').Replace('\', '/') $Ref 2>&1 | ForEach-Object { "$_" } | Out-String
     $code = $LASTEXITCODE
     $ErrorActionPreference = 'Stop'
-    $match = [regex]::Match($output.Trim(), '^([0-9a-f]{12}) ([0-9a-f]{12})$')
+    $match = [regex]::Match($output.Trim(), '^([0-9a-f]{12}) ([0-9a-f]{12}) ([0-9a-f]{12}|none)$')
     if ($code -ne 0 -or -not $match.Success) { throw "Could not name the images of $Ref`n$output" }
+    # "none" for a commit older than infra/images, whose stack runs the upstream images.
+    $vendor = $match.Groups[3].Value
+    $images = @("waterflex-scheduler-engine:$($match.Groups[1].Value)", "waterflex-scheduler-routing:$($match.Groups[2].Value)")
+    if ($vendor -ne 'none') { $images += @('nginx', 'postgres', 'prometheus', 'nominatim' | ForEach-Object { "waterflex-scheduler-${_}:$vendor" }) }
     [pscustomobject]@{
         Engine  = $match.Groups[1].Value
         Routing = $match.Groups[2].Value
-        Images  = @("waterflex-scheduler-engine:$($match.Groups[1].Value)", "waterflex-scheduler-routing:$($match.Groups[2].Value)")
+        Vendor  = $vendor
+        Images  = $images
     }
 }
 
@@ -95,10 +100,10 @@ function Test-RegistryImage([string]$Image) {
     $code -eq 0
 }
 
-# Both images must be in GHCR. A missing one is built by dispatching images.yml for the commit, then waited for.
+# Every image must be in GHCR. A missing one is built by dispatching images.yml for the commit, then waited for.
 function Confirm-RegistryImage([string]$Commit, $Revisions) {
     $missing = @($Revisions.Images | Where-Object { -not (Test-RegistryImage $_) })
-    if ($missing.Count -eq 0) { Write-Step "Both images are in $Registry"; return }
+    if ($missing.Count -eq 0) { Write-Step "Every image is in $Registry"; return }
     if ($DryRun) { Write-Host "   would build $($missing -join ', ') with: gh workflow run images.yml -f ref=$Commit"; return }
     Write-Step "Not in $Registry yet: $($missing -join ', '); running images.yml for $Commit"
     $ErrorActionPreference = 'Continue'
@@ -109,7 +114,7 @@ function Confirm-RegistryImage([string]$Commit, $Revisions) {
     $deadline = (Get-Date).AddMinutes($WaitForImagesMinutes)
     while ($true) {
         $missing = @($missing | Where-Object { -not (Test-RegistryImage $_) })
-        if ($missing.Count -eq 0) { Write-Step "Both images are in $Registry"; return }
+        if ($missing.Count -eq 0) { Write-Step "Every image is in $Registry"; return }
         if ((Get-Date) -gt $deadline) {
             throw "After $WaitForImagesMinutes minutes $($missing -join ', ') is still not in $Registry. Check the images.yml run (gh run list --workflow images.yml); if it succeeded, the GHCR package may be private (set it public in its package settings)."
         }
@@ -164,7 +169,7 @@ if ($PSCmdlet.ParameterSetName -eq 'Release') {
     $commit = Invoke-Git -Arguments @('rev-parse', "$Release^{commit}")
     if ($null -eq (Invoke-Git -Arguments @('merge-base', '--is-ancestor', $commit, 'origin/main') -AllowFailure)) { throw "$Release is not on origin/main; release merged commits only" }
     $revisions = Get-ImageRevision $Release
-    Write-Step "$Release is $($revisions.Images -join ' and ')"
+    Write-Step "$Release is $($revisions.Images -join ', ')"
     Confirm-RegistryImage $commit $revisions
 
     $live = Get-LiveRelease
@@ -182,7 +187,7 @@ if ($PSCmdlet.ParameterSetName -eq 'Release') {
     Invoke-VmStep ("cd $checkout && git fetch --quiet --tags origin main && git -c advice.detachedHead=false checkout --quiet --detach $Release && " +
         "SCHEDULER_IMAGE_REGISTRY=$Registry bash infra/release-vm.sh $Release") 'The release' | Out-Null
     Invoke-LiveCheck $revisions.Engine
-    Write-Step "$Release is live ($($revisions.Engine), routing $($revisions.Routing))$(if ($DryRun) { ' (dry run: nothing changed)' })"
+    Write-Step "$Release is live ($($revisions.Engine), routing $($revisions.Routing), third-party $($revisions.Vendor))$(if ($DryRun) { ' (dry run: nothing changed)' })"
     return
 }
 
@@ -196,7 +201,7 @@ if ($PSCmdlet.ParameterSetName -eq 'Test') {
     # images.yml checks the commit out on GitHub, so it must be pushed.
     if ((Invoke-Git -Arguments @('branch', '-r', '--contains', $commit)) -eq '') { throw "$commit is on no branch of origin; push it first" }
     $revisions = Get-ImageRevision $commit
-    Write-Step "$Test is $($revisions.Images -join ' and ')"
+    Write-Step "$Test is $($revisions.Images -join ', ')"
     Confirm-RegistryImage $commit $revisions
 
     $live = Get-LiveRelease
@@ -225,7 +230,7 @@ if ($PSCmdlet.ParameterSetName -eq 'Test') {
     Write-Step "Starting the live stack on $($revisions.Engine) (stage $stage)"
     try {
         Invoke-VmStep ("SCHEDULER_IMAGE_REGISTRY=$Registry bash ~/perf-test/vm-stage.sh $stage " +
-            "SCHEDULER_REVISION=$($revisions.Engine) ROUTING_REVISION=$($revisions.Routing)") 'The test stage' | Out-Null
+            "SCHEDULER_REVISION=$($revisions.Engine) ROUTING_REVISION=$($revisions.Routing)$(if ($revisions.Vendor -ne 'none') { " VENDOR_REVISION=$($revisions.Vendor)" })") 'The test stage' | Out-Null
     } catch {
         Write-Warning 'The test stage did not start; putting the live release back'
         Invoke-VmStep 'bash ~/perf-test/vm-restore.sh deploy-vm-failed-test' 'The restore' | Out-Null

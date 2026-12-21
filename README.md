@@ -42,7 +42,7 @@ The top-level paths and what each holds:
 
 - Docker Desktop with space for the Nebraska, Iowa and Missouri OSM extracts, the US Census TIGER address file (about 1.9 GB downloaded temporarily per map version; only the ranges near the depots are kept), a GraphHopper graph, Nominatim and PMTiles.
 - Java 25 (LTS) to run Maven outside Docker. The checked-in Maven Wrapper (script only, no jar) downloads Maven 3.10.1. CI (`java-version: '25'`) takes the newest Temurin 25 patch; the images (`eclipse-temurin:25-jdk`/`25-jre`) are pinned by digest and move when Dependabot's weekly update is merged ([docs/operations-runbook.md](docs/operations-runbook.md), "Containers and images").
-- Node 26 (LTS from 2026-10-28) to run portal checks outside Docker. CI, `web/Dockerfile` (`node:26-slim`) and `web/package.json` (`engines: >=26`) all use it. The conformance kit still supports Node 22 or newer for hosts.
+- Node 26 (LTS from 2026-10-28) to run portal checks outside Docker. CI, `web/Dockerfile` (`node:26-alpine`) and `web/package.json` (`engines: >=26`) all use it. The conformance kit still supports Node 22 or newer for hosts.
 
 The main components run at these versions:
 
@@ -53,7 +53,7 @@ The main components run at these versions:
 | GraphHopper             | 11.1                      |
 | PostgreSQL              | 16 (`postgres:16-alpine`) |
 | Nominatim               | `mediagis/nominatim:5.3`  |
-| Planetiler / go-pmtiles | 0.9.0 / v1.22.1           |
+| Planetiler / go-pmtiles | 0.11.2 / v1.31.2          |
 
 [UPSTREAMS.md](UPSTREAMS.md) records the upstream starting points and their source revisions.
 

@@ -2,6 +2,7 @@ import { test, expect, type Locator, type Page } from "@playwright/test";
 import { createPrismaClient } from "../lib/portalDatabase";
 import { initialAvailability } from "../lib/technicianAvailability";
 import { DEFAULT_CLIENT_ID } from "../lib/clients";
+import { settledBox } from "./scheduleGrid";
 
 const prisma = createPrismaClient();
 test.afterAll(async () => { await prisma.$disconnect(); });
@@ -497,11 +498,7 @@ test.describe("the work orders section", () => {
   });
 
   test("the calendar keeps one layout on a laptop and on a wide monitor", async ({ page }) => {
-    const box = async (locator: Locator) => {
-      const found = await locator.boundingBox();
-      if (found === null) throw new Error("Expected the element on screen");
-      return found;
-    };
+    const box = (locator: Locator) => settledBox(page, locator);
     for (const [width, height] of [[1280, 720], [2560, 1440]] as const) {
       await page.setViewportSize({ width, height });
       await page.goto(`/work-orders/schedule?metroId=${fixture.metroId}&date=${DATE}`);
@@ -512,10 +509,13 @@ test.describe("the work orders section", () => {
       expect(day.y).toBeLessThan(picker.y + picker.height);
 
       // Unassigned is the first column: its head starts on the technicians' line and is as tall as theirs.
-      const head = await box(page.locator("[data-unassigned-head]"));
-      const column = await box(calendar(page).locator(`[data-technician-column="${fixture.first}"]`));
-      expect(Math.abs(head.y - column.y)).toBeLessThan(1);
-      expect(Math.abs(head.height - column.height)).toBeLessThan(1);
+      // Read again when they differ: the drive times' notice arrives after a fetch and moves the board between two reads.
+      await expect(async () => {
+        const head = await box(page.locator("[data-unassigned-head]"));
+        const column = await box(calendar(page).locator(`[data-technician-column="${fixture.first}"]`));
+        expect(Math.abs(head.y - column.y)).toBeLessThan(1);
+        expect(Math.abs(head.height - column.height)).toBeLessThan(1);
+      }).toPass({ timeout: 10_000 });
       // The grid fills the board to the head row's edge rather than stopping at a fixed width.
       const grid = await box(calendar(page));
       expect(Math.abs(grid.x + grid.width - (picker.x + picker.width))).toBeLessThan(2);

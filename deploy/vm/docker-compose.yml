@@ -80,7 +80,11 @@ x-owner-connection: &owner-connection
 services:
   # The scheduler's own database: tenants and token digests, the thin store, the route cache.
   scheduler-db:
-    image: postgres:16-alpine@sha256:e7642ac3e515e24afb33f63eb6a21f3326e4c0ae6110129f5ef206ee48502c93
+    image: waterflex-scheduler-postgres:${VENDOR_REVISION:-dev}
+    pull_policy: ${VENDOR_PULL_POLICY:-build}
+    build:
+      context: ../../infra/images/postgres
+      args: { REVISION: "${VENDOR_REVISION:-dev}" }
     environment:
       POSTGRES_USER: scheduler_owner
       POSTGRES_PASSWORD: ${SCHEDULER_DB_OWNER_PASSWORD:?Set SCHEDULER_DB_OWNER_PASSWORD}
@@ -161,7 +165,11 @@ services:
     cap_drop: [ALL]
     cap_add: [CHOWN, DAC_OVERRIDE, SETGID, SETUID]
     security_opt: ["no-new-privileges:true"]
-    image: nginx:1.31.11-alpine@sha256:25a0ee122bb000ec1286aa01f6dd34c8e01fb1a2c730e723398c513093cdc2c8
+    image: waterflex-scheduler-nginx:${VENDOR_REVISION:-dev}
+    pull_policy: ${VENDOR_PULL_POLICY:-build}
+    build:
+      context: ../../infra/images/nginx
+      args: { REVISION: "${VENDOR_REVISION:-dev}" }
     volumes:
       - "./nginx.conf:/etc/nginx/nginx.conf:ro"
       - "./scheduler-api.conf:/etc/nginx/scheduler-api.conf:ro"
@@ -222,7 +230,11 @@ services:
   # per map version, as on the development machine (README map steps).
   nominatim:
     profiles: ["nominatim"]
-    image: mediagis/nominatim:5.3@sha256:168c30e20fbba0c2e8199fca7a8aa2640e8cc1a62f8b05b1958897796fdb38f1
+    image: waterflex-scheduler-nominatim:${VENDOR_REVISION:-dev}
+    pull_policy: ${VENDOR_PULL_POLICY:-build}
+    build:
+      context: ../../infra/images/nominatim
+      args: { REVISION: "${VENDOR_REVISION:-dev}" }
     environment:
       PBF_PATH: /maps/versions/${ACTIVE_MAP_VERSION:?Set ACTIVE_MAP_VERSION}/omaha.osm.pbf
       IMPORT_TIGER_ADDRESSES: /maps/versions/${ACTIVE_MAP_VERSION:?Set ACTIVE_MAP_VERSION}/tiger-nominatim-preprocessed.csv.tar.gz
@@ -243,7 +255,11 @@ services:
   prometheus:
     <<: *hardened
     profiles: ["monitoring"]
-    image: prom/prometheus:v3.17.0@sha256:a6f2ddb4d32d78318cb4b13444db5bc15121785be19b74599ae1067a9a20761c
+    image: waterflex-scheduler-prometheus:${VENDOR_REVISION:-dev}
+    pull_policy: ${VENDOR_PULL_POLICY:-build}
+    build:
+      context: ../../infra/images/prometheus
+      args: { REVISION: "${VENDOR_REVISION:-dev}" }
     volumes: ["./prometheus.yml:/etc/prometheus/prometheus.yml:ro", "prometheus-data:/prometheus"]
     ports: ["${SCHEDULER_MANAGEMENT_BIND:-127.0.0.1}:${PROMETHEUS_PORT:-9090}:9090"]
     deploy:

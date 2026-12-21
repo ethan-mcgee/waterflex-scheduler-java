@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# Copies one commit's two images from GHCR to the scheduler VM through this workstation, for a VM that cannot reach the
+# Copies one commit's images from GHCR to the scheduler VM through this workstation, for a VM that cannot reach the
 # registry itself: pulls them here, checks their revision labels, and loads them into the VM's Docker over SSH under the
 # local names Compose runs. infra/release-vm.sh (and a test stage) then finds them and reuses them ("== Reusing ...").
-# The bytes are the ones GitHub Actions built (.github/workflows/images.yml); nothing is built here.
+# Prometheus and Nominatim go only to a VM that runs them. The bytes are the ones GitHub Actions built (.github/workflows/images.yml); nothing is built here.
 #
 #   bash infra/ship-images.sh <tag or commit> <user@vm>
 #
@@ -19,8 +19,16 @@ registry=${SCHEDULER_IMAGE_REGISTRY:-ghcr.io/ethan-mcgee}
 
 cd "$(dirname "$0")/.."
 git fetch --quiet --tags origin
-read -r engine routing < <(bash infra/image-revisions.sh "$ref")
+read -r engine routing vendor < <(bash infra/image-revisions.sh "$ref")
 images=("waterflex-scheduler-engine:$engine" "waterflex-scheduler-routing:$routing")
+# "none" for a commit older than infra/images, whose stack runs the upstream images.
+if [[ $vendor != none ]]; then
+  images+=("waterflex-scheduler-nginx:$vendor" "waterflex-scheduler-postgres:$vendor")
+  # Run by the VM now, or named in its env file's COMPOSE_PROFILES (the lines read are never printed).
+  optional=$(ssh -o BatchMode=yes "$target" "docker ps --all --filter label=com.docker.compose.project=scheduler-vm --format '{{.Label \"com.docker.compose.service\"}}'; grep '^COMPOSE_PROFILES=' waterflex-scheduler-java/deploy/vm/.env || true")
+  if grep -qE '^prometheus$|^COMPOSE_PROFILES=.*monitoring' <<<"$optional"; then images+=("waterflex-scheduler-prometheus:$vendor"); fi
+  if grep -qE '^nominatim$|^COMPOSE_PROFILES=.*nominatim' <<<"$optional"; then images+=("waterflex-scheduler-nominatim:$vendor"); fi
+fi
 echo "== $ref: ${images[*]}"
 
 for image in "${images[@]}"; do
@@ -31,13 +39,13 @@ for image in "${images[@]}"; do
   [[ $label == "${image##*:}" ]] || fail "$image carries revision '$label'"
 done
 
-# Only what the VM does not have yet crosses the network (about 1 GB uncompressed for both).
+# Only what the VM does not have yet crosses the network (about 1 GB uncompressed for the scheduler and routing).
 missing=()
 for image in "${images[@]}"; do
   ssh -o BatchMode=yes "$target" "docker image inspect $image > /dev/null 2>&1" || missing+=("$image")
 done
 if (( ${#missing[@]} == 0 )); then
-  echo "== The VM already has both images"
+  echo "== The VM already has every image"
 else
   echo "== Loading ${missing[*]} into $target"
   docker save "${missing[@]}" | gzip -1 | ssh -o BatchMode=yes "$target" 'gunzip | docker load'
@@ -47,4 +55,4 @@ for image in "${images[@]}"; do
   there=$(ssh -o BatchMode=yes "$target" "docker image inspect --format '{{.Id}}' $image")
   [[ $here == "$there" ]] || fail "$image is $there on the VM, not $here; remove it there (docker image rm $image) and run again"
 done
-echo "== Both images are on the VM with the IDs pulled from $registry"
+echo "== Every image is on the VM with the IDs pulled from $registry"

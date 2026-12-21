@@ -113,10 +113,10 @@ Each setting, whether it is required, and what it controls:
 - **`SCHEDULER_STUDY_PROFILES`**
   - **Required:** No.
   - **Meaning:** Studies only, default empty; leave it empty in production. A directory inside a daily replica (mount it from the host) where every phase of every daily or repair calculation is recorded with Java Flight Recorder on the JDK's `profile` configuration, as `<proposalId>-<phase>.jfr`, the same recording the workstation harness makes around each solve. The study receipt names each phase's file and the thread the phases ran on. The JDK's sampling costs about one percent of the search.
-- **`SCHEDULER_RELEASE`, `SCHEDULER_REVISION`, `ROUTING_REVISION`**
+- **`SCHEDULER_RELEASE`, `SCHEDULER_REVISION`, `ROUTING_REVISION`, `VENDOR_REVISION`**
   - **Required:** No; on the VM `infra/release-vm.sh` writes them ("Releases").
-  - **Meaning:** The release the VM runs: its git tag, its commit, and the last commit that changed what the routing image is built from. The images are tagged by the two commits (`waterflex-scheduler-engine:<SCHEDULER_REVISION>`, `waterflex-scheduler-routing:<ROUTING_REVISION>`), and a build stamps the tag and commit into the image. Unset, both images are tagged `dev`.
-- **`SCHEDULER_PULL_POLICY`, `ROUTING_PULL_POLICY`**
+  - **Meaning:** The release the VM runs: its git tag, its commit, the last commit that changed what the routing image is built from, and the last commit that changed the patched third-party images (`infra/images`). The images are tagged by the commits (`waterflex-scheduler-engine:<SCHEDULER_REVISION>`, `waterflex-scheduler-routing:<ROUTING_REVISION>`, and `waterflex-scheduler-nginx`, `-postgres`, `-prometheus` and `-nominatim:<VENDOR_REVISION>`), and a build stamps its commit into the image. Unset, the images are tagged `dev`.
+- **`SCHEDULER_PULL_POLICY`, `ROUTING_PULL_POLICY`, `VENDOR_PULL_POLICY`**
   - **Required:** No.
   - **Meaning:** Whether `docker compose up` rebuilds the images from the checkout, default `build` (the sandbox, the rehearsal and CI). The VM's `.env` sets `missing`, so `up` runs the release's images and never rebuilds them under the release's name.
 - **`SCHEDULER_IMAGE`**
@@ -176,7 +176,7 @@ git tag -a v2026.11.13.1 -m "<what changed>" origin/main
 git push origin v2026.11.13.1
 ```
 
-The images already exist by then. After CI passes on a push to `main`, [the images workflow](../.github/workflows/images.yml) builds the scheduler image, tagged by the commit, and the routing image, tagged by the last commit that changed what routing is built from, and pushes both to GHCR as `ghcr.io/ethan-mcgee/waterflex-scheduler-engine:<commit>` and `ghcr.io/ethan-mcgee/waterflex-scheduler-routing:<commit>`. A routing image already there is not built again. `infra/image-revisions.sh` names both tags, and every script that looks for an image uses it. Both packages are set public once, in each package's settings after its first push, so the VM pulls them without a token.
+The images already exist by then. After CI passes on a push to `main`, [the images workflow](../.github/workflows/images.yml) builds the VM's images and pushes them to GHCR as `ghcr.io/ethan-mcgee/waterflex-scheduler-<name>:<commit>`: `engine`, tagged by the commit; `routing`, tagged by the last commit that changed what routing is built from; and `nginx`, `postgres`, `prometheus` and `nominatim`, tagged by the last commit that changed `infra/images`. An image already there is not built again. `infra/image-revisions.sh` names the tags, and every script that looks for an image uses it. Each package is set public once, in its settings after its first push, so the VM pulls it without a token.
 
 Deploy from the workstation, which reaches the VM over SSH with a key (GitHub's runners cannot reach it):
 
@@ -187,14 +187,14 @@ infra/deploy-vm.ps1 -Release v2026.11.13.1
 The command runs these steps:
 
 1. It checks the tag as the VM will: annotated, the same as GitHub's, and on `main`.
-2. It confirms both images are in GHCR. If one is missing (a commit CI skipped because only Markdown changed, say), it runs the images workflow for the commit and waits for it.
+2. It confirms every image is in GHCR. If one is missing (a commit CI skipped because only Markdown changed, say), it runs the images workflow for the commit and waits for it.
 3. It refuses a rollback to a release that lacks or changes migrations the live one applied, unless `-AllowMigration` is given after the steps in "Start, stop and upgrade".
 4. On the VM it checks out the tag, so the tag's own `infra/release-vm.sh` runs, and runs it.
 5. It runs the read-only live check (`infra/check-vm-live.sh`) and confirms `/health` serves the release's commit.
 
 Each run's commands and output are logged in `.scratch/deploy-vm/`. Rolling back is the same command with the earlier tag. `-DryRun` checks the tag and the images and prints the VM's steps without running them.
 
-`infra/release-vm.sh` is what runs on the VM, and can be run there by hand from the checkout (`bash infra/release-vm.sh v2026.11.13.1`). It refuses a checkout with changes, a tag that is not annotated, differs from GitHub's or is not on `main`, and an image whose label names another commit. It checks out the tag (the checkout stays there) and brings each image that is not on the VM yet. It pulls the image from `SCHEDULER_IMAGE_REGISTRY` (default `ghcr.io/ethan-mcgee`) and tags it with the local name Compose runs. It then records the release and both commits in `.env` with both pull policies at `missing`, and starts the stack with `up -d --wait`, migrations first. An image already on the VM is reused, so a release that leaves routing alone does not restart it or reload the road graph, and a rollback starts at once. A later `docker compose up` (after changing `.env`, say) stays on the recorded release. The VM never builds an image unless `RELEASE_BUILD_ON_VM=1` asks it to, which is meant for the sandbox; its two vCPU are not for the Maven build.
+`infra/release-vm.sh` is what runs on the VM, and can be run there by hand from the checkout (`bash infra/release-vm.sh v2026.11.13.1`). It refuses a checkout with changes, a tag that is not annotated, differs from GitHub's or is not on `main`, and an image whose label names another commit. It checks out the tag (the checkout stays there) and brings each image that is not on the VM yet. It pulls the image from `SCHEDULER_IMAGE_REGISTRY` (default `ghcr.io/ethan-mcgee`) and tags it with the local name Compose runs. Prometheus and Nominatim belong to the release only on a VM that runs their profile. It then records the release and the commits in `.env` with the pull policies at `missing`, and starts the stack with `up -d --wait`, migrations first. An image already on the VM is reused, so a release that leaves routing alone does not restart it or reload the road graph, one that leaves `infra/images` alone does not restart the database or the proxy, and a rollback starts at once. A later `docker compose up` (after changing `.env`, say) stays on the recorded release. The VM never builds an image unless `RELEASE_BUILD_ON_VM=1` asks it to, which is meant for the sandbox; its two vCPU are not for the Maven build.
 
 A VM that cannot reach `ghcr.io` gets the same images through the workstation: `infra/deploy-vm.ps1 -Release <tag> -Ship` pulls them here and loads them into the VM over SSH (`infra/ship-images.sh`), and `release-vm.sh` then reuses them. Maps go the same way with `infra/ship-map.sh <version> <user@vm>` from Git Bash.
 
@@ -203,7 +203,7 @@ Each release can be read back four ways:
 - **The VM's record:** `deploy/vm/releases.log` gets one line per release: its UTC time, tag, commits, the release it replaced, and where each image came from (its registry digest, or its image ID when it was shipped or built on the VM).
 - **A replica:** `/health` answers its `release` and `revision`, and its start logs `Scheduler release <tag> at commit <commit>`. The release comes from `.env`, because an image is built before any tag names it; the revision is the image's own.
 - **An image:** `docker image inspect` shows the label `org.opencontainers.image.revision` (the commit). `org.opencontainers.image.version` reads `unreleased` on an image from GHCR, for the same reason.
-- **The VM's settings:** `SCHEDULER_RELEASE`, `SCHEDULER_REVISION` and `ROUTING_REVISION` in `.env`.
+- **The VM's settings:** `SCHEDULER_RELEASE`, `SCHEDULER_REVISION`, `ROUTING_REVISION` and `VENDOR_REVISION` in `.env`.
 
 ### Testing a commit on the VM
 
@@ -216,10 +216,10 @@ infra/deploy-vm.ps1 -Restore
 
 `-Test` takes any pushed commit:
 
-1. It confirms both images are in GHCR, running the images workflow for the commit when they are not.
+1. It confirms every image is in GHCR, running the images workflow for the commit when they are not.
 2. It refuses a commit whose migrations differ from the live release's. `scheduler-admin` would apply them to the production database. With `-AllowMigration` it backs the database up first (`infra/backup-vm.sh`), and the restore puts that dump back before the release starts again, because the release's scheduler refuses a schema with migrations it does not know.
 3. It arms the dead-man timer, so the VM restores its release by itself after `-DeadmanHours` (default 4) if `-Restore` never comes.
-4. It starts the stack on the commit's images through the VM performance test's stage script (`infra/vm-perf/vm-stage.sh` with `SCHEDULER_REVISION` and `ROUTING_REVISION`), leaving `.env` untouched, and checks that `/health` serves the commit.
+4. It starts the stack on the commit's images through the VM performance test's stage script (`infra/vm-perf/vm-stage.sh` with `SCHEDULER_REVISION`, `ROUTING_REVISION` and `VENDOR_REVISION`), leaving `.env` untouched, and checks that `/health` serves the commit.
 
 `/health` names the release `unreleased` while a test runs. `-Restore` runs `infra/vm-perf/vm-restore.sh` and the live check. A study script pins its stages the same way ([the VM performance test](../infra/vm-perf/README.md)).
 
@@ -229,11 +229,30 @@ A host's bug report carries the time, the `requestId` and `X-Scheduler-Version`;
 
 The scheduler and routing images run as uid 10001, and Compose drops every Linux capability from them and sets `no-new-privileges` (the `x-hardened` block in `deploy/vm/docker-compose.yml`); Prometheus runs the same way as `nobody`. The proxy's nginx master starts as root to run its workers as `nginx`, and keeps only `CHOWN`, `DAC_OVERRIDE`, `SETGID` and `SETUID`. Postgres and Nominatim keep their images' defaults, because their entrypoints switch users as root; neither is published.
 
-Every image from a registry is pinned by digest beside its tag (`nginx:1.31.8-alpine@sha256:...`) in the Compose files and Dockerfiles, so a rebuild or a new VM runs exactly the image that was tested. `infra/test_container_hardening.py` checks that every reference is pinned and that one tag carries one digest in every file. Dependabot proposes new versions and digests weekly, Dockerfiles and Compose files in separate pull requests; when one fails that test, copy its new digest into the files the other covers. CI's **VM stack over HTTPS** job builds the sandbox stack from the pull request and checks it through the proxy (`infra/check-vm-stack.sh`: users and capabilities, Prometheus's configuration and scraping, TLS versions and HTTP/2, the JSON refusals, the conformance kit and the 503 with no replica), so an image bump is exercised before it merges. The same script runs from Git Bash or Linux with `bash infra/check-vm-stack.sh`. A Prometheus major version needs one more look: its data volume may not open in the older version once it has run for a while. To move a pin by hand, read the digest, replace it in every file that names the image, then let CI run or run the script:
+Every upstream image is pinned by digest beside its tag (`nginx:1.31.11-alpine@sha256:...`) in a Dockerfile, so a rebuild or a new VM starts from exactly the image that was tested. The Compose files name only images built here: the scheduler, routing, portal and map-import images, and the third-party ones, which `infra/images/<name>/Dockerfile` patches on top of the pinned upstream image (`node`, the sandbox's fixture router, is one of them). `infra/test_container_hardening.py` checks both, and that one tag carries one digest in every file. Dependabot proposes new versions and digests weekly.
+
+Each Dockerfile installs its distribution's fixes after `ARG PATCHED=<date>`, the day it last took them. Prometheus, go-pmtiles and the `gosu` that Postgres's entrypoint uses are Go programs, which carry their libraries inside, so they are compiled again from their release with a patched Go and patched modules. When Dependabot moves the tag of Prometheus or go-pmtiles, move `VERSION`, `COMMIT` and any checksum in its Dockerfile to the same release, or return to the upstream image when the scan finds nothing to fix in it. The Postgres build stops if a new base image carries another `gosu` release; move `GOSU` and `GOSU_COMMIT` then. The portal's image has no npm of its own, because npm's bundled packages carry vulnerabilities: `web/docker/npm` and `web/docker/npx` run the project's scripts and installed tools, and cannot install packages.
+
+CI's **VM stack over HTTPS** job builds the sandbox stack from the pull request and checks it through the proxy (`infra/check-vm-stack.sh`: users and capabilities, Prometheus's configuration and scraping, TLS versions and HTTP/2, the JSON refusals, the conformance kit and the 503 with no replica), so an image bump is exercised before it merges. The same script runs from Git Bash or Linux with `bash infra/check-vm-stack.sh`. A Prometheus major version needs one more look: its data volume may not open in the older version once it has run for a while. To move a pin by hand, read the digest, replace it in every file that names the image, then let CI run or run the script:
 
 ```sh
-docker buildx imagetools inspect nginx:1.27.5-alpine --format '{{.Manifest.Digest}}'
+docker buildx imagetools inspect nginx:1.31.11-alpine --format '{{.Manifest.Digest}}'
 ```
+
+### The weekly image scan
+
+The [Maintenance workflow](../.github/workflows/maintenance.yml) runs every Monday, and on request with `gh workflow run maintenance.yml`. It scans with Grype in two jobs:
+
+- **Build and scan:** builds every image from its Dockerfile and scans the result. A finding here means the pins need moving.
+- **Scan the released image:** scans the newest release's images from GHCR, as the VM runs them. A finding here alone means that the image has fallen behind its distribution's fixes.
+
+A finding of any severity fails the run once it has a fix. Findings without one are listed in the run's summary and do not fail it. Each full report is kept for 30 days as an artifact. When the run fails:
+
+1. Read the run's summary, which names the package, the installed version and the version that fixes it.
+2. For an operating system package, set `ARG PATCHED` to today's date in that image's Dockerfile. The rebuild takes the day's fixes, and the commit gives the image a new tag.
+3. For a Go module or a Java library, raise the version in the Dockerfile that builds or replaces it. For one of the scheduler's or routing's own libraries, raise it in the Maven build.
+4. For a finding that is wrong or cannot matter, add an entry with its reason to [.grype.yaml](../.grype.yaml), for the one package version it concerns.
+5. Merge, release and run the workflow again. The released job stays red until a release carries the fix.
 
 ## Health
 

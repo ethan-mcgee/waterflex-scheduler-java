@@ -1,7 +1,9 @@
 # Use with the base Compose file. These services never replace active map services.
 services:
   nominatim-preview:
-    image: mediagis/nominatim:5.3@sha256:168c30e20fbba0c2e8199fca7a8aa2640e8cc1a62f8b05b1958897796fdb38f1
+    image: waterflex-scheduler-nominatim:local
+    pull_policy: build
+    build: ./infra/images/nominatim
     environment:
       PBF_PATH: /maps/versions/${PREVIEW_MAP_VERSION:?Set PREVIEW_MAP_VERSION}/omaha.osm.pbf
       IMPORT_TIGER_ADDRESSES: /maps/versions/${PREVIEW_MAP_VERSION:?Set PREVIEW_MAP_VERSION}/tiger-nominatim-preprocessed.csv.tar.gz
@@ -29,7 +31,9 @@ services:
     volumes: ["map-data:/maps:ro"]
     ports: ["127.0.0.1:18001:8001"]
   tiles-preview:
-    image: protomaps/go-pmtiles:v1.31.2@sha256:06574f01f55a78f78f887bc7ebf729a5c093c0d6e17d9876300cfcb0758b59d3
+    image: waterflex-scheduler-pmtiles:local
+    pull_policy: build
+    build: ./infra/images/pmtiles
     command: ["serve", "/maps/versions/${PREVIEW_MAP_VERSION:?Set PREVIEW_MAP_VERSION}", "--public-url=http://localhost:18083", "--cors=http://localhost:13000"]
     volumes: ["map-data:/maps:ro"]
     ports: ["127.0.0.1:18083:8080"]

@@ -1,4 +1,5 @@
 """Guard the parallel CI gates and coverage that are easy to lose when moving jobs."""
+import json
 import re
 import unittest
 from pathlib import Path
@@ -17,7 +18,7 @@ class ParallelCiContractTest(unittest.TestCase):
 
     def test_aggregates_require_success_from_every_dependency(self):
         groups = {
-            "build-and-unit": ["java-javac", "java-nullability", "portal-checks", "infrastructure-evidence", "api-compatibility"],
+            "build-and-unit": ["java-javac", "java-nullability", "portal-checks", "portal-image", "infrastructure-evidence", "api-compatibility"],
             "booking-and-optimizer-integration": ["integration-core", "vm-stack"],
         }
         for gate, dependencies in groups.items():
@@ -54,6 +55,25 @@ class ParallelCiContractTest(unittest.TestCase):
                       "--token-env SCHEDULER_STUDY_TOKEN", "--command=revoke-token", "stop scheduler-booking scheduler-daily",
                       "protocols+=(--http2)"):
             self.assertIn(check, script)
+
+    def test_the_portal_image_is_built_and_run(self):
+        # The browser tests run `next dev` on the runner, so nothing else in CI runs the image Compose runs.
+        job = self.jobs["portal-image"]
+        self.assertIn('run: bash infra/check-web-image.sh "$RUNNER_TEMP/web-image"', job)
+        self.assertIn('docker login --username "$DOCKERHUB_USERNAME" --password-stdin', job)
+        root = WORKFLOW.parents[2]
+        script = (root / "infra/check-web-image.sh").read_text(encoding="utf-8")
+        # Every command Compose gives the image, so one added there is added to the check.
+        commands = set()
+        for name in ["docker-compose.yml", "docker-compose.metro-paso-robles.yml"]:
+            for block in re.split(r"(?m)^  (?=[\w-]+:$)", (root / name).read_text(encoding="utf-8")):
+                if re.search(r"(?m)^    build: \./web$|image: waterflex-scheduler-web:local", block):
+                    for line in re.findall(r"(?m)^    command: (\[.*\])$", block):
+                        commands.add(" ".join(json.loads(line)[:3]))
+        self.assertGreaterEqual(len(commands), 4)
+        for command in sorted(commands):
+            with self.subTest(command=command):
+                self.assertIn(command, script)
 
     def test_postgres_service_pulls_are_authenticated(self):
         # Anonymous Docker Hub pulls share a rate limit with every job on the runner's IP; logged-in pulls use the account's own limit.

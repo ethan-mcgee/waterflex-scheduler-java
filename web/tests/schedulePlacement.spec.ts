@@ -1007,7 +1007,10 @@ test.describe("placing and moving on the schedule", () => {
   test("a recommended place a visit was moved to stays drawn while it is dragged elsewhere, until Escape", async ({ page }) => {
     const sent = await mockPlacement(page, movePreview(fixture), { status: 200, body: { saved: true, appointmentId: fixture.south, kind: "KEEPS_PROMISE", undoId: "undo-1" } });
     await page.goto(`/work-orders/schedule?metroId=${fixture.metroId}&date=${DATE}`);
-    await card(page, fixture.first, fixture.south).click();
+    const visit = card(page, fixture.first, fixture.south);
+    // A press before the grid has its handlers is lost, and then no place is ever drawn.
+    await settledBox(page, visit);
+    await visit.click();
     const best = place(page, fixture.second, undefined, undefined, utc(18));
     const later = place(page, fixture.second, undefined, undefined, utc(20, 30));
     await settledBox(page, best);
