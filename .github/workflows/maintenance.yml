@@ -1,5 +1,9 @@
 name: Maintenance
 
+# Weekly: every image builds from its Dockerfile and is scanned for known vulnerabilities, the images of the newest release
+# are scanned as the VM runs them, and the locked npm packages are audited. A scan fails on any finding that has a fix;
+# docs/operations-runbook.md, "The weekly image scan", says what to do then.
+
 on:
   schedule:
     - cron: '0 8 * * 1'
@@ -10,7 +14,7 @@ permissions:
 
 jobs:
   images:
-    name: Build ${{ matrix.image }} image
+    name: Build and scan the ${{ matrix.image }} image
     runs-on: ubuntu-latest
     timeout-minutes: 30
     strategy:
@@ -29,14 +33,128 @@ jobs:
           - image: map-import
             context: infra/map-import
             dockerfile: infra/map-import/Dockerfile
+          - image: nginx
+            context: infra/images/nginx
+            dockerfile: infra/images/nginx/Dockerfile
+          - image: postgres
+            context: infra/images/postgres
+            dockerfile: infra/images/postgres/Dockerfile
+          - image: prometheus
+            context: infra/images/prometheus
+            dockerfile: infra/images/prometheus/Dockerfile
+          - image: nominatim
+            context: infra/images/nominatim
+            dockerfile: infra/images/nominatim/Dockerfile
+          - image: pmtiles
+            context: infra/images/pmtiles
+            dockerfile: infra/images/pmtiles/Dockerfile
+          - image: planetiler
+            context: infra/images/planetiler
+            dockerfile: infra/images/planetiler/Dockerfile
+          - image: node
+            context: infra/images/node
+            dockerfile: infra/images/node/Dockerfile
     steps:
       - uses: actions/checkout@v7
+      # Anonymous Docker Hub pulls share a rate limit with every job on the runner's IP; logged-in pulls use the account's own limit.
+      - name: Log in to Docker Hub
+        env:
+          DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
+          DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
+        run: echo "$DOCKERHUB_TOKEN" | docker login --username "$DOCKERHUB_USERNAME" --password-stdin
       - name: Build only, without publishing or running imports
         env:
           IMAGE: ${{ matrix.image }}
           CONTEXT: ${{ matrix.context }}
           DOCKERFILE: ${{ matrix.dockerfile }}
         run: docker build --file "$DOCKERFILE" --tag "waterflex-check:$IMAGE" "$CONTEXT"
+      # Reports every finding (.grype.yaml holds the reviewed exceptions); the summary decides what fails.
+      - name: Scan for known vulnerabilities
+        uses: anchore/scan-action@v7
+        with:
+          image: waterflex-check:${{ matrix.image }}
+          fail-build: false
+          output-format: json
+          output-file: grype.json
+      - name: Summarize the scan and fail on any finding with a fix
+        env:
+          IMAGE: ${{ matrix.image }}
+        run: python3 infra/summarize_image_scan.py "$IMAGE" grype.json
+      - name: Retain the scan report
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: image-scan-${{ matrix.image }}
+          path: grype.json
+          retention-days: 30
+
+  # A fresh build takes that day's fixes, so the job above cannot show that an image the VM already runs has fallen behind.
+  released-images:
+    name: Scan the released ${{ matrix.image }} image
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      packages: read
+    strategy:
+      fail-fast: false
+      matrix:
+        image: [engine, routing, nginx, postgres, prometheus, nominatim]
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          # The newest release is a tag, and the images are tagged by commits from history (infra/image-revisions.sh).
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Log in to GHCR
+        env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          ACTOR: ${{ github.actor }}
+        run: echo "$GHCR_TOKEN" | docker login ghcr.io --username "$ACTOR" --password-stdin
+      - name: Pull the newest release's image
+        id: released
+        env:
+          IMAGE: ${{ matrix.image }}
+          OWNER: ${{ github.repository_owner }}
+        run: |
+          set -euo pipefail
+          release=$(git tag --list 'v[0-9]*' --sort=-version:refname | head -n 1)
+          [[ -n $release ]] || { echo "no release tag" >&2; exit 1; }
+          revisions=$(bash infra/image-revisions.sh "$release")
+          read -r engine routing vendor <<< "$revisions"
+          case $IMAGE in
+            engine) revision=$engine ;;
+            routing) revision=$routing ;;
+            *) revision=$vendor ;;
+          esac
+          if [[ $revision == none ]]; then
+            printf '### Released %s\n\n%s\n' "$IMAGE" "Not scanned: $release is older than infra/images and runs the upstream image." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          name="ghcr.io/${OWNER,,}/waterflex-scheduler-$IMAGE:$revision"
+          docker pull --quiet "$name"
+          echo "image=$name" >> "$GITHUB_OUTPUT"
+      # Reports every finding (.grype.yaml holds the reviewed exceptions); the summary decides what fails.
+      - name: Scan for known vulnerabilities
+        if: steps.released.outputs.image != ''
+        uses: anchore/scan-action@v7
+        with:
+          image: ${{ steps.released.outputs.image }}
+          fail-build: false
+          output-format: json
+          output-file: grype.json
+      - name: Summarize the scan and fail on any finding with a fix
+        if: steps.released.outputs.image != ''
+        env:
+          IMAGE: ${{ matrix.image }}
+        run: python3 infra/summarize_image_scan.py "Released $IMAGE" grype.json
+      - name: Retain the scan report
+        if: always() && steps.released.outputs.image != ''
+        uses: actions/upload-artifact@v7
+        with:
+          name: released-scan-${{ matrix.image }}
+          path: grype.json
+          retention-days: 30
 
   npm-audit:
     name: npm dependency audit
