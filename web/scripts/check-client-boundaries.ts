@@ -19,9 +19,9 @@ function numbered(sql: string): string {
 async function main() {
   try {
     await prisma.$transaction(async tx => {
-      const run = (sql: string, ...args: string[]) => tx.$executeRawUnsafe(numbered(sql), ...args);
+      const run = (sql: string, ...args: (string | null)[]) => tx.$executeRawUnsafe(numbered(sql), ...args);
       /** Runs a statement that must fail with the named rule, inside a savepoint so the fixture transaction survives. */
-      async function rejects(rule: string, sql: string, ...args: string[]) {
+      async function rejects(rule: string, sql: string, ...args: (string | null)[]) {
         await tx.$executeRawUnsafe("SAVEPOINT client_rule");
         const error = await run(sql, ...args).then(() => null, (failure: unknown) => failure);
         await tx.$executeRawUnsafe("ROLLBACK TO SAVEPOINT client_rule");
@@ -81,6 +81,17 @@ async function main() {
       await rejects("recurring series can only use a reason code of its own client", series, `${acme}-series-crossed`, acme, acme, brook);
       await run(series, acme, acme, acme, acme);
       await rejects("recurring series can only use a reason code of its own client", "INSERT INTO recurring_reason_code (\"seriesId\",position,\"reasonCodeId\") VALUES (?,2,?)", acme, `${brook}-second-code`);
+
+      // What the portal keeps about an account belongs to that account, and so to its client; a task never holds half of
+      // a repeat or of its completion.
+      const task = "INSERT INTO account_task (id,\"accountId\",type,\"dueDate\",subject,\"createdBy\",\"repeatUnit\",\"repeatCount\",\"completedAt\",\"completedBy\") VALUES (?,?,'Reminder','2026-01-05','Check','Tester',?::\"RecurrenceUnit\",?::integer,?::timestamptz,?)";
+      await rejects("account_task_accountId_fkey", task, `${acme}-task-nobody`, `${acme}-nobody`, null, null, null, null);
+      await rejects("account_task_repeat", task, `${acme}-task-half`, acme, "MONTH", null, null, null);
+      await rejects("account_task_repeat", task, `${acme}-task-often`, acme, "MONTH", "25", null, null);
+      await rejects("account_task_completed", task, `${acme}-task-unsigned`, acme, null, null, "2026-01-06T00:00:00Z", null);
+      await run(task, acme, acme, "WEEK", "2", null, null);
+      await rejects("account_activity_accountId_fkey", "INSERT INTO account_activity (id,\"accountId\",type,\"occurredAt\",description,\"createdBy\") VALUES (?,?,'Email',CURRENT_TIMESTAMP,'Note','Tester')", `${acme}-activity`, `${acme}-nobody`);
+      await rejects("account_profile_accountId_fkey", "INSERT INTO account_profile (\"accountId\",remark) VALUES (?,'Note')", `${acme}-nobody`);
       throw new RolledBack();
     }, { timeout: 60_000 });
   } catch (error) {
