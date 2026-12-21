@@ -653,7 +653,7 @@ test("the overnight plans are listed beside the panel, and a denied plan is deci
     await page.goto(`/work-orders/optimize?metroId=${fixture.metroId}&date=${fixture.date}`);
     const days = page.getByRole("navigation", { name: "Overnight Plans" });
     const link = (date: string) => days.getByRole("link", { name: new RegExp(shortDate(date)) });
-    // One line says when the plans were made, with no count line; Approve all names how many plans wait.
+    // One line says when the last run completed, with no count line; Approve all names how many plans wait.
     await expect(days.getByRole("button", { name: "Approve all 2" })).toBeVisible();
     await expect(days.locator("p")).toHaveCount(1);
     await expect(days.locator("p")).toHaveText(/^[A-Z][a-z]{2}, [A-Z][a-z]{2} \d{1,2}, \d{1,2}:\d{2}\s[AP]M$/);
@@ -670,7 +670,7 @@ test("the overnight plans are listed beside the panel, and a denied plan is deci
     await expect(page.getByRole("heading", { name: "Overnight Plan Ready to Review" })).toBeVisible();
     await expect(page.getByText(`Day 1 of 2 to review. Next is ${shortDate(night.dates.later)}.`)).toBeVisible();
     await expect(page.getByRole("complementary", { name: "What Changed" })).not.toContainText("saves new versions");
-    // What Changed scrolls with no bar beside its cards, and the column says when the plans were made on one line.
+    // What Changed scrolls with no bar beside its cards, and the column says when the last run completed on one line.
     await expect(page.locator("[data-changes-scroll]")).toHaveCSS("scrollbar-width", "none");
     const made = days.locator("p").first();
     await expect(made).toBeVisible();
@@ -927,7 +927,10 @@ test("a newer overnight run that is still waiting can be cancelled from the colu
     await page.goto(`/work-orders/optimize?metroId=${fixture.metroId}&date=${fixture.date}`);
     const days = page.getByRole("navigation", { name: "Overnight Plans" });
     await expect(days.getByRole("button", { name: "Approve all 2" })).toBeVisible();
-    await expect(days).toContainText("Run waiting, but no overnight worker is running");
+    // The column says only when the last run completed: nothing about the run waiting.
+    await expect(days.locator("p")).toHaveCount(1);
+    await expect(days.getByTitle("When the last run completed")).toBeVisible();
+    await expect(days).not.toContainText("Run waiting");
 
     await days.getByRole("button", { name: "Cancel Run" }).click();
     const question = days.getByRole("group", { name: "Cancel the overnight run" });
@@ -943,6 +946,28 @@ test("a newer overnight run that is still waiting can be cancelled from the colu
     expect(stored.finishedAt).not.toBeNull();
   } finally {
     await prisma.portalOvernightRun.deleteMany({ where: { id: waitingId } });
+    await night.cleanup(); await fixture.cleanup();
+  }
+});
+
+test("a newer overnight run that is running shows only Cancel Run, and the line says when the last run completed", async ({ page }) => {
+  const fixture = await seed(addCalendarDays(todayInTz("America/Chicago"), 1));
+  const night = await seedOvernight(fixture).catch(async (error: unknown) => { await clearOvernight(fixture); await fixture.cleanup(); throw error; });
+  await prisma.portalOvernightRun.deleteMany({ where: { clientId: DEFAULT_CLIENT_ID, status: { in: ["QUEUED", "RUNNING"] } } });
+  const runningId = randomUUID();
+  try {
+    const now = new Date();
+    await prisma.portalOvernightRun.create({ data: { id: runningId, clientId: DEFAULT_CLIENT_ID, trigger: "MANUAL", status: "RUNNING", startedAt: now, heartbeatAt: now } });
+    await mockOvernightApis(page, fixture, night.runId);
+    await page.goto(`/work-orders/optimize?metroId=${fixture.metroId}&date=${fixture.date}`);
+    const days = page.getByRole("navigation", { name: "Overnight Plans" });
+    await expect(days.getByRole("button", { name: "Cancel Run" })).toBeVisible();
+    await expect(days.getByRole("button", { name: "Approve all 2" })).toBeVisible();
+    await expect(days).not.toContainText("Running since");
+    await expect(days.locator("p")).toHaveCount(1);
+    await expect(days.getByTitle("When the last run completed")).toBeVisible();
+  } finally {
+    await prisma.portalOvernightRun.deleteMany({ where: { id: runningId } });
     await night.cleanup(); await fixture.cleanup();
   }
 });
