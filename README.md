@@ -21,7 +21,7 @@ The portal and other hosts call the scheduler over `/api/v1`; the scheduler owns
    +-- web /api/map/satellite --> Google Map Tiles API, when GOOGLE_MAPS_API_KEY is set
 ```
 
-The scheduler owns its database and nothing else connects to it. On the VM it runs as two pools, `scheduler-booking` and `scheduler-daily`, behind the nginx `scheduler-proxy` ([deploy/vm/README.md](deploy/vm/README.md)). The design and its decisions are in [docs/stateless-api-design.md](docs/stateless-api-design.md).
+The scheduler owns its database and nothing else connects to it. On the VM it runs as two pools, `scheduler-booking` and `scheduler-daily`, behind the nginx `scheduler-proxy` ([deploy/vm/README.md](deploy/vm/README.md)), and the local Compose stack runs the same three services with the VM's admission, CPU and memory defaults: the proxy ([infra/local-proxy/nginx.conf](infra/local-proxy/nginx.conf)) routes every path by the VM's own [deploy/vm/scheduler-api.conf](deploy/vm/scheduler-api.conf), so an overnight run solves on `scheduler-daily` while the Schedule's road routes and drive times are answered by `scheduler-booking`. The design and its decisions are in [docs/stateless-api-design.md](docs/stateless-api-design.md).
 
 ## Repository layout
 
@@ -64,7 +64,8 @@ Every published Compose port binds to `127.0.0.1`.
 |                  Port | Service                                                                                                                   |
 | --------------------: | ------------------------------------------------------------------------------------------------------------------------- |
 |                  3001 | Portal (`web`)                                                                                                            |
-|           8000 / 9000 | Scheduler API / management (`/actuator/health`, `/actuator/prometheus`)                                                   |
+|                  8000 | Scheduler API (`scheduler-proxy`; `/health` is a booking replica's, `/health/daily` a daily one's)                        |
+|           9000 / 9001 | Scheduler management (`/actuator/health`, `/actuator/prometheus`) of `scheduler-booking` / `scheduler-daily`              |
 |                  8001 | Routing service                                                                                                           |
 |                  8082 | Nominatim                                                                                                                 |
 |                  8083 | PMTiles                                                                                                                   |
@@ -102,7 +103,7 @@ Use `docker compose up -d` for normal updates and startup. The local images are 
 
 If a migration fails, the services that need it stay stopped; inspect it with `docker compose ps -a` and `docker compose logs schema-migrate scheduler-admin`.
 
-Use `docker compose up --no-build` only to restart intentionally on the existing local images. For a restart that neither rebuilds nor migrates, use `docker compose restart db scheduler-db routing-service scheduler-service nominatim tiles web`. Do not run an unqualified `docker compose restart`: it would rerun the one-shot jobs without their dependency checks. `docker compose down` keeps the named volumes. `docker compose down -v` deletes every named volume (`app-db`, `scheduler-db`, `map-data`, `nominatim-db` and `portal-api-tokens`) and is not part of the normal workflow.
+Use `docker compose up --no-build` only to restart intentionally on the existing local images. For a restart that neither rebuilds nor migrates, use `docker compose restart db scheduler-db routing-service scheduler-booking scheduler-daily scheduler-proxy nominatim tiles web overnight-worker`. Do not run an unqualified `docker compose restart`: it would rerun the one-shot jobs without their dependency checks. `docker compose down` keeps the named volumes. `docker compose down -v` deletes every named volume (`app-db`, `scheduler-db`, `map-data`, `nominatim-db` and `portal-api-tokens`) and is not part of the normal workflow.
 
 ### Map versions
 

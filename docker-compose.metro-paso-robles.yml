@@ -65,9 +65,13 @@ services:
   portal-clients:
     depends_on:
       hurst-water-setup: { condition: service_completed_successfully }
-  scheduler-service:
+  # Both scheduler pools route both metros.
+  scheduler-booking:
     environment:
-      ROUTING_METRO_URLS: metro-omaha=http://routing-service:8001,metro-paso-robles=http://routing-paso-robles:8001
+      ROUTING_METRO_URLS: &metro-urls metro-omaha=http://routing-service:8001,metro-paso-robles=http://routing-paso-robles:8001
+  scheduler-daily:
+    environment:
+      ROUTING_METRO_URLS: *metro-urls
   web:
     environment:
       # Each metro's address lookup (from the portal's server) and tiles (from the browser); an unlisted metro has none.

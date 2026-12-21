@@ -114,19 +114,21 @@ $tokenVariable = { param($tenant, $title)
         $issued[$tenant] = [ordered]@{ tenant = $tenant; tokenId = $id; variable = $variable } }
     $variable }
 
-# Restarts the scheduler with the given search slots on as many CPUs; the image and every other setting are unchanged.
+# Restarts the booking pool (scheduler-booking) with the given search slots on as many CPUs; the image and every other
+# setting are unchanged. The CPUs are the pool's deploy limit, which the compose file sets, so the override replaces it.
 $setCapacity = { param($capacity)
     $override = Join-Path $runs "capacity-$capacity.yml"
     @(
-        'services:', '  scheduler-service:', "    cpus: $capacity", '    environment:', "      SCHEDULER_SEARCH_CAPACITY: `"$capacity`""
+        'services:', '  scheduler-booking:', '    deploy:', '      resources:', "        limits: { cpus: `"$capacity`" }",
+        '    environment:', "      SCHEDULER_SEARCH_CAPACITY: `"$capacity`""
     ) | Set-Content -LiteralPath $override -Encoding ascii
     $ErrorActionPreference = 'Continue'
-    docker compose -f $compose -f $override up -d --no-deps --no-build scheduler-service *> (Join-Path $runs "restart-$capacity.log")
+    docker compose -f $compose -f $override up -d --no-deps --no-build scheduler-booking *> (Join-Path $runs "restart-$capacity.log")
     if ($LASTEXITCODE -ne 0) { throw "Restarting the scheduler with capacity $capacity failed (see restart-$capacity.log)" }
     $script:restarted = $true
     if (-not (& $health 180)) { throw "The scheduler did not come back with capacity $capacity" }
     Start-Sleep -Seconds 5
-    $container = (docker compose -f $compose ps -q scheduler-service).Trim()
+    $container = (docker compose -f $compose ps -q scheduler-booking).Trim()
     $inspect = docker inspect $container | ConvertFrom-Json
     $configured = @($inspect[0].Config.Env | Where-Object { $_ -like 'SCHEDULER_SEARCH_CAPACITY=*' })
     if ($configured -notcontains "SCHEDULER_SEARCH_CAPACITY=$capacity" -or $inspect[0].HostConfig.NanoCpus -ne [long]$capacity * 1000000000) {
@@ -204,7 +206,7 @@ try {
     if ($restarted) {
         # Back to the compose file's own settings.
         $ErrorActionPreference = 'Continue'
-        docker compose -f $compose up -d --no-deps --no-build scheduler-service *> (Join-Path $runs 'restore.log')
+        docker compose -f $compose up -d --no-deps --no-build scheduler-booking *> (Join-Path $runs 'restore.log')
         if (-not (& $health 180)) { Write-Warning "The scheduler did not come back after restoring its settings (see $runs/restore.log)" }
         $ErrorActionPreference = 'Stop'
     }
