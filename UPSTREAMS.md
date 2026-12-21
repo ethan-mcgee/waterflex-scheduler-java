@@ -10,13 +10,16 @@ The upstream projects this repository started from, with the version used here a
   - **Source revision checked 2026-10-22:** `ebb578f4e94db72e82f2f8d3bc69417758e16e1c` (tag `11.1`).
 - **[Nominatim Docker](https://github.com/mediagis/nominatim-docker)**
   - **Version used here:** Docker image 5.3.
-  - **Source revision checked 2026-10-22:** `44bb833a05eaf714e53f471cd8f95d3b4b8acd59` (checked 2026-09-16; the image is pinned by digest in every Compose file).
-- **[Planetiler](https://github.com/onthegomap/planetiler/tree/v0.9.0)**
-  - **Version used here:** 0.9.0.
-  - **Source revision checked 2026-10-22:** `2c91725f6d048fd60b02d3e7c29bb88838451048` (checked 2026-09-16).
-- **[go-pmtiles](https://github.com/protomaps/go-pmtiles/tree/v1.22.1)**
-  - **Version used here:** v1.22.1.
-  - **Source revision checked 2026-10-22:** `f1c24e64f3085877d57c8e0f07233e0a3ef25a99` (checked 2026-09-16).
+  - **Source revision checked 2026-10-22:** `44bb833a05eaf714e53f471cd8f95d3b4b8acd59` (checked 2026-09-16; the image is pinned by digest in `infra/images/nominatim/Dockerfile`, which adds its distribution's fixes).
+- **[Planetiler](https://github.com/onthegomap/planetiler/tree/v0.11.2)**
+  - **Version used here:** 0.11.2, with fixes on top (`infra/images/planetiler/Dockerfile`).
+  - **Source revision checked 2026-12-21:** `2c7abb8a27b17b0e6e37c3a5437d3edb304c50bb` (the revision the image reports).
+- **[go-pmtiles](https://github.com/protomaps/go-pmtiles/tree/v1.31.2)**
+  - **Version used here:** v1.31.2, compiled here with a patched Go and patched modules (`infra/images/pmtiles/Dockerfile`).
+  - **Source revision checked 2026-12-21:** `a3e4951ea6a0477b784c27c1dcbfd9c130878c5a` (tag `v1.31.2`).
+- **[Prometheus](https://github.com/prometheus/prometheus/tree/v3.17.0)**
+  - **Version used here:** 3.17.0, compiled here with a patched Go (`infra/images/prometheus/Dockerfile`).
+  - **Source revision checked 2026-12-21:** `09044a3c117f4690a75518ae0ef591a9c7181939` (tag `v3.17.0`).
 - **[Apache Maven Wrapper](https://github.com/apache/maven-wrapper/tree/maven-wrapper-3.3.4)**
   - **Version used here:** Wrapper 3.3.4 in `only-script` mode (no `maven-wrapper.jar`), Maven distribution 3.10.1 (`.mvn/wrapper/maven-wrapper.properties`).
   - **Source revision checked 2026-10-22:** `c82bcee2275b9ee2afd0fab17fdec05e1c6f67aa` (tag `maven-wrapper-3.3.4`).

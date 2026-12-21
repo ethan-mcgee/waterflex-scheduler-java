@@ -6,9 +6,13 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 COMPOSE_FILES = ["docker-compose.yml", "docker-compose.map-preview.yml", "docker-compose.map-active.yml",
+                 "docker-compose.metro-paso-robles.yml",
                  "deploy/vm/docker-compose.yml", "deploy/vm/sandbox.override.yml", "deploy/vm/rehearsal.override.yml"]
 DOCKERFILES = ["scheduler-service/Dockerfile", "routing-service/Dockerfile",
-               "web/Dockerfile", "infra/map-import/Dockerfile"]
+               "web/Dockerfile", "infra/map-import/Dockerfile",
+               *sorted(path.relative_to(ROOT).as_posix() for path in (ROOT / "infra/images").glob("*/Dockerfile"))]
+# Go programs carry their libraries inside, so these are compiled again instead of upgraded.
+REBUILT = {"infra/images/prometheus/Dockerfile", "infra/images/pmtiles/Dockerfile"}
 JAVA_SERVICES = ["scheduler-service", "routing-service"]
 # Images built from this repository are tagged locally, so they carry no registry digest.
 # Built here and tagged by commit: a literal tag, or the release's commit with dev as the default.
@@ -34,8 +38,11 @@ class ImagePinTest(unittest.TestCase):
             for image in re.findall(r"^\s+image: (\S+)$", read(relative), re.M):
                 yield relative, image
         for relative in DOCKERFILES:
-            for image in re.findall(r"^FROM (\S+)", read(relative), re.M):
-                yield relative, image
+            stages = set()
+            for image, stage in re.findall(r"^FROM (\S+)(?: AS (\S+))?$", read(relative), re.M):
+                if image not in stages:
+                    yield relative, image
+                stages.add(stage)
 
     def test_every_third_party_image_is_pinned_by_digest(self):
         for relative, image in self.references():
@@ -50,6 +57,52 @@ class ImagePinTest(unittest.TestCase):
                 name = PINNED.match(image).group("name")
                 with self.subTest(file=relative, image=name):
                     self.assertEqual(digests.setdefault(name, image), image)
+
+
+    def test_compose_files_name_only_images_built_here(self):
+        # The weekly scan and Dependabot both work from the Dockerfiles, so an upstream image here would escape them.
+        for relative in COMPOSE_FILES:
+            for image in re.findall(r"^\s+image: (\S+)$", read(relative), re.M):
+                with self.subTest(file=relative, image=image):
+                    self.assertRegex(image, LOCAL_IMAGE)
+
+
+class PatchedImageTest(unittest.TestCase):
+    def test_every_image_takes_its_distributions_fixes(self):
+        for relative in DOCKERFILES:
+            with self.subTest(file=relative):
+                text = read(relative)
+                if relative in REBUILT:
+                    self.assertRegex(text, r"(?m)^FROM golang:\S+ AS build$")
+                    self.assertIn("COPY --from=build /out/", text)
+                    continue
+                # The date comes before the upgrade, so changing it is what makes Docker run the upgrade again.
+                self.assertRegex(text, r"(?m)^ARG PATCHED=\d{4}-\d{2}-\d{2}$")
+                self.assertRegex(text[text.index("ARG PATCHED="):], r"RUN [^\n]*(?:apk upgrade|apt-get [^\n]*upgrade)")
+                # In what ships: the final stage, or the stage it starts from.
+                final = text[text.rindex("FROM "):]
+                parent = final.split()[1]
+                shipped = final if "@sha256" in parent else re.search(
+                    rf"^FROM \S+ AS {re.escape(parent)}\n(.*?)(?=^FROM )", text, re.M | re.S).group(1)
+                self.assertIn("ARG PATCHED=", shipped)
+
+    def test_a_rebuilt_program_is_the_version_of_the_image_it_goes_into(self):
+        # Dependabot moves the image's tag alone; the source's version and commit then need moving by hand.
+        for relative in sorted(REBUILT):
+            with self.subTest(file=relative):
+                text = read(relative)
+                version = re.search(r"(?m)^ARG VERSION=(\S+)$", text).group(1)
+                self.assertRegex(text[text.rindex("FROM "):], rf"^FROM \S+:v{re.escape(version)}@sha256:")
+                self.assertRegex(text, r"(?m)^ARG COMMIT=[0-9a-f]{40}$")
+
+    def test_every_third_party_image_names_itself_and_its_revision(self):
+        for relative in DOCKERFILES:
+            if relative.startswith("infra/images/"):
+                with self.subTest(file=relative):
+                    name = relative.split("/")[2]
+                    family = "waterflex-sandbox" if name == "node" else "waterflex-scheduler"
+                    self.assertIn("LABEL org.opencontainers.image.revision=$REVISION "
+                                  f"org.opencontainers.image.title={family}-{name}\n", read(relative))
 
 
 class NonRootImageTest(unittest.TestCase):

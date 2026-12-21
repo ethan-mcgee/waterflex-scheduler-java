@@ -11,6 +11,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 REVISION = re.compile(r"^[0-9a-f]{12}$")
+# The patched third-party images the VM runs (infra/images).
+VENDORED = ["nginx", "postgres", "prometheus", "nominatim"]
 
 
 def bash():
@@ -60,13 +62,32 @@ class ReleaseTest(unittest.TestCase):
     def test_the_vm_never_rebuilds_a_release_on_up(self):
         self.assertEqual(self.example["SCHEDULER_PULL_POLICY"], "missing")
         self.assertEqual(self.example["ROUTING_PULL_POLICY"], "missing")
+        self.assertEqual(self.example["VENDOR_PULL_POLICY"], "missing")
         self.assertIn("pull_policy: ${ROUTING_PULL_POLICY:-build}", self.compose)
-        for key in ["SCHEDULER_RELEASE", "SCHEDULER_REVISION", "ROUTING_REVISION"]:
+        for key in ["SCHEDULER_RELEASE", "SCHEDULER_REVISION", "ROUTING_REVISION", "VENDOR_REVISION"]:
             self.assertEqual(self.example[key], "", f"{key} is the release script's to write")
             self.assertIn(f"set_key {key} ", self.script)
-        for key in ["SCHEDULER_PULL_POLICY", "ROUTING_PULL_POLICY"]:
+        for key in ["SCHEDULER_PULL_POLICY", "ROUTING_PULL_POLICY", "VENDOR_PULL_POLICY"]:
             self.assertIn(f"set_key {key} missing", self.script, "a later up keeps the release's images")
         self.assertIn("export SCHEDULER_PULL_POLICY=missing ROUTING_PULL_POLICY=missing", self.script)
+        self.assertIn("export VENDOR_REVISION=$vendor VENDOR_PULL_POLICY=missing", self.script)
+
+    def test_the_patched_third_party_images_are_released_like_the_scheduler(self):
+        # Compose runs them, CI publishes them, the VM pulls them and the weekly scan reads them, all by the same names.
+        for name in VENDORED:
+            with self.subTest(image=name):
+                self.assertRegex(self.compose, rf"image: waterflex-scheduler-{name}:\$\{{VENDOR_REVISION:-dev\}}\n"
+                                 rf"    pull_policy: \$\{{VENDOR_PULL_POLICY:-build\}}\n")
+                self.assertTrue((ROOT / "infra/images" / name / "Dockerfile").is_file())
+        self.assertEqual(self.compose.count("${VENDOR_REVISION:-dev}\n"), len(VENDORED))
+        names = " ".join(VENDORED)
+        self.assertIn(f"for name in {names}; do", self.workflow)
+        self.assertIn(f"vendored=({names})", self.script)
+        self.assertIn(", ".join(f"'{name}'" for name in VENDORED), read("infra/deploy-vm.ps1"))
+        self.assertIn(f"image: [engine, routing, {', '.join(VENDORED)}]", read(".github/workflows/maintenance.yml"))
+        for name in VENDORED:
+            self.assertIn(f"waterflex-scheduler-{name}:$vendor", read("infra/ship-images.sh"))
+        self.assertIn("[[ $vendor != none ]]", self.workflow)
 
     def test_the_routing_tag_follows_everything_its_image_is_built_from(self):
         # A source the script missed would leave a changed routing build under an old tag, which the VM then reuses.
@@ -142,12 +163,51 @@ class ReleaseTest(unittest.TestCase):
             self.skipTest("a shallow clone has no history for the routing tag")
         head = subprocess.run([shell, "infra/image-revisions.sh", "HEAD"], cwd=ROOT, capture_output=True, text=True)
         self.assertEqual(head.returncode, 0, head.stderr)
-        engine, routing = head.stdout.split()
+        engine, routing, vendor = head.stdout.split()
         self.assertRegex(engine, REVISION)
         self.assertRegex(routing, REVISION)
+        self.assertRegex(vendor, r"^([0-9a-f]{12}|none)$")
         missing = subprocess.run([shell, "infra/image-revisions.sh", "no-such-ref"], cwd=ROOT, capture_output=True, text=True)
         self.assertNotEqual(missing.returncode, 0)
         self.assertEqual(missing.stdout, "", "a failure prints no image names")
+
+    def test_the_third_party_tag_is_none_before_infra_images_and_then_follows_it(self):
+        # A rollback to a release older than infra/images must still be named, and a release that leaves the images alone
+        # must keep their tag, or the VM would restart its database for nothing.
+        shell = bash()
+        if shell is None:
+            self.skipTest("no bash")
+        with tempfile.TemporaryDirectory() as folder:
+            clone = Path(folder)
+
+            def git(*arguments):
+                run = subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@example.invalid", "-c", "commit.gpgsign=false",
+                                      "-c", "core.hooksPath=/dev/null", *arguments], cwd=clone, capture_output=True, text=True)
+                self.assertEqual(run.returncode, 0, run.stderr)
+                return run.stdout.strip()
+
+            def commit(relative, content):
+                (clone / relative).parent.mkdir(parents=True, exist_ok=True)
+                (clone / relative).write_text(content, encoding="utf-8", newline="\n")
+                git("add", "--all")
+                git("commit", "--quiet", "-m", relative)
+                return git("rev-parse", "--short=12", "HEAD")
+
+            def names(ref):
+                run = subprocess.run([shell, "infra/image-revisions.sh", ref], cwd=clone, capture_output=True, text=True)
+                self.assertEqual(run.returncode, 0, run.stderr)
+                return run.stdout.split()
+
+            git("init", "--quiet")
+            (clone / "infra").mkdir()
+            shutil.copy(ROOT / "infra/image-revisions.sh", clone / "infra/image-revisions.sh")
+            routing = commit("routing-service/Dockerfile", "FROM scratch\n")
+            self.assertEqual(names("HEAD"), [routing, routing, "none"])
+            images = commit("infra/images/nginx/Dockerfile", "FROM scratch\n")
+            self.assertEqual(names("HEAD"), [images, routing, images])
+            later = commit("README.md", "later\n")
+            self.assertEqual(names("HEAD"), [later, routing, images])
+            self.assertEqual(names(routing), [routing, routing, "none"])
 
     def test_a_test_stage_refuses_a_malformed_commit(self):
         shell = bash()
@@ -157,7 +217,7 @@ class ReleaseTest(unittest.TestCase):
             (Path(home) / "live.env").write_text("# a stand-in for deploy/vm/.env\n", encoding="utf-8")
             env = dict(os.environ, PERF_HOME=home, CHECKOUT=str(ROOT), LIVE_ENV=str(Path(home) / "live.env"),
                        LIVE_COMPOSE_FILES=str(ROOT / "deploy" / "vm" / "docker-compose.yml").replace("\\", "/"))
-            for setting in ["SCHEDULER_REVISION=main", "ROUTING_REVISION=ABCDEF123456", "SCHEDULER_REVISION=8acf5d1b51c", "SCHEDULER_IMAGE=x"]:
+            for setting in ["SCHEDULER_REVISION=main", "ROUTING_REVISION=ABCDEF123456", "VENDOR_REVISION=none", "SCHEDULER_REVISION=8acf5d1b51c", "SCHEDULER_IMAGE=x"]:
                 with self.subTest(setting=setting):
                     run = subprocess.run([shell, "infra/vm-perf/vm-stage.sh", "probe", setting], cwd=ROOT, env=env,
                                          capture_output=True, text=True)
