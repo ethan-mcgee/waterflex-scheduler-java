@@ -26,7 +26,7 @@ export const CHANGED = "The schedule changed since this proposal was made. Previ
 export const NO_TECHNICIANS = "No technician of this client works in this metro on that day.";
 export const OPTIMIZATION_CANCELLED = "Optimization cancelled. Nothing was changed.";
 export const DENIED = "A dispatcher denied this plan, so it can no longer be applied.";
-/** Why an overnight plan still waiting can no longer be applied once a newer run starts: only the latest run is reviewed. */
+/** Why an overnight plan still waiting can no longer be applied once a newer run has dealt with its day: only the latest run is reviewed. */
 export const REPLACED = "A newer overnight run replaced this plan.";
 
 export type ProposalState = "OPEN" | "COMMITTED" | "REFUSED" | "DENIED" | "NOT_COMMITTABLE";

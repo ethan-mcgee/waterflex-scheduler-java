@@ -1,6 +1,5 @@
 import { z } from "zod";
 import type { RunStatus } from "./contracts";
-import { frozen } from "./apiTimeOffCore";
 import { addCalendarDays, todayInTz } from "./date";
 import { localMinute } from "./zonedTime";
 
@@ -109,18 +108,18 @@ function weekday(date: string): boolean {
 }
 
 /**
- * The days an overnight run proposes: from today, every day not yet frozen by the 6 a.m. cutoff, until ten weekdays
- * are covered, or through `through` when the client's horizon follows its schedule. Weekend days in between are included.
+ * The days of an overnight run's horizon: from tomorrow until ten weekdays are covered, or through `through` when the
+ * client's horizon follows its schedule. Weekend days in between are included. The day the run is on is never one of
+ * them: it freezes at 6 a.m., before a dispatcher is in to review a plan for it, so a plan made for it overnight would
+ * never be seen (the owner's rule, 2026-12-21). Of these days a run proposes those with a visit booked.
  */
 export function overnightDates(now: Date, zone: string, through?: string): string[] {
   const dates: string[] = [];
-  let date = todayInTz(zone, now);
+  let date = addCalendarDays(todayInTz(zone, now), 1);
   let weekdays = 0;
   while (through === undefined ? weekdays < OVERNIGHT_WEEKDAYS : date <= through) {
-    if (!frozen(date, now, zone)) {
-      dates.push(date);
-      if (weekday(date)) weekdays++;
-    }
+    dates.push(date);
+    if (weekday(date)) weekdays++;
     date = addCalendarDays(date, 1);
   }
   return dates;
