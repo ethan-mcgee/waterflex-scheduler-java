@@ -180,9 +180,11 @@ export class LiveHub<Handle = ReturnType<typeof setTimeout>> {
     connection.onEnd(() => dropped(new Error("The listening connection ended")));
     connection.onNotification(message => {
       if (message.channel !== LIVE_CHANNEL || message.payload === undefined) return;
+      // NOTIFY reaches every listener on the database, so another schema's changes arrive too (a test schema, or a
+      // build with topics this one does not know). They are not this portal's, so they are ignored before reading.
+      if (message.payload.split("|", 1)[0] !== this.schema) return;
       const change = parseLiveChange(message.payload);
       if (change === null) { this.log("Live change payload not understood", message.payload); return; }
-      if (change.schema !== this.schema) return;
       for (const listener of [...(this.subscribers.get(change.clientId) ?? [])]) listener({ kind: "change", topic: change.topic });
     });
     connection.connect()

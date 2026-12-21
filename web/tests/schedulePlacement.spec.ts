@@ -1764,9 +1764,6 @@ test.describe("following the schedule and undoing a save", () => {
     const south = await prisma.appointment.findUniqueOrThrow({ where: { id: fixture.south } });
     expect({ technicianId: south.technicianId, sequence: south.sequence }).toEqual({ technicianId: fixture.first, sequence: 1 });
     expect((await prisma.placementUndo.findUniqueOrThrow({ where: { id: undoIds[0] } })).usedAt).not.toBeNull();
-    // Our own save and undo are not announced as someone else's change.
-    await returnToTab(page);
-    await expect(page.locator("[data-schedule-updated]")).toHaveCount(0);
   });
 
   test("Ctrl+Z undoes a saved move after its note has gone, once", async ({ page }) => {
@@ -1811,12 +1808,13 @@ test.describe("following the schedule and undoing a save", () => {
     expect((await prisma.placementUndo.findUniqueOrThrow({ where: { id: undoIds[0] } })).usedAt).toBeNull();
   });
 
-  test("a change made elsewhere appears without a reload, and says so", async ({ page }) => {
+  test("a change made elsewhere appears without a reload, with no note", async ({ page }) => {
     await page.goto(`/work-orders/schedule?metroId=${fixture.metroId}&date=${DATE}`);
     await expect(cell(page, fixture.first).locator(`[data-appointment-id="${fixture.south}"]`)).toBeVisible();
     await prisma.appointment.update({ where: { id: fixture.south }, data: { technicianId: fixture.second, sequence: 0 } });
     await returnUntil(page, () => expect(cell(page, fixture.second).locator(`[data-appointment-id="${fixture.south}"]`)).toBeVisible({ timeout: 1000 }));
-    await expect(page.locator("[data-schedule-updated]")).toHaveText("The schedule was updated.");
+    // The moved card says it; nothing else announces the change.
+    await expect(page.getByText("The schedule was updated.")).toHaveCount(0);
   });
 
   test("an open placement asks for its places again after a change elsewhere, and a chosen place that is gone is cleared", async ({ page }) => {

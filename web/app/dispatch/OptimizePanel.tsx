@@ -52,6 +52,12 @@ type Props = {
   changes: ReactNode;
   /** The day's place among the overnight plans; null when no overnight run covers the metro. */
   review: ReviewPlace | null;
+  /**
+   * The overnight plan on screen is out of date: its day changed after it was made, so it cannot be approved. The panel
+   * then shows the current plan only, without the plan's figures or changes; a warning in the corner says to optimize
+   * the day again.
+   */
+  outOfDate: boolean;
   onOptimize: () => void;
   onDiscard: () => void;
   onCommit: () => void;
@@ -90,7 +96,7 @@ function NextStep({ review, onReview, again }: { review: ReviewPlace | null; onR
  * here: an overnight plan is approved or denied, and one a dispatcher asked for is committed or discarded.
  */
 export default function OptimizePanel({ phase, timezone, current, optimized, searchSeconds, blockers, warnings, commitBlockedReason, committing, denying,
-  routes, changes, review, onOptimize, onDiscard, onCommit, onDeny, onReview, onCancel, cancelling }: Props) {
+  routes, changes, review, outOfDate, onOptimize, onDiscard, onCommit, onDeny, onReview, onCancel, cancelling }: Props) {
   if (phase.kind === "running") return <section aria-labelledby="optimize-heading" aria-live="polite" className={styles.panel}>
     <div className={styles.panelHead}>
       <h2 id="optimize-heading">Optimizing Routes</h2>
@@ -116,13 +122,15 @@ export default function OptimizePanel({ phase, timezone, current, optimized, sea
   </section>;
 
   const { proposal } = phase;
-  const { pill, tone, headline } = verdict(proposal);
   const open = proposal.decision === "IMPROVED" && proposal.state === "OPEN";
+  const stale = outOfDate && open && overnight(proposal);
+  const { pill, tone, headline } = stale ? { pill: "Out of Date", tone: styles.pill_warn, headline: "Overnight Plan Out of Date" } : verdict(proposal);
   const busy = committing || denying;
   const time = (iso: string) => new Intl.DateTimeFormat("en-US", { timeZone: timezone, hour: "numeric", minute: "2-digit" }).format(new Date(iso));
   // A plan waiting for a decision needs no caption: its figures and changes say what it does. A plan that found nothing
   // better keeps the scheduler's reason, the only word on why.
-  const caption = proposal.state === "COMMITTED" && proposal.committedAt !== null ? `Approved ${time(proposal.committedAt)}. The new routes are live.`
+  const caption = stale ? "The day changed after this plan was made. Optimize it again for a plan that can be approved."
+    : proposal.state === "COMMITTED" && proposal.committedAt !== null ? `Approved ${time(proposal.committedAt)}. The new routes are live.`
     : proposal.state === "DENIED" && proposal.deniedAt !== null ? `Denied ${time(proposal.deniedAt)}. The current plan stays.`
     : open ? null
     : `${overnight(proposal) ? "Overnight proposal" : "Proposal"} made ${time(proposal.createdAt)}. ${proposal.reason}`;
@@ -130,7 +138,16 @@ export default function OptimizePanel({ phase, timezone, current, optimized, sea
     {ROUTE_ICON}{overnight(proposal) ? "Optimize This Day Again" : "Re-Run"}</button>;
 
   let foot: ReactNode;
-  if (open && overnight(proposal)) {
+  if (stale) {
+    // Nothing here can be approved: the dispatcher optimizes the day again, or denies the plan to clear it.
+    foot = <div className={styles.panelFoot}>
+      <div className={styles.footRow}>
+        <button type="button" className={styles.secondaryButton} onClick={onDeny} disabled={busy}>{X_ICON}{denying ? "Denying..." : "Deny"}</button>
+        <button type="button" className={`${styles.primaryButton} ${styles.grow}`} onClick={onOptimize} disabled={busy || blockers.length > 0}>
+          {ROUTE_ICON}Optimize This Day Again</button>
+      </div>
+    </div>;
+  } else if (open && overnight(proposal)) {
     const place = review?.position ?? null, next = review?.next ?? null;
     foot = <div className={styles.panelFoot}>
       <div className={styles.footRow}>
@@ -168,11 +185,13 @@ export default function OptimizePanel({ phase, timezone, current, optimized, sea
         {caption !== null && <span className={styles.caption}>{caption}</span>}
       </div>
       {/* A refusal is a notification when it happens; the panel only keeps what the dispatcher must fix first. */}
-      {open && blockers.length > 0 && <p role="alert" className={styles.banner}>Resolve the problems listed below before {overnight(proposal) ? "approving" : "committing"}.</p>}
-      <PlanTiles current={current} optimized={optimized} />
+      {open && !stale && blockers.length > 0 && <p role="alert" className={styles.banner}>Resolve the problems listed below before {overnight(proposal) ? "approving" : "committing"}.</p>}
+      <PlanTiles current={current} optimized={stale ? null : optimized} />
       <Notices blockers={blockers} warnings={warnings} />
     </div>
-    <div className={styles.panelScroll}>{changes ?? routes}</div>
+    {/* What Changed scrolls without a visible bar; the current routes keep theirs. */}
+    {stale || changes === null ? <div className={styles.panelScroll}>{routes}</div>
+      : <div className={`${styles.panelScroll} ${styles.panelScrollQuiet}`} data-changes-scroll>{changes}</div>}
     {foot}
   </section>;
 }

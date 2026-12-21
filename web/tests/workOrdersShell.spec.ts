@@ -111,6 +111,24 @@ const pinOf = (page: Page) => page.locator("[data-work-orders-map] [data-stop-ma
 const routedPin = (technician: string) => new RegExp(`^${technician}, stop 1: .*planned 10:20 AM$`);
 const visitPin = (technician: string) => new RegExp(`^${technician}, stop 1: .*planned 10:15 AM$`);
 
+/**
+ * Waits until the calendar has fitted its hours to the space it ends up with: a note about the drive times, if any,
+ * appears above it once they settle, and the calendar fits its day again so the last hour ends on its bottom edge.
+ */
+async function calendarSettled(page: Page, technicianId: string) {
+  await expect(page.locator("[data-drive]")).not.toHaveAttribute("data-drive", "loading");
+  await expect(async () => {
+    const grid = calendar(page);
+    const labels = grid.locator("[data-hour-label]");
+    const span = (Number(await labels.last().getAttribute("data-hour-label")) - Number(await labels.first().getAttribute("data-hour-label"))) / 60;
+    const hour = Number(await grid.getAttribute("data-hour-px"));
+    const timeline = await grid.locator(`[data-drop-technician="${technicianId}"]`).boundingBox();
+    const edge = await grid.boundingBox();
+    if (timeline === null || edge === null) throw new Error("Expected the calendar on screen");
+    expect(Math.abs(timeline.y + span * hour - (edge.y + edge.height))).toBeLessThan(1);
+  }).toPass({ timeout: 5_000 });
+}
+
 test.describe("the work orders section", () => {
   let fixture: Fixture;
   test.beforeEach(async ({ page }) => {
@@ -272,6 +290,7 @@ test.describe("the work orders section", () => {
     await page.clock.install({ time: new Date(`${DATE}T15:10:00.000Z`) });
     await page.goto(`/work-orders/schedule?metroId=${fixture.metroId}&date=${DATE}`);
     await expect(calendar(page)).toHaveAttribute("data-hour-fitted", "true");
+    await calendarSettled(page, fixture.first);
     const line = calendar(page).locator("[data-now-line]");
     const dot = calendar(page).locator("[data-now-dot]");
     await expect(dot).toHaveAttribute("data-now-dot", "610");
@@ -315,6 +334,7 @@ test.describe("the work orders section", () => {
   test("each hour's label sits on its hour's line, joined to it by a tick, the first and last just inside the edges", async ({ page }) => {
     await page.goto(`/work-orders/schedule?metroId=${fixture.metroId}&date=${DATE}`);
     await expect(calendar(page)).toHaveAttribute("data-hour-fitted", "true");
+    await calendarSettled(page, fixture.first);
     const box = async (locator: Locator) => {
       const found = await locator.boundingBox();
       if (found === null) throw new Error("Expected the element on screen");

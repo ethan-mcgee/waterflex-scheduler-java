@@ -11,9 +11,10 @@ const UNDO_KEPT_MS = 10 * 60_000;
 
 /**
  * The note in the corner. `undoId` is the save it can undo, or null for a note with nothing to undo (a booking, a
- * follow-up, an undo's own result). An error stays until it is closed; every other note goes after `TOAST_MS`.
+ * follow-up, an undo's own result). An error stays until it is closed; every other note, a warning too, goes after
+ * `TOAST_MS`.
  */
-export interface SaveToastState { id: number; message: string; tone: "saved" | "error"; undoId: string | null }
+export interface SaveToastState { id: number; message: string; tone: "saved" | "warning" | "error"; undoId: string | null }
 
 /** The last save that can still be undone, and what to say once it is. */
 interface LastSave { undoId: string; undone: string; undoing: boolean }
@@ -62,7 +63,7 @@ export function useSaveNotice(metroId: string, onChanged: () => void) {
   }, []);
 
   // Every note but an error goes after five seconds; a newer note starts its own five.
-  const shownId = toast !== null && toast.tone === "saved" ? toast.id : null;
+  const shownId = toast !== null && toast.tone !== "error" ? toast.id : null;
   useEffect(() => {
     if (shownId === null) return;
     const timer = setTimeout(() => setToast(current => current !== null && current.id === shownId ? null : current), TOAST_MS);

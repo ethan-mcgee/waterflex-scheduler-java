@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { ChevronLeft, ChevronRight } from "lucide-react";
+import type { ReactNode } from "react";
 import styles from "@/app/dispatch/dispatch.module.css";
 import { shortDate } from "@/app/dispatch/format";
 import CancelOvernightRun from "@/app/components/CancelOvernightRun";
@@ -30,12 +31,13 @@ function activeCaption(run: ActiveRun, timezone: string): string {
  * When the listed run made its plans, said always so last night's plans are told apart from older ones. A run that was
  * cancelled or stopped before it finished says so, as some of its days may be missing.
  */
-function madeCaption(review: OvernightReview, timezone: string): string {
+function madeCaption(review: OvernightReview, timezone: string): ReactNode {
   if (review.startedAt === null) throw new Error(`Overnight run ${review.runId} has days but no start time`);
   const time = new Intl.DateTimeFormat("en-US", { timeZone: timezone, weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })
     .format(new Date(review.startedAt));
   const ending = review.status === "CANCELLED" ? ", cancelled" : review.status === "ABANDONED" ? ", stopped early" : "";
-  return `Made ${time}${ending}`;
+  // The moment stays on one line; only an ending may wrap below it.
+  return <><span className={styles.madeAt}>{time}</span>{ending}</>;
 }
 
 /**
@@ -74,7 +76,7 @@ export default function OvernightDays({ review, activeRun, today, date, metroId,
           aria-label="Hide overnight plans" title="Hide overnight plans"><ChevronLeft size={14} aria-hidden /></button>
       </div>
       {/* The listed run still running says only that; its own start time is the same moment. */}
-      {review !== null && review.runId !== activeRun?.runId && <p className={styles.caption}>{madeCaption(review, timezone)}</p>}
+      {review !== null && review.runId !== activeRun?.runId && <p className={styles.caption} title="When these plans were made">{madeCaption(review, timezone)}</p>}
       {activeRun !== null && <p className={styles.caption}>{activeCaption(activeRun, timezone)}</p>}
       {activeRun !== null && <div className={styles.overnightCancel}>
         <CancelOvernightRun key={activeRun.runId} runId={activeRun.runId} buttonClass={`${styles.secondaryButton} ${styles.wide}`}
