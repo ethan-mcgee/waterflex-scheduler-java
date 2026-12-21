@@ -1653,6 +1653,12 @@
   background: var(--danger-wash);
 }
 
+/* A warning that needs no answer: it goes after five seconds, like a save's note. */
+.toastWarning {
+  border-color: var(--warning);
+  background: var(--warning-wash);
+}
+
 .toastMessage {
   flex: 1;
   min-width: 0;
@@ -1717,6 +1723,11 @@
     animation-timing-function: linear;
     animation-fill-mode: forwards;
   }
+}
+
+/* After .toastTimer, so a warning's bar takes the warning colour. */
+.toastTimerWarning {
+  background: var(--warning);
 }
 
 @keyframes toastCountdown {

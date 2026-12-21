@@ -993,10 +993,6 @@ function AppointmentPanel({
   );
 }
 
-/** A version change this soon after this page's own save or undo is its own, not someone else's. */
-const OWN_CHANGE_MS = 5_000;
-/** How long "The schedule was updated." stays on screen. */
-const UPDATED_SHOWN_MS = 8_000;
 
 export default function ScheduleView({
   metroId,
@@ -1100,16 +1096,13 @@ export default function ScheduleView({
     return day !== undefined && day.member && day.available;
   }, [technicians]);
 
-  /** When this page last changed the schedule itself, so its own change is not announced as someone else's. */
-  const ownChange = useRef(Number.NEGATIVE_INFINITY);
-  /** The form closed having changed the schedule's waiting jobs: they are read again, as this page's own change. */
+  /** The form closed having changed the schedule's waiting jobs: they are read again. */
   const taken = () => {
     closeNew();
-    ownChange.current = performance.now();
     router.refresh();
   };
   /** The note in the corner after a save, and the undo it offers by its button and by Ctrl+Z. */
-  const notice = useSaveNotice(metroId, useCallback(() => { ownChange.current = performance.now(); router.refresh(); }, [router]));
+  const notice = useSaveNotice(metroId, useCallback(() => { router.refresh(); }, [router]));
   /** The booking service's recommended times for the waiting job being placed; booking one opens its day. */
   const { offers: jobOffers, now: offersNow, open: openOffers, search: searchOffers, book: bookOffer, release: releaseOffers } =
     useJobOffers();
@@ -1242,17 +1235,14 @@ export default function ScheduleView({
   useAbortOnUnmount(useCallback(() => inFlight.current?.abort(), []));
 
   // Another dispatcher, a booking or the overnight run changed the schedule: the page reloads its visits and asks the
-  // open placement's places again. A drag or a save in progress holds the checks; the change is applied when it ends.
-  const [updated, setUpdated] = useState(false);
+  // open placement's places again, without a note: the cards themselves move. A drag or a save in progress holds the
+  // checks; the change is applied when it ends.
   const busy = drag !== null || (placement !== null && placement.status === "ready" && placement.saving) || notice.undoing;
   useLiveHold(busy);
   useScheduleVersion(metroId, monday, version, () => {
     if (busy) return;
     router.refresh();
     refreshPlacement();
-    if (performance.now() - ownChange.current < OWN_CHANGE_MS) return;
-    setUpdated(true);
-    setTimeout(() => setUpdated(false), UPDATED_SHOWN_MS);
   });
 
   const chosenVerdict = currentVerdict(placement);
@@ -1581,9 +1571,8 @@ export default function ScheduleView({
   }
 
   return (
-    <div className={styles.wrap} data-dragging={drag !== null ? "true" : undefined}>
+    <div className={styles.wrap} data-dragging={drag !== null ? "true" : undefined} data-drive={drive.status}>
       {check !== null && <MoveCheckBanner check={check} onDismiss={() => { inFlight.current?.abort(); setCheck(null); }} />}
-      {updated && <p className={styles.subtle} role="status" data-schedule-updated="true">The schedule was updated.</p>}
       {moveStatus !== null && <p className={styles.subtle} role={moveStatus.alert ? "alert" : "status"} data-move-status
         data-placement-notice={moveStatus.notice ? "true" : undefined}>{moveStatus.text}</p>}
       {technicians.length > 0 && <DriveNotice drive={drive} technicians={technicians} />}
@@ -1595,7 +1584,7 @@ export default function ScheduleView({
         onAcknowledgeSameDay={acknowledgeSameDay} onSave={save} onCancel={deselect}
         placingJob={placement?.subject.kind === "job" ? jobs.find(job => job.id === placement.subject.id) ?? null : null}
         onEditWorkOrder={setEditing}
-        offers={jobOffers} offersNow={offersNow} onBookOffer={offerId => { void bookOffer(offerId).then(booked => { if (booked === null) return; ownChange.current = performance.now(); afterBooking(booked); }); }} onSearchOffers={searchOffers} />
+        offers={jobOffers} offersNow={offersNow} onBookOffer={offerId => { void bookOffer(offerId).then(booked => { if (booked === null) return; afterBooking(booked); }); }} onSearchOffers={searchOffers} />
       <div className={styles.scheduleMain}>
       {technicians.length === 0 ? (
         <div className={styles.empty}>No active technicians are configured.</div>
@@ -1641,7 +1630,6 @@ export default function ScheduleView({
         onSaved={timingChanged => {
           const jobId = editing.id;
           setEditing(null);
-          ownChange.current = performance.now();
           router.refresh();
           refreshPlacement();
           // New codes or a new time change how long the visit is, so the times held for the old length are found again.
@@ -1650,7 +1638,7 @@ export default function ScheduleView({
       {creating && <NewWorkOrderDialog services={services} accountsAvailable={accountsAvailable} timezone={timezone}
         offers={jobOffers} offersNow={offersNow} onSearch={searchOffers} onBook={bookOffer} onRelease={releaseOffers} onClose={closeNew}
         onFollowUp={customerName => { taken(); notice.announce(`${customerName}'s work order has been sent to follow-up.`); }}
-        onBooked={(saved, offer) => { closeNew(); ownChange.current = performance.now(); afterBooking({ jobId: saved.jobId, offer }, saved.customerName); }}
+        onBooked={(saved, offer) => { closeNew(); afterBooking({ jobId: saved.jobId, offer }, saved.customerName); }}
         onPlaceMyself={saved => {
           // The job goes to the Unassigned column to be placed as any waiting job is, with the times the form holds.
           taken();
@@ -1667,7 +1655,7 @@ export default function ScheduleView({
             setSelected(null);
             router.refresh();
           }}
-          onWorkOrderSaved={() => { ownChange.current = performance.now(); router.refresh(); }}
+          onWorkOrderSaved={() => { router.refresh(); }}
           moveTargets={technicians.filter(item => item.id !== selected.technicianId && takes(item.id, selected.date))
             .map(item => ({ id: item.id, name: item.name }))}
           onCheckMove={(targetTechnicianId) => {
@@ -1709,7 +1697,8 @@ const HAND_CARD_PX = 132;
 
 /** Says when the day's drive times are still loading, could not be loaded, or are missing for a technician. */
 function DriveNotice({ drive, technicians }: { drive: DriveState; technicians: ScheduleTechnician[] }) {
-  if (drive.status === "loading") return <p className={styles.driveNotice} role="status">Loading drive times...</p>;
+  // Loading says nothing: the cards fill in their drive times when they arrive.
+  if (drive.status === "loading") return null;
   if (drive.status === "error")
     return <p className={styles.driveNotice} role="status" data-drive-unavailable="true">Drive times are unavailable: {drive.message} Visits are shown without them.</p>;
   if (drive.status !== "ready" || drive.drive.skipped.length === 0) return null;

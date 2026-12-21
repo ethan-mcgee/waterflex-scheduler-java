@@ -19,7 +19,7 @@ import MapLegend from "@/app/dispatch/MapLegend";
 import ChangesPanel from "@/app/dispatch/ChangesPanel";
 import StopDetail, { type StopPlacement } from "@/app/dispatch/StopDetail";
 import SaveToast from "@/app/work-orders/schedule/SaveToast";
-import type { SaveToastState } from "@/app/work-orders/schedule/useSaveNotice";
+import { TOAST_MS, type SaveToastState } from "@/app/work-orders/schedule/useSaveNotice";
 import { shiftDate, shortDate } from "@/app/dispatch/format";
 import { changedAppointmentIds, changedRouteTechnicianIds } from "@/lib/planDiff";
 import { columnFolded, columnRunId, foldsByItself, nextToReview, reviewPosition, toReview, type DaysChoice, type OvernightReview } from "@/lib/overnightReviewCore";
@@ -93,6 +93,9 @@ function DateStepper({ metroId, date }: { metroId: string; date: string }) {
  * which takes the rest of the window. A metro day's routes are optimized, reviewed and committed through the public
  * scheduling API; an overnight plan is approved or denied, and the column walks the dispatcher through the days.
  */
+/** The note when an overnight plan on screen is found out of date. */
+const OUT_OF_DATE_WARNING = "This plan is out of date. Re-run the optimization for this day.";
+
 export default function DispatchBoard({ metroId, timezone, date, searchSeconds, dayFrozen, technicians, appointments, review, activeRun, schedule, today, rememberedPlan,
   rememberedView, rememberedDaysChoice }: BoardProps) {
   const router = useRouter();
@@ -115,6 +118,13 @@ export default function DispatchBoard({ metroId, timezone, date, searchSeconds, 
   const [toast, setToast] = useState<SaveToastState | null>(null);
   const toastId = useRef(0);
   const notifyRefused = useCallback((message: string) => setToast({ id: ++toastId.current, message, tone: "error", undoId: null }), []);
+  // Every note but an error goes after five seconds, as on the schedule; a newer note starts its own five.
+  const timedToastId = toast !== null && toast.tone !== "error" ? toast.id : null;
+  useEffect(() => {
+    if (timedToastId === null) return;
+    const timer = setTimeout(() => setToast(current => current !== null && current.id === timedToastId ? null : current), TOAST_MS);
+    return () => clearTimeout(timer);
+  }, [timedToastId]);
   const [revision, setRevision] = useState(0);
   // The overnight plans column is open while a plan waits for a decision and folds by itself once all are decided. A
   // dispatcher may fold or open it by hand; the choice is kept for the session, for that run only. Read on each render,
@@ -177,7 +187,26 @@ export default function DispatchBoard({ metroId, timezone, date, searchSeconds, 
 
   const proposal = phase.kind === "result" ? phase.proposal : phase.kind === "running" ? phase.proposal : null;
   const mappedProposalId = proposal !== null && committable(proposal) ? proposal.proposalId : null;
-  const changes = useMemo(() => proposal?.changes ?? [], [proposal]);
+  // The portal refuses to draw a plan whose day changed since it was made (409): it can no longer be applied.
+  const geometryRefusal = proposalGeometry !== null && "error" in proposalGeometry && proposalGeometry.status === 409 ? proposalGeometry.error : null;
+  // An overnight plan waiting for a decision is out of date once its day changed: the column says so, or the portal
+  // refuses its routes. It then shows as the current plan only, and a warning says to optimize the day again.
+  const reviewDay = review?.days.find(day => day.serviceDate === date) ?? null;
+  const outOfDate = proposal !== null && proposal.overnightRunId !== null && proposal.decision === "IMPROVED" && proposal.state === "OPEN"
+    && (geometryRefusal !== null || (reviewDay !== null && reviewDay.proposalId === proposal.proposalId && reviewDay.status === "OUT_OF_DATE"));
+  const changes = useMemo(() => outOfDate ? [] : proposal?.changes ?? [], [proposal, outOfDate]);
+
+  // Said once for each plan as it is found unusable: an out-of-date overnight plan as a warning that goes after five
+  // seconds, any other refused plan as an error that stays until it is closed.
+  const refusedPlan = proposal === null ? null : outOfDate ? { id: proposal.proposalId, tone: "warning" as const, message: OUT_OF_DATE_WARNING }
+    : geometryRefusal !== null ? { id: proposal.proposalId, tone: "error" as const, message: `This plan can no longer be applied. ${geometryRefusal}` } : null;
+  const refusedId = refusedPlan?.id ?? null, refusedTone = refusedPlan?.tone ?? null, refusedMessage = refusedPlan?.message ?? null;
+  const toldRefused = useRef<string | null>(null);
+  useEffect(() => {
+    if (refusedId === null || refusedTone === null || refusedMessage === null || toldRefused.current === refusedId) return;
+    toldRefused.current = refusedId;
+    setToast({ id: ++toastId.current, message: refusedMessage, tone: refusedTone, undoId: null });
+  }, [refusedId, refusedTone, refusedMessage]);
   const changedStops = useMemo(() => changedAppointmentIds(changes), [changes]);
   const changedRoutes = useMemo(() => changedRouteTechnicianIds(changes), [changes]);
   const names = useMemo(() => new Map(technicians.map(tech => [tech.id, tech.name])), [technicians]);
@@ -185,9 +214,8 @@ export default function DispatchBoard({ metroId, timezone, date, searchSeconds, 
   const onCurrentGeometry = useCallback((result: GeometryResult) => setCurrentGeometry(result), []);
   const onProposalGeometry = useCallback((result: GeometryResult) => {
     setProposalGeometry(result);
-    if ("error" in result && result.status === 409) notifyRefused(`This plan can no longer be applied. ${result.error}`);
     setPhase(current => current.kind === "running" && current.step === "mapping" && current.proposal !== null ? { kind: "result", proposal: current.proposal } : current);
-  }, [notifyRefused]);
+  }, []);
   const onSelectStop = useCallback((id: string, plan: "current" | "proposal") => setSelected({ id, plan }), []);
 
   async function optimize() {
@@ -309,7 +337,7 @@ export default function DispatchBoard({ metroId, timezone, date, searchSeconds, 
   const warnings = skipped.map(day => `${names.get(day.technicianId) ?? day.technicianId}'s day will be left out: ${day.message}`);
 
   const proposalDrawn = proposalGeometry !== null && "geometry" in proposalGeometry ? proposalGeometry.geometry : null;
-  const switchable = phase.kind === "result" && committable(phase.proposal) && proposalDrawn !== null;
+  const switchable = phase.kind === "result" && committable(phase.proposal) && proposalDrawn !== null && !outOfDate;
   const shownView: MapView = switchable ? view : "current";
   const currentDrawn = currentGeometry !== null && "geometry" in currentGeometry ? currentGeometry.geometry : null;
   const shownGeometry = shownView === "current" ? currentDrawn : proposalDrawn;
@@ -318,7 +346,8 @@ export default function DispatchBoard({ metroId, timezone, date, searchSeconds, 
   const commitBlockedReason = commitError
     ?? (proposalGeometry !== null && "error" in proposalGeometry && proposalGeometry.status === 409 ? proposalGeometry.error : null)
     ?? (blockers.length > 0 ? "Resolve the problems listed below before committing." : null);
-  const proposalNotice = proposalGeometry !== null && "error" in proposalGeometry && proposalGeometry.status !== 409
+  // An out-of-date plan's routes are not shown, so nothing is said about drawing them.
+  const proposalNotice = !outOfDate && proposalGeometry !== null && "error" in proposalGeometry && proposalGeometry.status !== 409
     ? `Optimized routes could not be drawn: ${proposalGeometry.error}` : null;
 
   const optimized: PlanMetrics | null = phase.kind === "result" && committable(phase.proposal) ? metricsOf(proposalGeometry, phase.proposal.costCents) : null;
@@ -329,7 +358,7 @@ export default function DispatchBoard({ metroId, timezone, date, searchSeconds, 
 
   const title = shownView === "current" ? "Current Plan" : shownView === "proposal" ? "Optimized Plan" : "Current vs. Optimized";
 
-  const reviewed = phase.kind === "result" && committable(phase.proposal) && phase.proposal.changes.length > 0 ? phase.proposal : null;
+  const reviewed = phase.kind === "result" && committable(phase.proposal) && phase.proposal.changes.length > 0 && !outOfDate ? phase.proposal : null;
   const place: ReviewPlace | null = review === null ? null : { position: reviewPosition(review.days, date), next: nextToReview(review.days, date)?.serviceDate ?? null,
     left: toReview(review.days).filter(day => day.serviceDate !== date).length };
   const currentFailure = currentGeometry !== null && "error" in currentGeometry ? currentGeometry.error : null;
@@ -345,7 +374,7 @@ export default function DispatchBoard({ metroId, timezone, date, searchSeconds, 
           onCancelled={message => { setToast({ id: ++toastId.current, message, tone: "saved", undoId: null }); router.refresh(); }}
           onCancelRefused={message => notifyRefused(`Run not cancelled. ${message}`)} />}
         <OptimizePanel phase={phase} timezone={timezone} current={current} optimized={optimized} searchSeconds={searchSeconds} blockers={blockers} warnings={warnings}
-          commitBlockedReason={commitBlockedReason} committing={committing || approving !== null} denying={denying} review={place}
+          commitBlockedReason={commitBlockedReason} committing={committing || approving !== null} denying={denying} review={place} outOfDate={outOfDate}
           routes={<RouteList geometry={currentDrawn} failure={currentFailure} technicians={technicians} />}
           changes={reviewed === null ? null : <ChangesPanel proposal={reviewed} appointments={appointments} technicians={technicians} timezone={timezone} focusTechnicianId={focus}
             onFocus={technicianId => { setFocus(technicianId); if (technicianId !== null && view === "current") chooseView("compare"); }}

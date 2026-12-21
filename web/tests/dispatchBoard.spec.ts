@@ -670,6 +670,16 @@ test("the overnight plans are listed beside the panel, and a denied plan is deci
     await expect(page.getByRole("heading", { name: "Overnight Plan Ready to Review" })).toBeVisible();
     await expect(page.getByText(`Day 1 of 2 to review. Next is ${shortDate(night.dates.later)}.`)).toBeVisible();
     await expect(page.getByRole("complementary", { name: "What Changed" })).not.toContainText("saves new versions");
+    // What Changed scrolls with no bar beside its cards, and the column says when the plans were made on one line.
+    await expect(page.locator("[data-changes-scroll]")).toHaveCSS("scrollbar-width", "none");
+    const made = days.getByText(/^Made /);
+    await expect(made).toBeVisible();
+    const lineHeight = await made.evaluate(element => parseFloat(getComputedStyle(element).lineHeight));
+    expect((await made.boundingBox())?.height ?? Infinity).toBeLessThanOrEqual(lineHeight + 1);
+    // ...and inside the column, not running past its edge.
+    const column = await days.boundingBox(), madeBox = await made.boundingBox();
+    if (column === null || madeBox === null) throw new Error("Expected the overnight column on screen");
+    expect(madeBox.x + madeBox.width).toBeLessThanOrEqual(column.x + column.width);
 
     await page.getByRole("button", { name: "Deny" }).click();
     await expect(page.getByRole("heading", { name: "Overnight Plan Denied" })).toBeVisible();
@@ -774,7 +784,7 @@ test("the overnight plans and the Optimize link's count follow changes made else
   } finally { await night.cleanup(); await fixture.cleanup(); }
 });
 
-test("a visit moved elsewhere redraws the board's routes, and the overnight plan open for that day can no longer be applied", async ({ page }) => {
+test("a visit moved elsewhere redraws the board's routes, and the overnight plan open for that day turns out of date", async ({ page }) => {
   const fixture = await seed(addCalendarDays(todayInTz("America/Chicago"), 1));
   const night = await seedOvernight(fixture).catch(async (error: unknown) => { await clearOvernight(fixture); await fixture.cleanup(); throw error; });
   try {
@@ -794,10 +804,37 @@ test("a visit moved elsewhere redraws the board's routes, and the overnight plan
     changed = true;
     await prisma.appointment.update({ where: { id: fixture.north }, data: { sequence: 0 } });
     await expect.poll(() => currentAsked, PUSHED).toBeGreaterThan(before);
-    await expect(page.locator("[data-save-toast=error]").getByRole("alert"))
-      .toHaveText("This plan can no longer be applied. The schedule changed since this proposal was made. Preview the day again.", PUSHED);
-    await expect(approve).toBeDisabled();
+    await expectOutOfDate(page);
+    // The day has visits, so it can be optimized again at once.
+    await expect(page.getByRole("button", { name: "Optimize This Day Again" })).toBeEnabled();
     expect(await documentKept(page)).toBe(true);
+  } finally { await night.cleanup(); await fixture.cleanup(); }
+});
+
+/**
+ * An overnight plan whose day changed shows as the current plan only: no changes, no optimized figures, nothing to
+ * approve. A warning says so for five seconds, then goes by itself.
+ */
+async function expectOutOfDate(page: Page) {
+  const warning = page.locator("[data-save-toast=warning]");
+  await expect(warning).toHaveText("This plan is out of date. Re-run the optimization for this day.", PUSHED);
+  await expect(page.getByRole("heading", { name: "Overnight Plan Out of Date" })).toBeVisible();
+  await expect(page.getByText(/Optimized routes could not be drawn/)).toHaveCount(0);
+  await expect(page.getByRole("complementary", { name: "What Changed" })).toHaveCount(0);
+  await expect(page.getByRole("group", { name: "Estimated Cost" }).locator("[class*=metricBefore]")).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Approve Plan" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Optimize This Day Again" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Deny" })).toBeEnabled();
+  await expect(warning).toHaveCount(0, { timeout: 7_000 });
+}
+
+test("an overnight plan already out of date opens as the current plan, with a warning that goes by itself", async ({ page }) => {
+  const fixture = await seed(addCalendarDays(todayInTz("America/Chicago"), 1));
+  const night = await seedOvernight(fixture).catch(async (error: unknown) => { await clearOvernight(fixture); await fixture.cleanup(); throw error; });
+  try {
+    await mockOvernightApis(page, fixture, night.runId);
+    await page.goto(`/work-orders/optimize?metroId=${fixture.metroId}&date=${night.dates.stale}`);
+    await expectOutOfDate(page);
   } finally { await night.cleanup(); await fixture.cleanup(); }
 });
 
