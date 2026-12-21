@@ -1693,7 +1693,7 @@ function HandCard({ item, x, y, grip }: { item: DragItem; x: number; y: number; 
   const colors = item.kind === "appointment" ? item.appointment.serviceColor : item.job.serviceColor;
   const minutes = item.kind === "appointment"
     ? Math.round((Date.parse(item.appointment.plannedEnd) - Date.parse(item.appointment.plannedStart)) / 60000) : item.job.durationMin;
-  const style: CSSProperties = { left, top, width, borderColor: colors.border, borderLeftColor: colors.color, background: colors.tint, color: colors.text };
+  const style: CSSProperties & Record<"--svc", string> = { left, top, width, "--svc": colors.color, color: colors.text };
   return (
     <div className={styles.handCard} style={style} aria-hidden="true" data-hand-card>
       <span className={styles.cardCustomer}>{item.kind === "appointment" ? item.appointment.customerName : item.job.customerName}</span>
