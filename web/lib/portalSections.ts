@@ -3,7 +3,9 @@
  * whose menu link matches its path most closely, so /technicians/time-off is the Time off page, not the Roster.
  */
 
-export type SectionKey = "work-orders" | "technicians" | "branches" | "settings" | "testing";
+import { CUSTOMERS_HREF } from "./customerSections";
+
+export type SectionKey = "customers" | "work-orders" | "technicians" | "branches" | "settings" | "testing";
 
 export interface PortalLink { href: string; label: string }
 
@@ -19,6 +21,8 @@ export interface PortalSection {
 export const OPTIMIZE_HREF = "/work-orders/optimize";
 
 export const PORTAL_SECTIONS: readonly PortalSection[] = [
+  // While a customer is open the frame shows that customer's own menu instead (lib/customerSections.ts).
+  { key: "customers", label: "Customers", links: [{ href: CUSTOMERS_HREF, label: "Customer Search" }] },
   { key: "work-orders", label: "Work Orders", links: [
     { href: "/work-orders/schedule", label: "Schedule" },
     { href: OPTIMIZE_HREF, label: "Optimize" },

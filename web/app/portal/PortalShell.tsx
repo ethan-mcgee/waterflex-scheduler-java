@@ -3,11 +3,13 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useId, type ReactNode } from "react";
-import { Bell, Building2, Droplets, FlaskConical, Search, SlidersHorizontal, UserRound, Users, Wrench } from "lucide-react";
+import { Bell, Building2, ContactRound, Droplets, FlaskConical, Search, SlidersHorizontal, UserRound, Users, Wrench } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import type { ClientSummary } from "@/lib/clients";
 import { locate, OPTIMIZE_HREF, sectionHome, visibleSections, type SectionKey } from "@/lib/portalSections";
+import { customerMenu, openAccountNumber } from "@/lib/customerSections";
 import { toReviewLabel } from "@/lib/overnightReviewCore";
+import CustomerSearch from "@/app/customers/CustomerSearch";
 import DealershipMenu from "./DealershipMenu";
 import { LiveChangesProvider, useLiveRefresh, useLiveVersion } from "./LiveChanges";
 import type { LiveTopic } from "@/lib/liveChangesCore";
@@ -17,6 +19,7 @@ import theme from "./theme.module.css";
 import styles from "./portal.module.css";
 
 const ICONS: Readonly<Record<SectionKey, LucideIcon>> = {
+  customers: ContactRound,
   "work-orders": Wrench,
   technicians: Users,
   branches: Building2,
@@ -62,7 +65,10 @@ export default function PortalShell({ clients, activeClientId, showBookingTests,
   const count = (className: string | undefined) => mark === null ? null
     : <span className={className} data-plans-to-review={mark.text} data-unread={mark.unread ? "" : undefined} title={mark.label} aria-hidden>{mark.text}</span>;
   const sections = visibleSections(showBookingTests);
-  const { section: active, link: current } = locate(pathname, sections);
+  const { section: active, link: sectionLink } = locate(pathname, sections);
+  // An open customer's pages take the place of the section's menu, and the search moves to the top bar.
+  const openAccount = openAccountNumber(pathname);
+  const { links, current } = openAccount === null || pathname === null ? { links: active.links, current: sectionLink } : customerMenu(openAccount, pathname);
   return (
     <LiveChangesProvider clientId={activeClientId}>
     <OvernightWatch version={overnightVersion} />
@@ -96,6 +102,7 @@ export default function PortalShell({ clients, activeClientId, showBookingTests,
             title="Search is not available yet" />
           <Search size={16} aria-hidden />
         </label>}
+        {openAccount !== null && <CustomerSearch key={pathname} placement="bar" />}
         <div className={styles.topActions}>
           <DealershipMenu clients={clients} activeClientId={activeClientId} />
           <span className={styles.topIcon} role="img" aria-label="Notifications (not available yet)" title="Notifications are not available yet">
@@ -108,7 +115,7 @@ export default function PortalShell({ clients, activeClientId, showBookingTests,
       </header>
 
       <nav className={styles.sections} aria-label="Pages" data-section-menu>
-        {active.links.map(({ href, label }) => {
+        {links.map(({ href, label }) => {
           const selected = current?.href === href;
           const marked = mark !== null && href === OPTIMIZE_HREF;
           return <Link key={href} href={href} className={selected ? styles.sectionActive : undefined} aria-current={selected ? "page" : undefined}
