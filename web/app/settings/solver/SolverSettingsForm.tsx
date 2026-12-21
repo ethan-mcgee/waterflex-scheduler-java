@@ -2,15 +2,16 @@
 
 import { useState, type ChangeEvent, type FormEvent, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
-import { z } from "zod";
 import { readResponse, errorMessage } from "@/lib/contracts";
-import { DAILY_SEARCHES, MAX_BOOKING_DEADLINE_MS, MAX_SEARCH_SECONDS, MIN_BOOKING_DEADLINE_MS, type DailySearch, type SolverSettingsView } from "@/lib/clientSettings";
+import { DAILY_SEARCHES, MAX_BOOKING_DEADLINE_MS, MAX_SEARCH_SECONDS, MIN_BOOKING_DEADLINE_MS, solverSettingsView, type DailySearch,
+  type SolverSettingsView } from "@/lib/clientSettings";
 import { HORIZON_MODES, MAX_FULL_PERCENT, MAX_LEAD_WEEKDAYS, MIN_FULL_PERCENT, MIN_LEAD_WEEKDAYS, type HorizonMode } from "@/lib/bookingHorizonCore";
 import ui from "@/app/components/ui.module.css";
-import { PageHeader } from "@/app/portal/ui";
+import { ChangedElsewhere, PageHeader } from "@/app/portal/ui";
+import { useLiveHold } from "@/app/portal/LiveChanges";
+import { useSyncedDraft } from "@/app/portal/useSyncedDraft";
 import styles from "./settings.module.css";
 
-const savedView = z.object({ version: z.int().nonnegative(), updatedAt: z.iso.datetime() }).loose();
 
 type Draft = {
   regularHourly: string; overtimeHourly: string; mileagePerMile: string; travelBufferPercent: string;
@@ -53,11 +54,15 @@ function whole(value: string): number | string {
 export default function SolverSettingsForm({ clientName, initial, lunch, overnight }: { clientName: string; initial: SolverSettingsView | null; lunch: ReactNode;
   overnight: ReactNode }) {
   const router = useRouter();
-  const [draft, setDraft] = useState<Draft>(() => draftOf(initial));
-  const [version, setVersion] = useState<number | null>(initial?.version ?? null);
-  const [updatedAt, setUpdatedAt] = useState<string | null>(initial?.updatedAt ?? null);
+  // The form follows the saved settings as they change elsewhere: untouched, it takes them; edited, it keeps what was
+  // typed and says they changed. The version travels with the draft, so a save sends the version the draft was opened
+  // from and the server refuses it if the settings moved since.
+  const stored = { ...draftOf(initial), version: initial?.version ?? null, updatedAt: initial?.updatedAt ?? null };
+  const { draft, setDraft, changedElsewhere, loadLatest, markSaved } = useSyncedDraft(stored, stored);
+  const { version, updatedAt } = draft;
   const [status, setStatus] = useState<{ kind: "saved" | "error"; text: string } | null>(null);
   const [saving, setSaving] = useState(false);
+  useLiveHold(saving);
 
   const field = (key: keyof Draft) => ({
     value: draft[key],
@@ -86,9 +91,8 @@ export default function SolverSettingsForm({ clientName, initial, lunch, overnig
           unimprovedSearchSeconds: draft.unimprovedSearchSeconds.trim() === "" ? null : whole(draft.unimprovedSearchSeconds),
           bookingDeadlineMs: whole(draft.bookingDeadlineMs), regularWindowThreshold: whole(draft.regularWindowThreshold),
         } }) });
-      const saved = await readResponse(response, savedView);
-      setVersion(saved.version);
-      setUpdatedAt(saved.updatedAt);
+      const saved = await readResponse(response, solverSettingsView);
+      markSaved({ ...draftOf(saved), version: saved.version, updatedAt: saved.updatedAt });
       setStatus({ kind: "saved", text: "Settings saved." });
       router.refresh();
     } catch (error) {
@@ -104,6 +108,7 @@ export default function SolverSettingsForm({ clientName, initial, lunch, overnig
         Booking and routing settings for <strong>{clientName}</strong>. They are sent with every booking and daily
         routing calculation for this client once booking and dispatch run through the public scheduling API.
       </>} />
+      {changedElsewhere && <ChangedElsewhere message="These settings changed elsewhere." onLoad={() => { loadLatest(); setStatus(null); }} />}
       {version === null &&
         <p className={styles.notice} role="status">This client has no settings yet. Nothing is booked or routed for it until they are saved.</p>}
       <form onSubmit={event => void save(event)} className={styles.form}>
@@ -190,7 +195,8 @@ export default function SolverSettingsForm({ clientName, initial, lunch, overnig
           </Row>
         </section>
         <div className={styles.actions}>
-          <button type="submit" className={`${ui.button} ${ui.buttonBrand}`} disabled={saving}>{saving ? "Saving" : "Save Settings"}</button>
+          <button type="submit" className={`${ui.button} ${ui.buttonBrand}`} disabled={saving || changedElsewhere}
+            title={changedElsewhere ? "Load their changes before saving." : undefined}>{saving ? "Saving" : "Save Settings"}</button>
           {updatedAt && <small>Last saved {new Date(updatedAt).toLocaleString()}</small>}
           {status && <p role={status.kind === "error" ? "alert" : "status"} className={status.kind === "error" ? styles.error : styles.saved}>{status.text}</p>}
         </div>

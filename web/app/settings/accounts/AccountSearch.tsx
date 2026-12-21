@@ -13,8 +13,11 @@ type Account = z.infer<typeof waterflexAccount>;
 const SEARCH_DELAY_MS = 250;
 const MIN_QUERY = 2;
 
-/** Searches the client's accounts by number, name or street, and lists what matches with where WaterFlex placed it. */
-export default function AccountSearch() {
+/**
+ * Searches the client's accounts by number, name or street, and lists what matches with where WaterFlex placed it.
+ * `version` is the client's live version the page was drawn with: when an import moves it, the open search runs again.
+ */
+export default function AccountSearch({ version }: { version: string }) {
   const [query, setQuery] = useState("");
   const [results, setResults] = useState<{ query: string; accounts: Account[] } | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -34,7 +37,7 @@ export default function AccountSearch() {
         .catch((cause: unknown) => { if (!controller.signal.aborted) setError(errorMessage(cause, "Accounts could not be searched. Try again.")); });
     }, SEARCH_DELAY_MS);
     return () => { clearTimeout(timer); controller.abort(); };
-  }, [query]);
+  }, [query, version]);
 
   const term = query.trim();
   const shown = results !== null && results.query === term ? results.accounts : null;

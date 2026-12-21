@@ -88,8 +88,20 @@ model Client {
   accounts          Account[]
   recurringSeries   RecurringSeries[]
   reasonCodes       ServiceCatalog[]
+  liveVersion       PortalLiveVersion?
 
   @@map("client")
+}
+
+/// The client's live version: moved once by every committed transaction that changed any of the client's data, by the
+/// deferred triggers of migration 20261222120000_portal_live_version. Open pages compare it to the one they were drawn
+/// with and reload when it moved. A client with no row has had no change since the migration.
+model PortalLiveVersion {
+  clientId String @id
+  client   Client @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  version  BigInt
+
+  @@map("portal_live_version")
 }
 
 // A client's own booking and routing settings. No row means the client has not configured them yet.

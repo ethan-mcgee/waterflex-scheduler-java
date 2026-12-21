@@ -14,10 +14,13 @@ import { z } from "zod";
 export const LIVE_CHANNEL = "portal_change";
 
 /**
- * What changed: `schedule` for what the schedule pages show (technicians, a technician-day's visits, shift overrides
- * and time off, jobs), `overnight` for the Optimize page's overnight plans (runs, their days, daily plans).
+ * What changed, as the triggers of migrations 20261221120000_portal_live_changes and 20261222120000_portal_live_version
+ * name it: `schedule` (technicians, a technician-day's stamp, jobs, recurring series), `overnight` (runs, their days,
+ * daily plans), `roster` (a technician and their photo, qualifications, depots, availability and shift overrides),
+ * `time_off` (requests, their intervals and analysis reports), `branches` (dealerships, depots and their policies), `settings` (solver settings, overnight run times,
+ * the lunch rule), `reason_codes` and `accounts`.
  */
-export const LIVE_TOPICS = ["schedule", "overnight"] as const;
+export const LIVE_TOPICS = ["schedule", "overnight", "roster", "time_off", "branches", "settings", "reason_codes", "accounts"] as const;
 export const liveTopic = z.enum(LIVE_TOPICS);
 export type LiveTopic = z.infer<typeof liveTopic>;
 

@@ -190,3 +190,14 @@ export function useLiveVersion({ topics, url, version, onChange }: { topics: rea
     };
   }, [live, url]);
 }
+
+/**
+ * Keeps a server-rendered page current (owner's rule, 2026-12-21): `version` is the client's live version the page read
+ * before its data (lib/liveVersion.ts). On a hint for one of `topics`, on reconnect, on focus and on the timer it asks
+ * /api/live/version, and reloads the page's data when the version moved. It draws nothing.
+ */
+export function LiveData({ topics, version }: { topics: readonly LiveTopic[]; version: string }) {
+  const refresh = useLiveRefresh();
+  useLiveVersion({ topics, url: "/api/live/version", version, onChange: refresh });
+  return null;
+}

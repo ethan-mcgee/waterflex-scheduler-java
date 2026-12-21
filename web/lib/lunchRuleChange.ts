@@ -25,6 +25,7 @@ import { evaluateRoutes, type RouteEvaluation } from "./schedulerApi";
  */
 
 const CHANGED = "The schedule or the lunch rule changed while this change was checked. Check it again.";
+const SEEN_CHANGED = "The lunch rule changed elsewhere since this page showed it. Load their changes and check again.";
 const stamp = (date: string) => new Date(`${date}T00:00:00Z`);
 const dateOf = (version: LunchRuleVersion) => version.effectiveDate.toISOString().slice(0, 10);
 
@@ -60,8 +61,13 @@ export interface LunchRuleCheck {
   unchanged: boolean;
 }
 
-/** A save: from the immediate date, from the soonest safe date the page was shown, or cancelling the last change. */
-export type LunchRuleSave = { kind: "NOW"; rule: LunchRule } | { kind: "SOONEST"; rule: LunchRule; date: string } | { kind: "CANCEL" };
+/**
+ * A save: from the immediate date, from the soonest safe date the page was shown, or cancelling the last change.
+ * `seen`, when given, is the rule today and the changes to come as the page showed them: the save is refused if they
+ * have changed since, so a change made elsewhere is never overwritten unseen.
+ */
+export type LunchRuleSave = ({ kind: "NOW"; rule: LunchRule } | { kind: "SOONEST"; rule: LunchRule; date: string } | { kind: "CANCEL" })
+  & { seen?: readonly LunchRuleVersionView[] };
 
 interface Clock { now: Date; today: string; immediate: string }
 
@@ -199,6 +205,13 @@ function sameBooked(left: ReadonlyMap<string, readonly string[]>, right: Readonl
 export async function saveLunchRule(clientId: string, change: LunchRuleSave, now = new Date()): Promise<LunchRuleState> {
   const times = await clock(clientId, now);
   const current = await loadVersions(prisma, clientId);
+  if (change.seen !== undefined) {
+    // The transaction below refuses a save if the rule moves after this read, so comparing here covers the whole span.
+    const shown = currentAndUpcoming(current, times.today);
+    const key = (version: LunchRuleVersionView) => `${version.effectiveDate}|${ruleKey(version.rule)}`;
+    if ([shown.current, ...shown.upcoming].map(version => key(view(version))).join(",") !== change.seen.map(key).join(","))
+      throw new ChangeRefused(409, SEEN_CHANGED);
+  }
   let proposal: LunchRuleVersion[];
   try {
     proposal = change.kind === "CANCEL" ? cancelledVersions(current, times.today) : proposedVersions(current, times.today, times.immediate, change.rule);

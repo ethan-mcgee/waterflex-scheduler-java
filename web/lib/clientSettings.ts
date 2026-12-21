@@ -89,6 +89,8 @@ export interface StoredSolverSettings {
 }
 
 export interface SolverSettingsView extends SolverSettingsInput { version: number; updatedAt: string }
+/** The settings as the portal answers a save with them: every setting, checked as a save checks it, and the stored version. */
+export const solverSettingsView = solverSettingsInput.safeExtend({ version: z.int().nonnegative(), updatedAt: z.iso.datetime() });
 
 /** The canonical decimal string the public API requires: no exponent, no trailing zeros, no trailing point. */
 export function canonicalDecimal(value: Prisma.Decimal): string {

@@ -5,6 +5,8 @@ import { WORK_ORDER_INCLUDE, workOrderFields } from "@/lib/workOrderFields";
 import { workOrderLabel } from "@/lib/workOrdersDayCore";
 import { Button, EmptyState, PageHeader, Panel } from "@/app/portal/ui";
 import FollowUpActions from "./FollowUpActions";
+import { LiveData } from "@/app/portal/LiveChanges";
+import { liveVersion } from "@/lib/liveVersion";
 import styles from "./follow-up.module.css";
 
 export const dynamic = "force-dynamic";
@@ -16,12 +18,15 @@ const REASON: Readonly<Record<string, string>> = { ADDRESS_UNVERIFIED: "Address 
 
 export default async function FollowUpPage() {
   const clientId = (await activeClient()).id;
+  // Read before the requests, so a change made between the two reads reloads the page once rather than being missed.
+  const version = await liveVersion(clientId);
   const jobs = await prisma.job.findMany({
     where: { customer: { clientId }, manualFollowUpStatus: { in: ["PENDING", "CONTACTED"] } },
     include: { customer: true, address: true, ...WORK_ORDER_INCLUDE },
     orderBy: { createdAt: "asc" },
   });
   return <>
+    <LiveData topics={["schedule", "reason_codes"]} version={version} />
     <PageHeader crumbs={["Work Orders", "Follow-Up"]} title="Manual Follow-Up"
       description="Requests that need a call before they can be booked: the customer has no promised window yet." />
     {jobs.length === 0 ? <EmptyState icon={Inbox} title="No requests are waiting" /> : <Panel className={styles.panel} label="Requests waiting for follow-up">
