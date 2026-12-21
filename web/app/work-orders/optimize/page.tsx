@@ -5,7 +5,8 @@ import { DISPATCH_DAY_COOKIE, DISPATCH_DAYS_COOKIE, DISPATCH_PLAN_COOKIE, DISPAT
   rememberedPlanView } from "@/lib/dispatchMemoryCore";
 import { prisma } from "@/lib/prisma";
 import { activeClient } from "@/lib/activeClient";
-import { todayInTz, tomorrowInTz } from "@/lib/date";
+import { mondayOfWeek, todayInTz, tomorrowInTz } from "@/lib/date";
+import { scheduleVersion } from "@/lib/scheduleVersion";
 import { overnightReview } from "@/lib/overnightReview";
 import { frozen } from "@/lib/apiTimeOffCore";
 import { activeRun } from "@/lib/overnight";
@@ -83,6 +84,10 @@ export default async function OptimizePage({
   const review = await overnightReview(clientId, metro.id, metro.timezone, now);
   // A run still waiting or running, which may have no days here yet: the column shows it so it can be cancelled.
   const active = await activeRun(clientId);
+  // The day's week as the board was rendered with it, so it reloads the routes when a booking or another dispatcher
+  // changes them.
+  const monday = mondayOfWeek(date);
+  const version = await scheduleVersion(clientId, monday);
 
   const boardTechnicians = technicians.map((t) => ({
     id: t.id,
@@ -130,6 +135,7 @@ export default async function OptimizePage({
     technicians={boardTechnicians}
     appointments={boardAppointments}
     review={review}
+    schedule={{ monday, version }}
     activeRun={active}
     today={today}
   />;

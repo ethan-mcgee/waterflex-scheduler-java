@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { changedAfter, columnFolded, columnRunId, firstReviewDate, foldsByItself, nextToReview, reviewDay, reviewPosition, toReview, toReviewLabel, weekGroups,
+import { changedAfter, columnFolded, columnRunId, firstReviewDate, foldsByItself, nextToReview, reviewDay, reviewPosition, reviewStamp, toReview, toReviewLabel, weekGroups,
   type OvernightReview, type ReviewDay, type StoredDay } from "./overnightReviewCore";
 import type { ActiveRun } from "./overnightCore";
 
@@ -112,4 +112,37 @@ test("the count beside the Optimize link reads as one plan or several, and has n
   assert.equal(toReviewLabel(3), "3 overnight plans to review");
   assert.throws(() => toReviewLabel(0), /Not a count of plans to review/);
   assert.throws(() => toReviewLabel(1.5), /Not a count of plans to review/);
+});
+
+test("the overnight stamp moves with everything the frame and the column show, and with nothing else", () => {
+  const day = (serviceDate: string, status: ReviewDay["status"], proposalId: string | null = `plan-${serviceDate}`): ReviewDay =>
+    ({ serviceDate, status, proposalId, changeCount: 1, message: null });
+  const review = (days: ReviewDay[], status: OvernightReview["status"] = "FINISHED"): OvernightReview =>
+    ({ runId: "run-1", status, startedAt: "2026-12-21T08:00:00.000Z", finishedAt: null, days });
+  const running: ActiveRun = { runId: "run-2", status: "RUNNING", startedAt: "2026-12-21T09:00:00.000Z", workerSilent: false };
+  const base = reviewStamp([{ metroId: "omaha", review: review([day("2026-12-22", "WAITING"), day("2026-12-23", "NO_BETTER_PLAN")]) }], null);
+
+  // The same plans read again, or listed in another metro order, give the same stamp.
+  assert.equal(reviewStamp([{ metroId: "omaha", review: review([day("2026-12-22", "WAITING"), day("2026-12-23", "NO_BETTER_PLAN")]) }], null), base);
+  assert.equal(reviewStamp([{ metroId: "paso", review: null }, { metroId: "omaha", review: review([day("2026-12-22", "WAITING"), day("2026-12-23", "NO_BETTER_PLAN")]) }], null),
+    reviewStamp([{ metroId: "omaha", review: review([day("2026-12-22", "WAITING"), day("2026-12-23", "NO_BETTER_PLAN")]) }, { metroId: "paso", review: null }], null));
+
+  const changed = [
+    // A day is added, as a running run makes it.
+    reviewStamp([{ metroId: "omaha", review: review([day("2026-12-22", "WAITING"), day("2026-12-23", "NO_BETTER_PLAN"), day("2026-12-24", "WAITING")]) }], null),
+    // A plan is decided, or goes out of date.
+    reviewStamp([{ metroId: "omaha", review: review([day("2026-12-22", "DENIED"), day("2026-12-23", "NO_BETTER_PLAN")]) }], null),
+    reviewStamp([{ metroId: "omaha", review: review([day("2026-12-22", "OUT_OF_DATE"), day("2026-12-23", "NO_BETTER_PLAN")]) }], null),
+    // A newer plan replaces a day's.
+    reviewStamp([{ metroId: "omaha", review: review([day("2026-12-22", "WAITING", "plan-newer"), day("2026-12-23", "NO_BETTER_PLAN")]) }], null),
+    // The first day passes its cutoff and leaves the list.
+    reviewStamp([{ metroId: "omaha", review: review([day("2026-12-23", "NO_BETTER_PLAN")]) }], null),
+    // The listed run is cancelled.
+    reviewStamp([{ metroId: "omaha", review: review([day("2026-12-22", "WAITING"), day("2026-12-23", "NO_BETTER_PLAN")], "CANCELLED") }], null),
+    // A run starts, and its worker goes silent.
+    reviewStamp([{ metroId: "omaha", review: review([day("2026-12-22", "WAITING"), day("2026-12-23", "NO_BETTER_PLAN")]) }], running),
+    reviewStamp([{ metroId: "omaha", review: review([day("2026-12-22", "WAITING"), day("2026-12-23", "NO_BETTER_PLAN")]) }], { ...running, workerSilent: true }),
+  ];
+  for (const [index, stamp] of changed.entries()) assert.notEqual(stamp, base, `change ${index}`);
+  assert.equal(new Set(changed).size, changed.length);
 });

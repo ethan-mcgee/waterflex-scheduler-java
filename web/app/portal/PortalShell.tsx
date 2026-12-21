@@ -9,6 +9,8 @@ import type { ClientSummary } from "@/lib/clients";
 import { locate, OPTIMIZE_HREF, sectionHome, visibleSections, type SectionKey } from "@/lib/portalSections";
 import { toReviewLabel } from "@/lib/overnightReviewCore";
 import DealershipMenu from "./DealershipMenu";
+import { LiveChangesProvider, useLiveRefresh, useLiveVersion } from "./LiveChanges";
+import type { LiveTopic } from "@/lib/liveChangesCore";
 import { MapViewProvider } from "./MapViewContext";
 import type { MapView } from "@/lib/mapView";
 import theme from "./theme.module.css";
@@ -22,6 +24,20 @@ const ICONS: Readonly<Record<SectionKey, LucideIcon>> = {
   testing: FlaskConical,
 };
 
+/** A day's change can turn a waiting plan out of date, so the overnight plans are checked on schedule changes too. */
+const OVERNIGHT_TOPICS: readonly LiveTopic[] = ["overnight", "schedule"];
+
+/**
+ * Reloads the page when the client's overnight plans change while it is open (a run starts, makes a day or ends, a plan
+ * is decided or goes out of date, a day passes its cutoff), so the Optimize link's count and the Optimize page's
+ * overnight column stay current on every page.
+ */
+function OvernightWatch({ version }: { version: string }) {
+  const refresh = useLiveRefresh();
+  useLiveVersion({ topics: OVERNIGHT_TOPICS, url: "/api/overnight/version", version, onChange: refresh });
+  return null;
+}
+
 /** The mark on the Optimize link: how many overnight plans wait, or that they could not be read; none when nothing waits. */
 function reviewMark(plansToReview: number | null): { text: string; label: string; unread: boolean } | null {
   if (plansToReview === null) return { text: "!", label: "Overnight plans could not be read.", unread: true };
@@ -32,10 +48,12 @@ function reviewMark(plansToReview: number | null): { text: string; label: string
  * The portal's one frame, in the WaterFlex developers' layout: an icon rail of sections, a top bar with the dealership
  * menu and the scheduling API's status, the open section's menu, and the page. While overnight plans wait for a
  * decision (`plansToReview`, null when they could not be read), the Optimize link carries their count, and so does the
- * Work Orders icon when another section is open.
+ * Work Orders icon when another section is open. The frame keeps the page current as the data it shows changes
+ * (app/portal/LiveChanges.tsx); `overnightVersion` is the overnight plans' version it was rendered with.
  */
-export default function PortalShell({ clients, activeClientId, showBookingTests, mapView, plansToReview, children }: {
-  clients: ClientSummary[]; activeClientId: string; showBookingTests: boolean; mapView: MapView; plansToReview: number | null; children: ReactNode;
+export default function PortalShell({ clients, activeClientId, showBookingTests, mapView, plansToReview, overnightVersion, children }: {
+  clients: ClientSummary[]; activeClientId: string; showBookingTests: boolean; mapView: MapView; plansToReview: number | null; overnightVersion: string;
+  children: ReactNode;
 }) {
   const pathname = usePathname();
   const mark = reviewMark(plansToReview);
@@ -46,6 +64,8 @@ export default function PortalShell({ clients, activeClientId, showBookingTests,
   const sections = visibleSections(showBookingTests);
   const { section: active, link: current } = locate(pathname, sections);
   return (
+    <LiveChangesProvider clientId={activeClientId}>
+    <OvernightWatch version={overnightVersion} />
     <div className={`${theme.theme} ${styles.frame}`} data-portal-frame data-section={active.key}>
       <nav className={styles.rail} aria-label="Sections">
         <Link className={styles.logo} href="/work-orders/schedule" aria-label="WaterFlex home">
@@ -99,5 +119,6 @@ export default function PortalShell({ clients, activeClientId, showBookingTests,
 
       <main className={styles.content}><MapViewProvider value={mapView}>{children}</MapViewProvider></main>
     </div>
+    </LiveChangesProvider>
   );
 }
