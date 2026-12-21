@@ -2,6 +2,7 @@
 
 import dynamic from "next/dynamic";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useMemo, useState } from "react";
 import { ChevronDown, ChevronUp, PanelLeftClose, PanelLeftOpen } from "lucide-react";
 import MapLegend from "@/app/dispatch/MapLegend";
@@ -14,6 +15,7 @@ import { StatusIcon } from "@/app/portal/ui";
 import AvatarPhoto from "@/app/components/AvatarPhoto";
 import styles from "./schedule.module.css";
 import { usePanelFold } from "./usePanelFold";
+import { useScheduleVersion, type ScheduleVersionStamp } from "./useScheduleVersion";
 
 // The dispatch board's map, reused as it is: it fetches the day's road routes and draws every technician's route.
 const DispatchMap = dynamic(() => import("@/app/dispatch/DispatchMap"), { ssr: false,
@@ -77,14 +79,39 @@ function UnassignedList({ waiting, metroId, date }: { waiting: readonly WaitingW
 }
 
 /**
+ * Reloads the page when another dispatcher, a booking or the overnight run changes the week, so Map View, which has
+ * no calendar to notice it, shows the new routes. Dual View's calendar runs its own check.
+ */
+function FollowSchedule({ metroId, stamp }: { metroId: string; stamp: ScheduleVersionStamp }) {
+  const router = useRouter();
+  useScheduleVersion(metroId, stamp.monday, stamp.version, () => router.refresh());
+  return null;
+}
+
+/**
+ * What the drawn routes depend on: every visit's technician, place in the order, times and pin, and every
+ * technician's home and shift. The road routes are fetched again when it changes, and only then: a filter or a change
+ * on another day of the week leaves it as it was.
+ */
+function routesVersion(day: WorkOrdersDay): string {
+  const visits = day.cards.map(card =>
+    `${card.appointmentId}@${card.technicianId}@${card.sequence}@${card.plannedStart}@${card.plannedEnd}@${card.lat}@${card.lng}`).sort();
+  const technicians = day.technicians.map(tech =>
+    `${tech.id}@${tech.homeLat}@${tech.homeLng}@${tech.shift === null ? "off" : `${tech.shift.startMin}-${tech.shift.endMin}`}`).sort();
+  return [...visits, ...technicians].join(",");
+}
+
+/**
  * The design's map view: a routes panel that folds to technician avatars, beside the day's road routes. Every route is
  * drawn; choosing an avatar brings one technician forward and fades the others. Dual View shows the map alone, since
  * the day calendar beside it already lists each technician's visits and the unassigned work orders.
  */
-export default function RoutesMap({ day, technicians, cards, waiting, view }: {
+export default function RoutesMap({ day, technicians, cards, waiting, view, follow }: {
   day: WorkOrdersDay; technicians: readonly WorkOrderTechnician[]; cards: readonly WorkOrderCard[]; waiting: readonly WaitingWorkOrder[];
   /** The view the map is in: Map has the routes panel, open until the user folds it; Dual has no panel. */
   view: "map" | "dual";
+  /** The week's version the page was rendered with, for Map View to notice changes itself; null when a calendar beside it does. */
+  follow: ScheduleVersionStamp | null;
 }) {
   const sidebar = view === "map";
   const [expanded, setExpanded] = usePanelFold("routes", view, sidebar);
@@ -93,6 +120,7 @@ export default function RoutesMap({ day, technicians, cards, waiting, view }: {
   // The map is given every technician and visit of the day, so each drawn route has its technician; filters shape the panel.
   const mapTechnicians = useMemo(() => day.technicians.map(boardTechnician), [day.technicians]);
   const mapAppointments = useMemo(() => day.cards.map(boardAppointment), [day.cards]);
+  const revision = useMemo(() => routesVersion(day), [day]);
   const typeBackground = (code: string) => {
     const type = day.types.find(item => item.code === code);
     if (type === undefined) throw new Error(`Work order type ${code} is missing from the day's types`);
@@ -102,6 +130,7 @@ export default function RoutesMap({ day, technicians, cards, waiting, view }: {
 
   return (
     <div className={`${styles.mapLayout} ${!sidebar ? styles.mapLayoutBare : expanded ? styles.mapLayoutOpen : ""}`} data-work-orders-map>
+      {follow !== null && <FollowSchedule metroId={day.metro.id} stamp={follow} />}
       {!sidebar ? null : expanded ? <aside className={styles.routesPanel} aria-label="Routes">
         <div className={styles.routesTitle}>
           <h3>Routes <small>{technicians.length} {technicians.length === 1 ? "technician" : "technicians"} · {stopCount} stops</small></h3>
@@ -122,7 +151,7 @@ export default function RoutesMap({ day, technicians, cards, waiting, view }: {
       </aside>}
       <div className={styles.mapArea}>
         <DispatchMap technicians={mapTechnicians} appointments={mapAppointments} timezone={day.metro.timezone} metroId={day.metro.id} date={day.date}
-          focusTechnicianId={focus} overlay={<MapLegend currentRoute={false} homes depot changed={false} />} />
+          revision={revision} focusTechnicianId={focus} overlay={<MapLegend currentRoute={false} homes depot changed={false} />} />
       </div>
     </div>
   );
