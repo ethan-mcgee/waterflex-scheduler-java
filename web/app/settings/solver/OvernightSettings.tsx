@@ -95,7 +95,7 @@ export default function OvernightSettings({ initialTimes, zoneLabel }: { initial
     <section className={ui.card} aria-label="Overnight Optimization">
       <h2>Overnight Optimization</h2>
       <p className={ui.sectionLabel}>
-        Proposes an optimized day for every day ahead in each of this client&apos;s metros: ten weekdays, or the booking horizon and any later booked day when the horizon follows the schedule. Improvements wait on the
+        Proposes an optimized day for every day with a visit booked, from the day after the run, in each of this client&apos;s metros: ten weekdays, or the booking horizon and any later booked day when the horizon follows the schedule. Improvements wait on the
         dispatch board for a dispatcher to apply them. A run re-plans booked visits only: work orders in Unassigned are placed by a dispatcher. {zoneLabel === null ? "Times follow the client's time zone, which comes from its main branch; add a branch to set it." : `Times are ${zoneLabel}.`}
       </p>
       <div className={styles.times}>

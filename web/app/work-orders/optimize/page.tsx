@@ -1,12 +1,13 @@
 import { cookies } from "next/headers";
 import { photoUrl } from "@/lib/technicianPhotoCore";
 import { date as dateContract } from "@/lib/contracts";
-import { DISPATCH_DAY_COOKIE, DISPATCH_DAYS_COOKIE, DISPATCH_PLAN_COOKIE, DISPATCH_VIEW_COOKIE, rememberedDay, rememberedDaysFolded, rememberedPlan,
+import { DISPATCH_DAY_COOKIE, DISPATCH_DAYS_COOKIE, DISPATCH_PLAN_COOKIE, DISPATCH_VIEW_COOKIE, rememberedDay, rememberedDaysChoice, rememberedPlan,
   rememberedPlanView } from "@/lib/dispatchMemoryCore";
 import { prisma } from "@/lib/prisma";
 import { activeClient } from "@/lib/activeClient";
 import { todayInTz, tomorrowInTz } from "@/lib/date";
 import { overnightReview } from "@/lib/overnightReview";
+import { frozen } from "@/lib/apiTimeOffCore";
 import { activeRun } from "@/lib/overnight";
 import { loadSolverSettings } from "@/lib/clientSettingsStore";
 import { MapPinOff } from "lucide-react";
@@ -75,9 +76,11 @@ export default async function OptimizePage({
   const settings = await loadSolverSettings(clientId);
   const searchSeconds = settings === null ? null : settings.costSearchSeconds + settings.fairnessSearchSeconds;
 
-  // The latest overnight run's days in this metro, from the metro's today on, for the dispatcher to approve or deny.
-  const today = todayInTz(metro.timezone);
-  const review = await overnightReview(clientId, metro.id, today);
+  // The latest overnight run's days in this metro that are not yet frozen, for the dispatcher to approve or deny. One
+  // clock for the page, so the column and the board agree on whether today is frozen.
+  const now = new Date();
+  const today = todayInTz(metro.timezone, now);
+  const review = await overnightReview(clientId, metro.id, metro.timezone, now);
   // A run still waiting or running, which may have no days here yet: the column shows it so it can be cancelled.
   const active = await activeRun(clientId);
 
@@ -112,16 +115,18 @@ export default async function OptimizePage({
       jobStatus: a.job.status,
     }));
 
-  // Keyed by metro day, so moving to another day starts the board fresh.
+  // Keyed by client and metro day, so switching dealership or moving to another day starts the board fresh: two clients
+  // may serve the same metro, and a plan held on the board belongs to the client that made it.
   return <DispatchBoard
-    key={`${metro.id}|${date}`}
+    key={`${clientId}|${metro.id}|${date}`}
     metroId={metro.id}
     searchSeconds={searchSeconds}
     timezone={metro.timezone}
     date={date}
+    dayFrozen={frozen(date, now, metro.timezone)}
     rememberedPlan={rememberedPlan(jar.get(DISPATCH_PLAN_COOKIE)?.value)}
     rememberedView={rememberedPlanView(jar.get(DISPATCH_VIEW_COOKIE)?.value)}
-    rememberedDaysFolded={rememberedDaysFolded(jar.get(DISPATCH_DAYS_COOKIE)?.value)}
+    rememberedDaysChoice={rememberedDaysChoice(jar.get(DISPATCH_DAYS_COOKIE)?.value)}
     technicians={boardTechnicians}
     appointments={boardAppointments}
     review={review}

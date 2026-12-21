@@ -22,14 +22,16 @@ import SaveToast from "@/app/work-orders/schedule/SaveToast";
 import type { SaveToastState } from "@/app/work-orders/schedule/useSaveNotice";
 import { shiftDate, shortDate } from "@/app/dispatch/format";
 import { changedAppointmentIds, changedRouteTechnicianIds } from "@/lib/planDiff";
-import { nextToReview, reviewPosition, toReview, type OvernightReview } from "@/lib/overnightReviewCore";
+import { columnFolded, columnRunId, foldsByItself, nextToReview, reviewPosition, toReview, type DaysChoice, type OvernightReview } from "@/lib/overnightReviewCore";
 import type { ActiveRun } from "@/lib/overnightCore";
-import { DISPATCH_DAY_COOKIE, DISPATCH_PLAN_COOKIE, DISPATCH_VIEW_COOKIE, daysFoldedCookie, forgottenCookie, planToOpen, sessionCookie,
+import { DISPATCH_DAY_COOKIE, DISPATCH_PLAN_COOKIE, DISPATCH_VIEW_COOKIE, daysChoiceCookie, forgottenCookie, planToOpen, sessionCookie,
   type DispatchPlanView } from "@/lib/dispatchMemoryCore";
 
 const DispatchMap = dynamic(() => import("@/app/dispatch/DispatchMap"), { ssr: false, loading: () => <div className={styles.mapLoading}>Loading map...</div> });
 
 type BoardProps = { metroId: string; timezone: string; date: string; searchSeconds: number | null;
+  /** Whether the day is past its 6 a.m. cutoff, so no overnight plan opens on it by itself. */
+  dayFrozen: boolean;
   technicians: BoardTechnician[]; appointments: BoardAppointment[];
   /** The latest overnight run's days in this metro from today on, or null when no run covers them; `today` is the metro's date. */
   review: OvernightReview | null; today: string;
@@ -37,8 +39,8 @@ type BoardProps = { metroId: string; timezone: string; date: string; searchSecon
   activeRun: ActiveRun | null;
   /** The optimized plan left on the board earlier this session, and the map view it was shown in, to open again. */
   rememberedPlan: string | null; rememberedView: DispatchPlanView | null;
-  /** Whether the overnight plans column was left folded this session. */
-  rememberedDaysFolded: boolean };
+  /** The dispatcher's choice to fold or open the overnight plans column this session, for the run it was made on. */
+  rememberedDaysChoice: DaysChoice | null };
 
 const LOADING: Metric = { state: "loading" };
 const committable = (proposal: ApiProposal) => proposal.decision === "IMPROVED" && proposal.state === "OPEN";
@@ -87,8 +89,8 @@ function DateStepper({ metroId, date }: { metroId: string; date: string }) {
  * which takes the rest of the window. A metro day's routes are optimized, reviewed and committed through the public
  * scheduling API; an overnight plan is approved or denied, and the column walks the dispatcher through the days.
  */
-export default function DispatchBoard({ metroId, timezone, date, searchSeconds, technicians, appointments, review, activeRun, today, rememberedPlan, rememberedView,
-  rememberedDaysFolded }: BoardProps) {
+export default function DispatchBoard({ metroId, timezone, date, searchSeconds, dayFrozen, technicians, appointments, review, activeRun, today, rememberedPlan,
+  rememberedView, rememberedDaysChoice }: BoardProps) {
   const router = useRouter();
   const [phase, setPhase] = useState<Phase>({ kind: "ready" });
   // What to open on arrival, as the board mounted: a later refresh does not open a plan again.
@@ -110,9 +112,18 @@ export default function DispatchBoard({ metroId, timezone, date, searchSeconds, 
   const toastId = useRef(0);
   const notifyRefused = useCallback((message: string) => setToast({ id: ++toastId.current, message, tone: "error", undoId: null }), []);
   const [revision, setRevision] = useState(0);
-  // The overnight plans column, folded away to give the map its width; kept for the session as the day changes.
-  const [daysFolded, setDaysFolded] = useState(rememberedDaysFolded);
-  const foldDays = (folded: boolean) => { setDaysFolded(folded); document.cookie = daysFoldedCookie(folded); };
+  // The overnight plans column is open while a plan waits for a decision and folds by itself once all are decided. A
+  // dispatcher may fold or open it by hand; the choice is kept for the session, for that run only. Read on each render,
+  // so the refresh after the last decision folds it at once.
+  const [daysChoice, setDaysChoice] = useState(rememberedDaysChoice);
+  const daysFolded = columnFolded(review, activeRun, daysChoice);
+  const foldDays = (folded: boolean) => {
+    const runId = columnRunId(review, activeRun);
+    if (runId === null) return;
+    const byItself = foldsByItself(review, activeRun);
+    setDaysChoice(folded === byItself ? null : { folded, runId });
+    document.cookie = daysChoiceCookie({ folded, runId }, byItself);
+  };
   /** The running optimization's scheduler request, so the dispatcher can cancel it; null when none is running. */
   const [running, setRunning] = useState<string | null>(null);
   const [cancelling, setCancelling] = useState(false);
@@ -136,14 +147,14 @@ export default function DispatchBoard({ metroId, timezone, date, searchSeconds, 
       .then(({ proposals }) => {
         // The plan the dispatcher left here, in the view they left it in; else an overnight improvement waiting for a
         // dispatcher, compared with the current plan. Nothing opens over a run the dispatcher has already started.
-        const open = planToOpen(proposals, arrival.plan);
+        const open = planToOpen(proposals, arrival.plan, dayFrozen);
         if (open === null || request.signal.aborted || phaseKind.current !== "ready") return;
         setPhase({ kind: "result", proposal: open.proposal });
         setView(open.left ? arrival.view ?? "compare" : "compare");
       })
       .catch((cause: unknown) => { if (!request.signal.aborted) setError(errorMessage(cause)); });
     return () => request.abort();
-  }, [metroId, date, arrival]);
+  }, [metroId, date, arrival, dayFrozen]);
 
   // An optimized plan on the board is remembered for this session, so it opens again on return; Discard, Commit and a
   // new run forget it.

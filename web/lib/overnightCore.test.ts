@@ -43,29 +43,28 @@ test("run times follow daylight saving time in Chicago", () => {
   assert.equal(dueSlot([150], new Date("2026-03-08T08:30:00Z"), CHICAGO)?.toISOString(), "2026-03-08T08:30:00.000Z");
 });
 
-test("a run proposes the scheduler's overnight days: from today until ten weekdays, frozen days left out", () => {
-  // Wednesday 2026-10-14 at 02:00: today is not frozen yet.
+test("a run's horizon starts tomorrow and covers ten weekdays, never the day the run is on", () => {
+  // Wednesday 2026-10-14 at 02:00: today is not frozen yet, but nobody reviews a plan for it before 6 a.m.
   const night = overnightDates(new Date("2026-10-14T07:00:00Z"), CHICAGO);
-  assert.equal(night[0], "2026-10-14");
-  assert.equal(night.at(-1), "2026-10-27", "Ten weekdays from Wednesday end on the second Tuesday");
+  assert.equal(night[0], "2026-10-15");
+  assert.equal(night.at(-1), "2026-10-28", "Ten weekdays from Thursday end on the second Wednesday");
   assert.equal(night.length, 14, "Both weekends in between are included");
   assert.ok(night.includes("2026-10-17") && night.includes("2026-10-18"));
-  // After 06:00 today is frozen and the window moves one weekday further.
-  const morning = overnightDates(new Date("2026-10-14T11:00:00Z"), CHICAGO);
-  assert.equal(morning[0], "2026-10-15");
-  assert.equal(morning.at(-1), "2026-10-28");
-  // Saturday at 02:00: the weekend days come first and are not counted as weekdays.
+  // After 06:00, and late in the evening, the horizon is the same: today is never part of it.
+  assert.deepEqual(overnightDates(new Date("2026-10-14T11:00:00Z"), CHICAGO), night);
+  assert.deepEqual(overnightDates(new Date("2026-10-15T04:30:00Z"), CHICAGO), night, "23:30 on Wednesday is still Wednesday");
+  // Saturday at 02:00: Sunday comes first and is not counted as a weekday.
   const saturday = overnightDates(new Date("2026-10-17T07:00:00Z"), CHICAGO);
-  assert.deepEqual(saturday.slice(0, 3), ["2026-10-17", "2026-10-18", "2026-10-19"]);
+  assert.deepEqual(saturday.slice(0, 2), ["2026-10-18", "2026-10-19"]);
   assert.equal(saturday.at(-1), "2026-10-30");
 });
 
-test("a dynamic-horizon run proposes from today through the horizon's end, or the last booked day when later", () => {
+test("a dynamic-horizon run covers tomorrow through the horizon's end, or the last booked day when later", () => {
   // Wednesday 2026-10-14 at 02:00, horizon through Monday 2026-10-19.
   assert.deepEqual(overnightDates(new Date("2026-10-14T07:00:00Z"), CHICAGO, "2026-10-19"),
-    ["2026-10-14", "2026-10-15", "2026-10-16", "2026-10-17", "2026-10-18", "2026-10-19"]);
-  assert.deepEqual(overnightDates(new Date("2026-10-14T11:00:00Z"), CHICAGO, "2026-10-15"), ["2026-10-15"], "After 06:00 today is frozen");
-  assert.deepEqual(overnightDates(new Date("2026-10-14T11:00:00Z"), CHICAGO, "2026-10-14"), [], "A horizon ending on a frozen today leaves nothing");
+    ["2026-10-15", "2026-10-16", "2026-10-17", "2026-10-18", "2026-10-19"]);
+  assert.deepEqual(overnightDates(new Date("2026-10-14T11:00:00Z"), CHICAGO, "2026-10-15"), ["2026-10-15"]);
+  assert.deepEqual(overnightDates(new Date("2026-10-14T07:00:00Z"), CHICAGO, "2026-10-14"), [], "A horizon ending today leaves nothing, frozen or not");
   assert.equal(overnightEnd("2026-10-19", null), "2026-10-19");
   assert.equal(overnightEnd("2026-10-19", "2026-10-16"), "2026-10-19");
   assert.equal(overnightEnd("2026-10-19", "2026-10-23"), "2026-10-23", "A day booked before the horizon shrank is still optimized");
@@ -86,9 +85,9 @@ test("a Pacific client's run times and days follow its own clock", () => {
   // 02:00 Pacific daylight time is 09:00 UTC, two hours after a Central client's 02:00.
   assert.equal(dueSlot([120], new Date("2026-10-14T07:00:00Z"), pacific), null, "Central 02:00 is not yet Pacific 02:00");
   assert.equal(dueSlot([120], new Date("2026-10-14T09:00:00Z"), pacific)?.toISOString(), "2026-10-14T09:00:00.000Z");
-  // At 12:00 UTC it is 07:00 in Chicago, past the cutoff, but 05:00 in Los Angeles, so Pacific today is still open.
-  assert.equal(overnightDates(new Date("2026-10-14T12:00:00Z"), CHICAGO)[0], "2026-10-15");
-  assert.equal(overnightDates(new Date("2026-10-14T12:00:00Z"), pacific)[0], "2026-10-14");
+  // At 05:30 UTC on the 15th it is 00:30 on the 15th in Chicago but still 22:30 on the 14th in Los Angeles.
+  assert.equal(overnightDates(new Date("2026-10-15T05:30:00Z"), CHICAGO)[0], "2026-10-16");
+  assert.equal(overnightDates(new Date("2026-10-15T05:30:00Z"), pacific)[0], "2026-10-15");
 });
 
 test("only a queued or running run is active, and a cancelled run has ended", () => {

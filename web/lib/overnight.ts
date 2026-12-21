@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { Prisma } from "@prisma/client";
 import { prisma } from "./prisma";
-import { DispatchRefused, NO_TECHNICIANS, proposeApiDay } from "./apiDispatch";
+import { DispatchRefused, NO_TECHNICIANS, proposeApiDay, REPLACED } from "./apiDispatch";
 import { frozen } from "./apiTimeOffCore";
 import { ABANDON_AFTER_MINUTES, busyRetryDelayMs, dueSlot, overnightDates, overnightEnd, RUN_STATUSES, timeOf, workerSilent,
   type ActiveRun, type RunStatus } from "./overnightCore";
@@ -10,13 +10,13 @@ import { clientTimeZone, metroTimeZone } from "./clientTimeZone";
 import { dynamicHorizon, lastBookedDate, scanWindow } from "./bookingHorizonCore";
 import { storedHorizon } from "./clientSettings";
 import { loadSolverSettings } from "./clientSettingsStore";
-import { buildClientSnapshot } from "./clientSnapshot";
+import { buildClientSnapshot, SnapshotError } from "./clientSnapshot";
 import { required } from "./contracts";
 import { todayInTz } from "./date";
 
 /**
  * The portal's overnight optimization, acting as the host for each client: a run asks the scheduling API for a daily
- * proposal of every day ahead in every metro the client serves, and keeps each one for a dispatcher to review. Nothing
+ * proposal of every day ahead with a visit booked, in every metro the client serves, and keeps each one for a dispatcher to review. Nothing
  * is applied. Runs are queued in the database, by "Run Now" or by the client's run times, and a worker claims them.
  */
 
@@ -160,19 +160,56 @@ async function stillRunning(runId: string): Promise<void> {
   if (alive !== 1) throw new RunEnded(runId);
 }
 
-/** Records one metro day of a running run and moves its heartbeat, or throws RunEnded if the run was ended meanwhile. */
-async function recordDay(tx: Prisma.TransactionClient, runId: string, metroId: string, serviceDate: string,
+/**
+ * The client's overnight plans from runs other than `runId` that still wait for a dispatcher. A client has one run at a
+ * time and only a running run records days, so they are the plans of earlier runs. Plans a dispatcher asked for have
+ * no overnight day and are never among them.
+ */
+function earlierWaiting(clientId: string, runId: string) {
+  return { clientId, kind: "DAILY", decision: "IMPROVED", receiptId: null, commitRefusal: null, deniedAt: null,
+    overnightDay: { is: { runId: { not: runId } } } } satisfies Prisma.PortalApiDailyProposalWhereInput;
+}
+
+/**
+ * Records one metro day of a running run and moves its heartbeat, or throws RunEnded if the run was ended meanwhile.
+ * A day the run proposed or skipped retires the plan an earlier run left waiting for it, in the same transaction: the
+ * run has dealt with the day, and only the latest run is reviewed. Each is recorded as refused with {@link REPLACED},
+ * which every reader treats as decided; a commit that lands first keeps its plan. A day the run failed on keeps the
+ * earlier plan, so a run that could not reach the scheduler takes nothing away from the dispatcher.
+ */
+async function recordDay(tx: Prisma.TransactionClient, runId: string, clientId: string, metroId: string, serviceDate: string,
   outcome: DayOutcome, proposalId: string | null, message: string | null): Promise<void> {
   const alive = await tx.$executeRaw`UPDATE portal_overnight_run SET "heartbeatAt" = clock_timestamp(), "currentRequestId" = NULL
     WHERE id = ${runId}::uuid AND status = 'RUNNING'`;
   if (alive !== 1) throw new RunEnded(runId);
-  await tx.portalOvernightDay.create({ data: { runId, metroId, serviceDate: new Date(`${serviceDate}T00:00:00Z`), outcome, proposalId, message } });
+  const day = new Date(`${serviceDate}T00:00:00Z`);
+  await tx.portalOvernightDay.create({ data: { runId, metroId, serviceDate: day, outcome, proposalId, message } });
+  if (outcome !== "FAILED")
+    await tx.portalApiDailyProposal.updateMany({ where: { ...earlierWaiting(clientId, runId), metroId, serviceDate: day }, data: { commitRefusal: REPLACED } });
+}
+
+/**
+ * Finishes a running run and retires the plans earlier runs left waiting for days it did not record: days past its
+ * horizon or with no visit booked any more. Days it failed on keep their earlier plan. False when the run was ended
+ * meanwhile, and then nothing is retired: a run cancelled or abandoned part-way leaves the days it never reached alone.
+ */
+async function finishRun(runId: string, clientId: string): Promise<boolean> {
+  return prisma.$transaction(async tx => {
+    const finished = await tx.portalOvernightRun.updateMany({ where: { id: runId, status: "RUNNING" },
+      data: { status: "FINISHED", finishedAt: new Date(), currentRequestId: null } });
+    if (finished.count !== 1) return false;
+    const failed = await tx.portalOvernightDay.findMany({ where: { runId, outcome: "FAILED" }, select: { metroId: true, serviceDate: true } });
+    const retired = await tx.portalApiDailyProposal.updateMany({ where: { ...earlierWaiting(clientId, runId),
+      ...(failed.length === 0 ? {} : { NOT: failed.map(day => ({ metroId: day.metroId, serviceDate: day.serviceDate })) }) }, data: { commitRefusal: REPLACED } });
+    if (retired.count > 0) console.info("Overnight run retired earlier plans for days it did not cover", runId, clientId, retired.count);
+    return true;
+  });
 }
 
 export interface RunDependencies {
   propose: typeof proposeApiDay;
   now: () => Date;
-  /** The days to propose in a metro; by default ten weekdays, or the client's dynamic horizon there. */
+  /** The days of a metro's horizon; by default ten weekdays, or the client's dynamic horizon there. Only those with a visit booked are proposed. */
   dates: (now: Date, clientId: string, metroId: string) => Promise<string[]>;
   /** Checked between days; true stops the run and abandons it, keeping the days already done. */
   stopping: () => boolean;
@@ -181,7 +218,7 @@ export interface RunDependencies {
 }
 
 /**
- * Ten weekdays for a fixed horizon. A dynamic horizon is chosen from the metro's schedule as a booking search would, and
+ * Ten weekdays from tomorrow for a fixed horizon. A dynamic horizon is chosen from the metro's schedule as a booking search would, and
  * reaches the last booked day too. When the schedule cannot be read the run covers the whole cap window, so no booked
  * day is skipped and each day records its own outcome.
  */
@@ -204,19 +241,39 @@ async function runDates(now: Date, clientId: string, metroId: string): Promise<s
   }
 }
 
+/**
+ * The days of a metro's horizon the run proposes: those with a visit booked for the client there, as a day's own
+ * snapshot reads them. A day with no visit has nothing to optimize, so it is not sent to the scheduler or recorded.
+ * When the schedule cannot be read every day is kept, so each records its own outcome and none is passed over unseen.
+ */
+async function bookedDays(clientId: string, metroId: string, horizon: readonly string[]): Promise<string[]> {
+  if (horizon.length === 0) return [];
+  try {
+    const snapshot = await buildClientSnapshot(clientId, metroId, horizon);
+    const booked = new Set(snapshot.appointments.map(appointment => appointment.serviceDate));
+    return horizon.filter(date => booked.has(date));
+  } catch (error) {
+    if (!(error instanceof SnapshotError)) throw error;
+    console.error("Overnight booked days unavailable; proposing every day of the horizon", clientId, metroId, error);
+    return [...horizon];
+  }
+}
+
 const defaults: RunDependencies = { propose: proposeApiDay, now: () => new Date(), dates: runDates, stopping: () => false,
   sleep: ms => new Promise(resolve => setTimeout(resolve, ms)) };
 
 /**
- * Proposes every day of a claimed run in every metro the client serves, one at a time, and finishes the run. A day the
- * scheduler cannot propose is recorded with the reason and the run moves on; nothing is ever applied.
+ * Proposes every day with a visit booked, of a claimed run, in every metro the client serves, one at a time, and
+ * finishes the run. A day the scheduler cannot propose is recorded with the reason and the run moves on; nothing is ever
+ * applied. Earlier runs' plans still waiting are retired day by day as this run deals with each (recordDay), and the
+ * rest when it finishes (finishRun).
  */
 export async function executeRun(runId: string, clientId: string, dependencies: Partial<RunDependencies> = {}): Promise<RunStatus> {
   const { propose, now, dates, stopping, sleep } = { ...defaults, ...dependencies };
   const metros = await prisma.depot.findMany({ where: { dealership: { clientId } }, select: { metroId: true }, distinct: ["metroId"], orderBy: { metroId: "asc" } });
   try {
     for (const { metroId } of metros)
-      for (const serviceDate of await dates(now(), clientId, metroId)) {
+      for (const serviceDate of await bookedDays(clientId, metroId, await dates(now(), clientId, metroId))) {
         if (stopping()) {
           const abandoned = await prisma.portalOvernightRun.updateMany({ where: { id: runId, status: "RUNNING" },
             data: { status: "ABANDONED", finishedAt: new Date(), currentRequestId: null } });
@@ -229,9 +286,7 @@ export async function executeRun(runId: string, clientId: string, dependencies: 
     if (error instanceof RunEnded) return storedStatus(runId);
     throw error;
   }
-  const finished = await prisma.portalOvernightRun.updateMany({ where: { id: runId, status: "RUNNING" },
-    data: { status: "FINISHED", finishedAt: new Date(), currentRequestId: null } });
-  return finished.count === 1 ? "FINISHED" : storedStatus(runId);
+  return await finishRun(runId, clientId) ? "FINISHED" : storedStatus(runId);
 }
 
 async function storedStatus(runId: string): Promise<RunStatus> {
@@ -239,6 +294,9 @@ async function storedStatus(runId: string): Promise<RunStatus> {
   if (run === null) throw new Error(`Overnight run ${runId} not found`);
   return member(RUN_STATUSES, run.status, "status");
 }
+
+/** Why a run skips the day it is on (lib/overnightCore.ts overnightDates). */
+export const SAME_DAY = "The day began before the run reached it, and it freezes at 6 a.m. before a plan for it could be reviewed.";
 
 /** The longest a worker sleeps between checks that its run was not cancelled, while it waits out a busy scheduler. */
 const CANCEL_CHECK_MS = 5000;
@@ -253,11 +311,13 @@ async function waitWhileRunning(runId: string, ms: number, sleep: (ms: number) =
 
 async function proposeDay(runId: string, clientId: string, metroId: string, serviceDate: string, propose: typeof proposeApiDay, now: () => Date,
   sleep: (ms: number) => Promise<void>, stopping: () => boolean) {
-  const record = (outcome: DayOutcome, message: string) => prisma.$transaction(tx => recordDay(tx, runId, metroId, serviceDate, outcome, null, message));
+  const record = (outcome: DayOutcome, message: string) => prisma.$transaction(tx => recordDay(tx, runId, clientId, metroId, serviceDate, outcome, null, message));
   const zone = await metroTimeZone(metroId);
   for (let attempt = 1; ; attempt++) {
     // A run that reaches a day after its 6 a.m. cutoff leaves it alone, as the scheduler would refuse to change it.
     if (frozen(serviceDate, now(), zone)) return record("SKIPPED", "The day is frozen after 6 a.m.");
+    // A run still going past midnight leaves the day it is now on alone too: it freezes before anyone reviews a plan for it.
+    if (serviceDate <= todayInTz(zone, now())) return record("SKIPPED", SAME_DAY);
     // The day's request is kept on the run first, so a cancel can cancel it at the scheduler; a run ended before
     // then never sends it.
     const requestId = randomUUID();
@@ -267,7 +327,7 @@ async function proposeDay(runId: string, clientId: string, metroId: string, serv
     try {
       // Each day waits in the scheduler's queue, where every client's days take turns, rather than in an open call.
       await propose(clientId, metroId, serviceDate, async (tx, proposalId) => {
-        await recordDay(tx, runId, metroId, serviceDate, "PROPOSED", proposalId, null);
+        await recordDay(tx, runId, clientId, metroId, serviceDate, "PROPOSED", proposalId, null);
         return runId;
       }, requestId, true);
       return;

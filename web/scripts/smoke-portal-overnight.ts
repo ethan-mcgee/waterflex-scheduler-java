@@ -3,6 +3,9 @@
 // proposes each day through the public API and applies nothing, and a dispatcher applies an overnight improvement
 // from the dispatch board's proposals. Runs whose worker stops are abandoned and keep no half-recorded day. A user
 // cancels a queued or running run, and the day in flight at the scheduler with it; workers report they are alive. The
+// Optimize page lists only the client's own latest run, from the first day not yet frozen. A run proposes only days with
+// a visit booked, and retires the plan an earlier run left waiting for each day it deals with, and the rest when it
+// finishes; a day it fails on keeps the earlier plan. The
 // scheduler must route this smoke's metro to the fixture router:
 //   ROUTING_METRO_URLS=api-overnight-smoke=http://127.0.0.1:18001   SCHEDULER_TEST_URL=http://127.0.0.1:18000
 import assert from "node:assert/strict";
@@ -12,9 +15,10 @@ import { issueToken } from "./smokeTokens";
 import { storeSolverSettings } from "../lib/clientSettingsStore";
 import { addCalendarDays, todayInTz } from "../lib/date";
 import { localMinute } from "../lib/zonedTime";
-import { apiProposalHistory, commitApiProposal, DispatchRefused, OPTIMIZATION_CANCELLED, proposeApiDay } from "../lib/apiDispatch";
-import { abandonStaleRuns, activeRun, beatWorker, cancelRun, claimRun, enqueueDueRuns, executeRun, loadRunMinutes, recentRuns, requestRun, saveRunMinutes,
-  workerState } from "../lib/overnight";
+import { apiProposalHistory, commitApiProposal, DispatchRefused, OPTIMIZATION_CANCELLED, proposeApiDay, REPLACED } from "../lib/apiDispatch";
+import { overnightReview } from "../lib/overnightReview";
+import { abandonStaleRuns, activeRun, beatWorker, cancelRun, claimRun, enqueueDueRuns, executeRun, loadRunMinutes, recentRuns, requestRun, SAME_DAY,
+  saveRunMinutes, workerState } from "../lib/overnight";
 import { required } from "../lib/contracts";
 import { tokenVariable } from "../lib/schedulerApi";
 
@@ -28,7 +32,10 @@ const stamp = (date: string) => new Date(`${date}T00:00:00Z`);
 const TODAY = todayInTz(ZONE);
 // Two days ahead, so the day is never frozen by the 6 a.m. cutoff while the smoke runs.
 const DATE = addCalendarDays(TODAY, 2);
-const EMPTY_DATE = addCalendarDays(TODAY, 3);
+// One visit, so the day is proposed and nothing can be moved.
+const QUIET_DATE = addCalendarDays(TODAY, 3);
+// No visit at all: a run never proposes or records the day.
+const UNBOOKED_DATE = addCalendarDays(TODAY, 4);
 const FROZEN_DATE = addCalendarDays(TODAY, -1);
 const base = process.env.SCHEDULER_TEST_URL;
 assert.ok(base, "SCHEDULER_TEST_URL must point at a running scheduler");
@@ -65,13 +72,13 @@ async function technician(name: string) {
 }
 
 /** A scheduled 45-minute visit at the fixture router's customer point, first on its technician's day. */
-async function visit(name: string, technicianId: string) {
+async function visit(name: string, technicianId: string, date = DATE) {
   await prisma.customer.create({ data: { id: id(`customer-${name}`), clientId, firstName: "Overnight", lastName: name, email: `${name}@example.invalid`, phone: "0000000000" } });
   await prisma.address.create({ data: { id: id(`address-${name}`), customerId: id(`customer-${name}`), line1: "Fixture address", city: "Monaco", state: "MC", postalCode: "98000", lat: 43.748, lng: 7.438 } });
   await prisma.job.create({ data: { id: id(`job-${name}`), customerId: id(`customer-${name}`), addressId: id(`address-${name}`), serviceId: id("service"), durationMin: 45, status: "SCHEDULED" } });
-  await prisma.appointment.create({ data: { id: id(`appt-${name}`), jobId: id(`job-${name}`), technicianId, serviceDate: stamp(DATE), sequence: 0,
-    windowStart: localMinute(DATE, 480, false, ZONE), windowEnd: localMinute(DATE, 1020, true, ZONE),
-    plannedStart: localMinute(DATE, 540, false, ZONE), plannedEnd: localMinute(DATE, 585, false, ZONE) } });
+  await prisma.appointment.create({ data: { id: id(`appt-${name}`), jobId: id(`job-${name}`), technicianId, serviceDate: stamp(date), sequence: 0,
+    windowStart: localMinute(date, 480, false, ZONE), windowEnd: localMinute(date, 1020, true, ZONE),
+    plannedStart: localMinute(date, 540, false, ZONE), plannedEnd: localMinute(date, 585, false, ZONE) } });
   return id(`appt-${name}`);
 }
 
@@ -107,6 +114,9 @@ async function main() {
   try {
     const x = await visit("x", id("a"));
     const y = await visit("y", id("b"));
+    // A run looks only at days with a visit booked, so the frozen day and the quiet day each have one.
+    await visit("frozen", id("a"), FROZEN_DATE);
+    await visit("quiet", id("a"), QUIET_DATE);
 
     // Run times: none means manual only.
     assert.deepEqual(await saveRunMinutes(clientId, [240, 120]), [120, 240]);
@@ -129,11 +139,12 @@ async function main() {
     assert.equal(asked.alreadyActive, true);
     assert.equal(asked.run.runId, scheduled.id);
     assert.equal((await recentRuns(otherClientId)).length, 0, "Another client sees none of this client's runs");
+    assert.equal(await activeRun(otherClientId), null, "Another client sees no run of this client waiting");
 
     const runId = await claimOwn();
     assert.equal(runId, scheduled.id);
     assert.equal(await claimRun(), null, "A running run is not claimed twice");
-    assert.equal(await executeRun(runId, clientId, { dates: async () => [FROZEN_DATE, DATE, EMPTY_DATE] }), "FINISHED");
+    assert.equal(await executeRun(runId, clientId, { dates: async () => [FROZEN_DATE, DATE, QUIET_DATE, UNBOOKED_DATE] }), "FINISHED");
 
     // The run kept a proposal per day and applied nothing.
     const [finished] = await recentRuns(clientId);
@@ -145,20 +156,78 @@ async function main() {
     assert.equal(improved?.outcome, "PROPOSED");
     assert.equal(improved.proposal?.decision, "IMPROVED", "One technician doing both visits saves a round trip");
     assert.equal(improved.proposal.state, "WAITING", "An improvement waits for a dispatcher");
-    assert.equal(byDate.get(EMPTY_DATE)?.proposal?.state, "NOTHING_TO_APPLY", "A day with nothing to move has nothing to apply");
+    assert.equal(byDate.get(QUIET_DATE)?.proposal?.state, "NOTHING_TO_APPLY", "A day with nothing to move has nothing to apply");
+    assert.equal(byDate.has(UNBOOKED_DATE), false, "A day with no visit booked is not proposed or recorded");
+    assert.equal(finished.days.length, 3);
     assert.deepEqual((await prisma.appointment.findMany({ where: { id: { in: [x, y] } }, orderBy: { id: "asc" } })).map(item => item.technicianId),
       [id("a"), id("b")], "An overnight run never applies a proposal");
 
-    // The dispatcher sees it on the board for that day, marked as overnight, and applies it.
-    const onBoard = (await apiProposalHistory(clientId, METRO, DATE)).find(item => item.proposalId === improved.proposal?.proposalId);
-    assert.equal(onBoard?.overnightRunId, runId);
+    // The Optimize page lists the run for its own client only, and each day until its 6 a.m. cutoff in the metro.
+    assert.equal(required(await overnightReview(clientId, METRO, ZONE, new Date()), "this client's review").runId, runId);
+    assert.equal(await overnightReview(otherClientId, METRO, ZONE, new Date()), null, "Another client in the same metro sees none of this client's plans");
+    const beforeCutoff = required(await overnightReview(clientId, METRO, ZONE, localMinute(FROZEN_DATE, 359, false, ZONE)), "the review before the cutoff");
+    assert.equal(beforeCutoff.days[0]?.serviceDate, FROZEN_DATE, "A day is listed until 6 a.m.");
+    const afterCutoff = required(await overnightReview(clientId, METRO, ZONE, localMinute(FROZEN_DATE, 360, false, ZONE)), "the review after the cutoff");
+    assert.equal(afterCutoff.days[0]?.serviceDate, DATE, "From 6 a.m. the day leaves the list");
+
+    // A run that fails on the day (the scheduler cannot be reached) finishes and takes nothing away: the plan still waits.
+    const planState = async (proposalId: string) => required((await apiProposalHistory(clientId, METRO, DATE)).find(item => item.proposalId === proposalId), "the plan");
+    const firstPlan = required(improved.proposal, "the first run's plan").proposalId;
+    const unreachable = async () => { throw new DispatchRefused(503, "The scheduling service is unavailable. Try again shortly."); };
+    const failing = (await requestRun(clientId)).run.runId;
+    assert.equal(await claimOwn(), failing);
+    assert.equal(await executeRun(failing, clientId, { propose: unreachable, dates: async () => [DATE] }), "FINISHED");
+    assert.equal((await recentRuns(clientId))[0]?.days.find(day => day.serviceDate === DATE)?.outcome, "FAILED");
+    assert.equal((await planState(firstPlan)).state, "OPEN", "A run that failed on the day leaves the earlier plan approvable");
+
+    // A run that finishes without covering the day (it has no visit in the run's horizon) retires the plan left for it.
+    const elsewhere = (await requestRun(clientId)).run.runId;
+    assert.equal(await claimOwn(), elsewhere);
+    assert.equal(await executeRun(elsewhere, clientId, { propose: unreachable, dates: async () => [UNBOOKED_DATE] }), "FINISHED");
+    assert.equal((await recentRuns(clientId))[0]?.days.length, 0, "A day with no visit is never sent to the scheduler");
+    const retiredAtFinish = await planState(firstPlan);
+    assert.equal(retiredAtFinish.state, "REFUSED", "A finished run retires earlier plans for days it did not cover");
+    assert.equal(retiredAtFinish.refusal, REPLACED);
+    await assert.rejects(commitApiProposal(clientId, firstPlan),
+      (error: unknown) => error instanceof DispatchRefused && error.status === 409 && error.message === REPLACED, "A retired plan cannot be approved");
+
+    // A run that proposes the day again retires the plan the run before it left waiting, as only the latest run is reviewed.
+    const proposeAgain = async () => {
+      const again = (await requestRun(clientId)).run.runId;
+      assert.equal(await claimOwn(), again);
+      assert.equal(await executeRun(again, clientId, { dates: async () => [DATE] }), "FINISHED");
+      const plan = required((await apiProposalHistory(clientId, METRO, DATE)).find(item => item.overnightRunId === again), "the run's plan");
+      assert.equal(plan.decision, "IMPROVED", "Each run finds the same improvement while none is applied");
+      assert.equal(plan.state, "OPEN");
+      return { runId: again, proposalId: plan.proposalId };
+    };
+    const second = await proposeAgain();
+    const newerPlan = await proposeAgain();
+    const newer = newerPlan.runId;
+    const replaced = await planState(second.proposalId);
+    assert.equal(replaced.state, "REFUSED", "The earlier run's waiting plan is retired when a newer run proposes its day");
+    assert.equal(replaced.refusal, REPLACED);
+    assert.equal(required(await overnightReview(clientId, METRO, ZONE, new Date()), "the newer review").runId, newer, "The newer run is listed");
+    const history = await apiProposalHistory(clientId, METRO, DATE);
+
+    // The dispatcher sees the newer plan on the board for that day, marked as overnight, and applies it.
+    const onBoard = history.find(item => item.overnightRunId === newer);
+    assert.equal(onBoard?.decision, "IMPROVED", "The newer run finds the same improvement");
     assert.equal(onBoard.state, "OPEN");
     const applied = await commitApiProposal(clientId, onBoard.proposalId);
     assert.equal(applied.state, "COMMITTED");
-    assert.equal(applied.overnightRunId, runId);
+    assert.equal(applied.overnightRunId, newer);
     assert.equal(new Set((await prisma.appointment.findMany({ where: { id: { in: [x, y] } } })).map(item => item.technicianId)).size, 1);
     assert.equal((await recentRuns(clientId))[0]?.days.find(day => day.serviceDate === DATE)?.proposal?.state, "APPLIED");
     assert.equal(await enqueueDueRuns(due), 0, "A run time that already ran is not queued again");
+
+    // A run still going at 1 a.m. on a day leaves that day alone: it freezes at 6 a.m. before anyone reviews a plan for it.
+    const pastMidnight = (await requestRun(clientId)).run.runId;
+    assert.equal(await claimOwn(), pastMidnight);
+    assert.equal(await executeRun(pastMidnight, clientId, { propose: unreachable, now: () => localMinute(DATE, 60, false, ZONE), dates: async () => [DATE] }), "FINISHED");
+    const sameDay = (await recentRuns(clientId))[0]?.days.find(day => day.serviceDate === DATE);
+    assert.equal(sameDay?.outcome, "SKIPPED", "The day the run is on is never sent to the scheduler");
+    assert.equal(sameDay.message, SAME_DAY);
 
     // "Run Now" queues a manual run; two workers claiming at once get it once. A stopping worker abandons it.
     const manual = await requestRun(clientId);
@@ -228,7 +297,7 @@ async function cancelling() {
     // What the scheduler answers once the request is cancelled there.
     throw new DispatchRefused(409, OPTIMIZATION_CANCELLED);
   };
-  const execution = executeRun(running, clientId, { propose: blockOnDate, dates: async () => [FROZEN_DATE, EMPTY_DATE, DATE] });
+  const execution = executeRun(running, clientId, { propose: blockOnDate, dates: async () => [FROZEN_DATE, QUIET_DATE, DATE] });
   await reached;
   assert.equal((await storedRun(running)).currentRequestId, inFlight, "The run names the day in flight");
   const askedScheduler: string[] = [];
@@ -242,7 +311,7 @@ async function cancelling() {
   assert.equal(afterCancel.currentRequestId, null);
   const cancelledDays = new Map(required((await recentRuns(clientId)).find(item => item.runId === running), "the cancelled run").days.map(day => [day.serviceDate, day]));
   assert.equal(cancelledDays.get(FROZEN_DATE)?.outcome, "SKIPPED");
-  assert.equal(cancelledDays.get(EMPTY_DATE)?.outcome, "PROPOSED", "A day proposed before the cancel stays for review");
+  assert.equal(cancelledDays.get(QUIET_DATE)?.outcome, "PROPOSED", "A day proposed before the cancel stays for review");
   assert.equal(cancelledDays.has(DATE), false, "The day in flight records nothing");
 
   // Cancelled between two days: the next day is never sent to the scheduler.
@@ -255,8 +324,8 @@ async function cancelling() {
     assert.ok(await cancelRun(clientId, between, { cancelAtScheduler: noSchedulerCall }), "The day was recorded, so none is in flight");
     return proposed;
   };
-  assert.equal(await executeRun(between, clientId, { propose: cancelAfterFirst, dates: async () => [EMPTY_DATE, DATE] }), "CANCELLED");
-  assert.deepEqual(sentDates, [EMPTY_DATE], "No day is sent after the cancel");
+  assert.equal(await executeRun(between, clientId, { propose: cancelAfterFirst, dates: async () => [QUIET_DATE, DATE] }), "CANCELLED");
+  assert.deepEqual(sentDates, [QUIET_DATE], "No day is sent after the cancel");
 
   // Cancelled while it waits out a busy scheduler: it asks no more, and a cancel the scheduler cannot take still holds.
   const busy = (await requestRun(clientId)).run.runId;
