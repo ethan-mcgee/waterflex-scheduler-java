@@ -80,7 +80,7 @@ x-owner-connection: &owner-connection
 services:
   # The scheduler's own database: tenants and token digests, the thin store, the route cache.
   scheduler-db:
-    image: postgres:16-alpine@sha256:38fc304aa5b136f221507ef048367b45c83eb46f171b72bb944de128966a79d6
+    image: postgres:16-alpine@sha256:e7642ac3e515e24afb33f63eb6a21f3326e4c0ae6110129f5ef206ee48502c93
     environment:
       POSTGRES_USER: scheduler_owner
       POSTGRES_PASSWORD: ${SCHEDULER_DB_OWNER_PASSWORD:?Set SCHEDULER_DB_OWNER_PASSWORD}
@@ -161,7 +161,7 @@ services:
     cap_drop: [ALL]
     cap_add: [CHOWN, DAC_OVERRIDE, SETGID, SETUID]
     security_opt: ["no-new-privileges:true"]
-    image: nginx:1.31.10-alpine@sha256:7fc0fb4af7bf006aeb31aea88069976060f8f0a0a86b667126742cc17f4e31ae
+    image: nginx:1.31.11-alpine@sha256:25a0ee122bb000ec1286aa01f6dd34c8e01fb1a2c730e723398c513093cdc2c8
     volumes:
       - "./nginx.conf:/etc/nginx/nginx.conf:ro"
       - "./scheduler-api.conf:/etc/nginx/scheduler-api.conf:ro"
@@ -243,7 +243,7 @@ services:
   prometheus:
     <<: *hardened
     profiles: ["monitoring"]
-    image: prom/prometheus:v3.16.0@sha256:e04987641b57704f408e31f6373ba4138ecf27cb4a165d24aabb6c38fddd0f06
+    image: prom/prometheus:v3.17.0@sha256:a6f2ddb4d32d78318cb4b13444db5bc15121785be19b74599ae1067a9a20761c
     volumes: ["./prometheus.yml:/etc/prometheus/prometheus.yml:ro", "prometheus-data:/prometheus"]
     ports: ["${SCHEDULER_MANAGEMENT_BIND:-127.0.0.1}:${PROMETHEUS_PORT:-9090}:9090"]
     deploy:
