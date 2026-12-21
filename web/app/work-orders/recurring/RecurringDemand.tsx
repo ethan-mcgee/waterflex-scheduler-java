@@ -8,6 +8,7 @@ import { clockLabel } from "@/lib/workOrdersDayCore";
 import { demandCell, hoursLabel, inArea, weekLabel, weekdays } from "@/lib/recurringDemandCore";
 import type { DemandData, DemandDay, DemandSeries } from "@/lib/recurringDemand";
 import { Button, FilterBar, Panel } from "@/app/portal/ui";
+import { useLiveHold } from "@/app/portal/LiveChanges";
 import { SelectField, TextField } from "@/app/portal/ui/fields";
 import SeriesList from "./SeriesList";
 import ReservationActions from "./ReservationActions";
@@ -159,6 +160,8 @@ function ReservePanel({ branch, week, today, series, days, onDone }: {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [outcome, setOutcome] = useState<string | null>(null);
+  // The days stay as chosen while the page follows changes; a reservation being sent holds the reload until it is done.
+  useLiveHold(busy);
   const chosenDays = [...near, ...others].filter(item => chosen.has(key(item)));
   const freeMin = chosenDays.reduce((sum, item) => sum + item.freeMin, 0);
   const openMin = open.reduce((sum, item) => sum + item.durationMin, 0);

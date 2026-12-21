@@ -15,6 +15,9 @@ import TechnicianProfileModal, { type ProfileDraft, type ProfileSave } from "./T
 import styles from "./technicians.module.css";
 import QualificationGroups, { type QualificationService } from "./QualificationGroups";
 import { groupReasonCodes } from "@/lib/reasonCodeGroups";
+import { useLiveHold } from "@/app/portal/LiveChanges";
+import { ChangedElsewhere } from "@/app/portal/ui";
+import { useSyncedDraft } from "@/app/portal/useSyncedDraft";
 
 interface Override { date: string; available: boolean; shiftStartMin: number | null; shiftEndMin: number | null }
 interface Tech { id: string; name: string; active: boolean; email: string | null; phone: string | null; bio: string | null; color: string;
@@ -34,16 +37,17 @@ export default function TechnicianRoster({ technicians, services, metros, dealer
   const router = useRouter();
   const [techId, setTechId] = useState(technicians[0]?.id ?? ""), [search, setSearch] = useState("");
   const [showForm, setShowForm] = useState(false), [editingDate, setEditingDate] = useState<string | null>(null);
-  const [date, setDate] = useState(""), [available, setAvailable] = useState(true);
-  const [start, setStart] = useState(technicians[0] ? fromMinutes(technicians[0].shiftStartMin) : "");
-  const [end, setEnd] = useState(technicians[0] ? fromMinutes(technicians[0].shiftEndMin) : "");
   const [message, setMessage] = useState(""), [busy, setBusy] = useState(false);
   const [modalError, setModalError] = useState("");
   const [showProfileModal, setShowProfileModal] = useState(false);
   const [showAddForm, setShowAddForm] = useState(false);
   const [moveDate, setMoveDate] = useState("");
   const [moveDepotId, setMoveDepotId] = useState("");
-  const tech = technicians.find(item => item.id === techId);
+  // A technician removed elsewhere leaves the roster; the page shows the first one instead, and their profile closes.
+  const selected = technicians.find(item => item.id === techId);
+  const tech = selected ?? technicians[0];
+  if (selected === undefined && tech !== undefined && techId !== tech.id) { setTechId(tech.id); setShowForm(false); setEditingDate(null); setShowProfileModal(false); }
+  useLiveHold(busy);
   const moveIso = parseUsDate(moveDate);
   const moveMin = earliestMoveDate(timeZone);
   const currentAssignment = tech?.depotAssignments.filter(item => item.effectiveDate <= today).at(-1);
@@ -51,11 +55,10 @@ export default function TechnicianRoster({ technicians, services, metros, dealer
   const serviceGroups = useMemo(() => groupReasonCodes(services), [services]);
   const filtered = useMemo(() => technicians.filter(item => item.name.toLowerCase().includes(search.toLowerCase())), [technicians, search]);
 
-  function resetDraft(next: Tech, open = false) {
-    setDate(""); setAvailable(true); setStart(fromMinutes(next.shiftStartMin)); setEnd(fromMinutes(next.shiftEndMin));
+  function resetDraft(open = false) {
     setEditingDate(null); setShowForm(open); setMessage("");
   }
-  function selectTechnician(next: Tech) { if (!busy) { setTechId(next.id); resetDraft(next); setMoveDate(""); setMoveDepotId(""); } }
+  function selectTechnician(next: Tech) { if (!busy) { setTechId(next.id); resetDraft(); setMoveDate(""); setMoveDepotId(""); } }
   async function moveDepot(event: React.FormEvent) {
     event.preventDefault();
     if (!tech || !moveIso || dateFieldError(moveDate, moveMin) || !moveDepotId || !depots.some(item => item.id === moveDepotId && item.dealershipId === moveDateAssignment?.dealershipId)) {
@@ -68,8 +71,7 @@ export default function TechnicianRoster({ technicians, services, metros, dealer
       await readResponse(response, success); setModalError(""); setMessage("Depot assignment scheduled."); setMoveDate(""); setMoveDepotId(""); router.refresh();
     } catch (error) { setModalError(errorMessage(error)); } finally { setBusy(false); }
   }
-  async function saveShift(event: React.FormEvent) {
-    event.preventDefault();
+  async function saveShift({ date, available, start, end }: ExceptionDraft) {
     if (!tech || !date) { setMessage("Choose a date before saving."); return; }
     const startMin = available ? toMinutes(start) : null, endMin = available ? toMinutes(end) : null;
     if (available && (startMin == null || endMin == null || startMin >= endMin)) { setMessage("Enter a start time that is before the end time."); return; }
@@ -143,7 +145,7 @@ export default function TechnicianRoster({ technicians, services, metros, dealer
           <div className={styles.detailActions}>
             <span className={`${ui.pill} ${ui.pillBrand}`}>{serviceGroups.filter(group => group.codes.every(service => tech.qualifications.includes(service.id))).length} of {serviceGroups.length} reason code groups qualified</span>
             <button className={ui.button} type="button" onClick={() => { setModalError(""); setShowProfileModal(true); }}>Edit Profile</button>
-            <button className={`${ui.button} ${ui.buttonBrand}`} type="button" disabled={busy} onClick={() => resetDraft(tech, true)}>+ Add Exception</button>
+            <button className={`${ui.button} ${ui.buttonBrand}`} type="button" disabled={busy} onClick={() => resetDraft(true)}>+ Add Exception</button>
           </div></div>
 
         <p className={ui.sectionLabel}>Dealership: {dealerships.find(item => item.id === currentAssignment?.dealershipId)?.name ?? "Missing dealership"}</p>
@@ -163,11 +165,13 @@ export default function TechnicianRoster({ technicians, services, metros, dealer
         <StandardAvailabilityGrid days={versionFor(tech, today).days} />
         {tech.availabilityVersions.find(version => version.effectiveDate > today) && <p className={styles.message}>A replacement weekly schedule is pending from {tech.availabilityVersions.find(version => version.effectiveDate > today)?.effectiveDate}. Open Edit Profile to review it.</p>}
 
-        {showForm && <form onSubmit={saveShift} className={styles.overrideForm}><div className={styles.field}><label htmlFor="override-date">Date</label><input id="override-date" type="date" required value={date} min={today} disabled={editingDate != null} onChange={event => setDate(event.target.value)} /></div><div className={styles.checkboxField}><input id="override-available" type="checkbox" checked={available} onChange={event => setAvailable(event.target.checked)} /><label htmlFor="override-available">Available</label></div>{available && <><div className={styles.field}><label htmlFor="override-start">Start</label><input id="override-start" type="time" required value={start} onChange={event => setStart(event.target.value)} /></div><div className={styles.field}><label htmlFor="override-end">End</label><input id="override-end" type="time" required value={end} onChange={event => setEnd(event.target.value)} /></div></>}<button className={`${ui.button} ${ui.buttonBrand}`} type="submit" disabled={busy}>Save Day</button><button className={ui.button} type="button" disabled={busy} onClick={() => { setShowForm(false); setEditingDate(null); }}>Cancel</button></form>}
+        {showForm && <ExceptionForm key={`${tech.id}|${editingDate ?? "new"}`} today={today} busy={busy} editing={editingDate !== null}
+          latest={editingDate === null ? exceptionDraftOf(tech, null) : (() => { const item = tech.overrides.find(entry => entry.date === editingDate); return item ? exceptionDraftOf(tech, item) : null; })()}
+          onSave={draft => void saveShift(draft)} onCancel={() => { setShowForm(false); setEditingDate(null); }} />}
         {message && <p role="status" className={styles.message}>{message}</p>}<p className={ui.sectionLabel}>Upcoming Schedule Exceptions</p>
-        <div className={styles.overrideList}>{tech.overrides.length === 0 && <p className={styles.message}>No upcoming exceptions.</p>}{tech.overrides.map(item => <div key={item.date} className={styles.overrideRow}><span className={styles.overrideDate}>{item.date}</span><span className={`${ui.pill} ${item.available ? ui.pillSuccess : ui.pillDanger}`}>{item.available ? "Available" : "Off"}</span><span className={styles.overrideTime}>{!item.available ? "Full Day" : formatInterval(item.shiftStartMin, item.shiftEndMin) ?? "Invalid shift hours"}</span><button type="button" className={ui.iconButton} aria-label={`Edit ${tech.name}'s exception for ${item.date}`} disabled={busy} onClick={() => { setDate(item.date); setAvailable(item.available); setStart(item.shiftStartMin == null ? fromMinutes(tech.shiftStartMin) : fromMinutes(item.shiftStartMin)); setEnd(item.shiftEndMin == null ? fromMinutes(tech.shiftEndMin) : fromMinutes(item.shiftEndMin)); setEditingDate(item.date); setShowForm(true); setMessage(""); }}>&#9998;</button><button type="button" className={ui.iconButton} aria-label={`Delete ${tech.name}'s exception for ${item.date}`} disabled={busy} onClick={() => deleteOverride(item)}>&#10005;</button></div>)}{tech.overridesTruncated && <p role="note" className={styles.message}>Showing the first 100 upcoming exceptions.</p>}</div>
+        <div className={styles.overrideList}>{tech.overrides.length === 0 && <p className={styles.message}>No upcoming exceptions.</p>}{tech.overrides.map(item => <div key={item.date} className={styles.overrideRow}><span className={styles.overrideDate}>{item.date}</span><span className={`${ui.pill} ${item.available ? ui.pillSuccess : ui.pillDanger}`}>{item.available ? "Available" : "Off"}</span><span className={styles.overrideTime}>{!item.available ? "Full Day" : formatInterval(item.shiftStartMin, item.shiftEndMin) ?? "Invalid shift hours"}</span><button type="button" className={ui.iconButton} aria-label={`Edit ${tech.name}'s exception for ${item.date}`} disabled={busy} onClick={() => { setEditingDate(item.date); setShowForm(true); setMessage(""); }}>&#9998;</button><button type="button" className={ui.iconButton} aria-label={`Delete ${tech.name}'s exception for ${item.date}`} disabled={busy} onClick={() => deleteOverride(item)}>&#10005;</button></div>)}{tech.overridesTruncated && <p role="note" className={styles.message}>Showing the first 100 upcoming exceptions.</p>}</div>
 
-        {showProfileModal && <TechnicianProfileModal
+        {showProfileModal && selected !== undefined && <TechnicianProfileModal
           initial={profileFor(tech)}
           technicianId={tech.id}
           photoUrl={tech.photoUrl}
@@ -194,4 +198,39 @@ export default function TechnicianRoster({ technicians, services, metros, dealer
     </div>
     {showAddForm && <AddTechnicianForm services={services} metros={metros} dealerships={dealerships} depots={depots} onClose={() => setShowAddForm(false)} onCreated={() => { setShowAddForm(false); router.refresh(); }} />}
   </div>;
+}
+
+type ExceptionDraft = { date: string; available: boolean; start: string; end: string };
+
+/** An exception as its form shows it: an existing one, or a new one starting from the technician's default hours. */
+function exceptionDraftOf(tech: Tech, item: Override | null): ExceptionDraft {
+  if (item === null) return { date: "", available: true, start: fromMinutes(tech.shiftStartMin), end: fromMinutes(tech.shiftEndMin) };
+  return { date: item.date, available: item.available, start: fromMinutes(item.shiftStartMin ?? tech.shiftStartMin), end: fromMinutes(item.shiftEndMin ?? tech.shiftEndMin) };
+}
+
+/**
+ * A schedule exception being added or edited. It follows the exception, or for a new one the technician's default
+ * hours, as they change elsewhere: untouched, it takes the new values; edited, it keeps them and says what changed.
+ */
+function ExceptionForm({ latest, editing, today, busy, onSave, onCancel }: {
+  latest: ExceptionDraft | null; editing: boolean; today: string; busy: boolean; onSave: (draft: ExceptionDraft) => void; onCancel: () => void;
+}) {
+  const { draft, setDraft, changedElsewhere, removed, loadLatest } = useSyncedDraft(latest, latest ?? { date: "", available: true, start: "", end: "" });
+  const set = (change: Partial<ExceptionDraft>) => setDraft(current => ({ ...current, ...change }));
+  return <form onSubmit={event => { event.preventDefault(); onSave(draft); }} className={styles.overrideForm}>
+    {removed && <p role="status" className={styles.message}>This exception was removed elsewhere.</p>}
+    {changedElsewhere && <ChangedElsewhere message={editing ? "This exception changed elsewhere." : "This technician's hours changed elsewhere."} onLoad={loadLatest} />}
+    <div className={styles.field}><label htmlFor="override-date">Date</label><input id="override-date" type="date" required value={draft.date} min={today} disabled={editing}
+      onChange={event => set({ date: event.target.value })} /></div>
+    <div className={styles.checkboxField}><input id="override-available" type="checkbox" checked={draft.available} onChange={event => set({ available: event.target.checked })} />
+      <label htmlFor="override-available">Available</label></div>
+    {draft.available && <>
+      <div className={styles.field}><label htmlFor="override-start">Start</label><input id="override-start" type="time" required value={draft.start}
+        onChange={event => set({ start: event.target.value })} /></div>
+      <div className={styles.field}><label htmlFor="override-end">End</label><input id="override-end" type="time" required value={draft.end}
+        onChange={event => set({ end: event.target.value })} /></div>
+    </>}
+    <button className={`${ui.button} ${ui.buttonBrand}`} type="submit" disabled={busy || changedElsewhere || removed}>Save Day</button>
+    <button className={ui.button} type="button" disabled={busy} onClick={onCancel}>Cancel</button>
+  </form>;
 }

@@ -169,6 +169,8 @@ export const lunchRuleInput = z.object({
   { message: "The lunch window must be at least as long as the lunch", path: ["latestEndMinute"] });
 
 const ruleView = z.object({ effectiveDate: z.iso.date(), rule: lunchRuleInput }).strict();
+/** A dated rule as the settings page was shown it, sent back with a save so a rule changed elsewhere is not overwritten. */
+export const lunchRuleVersionInput = ruleView;
 /** GET /api/clients/lunch-rule: the rule in effect today, the changes still to come, and where an immediate change starts. */
 export const lunchRuleStateResponse = z.object({ today: z.iso.date(), current: ruleView, upcoming: z.array(ruleView),
   immediateDate: z.iso.date() }).strict()

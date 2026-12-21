@@ -6,6 +6,8 @@ import Link from "next/link";
 import { MapPinOff } from "lucide-react";
 import { EmptyState, PageHeader } from "@/app/portal/ui";
 import TechnicianRoster from "./TechnicianRoster";
+import { LiveData } from "@/app/portal/LiveChanges";
+import { liveVersion } from "@/lib/liveVersion";
 import { validateVersions } from "@/lib/technicianAvailability";
 import { photoUrl } from "@/lib/technicianPhotoCore";
 
@@ -13,9 +15,13 @@ export const dynamic = "force-dynamic";
 
 export default async function TechniciansPage() {
   const clientId = (await activeClient()).id;
+  // Read before the roster, so a change made between the two reads reloads the page once rather than being missed.
+  const version = await liveVersion(clientId);
+  const live = <LiveData topics={["roster", "branches", "reason_codes", "schedule"]} version={version} />;
   // Technicians work from a depot, and the client's clock comes from its main branch: without one there is nothing here.
   const zone = await clientTimeZone(clientId);
   if (zone === null) return <>
+    {live}
     <PageHeader crumbs={["Technicians", "Roster"]} title="Technicians" description="Manage technician profiles, standard availability, and qualifications." />
     <EmptyState icon={MapPinOff} title="Add a Branch First">Technicians work from a branch, and the client&apos;s time zone comes from its main branch. <Link href="/branches">Set up a branch</Link>.</EmptyState>
   </>;
@@ -29,7 +35,7 @@ export default async function TechniciansPage() {
     prisma.dealership.findMany({ where: { clientId }, select: { id: true, name: true }, orderBy: { name: "asc" } }),
     prisma.depot.findMany({ where: { dealership: { clientId } }, select: { id: true, name: true, dealershipId: true, metroId: true }, orderBy: { name: "asc" } }),
   ]);
-  return <TechnicianRoster technicians={technicians.map((tech) => {
+  return <>{live}<TechnicianRoster technicians={technicians.map((tech) => {
     const versions = validateVersions(tech.availabilityVersions.map(version => ({ effectiveDate: version.effectiveDate, days: version.days })));
     return ({
       id: tech.id, name: tech.name, active: tech.active,
@@ -53,7 +59,7 @@ export default async function TechniciansPage() {
       overridesTruncated: tech.shiftOverrides.length > 100,
       overrides: tech.shiftOverrides.slice(0, 100).map((item) => ({ date: item.serviceDate.toISOString().slice(0, 10), available: item.available,
         shiftStartMin: item.shiftStartMin, shiftEndMin: item.shiftEndMin })),
-    }); })} services={services.map((service) => ({ id: service.id, code: service.code, name: service.name }))} metros={metros} dealerships={dealerships} depots={depots} today={today} timeZone={zone} />;
+    }); })} services={services.map((service) => ({ id: service.id, code: service.code, name: service.name }))} metros={metros} dealerships={dealerships} depots={depots} today={today} timeZone={zone} /></>;
 }
 
 function validInterval(start: number, end: number): boolean {

@@ -6,7 +6,9 @@ import { z } from "zod";
 import { errorMessage, readResponse } from "@/lib/contracts";
 import Avatar from "@/app/components/Avatar";
 import ui from "@/app/components/ui.module.css";
-import { PageHeader } from "@/app/portal/ui";
+import { ChangedElsewhere, PageHeader } from "@/app/portal/ui";
+import { useLiveHold } from "@/app/portal/LiveChanges";
+import { useSyncedDraft } from "@/app/portal/useSyncedDraft";
 import DepotPinMap from "./DepotPinMap";
 import styles from "./dealerships.module.css";
 
@@ -49,11 +51,14 @@ export default function DealershipSetup({ metros, depots, dealerships }: {
   const [editingDepotId, setEditingDepotId] = useState<string | null>(null);
   const [editingDetailsId, setEditingDetailsId] = useState<string | null>(null);
   const [editingDealershipId, setEditingDealershipId] = useState<string | null>(null);
-  const [dealershipDraft, setDealershipDraft] = useState("");
   const [search, setSearch] = useState("");
   const [message, setMessage] = useState("");
   const [error, setError] = useState<{ area: "dealership" | "depot" | "policy" | "dealershipEdit" | "depotEdit"; text: string } | null>(null);
   const [busy, setBusy] = useState(false);
+  useLiveHold(busy);
+  // An editor whose dealership or depot was removed elsewhere closes and says so.
+  const removedElsewhere = (editingDealershipId !== null && !dealerships.some(item => item.id === editingDealershipId))
+    || [editingDepotId, editingDetailsId].some(id => id !== null && !depots.some(item => item.id === id));
 
   const addressComplete = Object.values(address).every(value => value.trim());
   const depotFieldsReady = Boolean(dealershipId) && Boolean(metroId) && depotName.trim().length > 0 && addressComplete;
@@ -120,9 +125,9 @@ export default function DealershipSetup({ metros, depots, dealerships }: {
       setMessage(`Saved ${item.name} policy for ${result.effectiveDate}. Booked routes were checked.`);
     });
   }
-  async function saveDealership(item: Dealership) {
+  async function saveDealership(item: Dealership, draftName: string) {
     await run("dealershipEdit", async () => {
-      await readResponse(await fetch(`/api/dealerships/${item.id}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name: dealershipDraft }) }), z.object({ success: z.literal(true) }));
+      await readResponse(await fetch(`/api/dealerships/${item.id}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name: draftName }) }), z.object({ success: z.literal(true) }));
       setEditingDealershipId(null); setMessage("Dealership name saved.");
     });
   }
@@ -273,15 +278,10 @@ export default function DealershipSetup({ metros, depots, dealerships }: {
             <div className={styles.dealershipGroup}>
               <Avatar name={item.name} size={24} />
               <span className={styles.dealershipGroupName}>{item.name}</span>
-              <button type="button" className={styles.editButton} onClick={() => { setEditingDealershipId(item.id); setDealershipDraft(item.name); setError(null); }}>Edit Dealership</button>
+              <button type="button" className={styles.editButton} onClick={() => { setEditingDealershipId(item.id); setError(null); }}>Edit Dealership</button>
             </div>
-            {editingDealershipId === item.id && <div className={styles.policyPanel}>
-              <label htmlFor={`dealership-edit-${item.id}`}>Dealership Name</label>
-              <input id={`dealership-edit-${item.id}`} className={styles.textInput} value={dealershipDraft} onChange={event => setDealershipDraft(event.target.value)} />
-              <button type="button" className={ui.button} onClick={() => setEditingDealershipId(null)}>Cancel</button>
-              <button type="button" className={`${ui.button} ${ui.buttonBrand}`} disabled={busy || !dealershipDraft.trim()} onClick={() => void saveDealership(item)}>Save Dealership</button>
-              {error?.area === "dealershipEdit" && <p role="alert" className={styles.errorMessage}>{error.text}</p>}
-            </div>}
+            {editingDealershipId === item.id && <DealershipEditor key={item.id} dealership={item} busy={busy}
+              error={error?.area === "dealershipEdit" ? error.text : null} onCancel={() => setEditingDealershipId(null)} onSave={draftName => saveDealership(item, draftName)} />}
             {depots.filter(depot => depot.dealershipId === item.id).map(depot => (
               <div key={depot.id}><DepotRow
                 depot={depot}
@@ -302,9 +302,33 @@ export default function DealershipSetup({ metros, depots, dealerships }: {
         ))}
       </div>
 
+      {removedElsewhere && <p role="status" className={styles.savedMessage}>
+        What you were editing was removed elsewhere.{" "}
+        <button type="button" className={ui.button} onClick={() => { setEditingDealershipId(null); setEditingDepotId(null); setEditingDetailsId(null); }}>Close</button>
+      </p>}
       {message && <p role="status" className={styles.savedMessage}>{message}</p>}
     </div>
   );
+}
+
+/**
+ * A dealership's name open for editing. The draft follows the name as it changes elsewhere: untouched, it takes the new
+ * name; edited, it keeps what was typed, says the name changed, and saving waits until the user loads the change.
+ */
+function DealershipEditor({ dealership, busy, error, onCancel, onSave }: {
+  dealership: Dealership; busy: boolean; error: string | null; onCancel: () => void; onSave: (name: string) => Promise<void>;
+}) {
+  const { draft, setDraft, changedElsewhere, loadLatest } = useSyncedDraft({ name: dealership.name }, { name: dealership.name });
+  return <div className={styles.policyPanel}>
+    {changedElsewhere && <ChangedElsewhere message="This dealership was renamed elsewhere." onLoad={loadLatest} />}
+    <label htmlFor={`dealership-edit-${dealership.id}`}>Dealership Name</label>
+    <input id={`dealership-edit-${dealership.id}`} className={styles.textInput} value={draft.name}
+      onChange={event => { const name = event.target.value; setDraft(() => ({ name })); }} />
+    <button type="button" className={ui.button} onClick={onCancel}>Cancel</button>
+    <button type="button" className={`${ui.button} ${ui.buttonBrand}`} disabled={busy || changedElsewhere || !draft.name.trim()}
+      onClick={() => void onSave(draft.name)}>Save Dealership</button>
+    {error && <p role="alert" className={styles.errorMessage}>{error}</p>}
+  </div>;
 }
 
 function AnchorToggle({ label, value, onChange }: { label: string; value: Anchor; onChange: (value: Anchor) => void }) {
@@ -323,8 +347,12 @@ function DepotDetailsEditor({ depot, busy, error, onCancel, onSave, onAddressCha
   depot: Depot; busy: boolean; error: string | null; onCancel: () => void; onAddressChange: () => void;
   onSave: (details: { name: string; address?: Address; confirmedPin?: Pin }) => Promise<void>;
 }) {
-  const [name, setName] = useState(depot.name);
-  const [address, setAddress] = useState<Address>(depot.address);
+  // The name and address follow the depot as it changes elsewhere: untouched, they take the new values; edited, they stay
+  // and the editor says the depot changed.
+  const saved = { name: depot.name, address: depot.address };
+  const { draft, setDraft, changedElsewhere, loadLatest } = useSyncedDraft(saved, saved);
+  const { name, address } = draft;
+  const setName = (value: string) => setDraft(current => ({ ...current, name: value }));
   const [pin, setPin] = useState<Pin | null>(null);
   const [confirmed, setConfirmed] = useState(false);
   const [lookup, setLookup] = useState<"idle" | "loading" | "done" | "error">("idle");
@@ -352,9 +380,10 @@ function DepotDetailsEditor({ depot, busy, error, onCancel, onSave, onAddressCha
   }, [address, addressChanged, complete, depot.metroId]);
   function changeAddress(field: keyof Address, value: string) {
     ++lookupVersion.current; setLookupError(""); onAddressChange();
-    setAddress(current => ({ ...current, [field]: value })); setPin(null); setConfirmed(false); setLookup("idle");
+    setDraft(current => ({ ...current, address: { ...current.address, [field]: value } })); setPin(null); setConfirmed(false); setLookup("idle");
   }
   return <div className={styles.policyPanel}>
+    {changedElsewhere && <ChangedElsewhere message="This depot's details changed elsewhere." onLoad={() => { loadLatest(); setPin(null); setConfirmed(false); setLookup("idle"); }} />}
     <div className={styles.field}><label htmlFor={`edit-name-${depot.id}`}>Depot Name</label><input id={`edit-name-${depot.id}`} className={styles.textInput} value={name} onChange={event => setName(event.target.value)} /></div>
     {!depot.hasSavedAddress && <p className={styles.mapStatus}>Saved address unavailable or incomplete. Enter the full address to add one.</p>}
     <div className={styles.fieldGrid4}>{(["line1", "city", "state", "postalCode"] as const).map(field =>
@@ -370,7 +399,7 @@ function DepotDetailsEditor({ depot, busy, error, onCancel, onSave, onAddressCha
     </div>}
     {error && <p role="alert" className={styles.errorMessage}>{error}</p>}
     <div className={styles.policyRow}><button type="button" className={ui.button} onClick={onCancel}>Cancel</button>
-      <button type="button" className={`${ui.button} ${ui.buttonBrand}`} disabled={busy || !name.trim() || (addressChanged && (!complete || !pin || !confirmed))}
+      <button type="button" className={`${ui.button} ${ui.buttonBrand}`} disabled={busy || changedElsewhere || !name.trim() || (addressChanged && (!complete || !pin || !confirmed))}
         onClick={() => void onSave({ name, ...(addressChanged && pin ? { address, confirmedPin: pin } : {}) })}>Save Depot Details</button></div>
   </div>;
 }
@@ -379,16 +408,13 @@ function DepotRow({ depot, metroName, editing, busy, error, onToggleEdit, onEdit
   depot: Depot; metroName: string; editing: boolean; busy: boolean; error: string | null;
   onToggleEdit: () => void; onEditDetails: () => void; onSave: (depot: Depot, departure: Anchor, returnTo: Anchor) => Promise<void>;
 }) {
-  const [departure, setDeparture] = useState<Anchor>(depot.upcomingPolicy?.departure ?? depot.departure);
-  const [returnTo, setReturnTo] = useState<Anchor>(depot.upcomingPolicy?.returnTo ?? depot.returnTo);
-
-  // When the saved policy changes (after a save and refresh), the editor starts from it again.
-  const savedPolicy = `${depot.upcomingPolicy?.departure ?? depot.departure}|${depot.upcomingPolicy?.returnTo ?? depot.returnTo}`;
-  const [editedFrom, setEditedFrom] = useState(savedPolicy);
-  if (editedFrom !== savedPolicy) {
-    setEditedFrom(savedPolicy);
-    setDeparture(depot.upcomingPolicy?.departure ?? depot.departure); setReturnTo(depot.upcomingPolicy?.returnTo ?? depot.returnTo);
-  }
+  // The policy being edited follows the saved one: after a save, or a change made elsewhere to an untouched editor, it
+  // starts from the new policy; an edited one keeps its choice and says the policy changed.
+  const savedPolicy = { departure: depot.upcomingPolicy?.departure ?? depot.departure, returnTo: depot.upcomingPolicy?.returnTo ?? depot.returnTo };
+  const { draft, setDraft, changedElsewhere, loadLatest } = useSyncedDraft(savedPolicy, savedPolicy);
+  const { departure, returnTo } = draft;
+  const setDeparture = (value: Anchor) => setDraft(current => ({ ...current, departure: value }));
+  const setReturnTo = (value: Anchor) => setDraft(current => ({ ...current, returnTo: value }));
 
   return (
     <div className={editing ? styles.depotRowExpanded : styles.depotRow}>
@@ -409,6 +435,7 @@ function DepotRow({ depot, metroName, editing, busy, error, onToggleEdit, onEdit
       {editing && (
         <div className={styles.policyPanel}>
           <p className={ui.sectionLabel} style={{ marginBottom: "var(--space-5)" }}>Current policy from {depot.policyEffectiveDate}: {depot.departure} departure, {depot.returnTo} return</p>
+          {changedElsewhere && <ChangedElsewhere message="This depot's policy changed elsewhere." onLoad={loadLatest} />}
           {depot.upcomingPolicy && <p className={ui.sectionLabel}>Scheduled for {depot.upcomingPolicy.effectiveDate}: {depot.upcomingPolicy.departure} departure, {depot.upcomingPolicy.returnTo} return. Saving replaces this scheduled policy.</p>}
           <div className={styles.policyRow}>
             <div className={styles.anchorGroup}>
@@ -418,7 +445,7 @@ function DepotRow({ depot, metroName, editing, busy, error, onToggleEdit, onEdit
             <div style={{ display: "flex", gap: "var(--space-4)" }}>
               <button type="button" className={ui.button} onClick={onToggleEdit}>Cancel</button>
               <button type="button" className={`${ui.button} ${ui.buttonBrand}`}
-                disabled={busy || (departure === (depot.upcomingPolicy?.departure ?? depot.departure) && returnTo === (depot.upcomingPolicy?.returnTo ?? depot.returnTo))}
+                disabled={busy || changedElsewhere || (departure === savedPolicy.departure && returnTo === savedPolicy.returnTo)}
                 onClick={() => void onSave(depot, departure, returnTo)}>
                 Save Policy Change
               </button>

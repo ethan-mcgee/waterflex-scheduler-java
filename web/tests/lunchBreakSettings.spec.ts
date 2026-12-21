@@ -127,8 +127,9 @@ test("a change that would break booked days lists them, and applies from the day
   // From the day after the last broken day, nothing booked breaks, so it can apply from there.
   await lunch.getByRole("button", { name: "Apply From Sat, Dec 12" }).click();
   await expect(lunch.getByRole("status").filter({ hasText: "It applies from Sat, Dec 12." })).toBeVisible();
-  // The page sends the date it showed, so the server refuses the save if the soonest date has moved since.
-  expect(saved).toEqual([{ rule: { ...INITIAL_LUNCH_RULE, order: "DRIVE_THEN_LUNCH" }, when: "SOONEST", date: "2026-12-12" }]);
+  // The page sends the date it showed, so the server refuses the save if the soonest date has moved since, and the rule
+  // as it showed it, so the server refuses the save if the rule changed elsewhere.
+  expect(saved).toEqual([{ rule: { ...INITIAL_LUNCH_RULE, order: "DRIVE_THEN_LUNCH" }, when: "SOONEST", date: "2026-12-12", seen: expect.any(Array) }]);
 });
 
 test("a save the server refuses for a day booked meanwhile names that day", async ({ page }) => {

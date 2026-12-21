@@ -3,11 +3,15 @@ import { activeClient } from "@/lib/activeClient";
 import { todayInTz } from "@/lib/date";
 import { clientTimeZone } from "@/lib/clientTimeZone";
 import DealershipSetup from "./DealershipSetup";
+import { LiveData } from "@/app/portal/LiveChanges";
+import { liveVersion } from "@/lib/liveVersion";
 
 export const dynamic = "force-dynamic";
 
 export default async function DealershipsPage() {
   const clientId = (await activeClient()).id;
+  // Read before the branches, so a change made between the two reads reloads the page once rather than being missed.
+  const version = await liveVersion(clientId);
   // Today on the client's clock. Without a branch there is no clock yet, and no depot or assignment to date either.
   const zone = await clientTimeZone(clientId);
   const todayKey = zone === null ? null : new Date(`${todayInTz(zone)}T00:00:00Z`);
@@ -21,7 +25,9 @@ export default async function DealershipsPage() {
     } } }),
   ]);
   const assignments = technicians.map(item => item.depotAssignments[0]).filter(item => item != null);
-  return <DealershipSetup metros={metros} depots={depots.map(item => {
+  return <>
+    <LiveData topics={["branches", "roster"]} version={version} />
+    <DealershipSetup metros={metros} depots={depots.map(item => {
     if (todayKey === null) throw new Error(`Depot ${item.id} exists, but its client has no time zone`);
     const policy = item.endpointPolicies.filter(candidate => candidate.effectiveDate <= todayKey).at(-1);
     const upcoming = item.endpointPolicies.find(candidate => candidate.effectiveDate > todayKey);
@@ -34,5 +40,6 @@ export default async function DealershipsPage() {
       upcomingPolicy: upcoming ? { departure: upcoming.departure, returnTo: upcoming.returnTo,
         effectiveDate: upcoming.effectiveDate.toISOString().slice(0, 10) } : null,
       technicianCount: assignments.filter(a => a.depotId === item.id).length };
-  })} dealerships={dealerships.map(item => ({ id: item.id, name: item.name }))} />;
+  })} dealerships={dealerships.map(item => ({ id: item.id, name: item.name }))} />
+  </>;
 }

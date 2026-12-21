@@ -1,6 +1,8 @@
 "use client";
 
 import { useState, type ReactNode } from "react";
+import { ChangedElsewhere } from "@/app/portal/ui";
+import { useSyncedDraft } from "@/app/portal/useSyncedDraft";
 import { errorMessage, readResponse, success } from "@/lib/contracts";
 import Avatar from "../components/Avatar";
 import ui from "../components/ui.module.css";
@@ -41,12 +43,18 @@ export default function TechnicianProfileModal({ initial, technicianId, photoUrl
   error: string;
   depotMove: ReactNode;
 }) {
-  const [name, setName] = useState(initial.name);
-  const [email, setEmail] = useState(initial.email);
-  const [phone, setPhone] = useState(() => formatStoredPhone(initial.phone));
-  const [bio, setBio] = useState(initial.bio);
-  const [color, setColor] = useState(initial.color);
-  const [days, setDays] = useState<StandardDay[]>(pending?.days ?? currentDays);
+  // The profile and the weekly hours follow the technician as they change elsewhere: untouched, they take the new
+  // values; edited, they keep what was typed, the modal says the technician changed, and saving waits for Load Their
+  // Changes. `initial` and the days are the page's current data, so they move when the page reloads.
+  const savedProfile = { ...initial, phone: formatStoredPhone(initial.phone) };
+  const profile = useSyncedDraft(savedProfile, savedProfile);
+  const savedDays = pending?.days ?? currentDays;
+  const weekly = useSyncedDraft(savedDays, savedDays);
+  const { name, email, phone, bio, color } = profile.draft;
+  const setField = (field: keyof ProfileDraft) => (value: string) => profile.setDraft(current => ({ ...current, [field]: value }));
+  const setName = setField("name"), setEmail = setField("email"), setPhone = setField("phone"), setBio = setField("bio"), setColor = setField("color");
+  const days = weekly.draft, setDays = weekly.setDraft;
+  const changedElsewhere = profile.changedElsewhere || weekly.changedElsewhere;
   const home = useHomeAddressLookup(homeAddress);
   const [photo, setPhoto] = useState(photoUrl);
   const [editingPhoto, setEditingPhoto] = useState(false);
@@ -80,6 +88,8 @@ export default function TechnicianProfileModal({ initial, technicianId, photoUrl
         <h2 id="profile-modal-title" className={styles.modalTitle}>Edit Profile</h2>
         <p className={styles.modalSubtitle}>Update the photo, contact details, home address and the color shown on the dispatch board and schedule.</p>
 
+        {changedElsewhere && <ChangedElsewhere message="This technician's profile changed elsewhere."
+          onLoad={() => { profile.loadLatest(); weekly.loadLatest(); }} />}
         <div className={styles.profileHead}>
           <Avatar name={name || initial.name} color={color} photoUrl={photo} size={56} />
           <div style={{ flex: 1 }}>
@@ -137,12 +147,12 @@ export default function TechnicianProfileModal({ initial, technicianId, photoUrl
           <button
             type="button"
             className={`${ui.button} ${ui.buttonBrand}`}
-            disabled={invalid || invalidPhone || !home.ready || busy}
+            disabled={invalid || invalidPhone || !home.ready || busy || profile.changedElsewhere}
             onClick={() => { if (!invalid) onSave({ name: name.trim(), email: email.trim(), phone: phone.trim(), bio: bio.trim(), color, home: home.payload }); }}
           >
             Save Changes
           </button>
-          <button type="button" className={`${ui.button} ${ui.buttonBrand}`} disabled={invalidDays || busy} onClick={() => onSaveAvailability(days)}>Save Weekly Availability</button>
+          <button type="button" className={`${ui.button} ${ui.buttonBrand}`} disabled={invalidDays || busy || weekly.changedElsewhere} onClick={() => onSaveAvailability(days)}>Save Weekly Availability</button>
         </div>
       </div>
     </div>

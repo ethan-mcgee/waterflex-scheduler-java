@@ -6,6 +6,8 @@ import { removalProblem } from "@/lib/apiTimeOffCore";
 import { clientTimeZone } from "@/lib/clientTimeZone";
 import { todayInTz } from "@/lib/date";
 import TimeOffDemo from "./TimeOffDemo";
+import { LiveData } from "@/app/portal/LiveChanges";
+import { liveVersion } from "@/lib/liveVersion";
 
 export const dynamic = "force-dynamic";
 const FILTERS = {
@@ -24,6 +26,8 @@ export default async function TimeOffPage({ searchParams: query }: { searchParam
   const selectedFilter: FilterKey = isFilterKey(searchParams.status) ? searchParams.status : "all";
   const statuses = FILTERS[selectedFilter];
   const clientId = (await activeClient()).id;
+  // Read before the requests, so a change made between the two reads reloads the page once rather than being missed.
+  const version = await liveVersion(clientId);
   const [technicians, loadedRequests] = await Promise.all([
     prisma.technician.findMany({ where: { clientId, active: true }, orderBy: { name: "asc" }, select: { id: true, name: true } }),
     prisma.timeOffRequest.findMany({
@@ -52,5 +56,9 @@ export default async function TimeOffPage({ searchParams: query }: { searchParam
       report: parseTimeOffReport(request.report?.data),
     };
   });
-  return <TimeOffDemo technicians={technicians} requests={requests} selectedFilter={selectedFilter} truncated={truncated} />;
+  // A request filed through the public API, another dispatcher's decision and an analysis's progress all appear here.
+  return <>
+    <LiveData topics={["time_off", "roster"]} version={version} />
+    <TimeOffDemo technicians={technicians} requests={requests} selectedFilter={selectedFilter} truncated={truncated} />
+  </>;
 }

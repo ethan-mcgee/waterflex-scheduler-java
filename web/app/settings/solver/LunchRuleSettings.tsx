@@ -7,6 +7,9 @@ import { errorMessage, readResponse } from "@/lib/contracts";
 import { INITIAL_LUNCH_RULE, LUNCH_ORDERS, lunchRuleCheckResponse, lunchRuleRefusal, lunchRuleStateResponse, MAX_LUNCH_MINUTES, MIN_LUNCH_MINUTES,
   UNHELD_REASON_TEXT, type AffectedLunchDay, type LunchOrder, type LunchRule, type LunchRuleCheckResponse, type LunchRuleStateResponse } from "@/lib/lunchBreak";
 import ui from "@/app/components/ui.module.css";
+import { ChangedElsewhere } from "@/app/portal/ui";
+import { useLiveHold } from "@/app/portal/LiveChanges";
+import { useSyncedDraft } from "@/app/portal/useSyncedDraft";
 import styles from "./settings.module.css";
 
 const ORDER_LABELS: Record<LunchOrder, string> = { LUNCH_THEN_DRIVE: "Lunch, Then Drive", DRIVE_THEN_LUNCH: "Drive, Then Lunch" };
@@ -55,12 +58,21 @@ type Status = { kind: "saved" | "error"; text: string; affected?: AffectedLunchD
 /** `missing` says why `initial` is null: no solver settings yet, or no branch to take the client's time zone from. */
 export default function LunchRuleSettings({ initial, missing }: { initial: LunchRuleStateResponse | null; missing: "SETTINGS" | "BRANCH" }) {
   const router = useRouter();
-  const [state, setState] = useState<LunchRuleStateResponse | null>(initial);
-  // The editor opens on the latest rule, the one a new change would follow.
-  const [draft, setDraft] = useState<Draft>(() => draftOf(initial?.upcoming.at(-1)?.rule ?? initial?.current.rule ?? INITIAL_LUNCH_RULE));
+  // The rule as the page last loaded it, which a save, or a change made elsewhere, reloads. A save's own answer shows
+  // until that reload arrives.
+  const [saved, setSaved] = useState<{ from: LunchRuleStateResponse | null; state: LunchRuleStateResponse } | null>(null);
+  const state = saved !== null && saved.from === initial ? saved.state : initial;
+  // The editor opens on the latest rule, the one a new change would follow, and follows it while untouched.
+  const latest = draftOf(state?.upcoming.at(-1)?.rule ?? state?.current.rule ?? INITIAL_LUNCH_RULE);
+  const { draft, setDraft, changedElsewhere, loadLatest, markSaved } = useSyncedDraft(latest, latest);
   const [check, setCheck] = useState<{ rule: unknown; result: LunchRuleCheckResponse } | null>(null);
   const [status, setStatus] = useState<Status | null>(null);
   const [busy, setBusy] = useState(false);
+  useLiveHold(busy);
+  // A check answers for the rule as it was shown; once the rule changes, it no longer does.
+  const shownKey = JSON.stringify(state);
+  const [checkedOn, setCheckedOn] = useState(shownKey);
+  if (checkedOn !== shownKey) { setCheckedOn(shownKey); setCheck(null); }
 
   if (state === null) return (
     <section className={ui.card} aria-label="Lunch Break">
@@ -99,10 +111,15 @@ export default function LunchRuleSettings({ initial, missing }: { initial: Lunch
     if (result.unchanged) setStatus({ kind: "saved", text: "This is already the rule, with nothing to change." });
   });
 
-  /** Saves or cancels; a refusal that names booked days shows them, and the check is run again on the next try. */
-  async function send(method: "PUT" | "DELETE", body: unknown, done: string) {
+  /**
+   * Saves or cancels; a refusal that names booked days shows them, and the check is run again on the next try. Each one
+   * sends the rule as the page showed it, so the server refuses it when the rule has changed elsewhere since.
+   */
+  async function send(method: "PUT" | "DELETE", body: Record<string, unknown>, done: string) {
+    if (state === null) return;
+    const seen = [state.current, ...state.upcoming];
     const response = await fetch("/api/clients/lunch-rule", { method, headers: { "Content-Type": "application/json" },
-      ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
+      body: JSON.stringify({ ...body, seen }) });
     if (response.status === 409) {
       const raw: unknown = await response.json().catch(() => undefined);
       const refused = lunchRuleRefusal.safeParse(raw);
@@ -111,8 +128,9 @@ export default function LunchRuleSettings({ initial, missing }: { initial: Lunch
         : { kind: "error", text: errorMessage(raw, "This change was refused. Check it again.") });
       return;
     }
-    const saved = await readResponse(response, lunchRuleStateResponse);
-    setState(saved);
+    const answer = await readResponse(response, lunchRuleStateResponse);
+    setSaved({ from: initial, state: answer });
+    markSaved(draftOf(answer.upcoming.at(-1)?.rule ?? answer.current.rule));
     setCheck(null);
     setStatus({ kind: "saved", text: done });
     router.refresh();
@@ -121,7 +139,7 @@ export default function LunchRuleSettings({ initial, missing }: { initial: Lunch
   const applyNow = (date: string) => run(() => send("PUT", { rule: check?.rule, when: "NOW" }, `Lunch rule saved. It applies from ${day(date)}.`));
   const applySoonest = (date: string) =>
     run(() => send("PUT", { rule: check?.rule, when: "SOONEST", date }, `Lunch rule saved. It applies from ${day(date)}.`));
-  const cancel = (date: string) => run(() => send("DELETE", undefined, `The change from ${day(date)} is cancelled.`));
+  const cancel = (date: string) => run(() => send("DELETE", {}, `The change from ${day(date)} is cancelled.`));
 
   const result = check?.result ?? null;
   return (
@@ -133,6 +151,7 @@ export default function LunchRuleSettings({ initial, missing }: { initial: Lunch
         toward overtime or the daily limit. A day gets no lunch when the shift does not cover the whole window or time off
         overlaps it.
       </p>
+      {changedElsewhere && <ChangedElsewhere message="The lunch rule changed elsewhere." onLoad={() => { loadLatest(); setCheck(null); setStatus(null); }} />}
       <dl className={styles.ruleSummary}>
         <div><dt>In Effect</dt><dd>{describe(state.current.rule)}</dd></div>
         {state.upcoming.map((version, index) => <div key={version.effectiveDate}>
@@ -167,14 +186,14 @@ export default function LunchRuleSettings({ initial, missing }: { initial: Lunch
       </p>
       <div className={styles.actions}>
         {result === null || result.unchanged
-          ? <button type="button" className={`${ui.button} ${ui.buttonBrand}`} onClick={() => void checkChange()} disabled={busy}>
+          ? <button type="button" className={`${ui.button} ${ui.buttonBrand}`} onClick={() => void checkChange()} disabled={busy || changedElsewhere}>
             {busy ? "Checking" : "Check Change"}</button>
           : result.now.affected.length === 0
-            ? <button type="button" className={`${ui.button} ${ui.buttonBrand}`} onClick={() => void applyNow(result.now.date)} disabled={busy}>
+            ? <button type="button" className={`${ui.button} ${ui.buttonBrand}`} onClick={() => void applyNow(result.now.date)} disabled={busy || changedElsewhere}>
               Apply From {day(result.now.date)}</button>
             : <>
               {/* The booked days listed below hold it back; from the day after the last of them, it breaks none. */}
-              <button type="button" className={`${ui.button} ${ui.buttonBrand}`} onClick={() => void applySoonest(result.soonest.date)} disabled={busy}>
+              <button type="button" className={`${ui.button} ${ui.buttonBrand}`} onClick={() => void applySoonest(result.soonest.date)} disabled={busy || changedElsewhere}>
                 Apply From {day(result.soonest.date)}</button>
               <button type="button" className={ui.button} disabled>Apply From {day(result.now.date)}</button>
             </>}

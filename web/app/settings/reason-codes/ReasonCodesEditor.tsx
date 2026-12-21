@@ -4,7 +4,9 @@ import { useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import { errorMessage, readResponse, reasonCodeSaved } from "@/lib/contracts";
 import { MAX_DURATION_MIN, MIN_DURATION_MIN, suggestedMinutes } from "@/lib/reasonCodesCore";
-import { Button, Panel } from "@/app/portal/ui";
+import { Button, ChangedElsewhere, Panel } from "@/app/portal/ui";
+import { useLiveHold } from "@/app/portal/LiveChanges";
+import { useSyncedDraft } from "@/app/portal/useSyncedDraft";
 import styles from "../settingsTable.module.css";
 
 export interface ReasonCodeRow {
@@ -29,6 +31,9 @@ function timing(minutes: string, buffer: string): { estDurationMin: number; buff
   return { estDurationMin, bufferPct: bufferPercent / 100 };
 }
 
+interface RowDraft { name: string; minutes: string; buffer: string }
+const rowDraft = (row: ReasonCodeRow): RowDraft => ({ name: row.name, minutes: String(row.estDurationMin), buffer: percent(row.bufferPct) });
+
 async function send(url: string, method: "POST" | "PATCH", body: unknown) {
   await readResponse(await fetch(url, { method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }), reasonCodeSaved);
 }
@@ -38,8 +43,11 @@ export default function ReasonCodesEditor({ codes }: { codes: readonly ReasonCod
   const router = useRouter();
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const [editing, setEditing] = useState<{ code: string; name: string; minutes: string; buffer: string } | null>(null);
+  // The code whose row is open for editing; its draft lives in EditRow and follows changes made elsewhere.
+  const [editing, setEditing] = useState<string | null>(null);
   const [draft, setDraft] = useState({ code: "", name: "", minutes: "", buffer: "15" });
+  useLiveHold(busy);
+  const editingRow = editing === null ? null : codes.find(row => row.code === editing) ?? null;
 
   async function run(action: () => Promise<void>) {
     setBusy(true); setError(null);
@@ -56,11 +64,10 @@ export default function ReasonCodesEditor({ codes }: { codes: readonly ReasonCod
       setDraft({ code: "", name: "", minutes: "", buffer: "15" });
   }
 
-  async function saveEdit(row: ReasonCodeRow) {
-    if (editing === null) return;
-    const time = timing(editing.minutes, editing.buffer);
+  async function saveEdit(row: ReasonCodeRow, edit: RowDraft) {
+    const time = timing(edit.minutes, edit.buffer);
     if ("problem" in time) { setError(time.problem); return; }
-    if (await run(() => send(`/api/settings/reason-codes/${encodeURIComponent(row.code)}`, "PATCH", { name: editing.name.trim(), ...time, active: row.active })))
+    if (await run(() => send(`/api/settings/reason-codes/${encodeURIComponent(row.code)}`, "PATCH", { name: edit.name.trim(), ...time, active: row.active })))
       setEditing(null);
   }
 
@@ -76,34 +83,58 @@ export default function ReasonCodesEditor({ codes }: { codes: readonly ReasonCod
       <Button type="submit" disabled={busy}>Add Reason Code</Button>
     </form>
     {error !== null && <p className={styles.error} role="alert">{error}</p>}
+    {editing !== null && editingRow === null && <div className={styles.error} role="status">
+      Reason code {editing} was removed elsewhere. <Button variant="text" onClick={() => setEditing(null)}>Close</Button></div>}
     <Panel className={styles.panel} label="Reason Codes">
       <table className={styles.table}>
         <thead><tr><th>Code</th><th>Label</th><th className={styles.numeric}>Minutes</th><th className={styles.numeric}>Buffer (%)</th>
           <th className={styles.numeric}>Suggests (min)</th><th className={styles.numeric}>Qualified Technicians</th><th>Status</th><th><span className="sr-only">Actions</span></th></tr></thead>
         <tbody>{codes.length === 0 ? <tr><td colSpan={8}>No reason codes yet. Add one above, or import WaterFlex&apos;s list.</td></tr> : codes.map(row => {
-          const open = editing?.code === row.code ? editing : null;
+          if (editing === row.code) return <EditRow key={row.code} row={row} busy={busy} onSave={edit => void saveEdit(row, edit)} onCancel={() => setEditing(null)} />;
           return <tr key={row.code} className={row.active ? undefined : styles.retired} data-reason-code={row.code}>
             <td>{row.code}</td>
-            <td>{open === null ? row.name
-              : <input className={styles.input} aria-label={`Label for ${row.code}`} maxLength={120} value={open.name} onChange={event => setEditing({ ...open, name: event.target.value })} />}</td>
-            <td className={styles.numeric}>{open === null ? row.estDurationMin
-              : <input className={styles.input} aria-label={`Minutes for ${row.code}`} inputMode="numeric" value={open.minutes} onChange={event => setEditing({ ...open, minutes: event.target.value })} />}</td>
-            <td className={styles.numeric}>{open === null ? percent(row.bufferPct)
-              : <input className={styles.input} aria-label={`Buffer for ${row.code}`} inputMode="decimal" value={open.buffer} onChange={event => setEditing({ ...open, buffer: event.target.value })} />}</td>
+            <td>{row.name}</td>
+            <td className={styles.numeric}>{row.estDurationMin}</td>
+            <td className={styles.numeric}>{percent(row.bufferPct)}</td>
             <td className={styles.numeric}>{suggestedMinutes([row]) ?? "Not available"}</td>
             <td className={styles.numeric}>{row.qualifiedTechnicians}</td>
             <td><span className={styles.status} data-active={row.active}>{row.active ? "Active" : "Retired"}</span></td>
-            <td><div className={styles.actions}>{open !== null ? <>
-              <Button disabled={busy} onClick={() => void saveEdit(row)}>Save</Button>
-              <Button variant="text" disabled={busy} onClick={() => setEditing(null)}>Cancel</Button>
-            </> : <>
-              <Button variant="text" disabled={busy} onClick={() => { setError(null); setEditing({ code: row.code, name: row.name, minutes: String(row.estDurationMin), buffer: percent(row.bufferPct) }); }}>
-                Edit</Button>
+            <td><div className={styles.actions}>
+              <Button variant="text" disabled={busy} onClick={() => { setError(null); setEditing(row.code); }}>Edit</Button>
               <Button variant="text" disabled={busy} onClick={() => void setActive(row, !row.active)}>{row.active ? "Retire" : "Restore"}</Button>
-            </>}</div></td>
+            </div></td>
           </tr>;
         })}</tbody>
       </table>
     </Panel>
+  </>;
+}
+
+/**
+ * A code's row open for editing. Its draft follows the code as it changes elsewhere: untouched, it takes the new
+ * values; edited, it keeps what was typed, says the code changed, and saving waits until the user loads the changes or
+ * cancels, so a save never overwrites a newer one unseen.
+ */
+function EditRow({ row, busy, onSave, onCancel }: { row: ReasonCodeRow; busy: boolean; onSave: (edit: RowDraft) => void; onCancel: () => void }) {
+  const { draft, setDraft, changedElsewhere, loadLatest } = useSyncedDraft(rowDraft(row), rowDraft(row));
+  return <>
+    <tr className={row.active ? undefined : styles.retired} data-reason-code={row.code}>
+      <td>{row.code}</td>
+      <td><input className={styles.input} aria-label={`Label for ${row.code}`} maxLength={120} value={draft.name}
+        onChange={event => { const name = event.target.value; setDraft(current => ({ ...current, name })); }} /></td>
+      <td className={styles.numeric}><input className={styles.input} aria-label={`Minutes for ${row.code}`} inputMode="numeric" value={draft.minutes}
+        onChange={event => { const minutes = event.target.value; setDraft(current => ({ ...current, minutes })); }} /></td>
+      <td className={styles.numeric}><input className={styles.input} aria-label={`Buffer for ${row.code}`} inputMode="decimal" value={draft.buffer}
+        onChange={event => { const buffer = event.target.value; setDraft(current => ({ ...current, buffer })); }} /></td>
+      <td className={styles.numeric}>{suggestedMinutes([row]) ?? "Not available"}</td>
+      <td className={styles.numeric}>{row.qualifiedTechnicians}</td>
+      <td><span className={styles.status} data-active={row.active}>{row.active ? "Active" : "Retired"}</span></td>
+      <td><div className={styles.actions}>
+        <Button disabled={busy || changedElsewhere} onClick={() => onSave(draft)}
+          title={changedElsewhere ? "Load their changes before saving." : undefined}>Save</Button>
+        <Button variant="text" disabled={busy} onClick={onCancel}>Cancel</Button>
+      </div></td>
+    </tr>
+    {changedElsewhere && <tr><td colSpan={8}><ChangedElsewhere message={`Reason code ${row.code} changed elsewhere.`} onLoad={loadLatest} /></td></tr>}
   </>;
 }

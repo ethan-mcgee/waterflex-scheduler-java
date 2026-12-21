@@ -53,7 +53,10 @@ async function fetchSettings(): Promise<{ settings: Settings } | { error: string
 /** A client's overnight optimization: when it runs, "Run Now", and what the latest runs proposed. */
 /** `zoneLabel` names the client's clock, which run times are in; null while the client has no branch to take it from. */
 export default function OvernightSettings({ initialTimes, zoneLabel }: { initialTimes: string[]; zoneLabel: string | null }) {
-  const [times, setTimes] = useState<string[]>(initialTimes);
+  // The run times as the page last loaded them, which a change made elsewhere reloads; a save's own answer shows until
+  // that reload arrives.
+  const [saved, setSaved] = useState<{ from: string[]; times: string[] } | null>(null);
+  const times = saved !== null && saved.from === initialTimes ? saved.times : initialTimes;
   const [added, setAdded] = useState("");
   const [runs, setRuns] = useState<Run[]>([]);
   // Unknown until the first answer: no run is called stuck before the portal has said whether a worker is running.
@@ -85,9 +88,9 @@ export default function OvernightSettings({ initialTimes, zoneLabel }: { initial
     setBusy(true); setStatus(null);
     try {
       const response = await portalFetch("/api/clients/overnight", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ times: next }) });
-      const saved = await readResponse(response, overnightTimesSaved);
-      setTimes(saved.times); setAdded("");
-      setStatus({ kind: "saved", text: saved.times.length === 0 ? "Overnight runs are manual only." : "Run times saved." });
+      const answer = await readResponse(response, overnightTimesSaved);
+      setSaved({ from: initialTimes, times: answer.times }); setAdded("");
+      setStatus({ kind: "saved", text: answer.times.length === 0 ? "Overnight runs are manual only." : "Run times saved." });
     } catch (error) { setStatus({ kind: "error", text: errorMessage(error) }); }
     finally { setBusy(false); }
   }
