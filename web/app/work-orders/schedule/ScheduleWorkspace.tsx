@@ -11,6 +11,7 @@ import DayStepper, { dayHeading } from "./DayStepper";
 import RoutesMap from "./RoutesMap";
 import ScheduleView from "./ScheduleView";
 import type { ScheduleViewName } from "./scheduleHref";
+import type { ScheduleVersionStamp } from "./useScheduleVersion";
 import styles from "./schedule.module.css";
 
 export type { ScheduleViewName };
@@ -32,12 +33,14 @@ export interface CalendarProps extends CalendarData {
  * Filters and the picker apply on the page: the calendar hides what they leave out but still works out places from
  * every visit.
  */
-export default function ScheduleWorkspace({ view, calendar, day, metroId, timezone, date }: {
+export default function ScheduleWorkspace({ view, calendar, day, mapVersion, metroId, timezone, date }: {
   view: ScheduleViewName;
   /** The calendar's week, for the Calendar and Dual views. */
   calendar: CalendarProps | null;
   /** The metro day's routes, for the Map and Dual views. */
   day: WorkOrdersDay | null;
+  /** The week's version for Map View, which has no calendar to notice changes; null in the views with a calendar. */
+  mapVersion: ScheduleVersionStamp | null;
   metroId: string;
   timezone: string;
   /** The day on screen. */
@@ -96,7 +99,8 @@ export default function ScheduleWorkspace({ view, calendar, day, metroId, timezo
       actions={<button type="button" className={styles.outlinedButton} onClick={() => setFilters(NO_FILTERS)}>Clear Filters</button>}>
       Try removing a filter, or check another day.
     </EmptyState>
-    : <RoutesMap day={day} technicians={mapTechnicians} cards={cards} waiting={waiting} view={view === "dual" ? "dual" : "map"} />;
+    : <RoutesMap day={day} technicians={mapTechnicians} cards={cards} waiting={waiting} view={view === "dual" ? "dual" : "map"}
+      follow={view === "map" ? mapVersion : null} />;
 
   return <>
     <FilterBar canClear={filtered} onClear={() => setFilters(NO_FILTERS)} className={styles.filters}>
