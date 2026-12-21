@@ -1,0 +1,92 @@
+// Fills the default client (Omaha) with fictional customers for the Customers section: accounts numbered DEMO-1001
+// onward, the visits they had, and their tasks and activity log. Run by hand only; no other client ever gets any.
+//   npx tsx scripts/seed-demo-customers.ts --client default
+//   npx tsx scripts/seed-demo-customers.ts --client default --remove
+// A second run adds only what is missing, so it changes nothing. --remove deletes the demo's own rows; a demo customer
+// someone has added a work order, recurring series, task or activity to is kept and listed.
+import { createPrismaClient } from "../lib/portalDatabase";
+import { DEFAULT_CLIENT_ID } from "../lib/clients";
+import { requireClientTimeZone } from "../lib/clientTimeZone";
+import { DEMO_SOURCE } from "../lib/accountLookup";
+import { todayInTz } from "../lib/date";
+import { localMinute } from "../lib/zonedTime";
+import { DEMO_ID_PREFIX, DEMO_STAFF, planDemoCustomers } from "../lib/demoCustomersCore";
+import { required } from "../lib/contracts";
+import { prisma as shared } from "../lib/prisma";
+
+const prisma = createPrismaClient();
+const utcDay = (date: string) => new Date(`${date}T00:00:00.000Z`);
+const TIMEOUT = { timeout: 60_000 };
+
+async function seed(clientId: string) {
+  const zone = await requireClientTimeZone(clientId, prisma);
+  const today = todayInTz(zone);
+  const services = await prisma.serviceCatalog.findMany({ where: { clientId, active: true }, orderBy: { code: "asc" } });
+  const technicians = await prisma.technician.findMany({ where: { clientId, active: true }, orderBy: { id: "asc" }, select: { id: true } });
+  const taken = await prisma.appointment.findMany({ where: { technician: { clientId }, serviceDate: { lt: utcDay(today) } }, select: { technicianId: true, serviceDate: true } });
+  const plan = planDemoCustomers({ today, technicians: technicians.map(technician => technician.id), codes: services.map(service => ({ code: service.code, minutes: service.estDurationMin })),
+    busy: new Set(taken.map(item => `${item.technicianId}|${item.serviceDate.toISOString().slice(0, 10)}`)) });
+  const known = await prisma.account.findMany({ where: { clientId, accountNumber: { in: plan.map(customer => customer.accountNumber) } } });
+  const foreign = known.filter(account => account.source !== DEMO_SOURCE);
+  if (foreign.length > 0) throw new Error(`These account numbers are taken by accounts that are not demo data: ${foreign.map(account => account.accountNumber).join(", ")}`);
+  const missing = plan.filter(customer => !known.some(account => account.accountNumber === customer.accountNumber));
+  const booked = missing.filter(customer => customer.visits.length > 0);
+  const serviceOf = (code: string) => required(services.find(service => service.code === code)?.id, `Reason code ${code}`);
+  // Taken in from the oldest, so the work order numbers run with the days they were asked for.
+  const visits = booked.flatMap(customer => customer.visits.map(visit => ({ customer, visit }))).sort((a, b) => a.visit.requestedOn.localeCompare(b.visit.requestedOn));
+  const at = (date: string, minute: number) => localMinute(date, minute, false, zone);
+
+  await prisma.$transaction(async tx => {
+    await tx.account.createMany({ data: missing.map(({ id, accountNumber, name, phone, email, line1, city, state, postalCode, location }) => ({ id, clientId, accountNumber, name, phone, email,
+      line1, city, state, postalCode, lat: location?.lat ?? null, lng: location?.lng ?? null, source: DEMO_SOURCE, importedAt: new Date() })) });
+    await tx.accountProfile.createMany({ data: missing.filter(customer => customer.remark !== null || customer.textOptOut).map(({ id, remark, textOptOut }) => ({ accountId: id, remark, textOptOut })) });
+    await tx.customer.createMany({ data: booked.map(({ id, firstName, lastName, phone, email }) => ({ id: `${id}-customer`, clientId, accountId: id, firstName, lastName,
+      phone: required(phone, `${id} phone`), email: required(email, `${id} email`) })) });
+    await tx.address.createMany({ data: booked.map(({ id, line1, city, state, postalCode, location }) => ({ id: `${id}-address`, customerId: `${id}-customer`, line1, city, state, postalCode,
+      ...required(location, `${id} location`), geocodePrecision: "WATERFLEX_ACCOUNT", geocodedAt: new Date() })) });
+    await tx.job.createMany({ data: visits.map(({ customer, visit }) => ({ id: visit.id, customerId: `${customer.id}-customer`, addressId: `${customer.id}-address`, serviceId: serviceOf(visit.code),
+      durationMin: visit.durationMin, suggestedDurationMin: visit.durationMin, status: visit.status, callFirst: visit.callFirst, createdAt: at(visit.requestedOn, 600) })) });
+    await tx.appointment.createMany({ data: visits.map(({ visit }) => ({ id: `${visit.id}-visit`, jobId: visit.id, technicianId: visit.technicianId, serviceDate: utcDay(visit.date),
+      windowStart: at(visit.date, visit.windowStartMin), windowEnd: at(visit.date, visit.windowEndMin), plannedStart: at(visit.date, visit.startMin),
+      plannedEnd: at(visit.date, visit.startMin + visit.durationMin), sequence: visit.sequence, createdAt: at(visit.requestedOn, 605),
+      ...(visit.status === "CANCELLED" ? { cancelledAt: at(visit.requestedOn, 900), cancellationReason: "The customer asked to cancel." } : {}) })) });
+    await tx.accountActivity.createMany({ data: missing.flatMap(customer => customer.activities.map(({ id, type, date, minute, callerName, description }) => ({ id, accountId: customer.id, type,
+      occurredAt: at(date, minute), callerName, description, createdBy: DEMO_STAFF }))) });
+    await tx.accountTask.createMany({ data: missing.flatMap(customer => customer.tasks.map(({ id, type, dueDate, subject, description, assignee, repeatMonths }) => ({ id, accountId: customer.id, type,
+      dueDate: utcDay(dueDate), subject, description, assignee, repeatUnit: repeatMonths === null ? null : "MONTH" as const, repeatCount: repeatMonths, createdBy: DEMO_STAFF }))) });
+  }, TIMEOUT);
+  console.log(`Added ${missing.length} demo customers with ${visits.length} past work orders to ${clientId}; ${known.length} were already there.`);
+}
+
+async function remove(clientId: string) {
+  const accounts = await prisma.account.findMany({ where: { clientId, source: DEMO_SOURCE }, orderBy: { accountNumber: "asc" },
+    include: { recurringSeries: { select: { id: true } }, tasks: { select: { id: true } }, activities: { select: { id: true } }, customer: { select: { id: true, jobs: { select: { id: true } } } } } });
+  const added = (rows: readonly { id: string }[]) => rows.filter(row => !row.id.startsWith(DEMO_ID_PREFIX)).length;
+  const kept = accounts.flatMap(account => {
+    const found = ([["work orders", added(account.customer?.jobs ?? [])], ["recurring series", added(account.recurringSeries)], ["tasks", added(account.tasks)],
+      ["activities", added(account.activities)]] as const).filter(([, count]) => count > 0);
+    return found.length === 0 ? [] : [{ id: account.id, text: `${account.accountNumber}: ${found.map(([what, count]) => `${count} ${what}`).join(", ")}` }];
+  });
+  const gone = accounts.filter(account => !kept.some(item => item.id === account.id));
+  const accountIds = gone.map(account => account.id), customerIds = gone.flatMap(account => account.customer === null ? [] : [account.customer.id]);
+  await prisma.$transaction(async tx => {
+    await tx.appointment.deleteMany({ where: { job: { customerId: { in: customerIds } } } });
+    await tx.job.deleteMany({ where: { customerId: { in: customerIds } } });
+    await tx.address.deleteMany({ where: { customerId: { in: customerIds } } });
+    await tx.customer.deleteMany({ where: { id: { in: customerIds } } });
+    await tx.account.deleteMany({ where: { id: { in: accountIds } } });
+  }, TIMEOUT);
+  console.log(`Removed ${gone.length} demo customers from ${clientId}.`);
+  if (kept.length > 0) console.log(`Kept ${kept.length}, as these were added to them by hand:\n${kept.map(item => `  ${item.text}`).join("\n")}`);
+}
+
+async function main() {
+  const args = process.argv.slice(2);
+  const clientId = args[args.indexOf("--client") + 1];
+  if (!args.includes("--client") || clientId === undefined || clientId.startsWith("--")) throw new Error("Usage: --client default [--remove]");
+  if (clientId !== DEFAULT_CLIENT_ID) throw new Error(`Demo customers are only for the client "${DEFAULT_CLIENT_ID}". ${clientId} was not changed.`);
+  await (args.includes("--remove") ? remove(clientId) : seed(clientId));
+}
+
+main().catch((error: unknown) => { console.error(error instanceof Error ? error.message : error); process.exitCode = 1; })
+  .finally(async () => { await prisma.$disconnect(); await shared.$disconnect(); });
