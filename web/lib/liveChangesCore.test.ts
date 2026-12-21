@@ -103,6 +103,8 @@ test("the hub listens once for every subscriber, says ready, and passes a client
   opened[0]?.notify("nullability_ui|hurst-water|schedule");
   opened[0]?.notify("public|hurst-water|schedule", "another_channel");
   opened[0]?.notify("public|hurst-water|weather");
+  // Another schema's topic this build does not know is not this portal's to report.
+  opened[0]?.notify("nullability_ui|hurst-water|weather");
   assert.deepEqual(hurst, [{ kind: "ready" }, { kind: "change", topic: "overnight" }]);
   assert.deepEqual(other, [{ kind: "ready" }]);
   assert.deepEqual(logged, ["Live change payload not understood"]);
