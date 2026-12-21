@@ -3,6 +3,8 @@
 // proposes each day through the public API and applies nothing, and a dispatcher applies an overnight improvement
 // from the dispatch board's proposals. Runs whose worker stops are abandoned and keep no half-recorded day. A user
 // cancels a queued or running run, and the day in flight at the scheduler with it; workers report they are alive. The
+// Optimize page lists only the client's own latest run, from the first day not yet frozen, and a newer run retires the
+// plans an earlier one left waiting. The
 // scheduler must route this smoke's metro to the fixture router:
 //   ROUTING_METRO_URLS=api-overnight-smoke=http://127.0.0.1:18001   SCHEDULER_TEST_URL=http://127.0.0.1:18000
 import assert from "node:assert/strict";
@@ -12,7 +14,8 @@ import { issueToken } from "./smokeTokens";
 import { storeSolverSettings } from "../lib/clientSettingsStore";
 import { addCalendarDays, todayInTz } from "../lib/date";
 import { localMinute } from "../lib/zonedTime";
-import { apiProposalHistory, commitApiProposal, DispatchRefused, OPTIMIZATION_CANCELLED, proposeApiDay } from "../lib/apiDispatch";
+import { apiProposalHistory, commitApiProposal, DispatchRefused, OPTIMIZATION_CANCELLED, proposeApiDay, REPLACED } from "../lib/apiDispatch";
+import { overnightReview } from "../lib/overnightReview";
 import { abandonStaleRuns, activeRun, beatWorker, cancelRun, claimRun, enqueueDueRuns, executeRun, loadRunMinutes, recentRuns, requestRun, saveRunMinutes,
   workerState } from "../lib/overnight";
 import { required } from "../lib/contracts";
@@ -129,6 +132,7 @@ async function main() {
     assert.equal(asked.alreadyActive, true);
     assert.equal(asked.run.runId, scheduled.id);
     assert.equal((await recentRuns(otherClientId)).length, 0, "Another client sees none of this client's runs");
+    assert.equal(await activeRun(otherClientId), null, "Another client sees no run of this client waiting");
 
     const runId = await claimOwn();
     assert.equal(runId, scheduled.id);
@@ -149,13 +153,33 @@ async function main() {
     assert.deepEqual((await prisma.appointment.findMany({ where: { id: { in: [x, y] } }, orderBy: { id: "asc" } })).map(item => item.technicianId),
       [id("a"), id("b")], "An overnight run never applies a proposal");
 
-    // The dispatcher sees it on the board for that day, marked as overnight, and applies it.
-    const onBoard = (await apiProposalHistory(clientId, METRO, DATE)).find(item => item.proposalId === improved.proposal?.proposalId);
-    assert.equal(onBoard?.overnightRunId, runId);
+    // The Optimize page lists the run for its own client only, and each day until its 6 a.m. cutoff in the metro.
+    assert.equal(required(await overnightReview(clientId, METRO, ZONE, new Date()), "this client's review").runId, runId);
+    assert.equal(await overnightReview(otherClientId, METRO, ZONE, new Date()), null, "Another client in the same metro sees none of this client's plans");
+    const beforeCutoff = required(await overnightReview(clientId, METRO, ZONE, localMinute(FROZEN_DATE, 359, false, ZONE)), "the review before the cutoff");
+    assert.equal(beforeCutoff.days[0]?.serviceDate, FROZEN_DATE, "A day is listed until 6 a.m.");
+    const afterCutoff = required(await overnightReview(clientId, METRO, ZONE, localMinute(FROZEN_DATE, 360, false, ZONE)), "the review after the cutoff");
+    assert.equal(afterCutoff.days[0]?.serviceDate, DATE, "From 6 a.m. the day leaves the list");
+
+    // A newer run retires the plan this one left waiting, as only the latest run is reviewed; it can no longer be applied.
+    const newer = (await requestRun(clientId)).run.runId;
+    assert.equal(await claimOwn(), newer);
+    assert.equal(await executeRun(newer, clientId, { dates: async () => [DATE] }), "FINISHED");
+    const history = await apiProposalHistory(clientId, METRO, DATE);
+    const replaced = history.find(item => item.proposalId === improved.proposal?.proposalId);
+    assert.equal(replaced?.state, "REFUSED", "The earlier run's waiting plan is retired");
+    assert.equal(replaced.refusal, REPLACED);
+    await assert.rejects(commitApiProposal(clientId, replaced.proposalId),
+      (error: unknown) => error instanceof DispatchRefused && error.status === 409 && error.message === REPLACED, "A retired plan cannot be approved");
+    assert.equal(required(await overnightReview(clientId, METRO, ZONE, new Date()), "the newer review").runId, newer, "The newer run is listed");
+
+    // The dispatcher sees the newer plan on the board for that day, marked as overnight, and applies it.
+    const onBoard = history.find(item => item.overnightRunId === newer);
+    assert.equal(onBoard?.decision, "IMPROVED", "The newer run finds the same improvement");
     assert.equal(onBoard.state, "OPEN");
     const applied = await commitApiProposal(clientId, onBoard.proposalId);
     assert.equal(applied.state, "COMMITTED");
-    assert.equal(applied.overnightRunId, runId);
+    assert.equal(applied.overnightRunId, newer);
     assert.equal(new Set((await prisma.appointment.findMany({ where: { id: { in: [x, y] } } })).map(item => item.technicianId)).size, 1);
     assert.equal((await recentRuns(clientId))[0]?.days.find(day => day.serviceDate === DATE)?.proposal?.state, "APPLIED");
     assert.equal(await enqueueDueRuns(due), 0, "A run time that already ran is not queued again");

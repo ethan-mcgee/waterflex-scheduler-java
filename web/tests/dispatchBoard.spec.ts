@@ -653,9 +653,10 @@ test("the overnight plans are listed beside the panel, and a denied plan is deci
     await page.goto(`/work-orders/optimize?metroId=${fixture.metroId}&date=${fixture.date}`);
     const days = page.getByRole("navigation", { name: "Overnight Plans" });
     const link = (date: string) => days.getByRole("link", { name: new RegExp(shortDate(date)) });
-    // The column lists the days with no run or count lines above them; Approve all names how many plans wait.
+    // One line says when the plans were made, with no count line; Approve all names how many plans wait.
     await expect(days.getByRole("button", { name: "Approve all 2" })).toBeVisible();
-    await expect(days.locator("p")).toHaveCount(0);
+    await expect(days.locator("p")).toHaveCount(1);
+    await expect(days.locator("p")).toHaveText(/^Made [A-Z][a-z]{2}, [A-Z][a-z]{2} \d{1,2}, \d{1,2}:\d{2}\s[AP]M$/);
     // A week's heading is its label alone, with no count of its days.
     await expect(days.getByRole("heading", { level: 3 }).first()).not.toHaveText(/\d+$/);
     await expect(link(night.dates.waiting)).toHaveAttribute("aria-current", "date");
@@ -744,32 +745,52 @@ test("a newer overnight run that is still waiting can be cancelled from the colu
   }
 });
 
-test("the overnight plans fold to a strip that gives the map its width, and stay folded from day to day", async ({ page }) => {
+test("the overnight plans stay open while a plan waits and fold by themselves once every plan is decided; a fold by hand lasts for the run", async ({ page }) => {
   const fixture = await seed(addCalendarDays(todayInTz("America/Chicago"), 1));
   const night = await seedOvernight(fixture).catch(async (error: unknown) => { await clearOvernight(fixture); await fixture.cleanup(); throw error; });
   try {
     await mockOvernightApis(page, fixture, night.runId);
-    await page.goto(`/work-orders/optimize?metroId=${fixture.metroId}&date=${fixture.date}`);
+    const open = (date: string) => page.goto(`/work-orders/optimize?metroId=${fixture.metroId}&date=${date}`);
+    await open(fixture.date);
     const days = page.getByRole("navigation", { name: "Overnight Plans" });
+    const hide = days.getByRole("button", { name: "Hide overnight plans" }), show = days.getByRole("button", { name: "Show overnight plans" });
     const mapCard = page.locator("section[aria-labelledby='map-heading']");
+    // Two plans wait, so the column opens by itself.
+    await expect(hide).toHaveAttribute("aria-expanded", "true");
     const openWidth = (await mapCard.boundingBox())?.width ?? null;
     expect(openWidth).not.toBeNull();
 
-    await days.getByRole("button", { name: "Hide overnight plans" }).click();
-    const show = days.getByRole("button", { name: "Show overnight plans" });
+    // Folded by hand, it gives the map its width and stays folded on another day of the same run.
+    await hide.click();
     await expect(show).toHaveAttribute("aria-expanded", "false");
     await expect(days.getByRole("link")).toHaveCount(0);
     await expect.poll(async () => (await mapCard.boundingBox())?.width ?? 0).toBeGreaterThan((openWidth ?? 0) + 100);
-
-    // Another day opens with the column still folded, for the rest of the session.
-    await page.goto(`/work-orders/optimize?metroId=${fixture.metroId}&date=${night.dates.later}`);
-    await expect(days.getByRole("button", { name: "Show overnight plans" })).toBeVisible();
+    await open(night.dates.later);
+    await expect(show).toBeVisible();
     await expect(days.getByRole("link")).toHaveCount(0);
-
-    await days.getByRole("button", { name: "Show overnight plans" }).click();
-    await expect(days.getByRole("button", { name: "Hide overnight plans" })).toHaveAttribute("aria-expanded", "true");
+    await show.click();
+    await expect(hide).toHaveAttribute("aria-expanded", "true");
     await expect(days.getByRole("link", { name: new RegExp(shortDate(night.dates.later)) })).toHaveAttribute("aria-current", "date");
+
+    // Denying one plan leaves the other waiting, so the column stays open; denying the last folds it at once.
+    await expect(page.getByRole("heading", { name: "Overnight Plan Ready to Review" })).toBeVisible();
+    await page.getByRole("button", { name: "Deny" }).click();
+    await expect(page.getByRole("heading", { name: "Overnight Plan Denied" })).toBeVisible();
+    await expect(hide).toBeVisible();
+    await open(night.dates.waiting);
+    await expect(page.getByRole("heading", { name: "Overnight Plan Ready to Review" })).toBeVisible();
+    await page.getByRole("button", { name: "Deny" }).click();
+    await expect(page.getByRole("heading", { name: "Overnight Plan Denied" })).toBeVisible();
+    await expect(show).toHaveAttribute("aria-expanded", "false");
     await page.reload();
-    await expect(days.getByRole("button", { name: "Hide overnight plans" })).toBeVisible();
+    await expect(show).toBeVisible();
+
+    // Opened by hand once every plan is decided, it stays open for this run, and lists every day it covered.
+    await show.click();
+    await expect(hide).toBeVisible();
+    await page.reload();
+    await expect(hide).toBeVisible();
+    for (const date of [night.dates.waiting, night.dates.none, night.dates.later, night.dates.skipped, night.dates.stale])
+      await expect(days.getByRole("link", { name: new RegExp(shortDate(date)) })).toBeVisible();
   } finally { await night.cleanup(); await fixture.cleanup(); }
 });

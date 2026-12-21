@@ -4,6 +4,40 @@
  */
 
 import type { RunStatus } from "./contracts";
+import type { ActiveRun } from "./overnightCore";
+import { frozen } from "./apiTimeOffCore";
+import { addCalendarDays, todayInTz } from "./date";
+
+/**
+ * The first day the column lists: the metro's today until its 6 a.m. cutoff, then tomorrow. A frozen day can no longer
+ * be approved, as the scheduler refuses to change it, so it leaves the list.
+ */
+export function firstReviewDate(now: Date, zone: string): string {
+  const today = todayInTz(zone, now);
+  return frozen(today, now, zone) ? addCalendarDays(today, 1) : today;
+}
+
+/** A dispatcher's choice to fold or open the column, kept for the run it was made on. */
+export interface DaysChoice { folded: boolean; runId: string }
+
+/** The run a fold choice belongs to: the listed run, else the run still waiting or running; null when the column is not shown. */
+export function columnRunId(review: OvernightReview | null, activeRun: ActiveRun | null): string | null {
+  return review?.runId ?? activeRun?.runId ?? null;
+}
+
+/** Whether the column folds by itself: once no plan waits for a decision and no run is waiting or running. */
+export function foldsByItself(review: OvernightReview | null, activeRun: ActiveRun | null): boolean {
+  return activeRun === null && (review === null || toReview(review.days).length === 0);
+}
+
+/**
+ * Whether the column is folded: as the dispatcher chose for this run, else by itself. A choice made on another run is
+ * ignored, so the next night's plans open the column again.
+ */
+export function columnFolded(review: OvernightReview | null, activeRun: ActiveRun | null, choice: DaysChoice | null): boolean {
+  const runId = columnRunId(review, activeRun);
+  return choice !== null && choice.runId === runId ? choice.folded : foldsByItself(review, activeRun);
+}
 
 /**
  * Where a day of an overnight run stands for a dispatcher:

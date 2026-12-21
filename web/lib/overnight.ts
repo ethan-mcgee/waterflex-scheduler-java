@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { Prisma } from "@prisma/client";
 import { prisma } from "./prisma";
-import { DispatchRefused, NO_TECHNICIANS, proposeApiDay } from "./apiDispatch";
+import { DispatchRefused, NO_TECHNICIANS, proposeApiDay, REPLACED } from "./apiDispatch";
 import { frozen } from "./apiTimeOffCore";
 import { ABANDON_AFTER_MINUTES, busyRetryDelayMs, dueSlot, overnightDates, overnightEnd, RUN_STATUSES, timeOf, workerSilent,
   type ActiveRun, type RunStatus } from "./overnightCore";
@@ -204,16 +204,31 @@ async function runDates(now: Date, clientId: string, metroId: string): Promise<s
   }
 }
 
+/**
+ * Retires the client's overnight plans from earlier runs that still wait for a dispatcher: the Optimize page reviews only
+ * the latest run, so an older plan left waiting would stay approvable without being shown. Each is recorded as refused
+ * with {@link REPLACED}, which every reader already treats as decided; a commit that lands first keeps its plan.
+ * Plans a dispatcher asked for are never retired. Returns how many were retired.
+ */
+export async function retireEarlierPlans(clientId: string, runId: string): Promise<number> {
+  const retired = await prisma.portalApiDailyProposal.updateMany({ where: { clientId, kind: "DAILY", decision: "IMPROVED", receiptId: null, commitRefusal: null,
+    deniedAt: null, overnightDay: { is: { runId: { not: runId } } } }, data: { commitRefusal: REPLACED } });
+  return retired.count;
+}
+
 const defaults: RunDependencies = { propose: proposeApiDay, now: () => new Date(), dates: runDates, stopping: () => false,
   sleep: ms => new Promise(resolve => setTimeout(resolve, ms)) };
 
 /**
  * Proposes every day of a claimed run in every metro the client serves, one at a time, and finishes the run. A day the
- * scheduler cannot propose is recorded with the reason and the run moves on; nothing is ever applied.
+ * scheduler cannot propose is recorded with the reason and the run moves on; nothing is ever applied. Earlier runs'
+ * plans still waiting are retired first, as only the latest run is reviewed.
  */
 export async function executeRun(runId: string, clientId: string, dependencies: Partial<RunDependencies> = {}): Promise<RunStatus> {
   const { propose, now, dates, stopping, sleep } = { ...defaults, ...dependencies };
   const metros = await prisma.depot.findMany({ where: { dealership: { clientId } }, select: { metroId: true }, distinct: ["metroId"], orderBy: { metroId: "asc" } });
+  const retired = await retireEarlierPlans(clientId, runId);
+  if (retired > 0) console.info("Overnight run retired earlier plans still waiting", runId, clientId, retired);
   try {
     for (const { metroId } of metros)
       for (const serviceDate of await dates(now(), clientId, metroId)) {

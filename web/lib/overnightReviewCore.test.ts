@@ -1,6 +1,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { changedAfter, nextToReview, reviewDay, reviewPosition, toReview, weekGroups, type ReviewDay, type StoredDay } from "./overnightReviewCore";
+import { changedAfter, columnFolded, columnRunId, firstReviewDate, foldsByItself, nextToReview, reviewDay, reviewPosition, toReview, weekGroups,
+  type OvernightReview, type ReviewDay, type StoredDay } from "./overnightReviewCore";
+import type { ActiveRun } from "./overnightCore";
 
 type Plan = NonNullable<StoredDay["proposal"]>;
 const plan = (overrides: Partial<Plan> = {}): Plan =>
@@ -68,4 +70,39 @@ test("the next day to review comes after the current one, then round from the st
   assert.equal(nextToReview([day("2026-12-18")], "2026-12-18"), null);
   assert.deepEqual(reviewPosition(days, "2026-12-21"), { index: 2, of: 3 });
   assert.equal(reviewPosition(days, "2026-12-19"), null);
+});
+
+test("today is listed until its 6 a.m. cutoff in the metro, then the list starts tomorrow", () => {
+  // 11:59 UTC is 5:59 a.m. in Chicago (CST, UTC-6) and 3:59 a.m. in Los Angeles.
+  assert.equal(firstReviewDate(new Date("2026-12-21T11:59:00Z"), "America/Chicago"), "2026-12-21");
+  assert.equal(firstReviewDate(new Date("2026-12-21T12:00:00Z"), "America/Chicago"), "2026-12-22");
+  assert.equal(firstReviewDate(new Date("2026-12-21T12:00:00Z"), "America/Los_Angeles"), "2026-12-21");
+  assert.equal(firstReviewDate(new Date("2026-12-21T14:00:00Z"), "America/Los_Angeles"), "2026-12-22");
+  // Late in the evening the metro's today is still the local date, not UTC's.
+  assert.equal(firstReviewDate(new Date("2026-12-22T05:30:00Z"), "America/Chicago"), "2026-12-22");
+});
+
+const review = (days: ReviewDay[], runId = "run-1"): OvernightReview => ({ runId, status: "FINISHED", startedAt: "2026-12-21T08:00:00Z", finishedAt: "2026-12-21T08:10:00Z", days });
+const running: ActiveRun = { runId: "run-2", status: "RUNNING", startedAt: "2026-12-21T08:00:00Z", workerSilent: false };
+
+test("the column stays open while a plan waits or a run is under way, and folds by itself once every plan is decided", () => {
+  assert.equal(foldsByItself(review([day("2026-12-22"), day("2026-12-23", "APPROVED")]), null), false);
+  assert.equal(foldsByItself(review([day("2026-12-22", "APPROVED"), day("2026-12-23", "DENIED"), day("2026-12-24", "NO_BETTER_PLAN")]), null), true);
+  // Days that cannot be approved or denied do not hold it open.
+  assert.equal(foldsByItself(review([day("2026-12-22", "OUT_OF_DATE"), day("2026-12-23", "FAILED"), day("2026-12-24", "SKIPPED")]), null), true);
+  assert.equal(foldsByItself(review([day("2026-12-22", "APPROVED")]), running), false, "A run under way can be cancelled from the column");
+  assert.equal(foldsByItself(null, running), false);
+});
+
+test("a dispatcher's fold choice holds for its run only", () => {
+  const decided = review([day("2026-12-22", "APPROVED")]);
+  const waiting = review([day("2026-12-22")]);
+  assert.equal(columnFolded(decided, null, null), true);
+  assert.equal(columnFolded(decided, null, { folded: false, runId: "run-1" }), false, "Opened by hand after every plan was decided");
+  assert.equal(columnFolded(waiting, null, { folded: true, runId: "run-1" }), true, "Folded by hand while plans wait");
+  // The next night's run opens the column again whatever was chosen before.
+  assert.equal(columnFolded(review([day("2026-12-23")], "run-3"), null, { folded: true, runId: "run-1" }), false);
+  assert.equal(columnRunId(waiting, running), "run-1", "The listed run owns the choice");
+  assert.equal(columnRunId(null, running), "run-2");
+  assert.equal(columnRunId(null, null), null);
 });
