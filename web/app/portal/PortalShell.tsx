@@ -2,11 +2,12 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import type { ReactNode } from "react";
+import { useId, type ReactNode } from "react";
 import { Bell, Building2, Droplets, FlaskConical, Search, SlidersHorizontal, UserRound, Users, Wrench } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import type { ClientSummary } from "@/lib/clients";
-import { locate, sectionHome, visibleSections, type SectionKey } from "@/lib/portalSections";
+import { locate, OPTIMIZE_HREF, sectionHome, visibleSections, type SectionKey } from "@/lib/portalSections";
+import { toReviewLabel } from "@/lib/overnightReviewCore";
 import DealershipMenu from "./DealershipMenu";
 import { MapViewProvider } from "./MapViewContext";
 import type { MapView } from "@/lib/mapView";
@@ -21,14 +22,27 @@ const ICONS: Readonly<Record<SectionKey, LucideIcon>> = {
   testing: FlaskConical,
 };
 
+/** The mark on the Optimize link: how many overnight plans wait, or that they could not be read; none when nothing waits. */
+function reviewMark(plansToReview: number | null): { text: string; label: string; unread: boolean } | null {
+  if (plansToReview === null) return { text: "!", label: "Overnight plans could not be read.", unread: true };
+  return plansToReview === 0 ? null : { text: String(plansToReview), label: toReviewLabel(plansToReview), unread: false };
+}
+
 /**
  * The portal's one frame, in the WaterFlex developers' layout: an icon rail of sections, a top bar with the dealership
- * menu and the scheduling API's status, the open section's menu, and the page.
+ * menu and the scheduling API's status, the open section's menu, and the page. While overnight plans wait for a
+ * decision (`plansToReview`, null when they could not be read), the Optimize link carries their count, and so does the
+ * Work Orders icon when another section is open.
  */
-export default function PortalShell({ clients, activeClientId, showBookingTests, mapView, children }: {
-  clients: ClientSummary[]; activeClientId: string; showBookingTests: boolean; mapView: MapView; children: ReactNode;
+export default function PortalShell({ clients, activeClientId, showBookingTests, mapView, plansToReview, children }: {
+  clients: ClientSummary[]; activeClientId: string; showBookingTests: boolean; mapView: MapView; plansToReview: number | null; children: ReactNode;
 }) {
   const pathname = usePathname();
+  const mark = reviewMark(plansToReview);
+  // The mark is a description, not part of a link's name, so "Optimize" and "Work Orders" still answer by their names.
+  const markId = useId();
+  const count = (className: string | undefined) => mark === null ? null
+    : <span className={className} data-plans-to-review={mark.text} data-unread={mark.unread ? "" : undefined} title={mark.label} aria-hidden>{mark.text}</span>;
   const sections = visibleSections(showBookingTests);
   const { section: active, link: current } = locate(pathname, sections);
   return (
@@ -42,10 +56,13 @@ export default function PortalShell({ clients, activeClientId, showBookingTests,
             const Icon = ICONS[section.key];
             const selected = section.key === active.key;
             // The name comes from hidden text, not aria-label, so a section name never answers a page's label lookup.
+            // The open section's menu shows the count on its own link, so the icon carries it only from another section.
+            const marked = mark !== null && section.key === "work-orders" && !selected;
             return <Link key={section.key} href={sectionHome(section)} className={`${styles.railItem} ${selected ? styles.railActive : ""}`}
-              title={section.label} aria-current={selected ? "true" : undefined}>
+              title={section.label} aria-current={selected ? "true" : undefined} aria-describedby={marked ? markId : undefined}>
               <Icon size={18} aria-hidden />
               <span className="sr-only">{section.label}</span>
+              {marked && count(styles.railCount)}
             </Link>;
           })}
         </div>
@@ -73,9 +90,12 @@ export default function PortalShell({ clients, activeClientId, showBookingTests,
       <nav className={styles.sections} aria-label="Pages" data-section-menu>
         {active.links.map(({ href, label }) => {
           const selected = current?.href === href;
-          return <Link key={href} href={href} className={selected ? styles.sectionActive : undefined} aria-current={selected ? "page" : undefined}>{label}</Link>;
+          const marked = mark !== null && href === OPTIMIZE_HREF;
+          return <Link key={href} href={href} className={selected ? styles.sectionActive : undefined} aria-current={selected ? "page" : undefined}
+            aria-describedby={marked ? markId : undefined}>{label}{marked && count(styles.sectionCount)}</Link>;
         })}
       </nav>
+      {mark !== null && <span id={markId} hidden>{mark.label}</span>}
 
       <main className={styles.content}><MapViewProvider value={mapView}>{children}</MapViewProvider></main>
     </div>

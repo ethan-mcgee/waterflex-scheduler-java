@@ -15,10 +15,13 @@ export interface PortalSection {
   testingOnly?: boolean;
 }
 
+/** The Optimize page, where overnight plans are approved or denied; the frame marks its link while plans wait. */
+export const OPTIMIZE_HREF = "/work-orders/optimize";
+
 export const PORTAL_SECTIONS: readonly PortalSection[] = [
   { key: "work-orders", label: "Work Orders", links: [
     { href: "/work-orders/schedule", label: "Schedule" },
-    { href: "/work-orders/optimize", label: "Optimize" },
+    { href: OPTIMIZE_HREF, label: "Optimize" },
     { href: "/work-orders/recurring", label: "Recurring" },
     { href: "/work-orders/outstanding", label: "Outstanding" },
     { href: "/work-orders/statistics", label: "Statistics" },

@@ -42,6 +42,7 @@
 }
 
 .railItem {
+  position: relative;
   display: grid;
   width: 32px;
   height: 32px;
@@ -58,6 +59,28 @@
 .railActive:hover {
   background: var(--wo-rail-active);
   color: #ffffff;
+}
+
+/* How many overnight plans wait, on the Work Orders icon while another section is open. */
+.railCount {
+  position: absolute;
+  top: -5px;
+  right: -6px;
+  box-sizing: border-box;
+  min-width: 15px;
+  height: 15px;
+  padding: 0 4px;
+  border-radius: var(--wo-radius-pill);
+  background: #ffffff;
+  color: var(--wo-primary);
+  font-size: var(--text-2xs);
+  font-weight: 700;
+  line-height: 15px;
+  text-align: center;
+}
+
+.railCount[data-unread] {
+  color: var(--wo-danger);
 }
 
 /* Top bar */
@@ -211,6 +234,10 @@
 }
 
 .sections a {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
   padding: var(--space-4) var(--space-6);
   border-radius: 6px;
   color: var(--wo-ink);
@@ -225,6 +252,25 @@
 .sections a.sectionActive {
   background: var(--wo-primary-wash);
   color: var(--wo-primary);
+}
+
+/* How many overnight plans wait, beside the Optimize link. */
+.sectionCount {
+  box-sizing: border-box;
+  min-width: 17px;
+  height: 17px;
+  padding: 0 5px;
+  border-radius: var(--wo-radius-pill);
+  background: var(--wo-primary);
+  color: #ffffff;
+  font-size: var(--text-xs);
+  font-weight: 600;
+  line-height: 17px;
+  text-align: center;
+}
+
+.sectionCount[data-unread] {
+  background: var(--wo-danger);
 }
 
 /* Page area */

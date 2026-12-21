@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { changedAfter, columnFolded, columnRunId, firstReviewDate, foldsByItself, nextToReview, reviewDay, reviewPosition, toReview, weekGroups,
+import { changedAfter, columnFolded, columnRunId, firstReviewDate, foldsByItself, nextToReview, reviewDay, reviewPosition, toReview, toReviewLabel, weekGroups,
   type OvernightReview, type ReviewDay, type StoredDay } from "./overnightReviewCore";
 import type { ActiveRun } from "./overnightCore";
 
@@ -105,4 +105,11 @@ test("a dispatcher's fold choice holds for its run only", () => {
   assert.equal(columnRunId(waiting, running), "run-1", "The listed run owns the choice");
   assert.equal(columnRunId(null, running), "run-2");
   assert.equal(columnRunId(null, null), null);
+});
+
+test("the count beside the Optimize link reads as one plan or several, and has no wording for none", () => {
+  assert.equal(toReviewLabel(1), "1 overnight plan to review");
+  assert.equal(toReviewLabel(3), "3 overnight plans to review");
+  assert.throws(() => toReviewLabel(0), /Not a count of plans to review/);
+  assert.throws(() => toReviewLabel(1.5), /Not a count of plans to review/);
 });

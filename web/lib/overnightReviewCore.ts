@@ -128,6 +128,12 @@ export function toReview(days: readonly ReviewDay[]): ReviewDay[] {
   return days.filter(day => day.status === "WAITING");
 }
 
+/** How a count of plans still to decide reads beside the Optimize link: "1 overnight plan to review". There is no wording for none. */
+export function toReviewLabel(count: number): string {
+  if (!Number.isInteger(count) || count < 1) throw new Error(`Not a count of plans to review: ${count}`);
+  return `${count} overnight plan${count === 1 ? "" : "s"} to review`;
+}
+
 /** The next day to review after `current`, in date order and coming round to the start; null when no other day waits. */
 export function nextToReview(days: readonly ReviewDay[], current: string): ReviewDay | null {
   const waiting = toReview(days).filter(day => day.serviceDate !== current).sort((a, b) => a.serviceDate.localeCompare(b.serviceDate));

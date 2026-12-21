@@ -3,7 +3,8 @@ import { storedProposalOf } from "./apiDispatch";
 import { proposalChanges } from "./apiDispatchCore";
 import { currentLastModified } from "./apiReceipt";
 import type { TechnicianDayKey } from "./apiBookingCore";
-import { changedAfter, firstReviewDate, reviewDay, type OvernightReview, type StoredDay } from "./overnightReviewCore";
+import { changedAfter, firstReviewDate, reviewDay, toReview, type OvernightReview, type StoredDay } from "./overnightReviewCore";
+import { clientMetros } from "./workOrdersDay";
 import { RUN_STATUSES } from "./overnightCore";
 
 const OUTCOMES = ["PROPOSED", "SKIPPED", "FAILED"] as const;
@@ -49,4 +50,18 @@ export async function overnightReview(clientId: string, metroId: string, zone: s
   });
   return { runId: run.id, status: member(RUN_STATUSES, run.status, "status"), startedAt: run.startedAt?.toISOString() ?? null,
     finishedAt: run.finishedAt?.toISOString() ?? null, days };
+}
+
+/**
+ * How many overnight plans wait for the client's decision, over every metro it has a depot in: the count the portal's
+ * frame shows beside the Optimize link. Each metro is read as the Optimize page reads it, so the two agree on what
+ * waits. Zero when no run has days ahead or every plan is decided.
+ */
+export async function plansToReview(clientId: string, now: Date): Promise<number> {
+  let count = 0;
+  for (const metro of await clientMetros(clientId)) {
+    const review = await overnightReview(clientId, metro.id, metro.timezone, now);
+    if (review !== null) count += toReview(review.days).length;
+  }
+  return count;
 }
