@@ -1,3 +1,42 @@
+# What every scheduler replica runs with (scheduler-booking and scheduler-daily); each pool adds its role, admission and
+# compute, as in deploy/vm/docker-compose.yml.
+x-scheduler-runtime: &scheduler-runtime
+  JDBC_DATABASE_URL: jdbc:postgresql://scheduler-db:5432/scheduler
+  # The least-privilege login scheduler-admin creates (a member of scheduler_app); never the schema owner.
+  DATABASE_USER: scheduler
+  DATABASE_PASSWORD: ${SCHEDULER_DB_PASSWORD:-local-compose-scheduler-db-password-not-for-production}
+  # Required, no default: days the thin store keeps requests, proposals, offers and receipts. The scheduler refuses to
+  # start without it; set it in .env.
+  SCHEDULER_RETENTION_DAYS: ${SCHEDULER_RETENTION_DAYS:-}
+  ROUTING_URL: http://routing-service:8001
+  # Public API routing per WaterFlex metro ID, for example omaha=http://routing-service:8001
+  # The public API routes only the metros listed here; the seeded Omaha metro is listed by default.
+  ROUTING_METRO_URLS: ${ROUTING_METRO_URLS:-metro-omaha=http://routing-service:8001}
+  ROUTING_AUTH_TOKEN: ${ROUTING_AUTH_TOKEN:-local-compose-routing-token-not-for-production}
+  # Public API locations sent with an address only: COORDINATES_REQUIRED never locates them; NOMINATIM looks them up in
+  # the scheduler's own Nominatim and accepts only an exact house.
+  GEOCODING_MODE: ${GEOCODING_MODE:-COORDINATES_REQUIRED}
+  NOMINATIM_URL: http://nominatim:8080
+
+# A replica is ready when its /health answers 200: the database, each metro's routing and the address lookup, when on.
+x-scheduler-replica: &scheduler-replica
+  image: waterflex-scheduler-engine:local
+  pull_policy: build
+  build:
+    context: .
+    dockerfile: scheduler-service/Dockerfile
+  # Drain the web server and the daily queue (each up to 30 s) before Docker's SIGKILL.
+  stop_grace_period: 75s
+  healthcheck:
+    test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/8000 && printf 'GET /health HTTP/1.0\r\n\r\n' >&3 && head -n 1 <&3 | grep -q ' 200 '"]
+    interval: 10s
+    timeout: 3s
+    retries: 3
+    start_period: 60s
+  depends_on:
+    scheduler-db: { condition: service_healthy }
+    scheduler-admin: { condition: service_completed_successfully }
+
 services:
   db:
     image: postgres:16-alpine@sha256:e7642ac3e515e24afb33f63eb6a21f3326e4c0ae6110129f5ef206ee48502c93
@@ -66,50 +105,62 @@ services:
       timeout: 3s
       retries: 3
       start_period: 300s
-  scheduler-service:
-    image: waterflex-scheduler-engine:local
-    # Drain the web server and the daily queue (each up to 30 s) before Docker's SIGKILL.
-    stop_grace_period: 75s
-    pull_policy: build
-    build:
-      context: .
-      dockerfile: scheduler-service/Dockerfile
+  # The scheduler runs as on the VM (deploy/vm/docker-compose.yml): two pools of the same image behind scheduler-proxy, the
+  # one address the portal calls. Booking replicas answer booking searches, confirms and route calls (the Schedule's road
+  # routes and drive times); daily replicas answer daily and repair proposals and run the queued ones, so an overnight
+  # run never takes a slot the Schedule or a booking needs. Each pool's admission, CPU and memory match the VM's defaults
+  # and use its variable names, so .env can raise them.
+  scheduler-booking:
+    <<: *scheduler-replica
     environment:
-      JDBC_DATABASE_URL: jdbc:postgresql://scheduler-db:5432/scheduler
-      # The least-privilege login scheduler-admin creates (a member of scheduler_app); never the schema owner.
-      DATABASE_USER: scheduler
-      DATABASE_PASSWORD: ${SCHEDULER_DB_PASSWORD:-local-compose-scheduler-db-password-not-for-production}
-      # Required, no default: days the thin store keeps requests, proposals, offers and receipts. The scheduler refuses
-      # to start without it; set it in .env.
-      SCHEDULER_RETENTION_DAYS: ${SCHEDULER_RETENTION_DAYS:-}
-      ROUTING_URL: http://routing-service:8001
-      # Public API routing per WaterFlex metro ID, for example omaha=http://routing-service:8001
-      # The public API routes only the metros listed here; the seeded Omaha metro is listed by default.
-      ROUTING_METRO_URLS: ${ROUTING_METRO_URLS:-metro-omaha=http://routing-service:8001}
-      ROUTING_AUTH_TOKEN: ${ROUTING_AUTH_TOKEN:-local-compose-routing-token-not-for-production}
-      SCHEDULER_SEARCH_CAPACITY: ${SCHEDULER_SEARCH_CAPACITY:-0}
+      <<: *scheduler-runtime
+      SCHEDULER_ROLE: booking
+      SCHEDULER_SEARCH_CAPACITY: ${SCHEDULER_BOOKING_SEARCH_CAPACITY:-2}
       # Connections: more than the capacity and confirm slots together, with headroom; the publish reserve is the part
       # of a client's bookingDeadlineMs kept back to validate and publish the offers (800 to 1000).
-      SCHEDULER_DB_POOL_SIZE: ${SCHEDULER_DB_POOL_SIZE:-10}
+      SCHEDULER_DB_POOL_SIZE: ${SCHEDULER_BOOKING_DB_POOL_SIZE:-10}
       SCHEDULER_BOOKING_PUBLISH_RESERVE_MS: ${SCHEDULER_BOOKING_PUBLISH_RESERVE_MS:-1000}
       # The cap on an optional booking refinement when a client sets no bookingRefinementMs (0 to 3000).
       SCHEDULER_BOOKING_REFINEMENT_MS: ${SCHEDULER_BOOKING_REFINEMENT_MS:-2000}
-      # Public API locations sent with an address only: COORDINATES_REQUIRED never locates them; NOMINATIM looks
-      # them up in the scheduler's own Nominatim and accepts only an exact house.
-      GEOCODING_MODE: ${GEOCODING_MODE:-COORDINATES_REQUIRED}
-      NOMINATIM_URL: http://nominatim:8080
-    depends_on:
-      scheduler-db: { condition: service_healthy }
-      scheduler-admin: { condition: service_completed_successfully }
-    # 8000 is the API; 9000 serves /actuator/health and /actuator/prometheus and stays on a private interface.
-    ports: ["127.0.0.1:8000:8000", "127.0.0.1:9000:9000"]
-    # Readiness: 503 until the database, each metro's routing and the address lookup, when on, answer.
+      JAVA_TOOL_OPTIONS: ${SCHEDULER_BOOKING_JAVA_OPTIONS:--XX:MaxRAMPercentage=75}
+    # Management only (/actuator/health, /actuator/prometheus) on a private interface; the API is reached through the proxy.
+    ports: ["127.0.0.1:9000:9000"]
+    deploy:
+      resources:
+        limits: { cpus: "${SCHEDULER_BOOKING_CPUS:-2}", memory: "${SCHEDULER_BOOKING_MEMORY:-2g}" }
+  # Up to SCHEDULER_DAILY_BACKGROUND_LIMIT daily calculations at once (at most its search capacity), with as many queue
+  # workers.
+  scheduler-daily:
+    <<: *scheduler-replica
+    environment:
+      <<: *scheduler-runtime
+      SCHEDULER_ROLE: daily
+      SCHEDULER_SEARCH_CAPACITY: ${SCHEDULER_DAILY_SEARCH_CAPACITY:-2}
+      SCHEDULER_DB_POOL_SIZE: ${SCHEDULER_DAILY_DB_POOL_SIZE:-10}
+      SCHEDULER_SEARCH_BACKGROUND_LIMIT: ${SCHEDULER_DAILY_BACKGROUND_LIMIT:-2}
+      SCHEDULER_DAILY_QUEUE_WORKERS: ${SCHEDULER_DAILY_BACKGROUND_LIMIT:-2}
+      JAVA_TOOL_OPTIONS: ${SCHEDULER_DAILY_JAVA_OPTIONS:--XX:MaxRAMPercentage=75}
+    ports: ["127.0.0.1:9001:9000"]
+    deploy:
+      resources:
+        limits: { cpus: "${SCHEDULER_DAILY_CPUS:-2}", memory: "${SCHEDULER_DAILY_MEMORY:-2g}" }
+  # The VM's proxy without TLS: infra/local-proxy/nginx.conf is its private listener, and it routes every /api/v1 path by
+  # the VM's own deploy/vm/scheduler-api.conf, so the two stacks cannot route differently. /health reaches a booking
+  # replica and /health/daily a daily one.
+  scheduler-proxy:
+    image: nginx:1.31.11-alpine@sha256:25a0ee122bb000ec1286aa01f6dd34c8e01fb1a2c730e723398c513093cdc2c8
+    volumes:
+      - "./infra/local-proxy/nginx.conf:/etc/nginx/nginx.conf:ro"
+      - "./deploy/vm/scheduler-api.conf:/etc/nginx/scheduler-api.conf:ro"
+    ports: ["127.0.0.1:8000:8000"]
     healthcheck:
-      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/8000 && printf 'GET /health HTTP/1.0\r\n\r\n' >&3 && head -n 1 <&3 | grep -q ' 200 '"]
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8000/proxy/live"]
       interval: 10s
       timeout: 3s
       retries: 3
-      start_period: 60s
+    depends_on:
+      scheduler-booking: { condition: service_started }
+      scheduler-daily: { condition: service_started }
   nominatim:
     image: mediagis/nominatim:5.3@sha256:168c30e20fbba0c2e8199fca7a8aa2640e8cc1a62f8b05b1958897796fdb38f1
     environment:
@@ -139,13 +190,13 @@ services:
     build: ./web
     environment:
       DATABASE_URL: postgresql://waterflex:waterflex@db:5432/waterflex
-      ENGINE_URL: http://scheduler-service:8000
+      ENGINE_URL: http://scheduler-proxy:8000
       NOMINATIM_URL: http://nominatim:8080
       LOCAL_BOOKING_TESTS: ${LOCAL_BOOKING_TESTS:-true}
       # The portal schedules only through the public scheduling API. Each client's token is
       # SCHEDULER_API_TOKEN_<CLIENT ID> in portal-api-tokens.env (ignored by git) or, when that is unset, the file
       # token-bootstrap wrote for the client in SCHEDULER_API_TOKEN_DIR; never in the database.
-      SCHEDULER_API_URL: http://scheduler-service:8000
+      SCHEDULER_API_URL: http://scheduler-proxy:8000
       SCHEDULER_API_TOKEN_DIR: /run/portal-api-tokens
       # Google satellite imagery on every map (docs/address-and-location.md). Unset, the maps draw the local streets.
       # Put the key in the root .env (ignored by git); the portal relays and counts every tile and stops at the cap.
@@ -169,7 +220,7 @@ services:
     command: ["npm", "run", "overnight:worker"]
     environment:
       DATABASE_URL: postgresql://waterflex:waterflex@db:5432/waterflex
-      SCHEDULER_API_URL: http://scheduler-service:8000
+      SCHEDULER_API_URL: http://scheduler-proxy:8000
       SCHEDULER_API_TOKEN_DIR: /run/portal-api-tokens
     env_file:
       - path: portal-api-tokens.env
