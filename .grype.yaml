@@ -1,0 +1,9 @@
+# What the weekly image scan leaves out (.github/workflows/maintenance.yml). Each entry says why the finding is wrong or
+# cannot matter; a finding that is merely unfixed needs no entry, since the scan lists those without failing.
+ignore:
+  # Ubuntu 26.04's "coreutils" is an empty package that only depends on the real ones, so its version never reaches the
+  # one the advisories name. The programs are in gnu-coreutils and rust-coreutils, which are scanned on their own.
+  - package:
+      name: coreutils
+      version: 9.5-1ubuntu2+0.0.0~ubuntu25
+      type: deb

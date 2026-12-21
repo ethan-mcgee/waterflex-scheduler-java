@@ -1,0 +1,41 @@
+#!/bin/sh
+# npm in the portal's image (web/Dockerfile): runs package.json's scripts, with their pre and post scripts, as npm run
+# does. It installs nothing.
+set -eu
+case ${1:-} in
+  run | run-script) shift ;;
+  start | test) ;;
+  *) echo "npm: this image runs scripts only (npm run <script>, npm start, npm test)" >&2; exit 2 ;;
+esac
+[ $# -gt 0 ] || { echo "npm: name a script of package.json" >&2; exit 2; }
+name=$1
+shift
+[ "${1:-}" != -- ] || shift
+PATH=$PWD/node_modules/.bin:$PATH
+export PATH
+
+# The command of a script in package.json, or nothing when it has none by that name.
+script() {
+  node -e 'const { scripts = {} } = JSON.parse(require("node:fs").readFileSync("package.json", "utf8"));
+    if (Object.hasOwn(scripts, process.argv[1])) console.log(scripts[process.argv[1]]);' "$1"
+}
+
+main=$(script "$name")
+[ -n "$main" ] || { echo "npm: package.json has no script $name" >&2; exit 1; }
+before=$(script "pre$name")
+after=$(script "post$name")
+[ -z "$before" ] || sh -c "$before"
+if [ -n "$after" ]; then
+  sh -c "$main \"\$@\"" sh "$@"
+  exec sh -c "$after"
+fi
+# One command that is a program takes this process's place, so a container's stop signal reaches it. A list of commands, a
+# shell builtin or a leading assignment needs a shell of its own.
+case $main in
+  *[\;\&\|]*) program= ;;
+  *) program=$(command -v "${main%% *}" || true) ;;
+esac
+case $program in
+  /*) exec sh -c "exec $main \"\$@\"" sh "$@" ;;
+  *) exec sh -c "$main \"\$@\"" sh "$@" ;;
+esac

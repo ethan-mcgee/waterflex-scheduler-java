@@ -1,0 +1,16 @@
+#!/bin/sh
+# npx in the portal's image (web/Dockerfile): runs a tool installed in node_modules, and never downloads one.
+set -eu
+while [ $# -gt 0 ]; do
+  case $1 in
+    -y | --yes | --no | --no-install) shift ;;
+    --) shift; break ;;
+    -*) echo "npx: this image runs installed tools only and does not know the option $1" >&2; exit 2 ;;
+    *) break ;;
+  esac
+done
+[ $# -gt 0 ] || { echo "npx: name an installed tool, for example npx prisma migrate deploy" >&2; exit 2; }
+PATH=$PWD/node_modules/.bin:$PATH
+export PATH
+command -v "$1" > /dev/null || { echo "npx: $1 is not installed in this image" >&2; exit 127; }
+exec "$@"
