@@ -16,7 +16,9 @@ services:
     profiles: ["vm-routing"]
 
   fixture-routing:
-    image: node:26-slim@sha256:d1bc497dd8ceb2b022365a924f667bca16d1cfe64079911ede70f426a8346818
+    image: waterflex-sandbox-node:dev
+    pull_policy: build
+    build: ../../infra/images/node
     command: ["node", "/srv/fixture-routing.mjs"]
     environment:
       FIXTURE_ROUTING_HOST: 0.0.0.0
@@ -38,9 +40,16 @@ services:
       fixture-routing: { condition: service_healthy }
 
   # A self-signed certificate for localhost and 127.0.0.1, made once and kept in its own volume, so the sandbox also
-  # answers over HTTPS like the VM (docs/host-sandbox.md). The JRE image the scheduler is built on has openssl.
+  # answers over HTTPS like the VM (docs/host-sandbox.md). The scheduler's own image has openssl.
   scheduler-tls:
-    image: eclipse-temurin:25-jre@sha256:daac5882d913911e9e6a8636545b89fa774963a97a2f18f57825d288246ff15a
+    image: ${SCHEDULER_IMAGE:-waterflex-scheduler-engine:${SCHEDULER_REVISION:-dev}}
+    pull_policy: ${SCHEDULER_PULL_POLICY:-build}
+    build:
+      context: ../..
+      dockerfile: scheduler-service/Dockerfile
+      args: { RELEASE: "${SCHEDULER_RELEASE:-dev}", REVISION: "${SCHEDULER_REVISION:-dev}" }
+    # Root, unlike the image's default user: the volume's folder is root's, and so is the key nginx's master reads.
+    user: "0:0"
     entrypoint: ["sh", "-c"]
     command:
       - >-

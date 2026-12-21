@@ -39,7 +39,9 @@ x-scheduler-replica: &scheduler-replica
 
 services:
   db:
-    image: postgres:16-alpine@sha256:e7642ac3e515e24afb33f63eb6a21f3326e4c0ae6110129f5ef206ee48502c93
+    image: waterflex-scheduler-postgres:local
+    pull_policy: build
+    build: ./infra/images/postgres
     environment:
       POSTGRES_USER: waterflex
       POSTGRES_PASSWORD: waterflex
@@ -52,7 +54,9 @@ services:
       retries: 10
   # The scheduler's own database (tenants, tokens, thin store, route cache), apart from the portal's, as on the VM.
   scheduler-db:
-    image: postgres:16-alpine@sha256:e7642ac3e515e24afb33f63eb6a21f3326e4c0ae6110129f5ef206ee48502c93
+    image: waterflex-scheduler-postgres:local
+    pull_policy: build
+    build: ./infra/images/postgres
     environment:
       POSTGRES_USER: scheduler_owner
       POSTGRES_PASSWORD: ${SCHEDULER_DB_OWNER_PASSWORD:-local-compose-scheduler-owner-not-for-production}
@@ -148,7 +152,9 @@ services:
   # the VM's own deploy/vm/scheduler-api.conf, so the two stacks cannot route differently. /health reaches a booking
   # replica and /health/daily a daily one.
   scheduler-proxy:
-    image: nginx:1.31.11-alpine@sha256:25a0ee122bb000ec1286aa01f6dd34c8e01fb1a2c730e723398c513093cdc2c8
+    image: waterflex-scheduler-nginx:local
+    pull_policy: build
+    build: ./infra/images/nginx
     volumes:
       - "./infra/local-proxy/nginx.conf:/etc/nginx/nginx.conf:ro"
       - "./deploy/vm/scheduler-api.conf:/etc/nginx/scheduler-api.conf:ro"
@@ -162,7 +168,9 @@ services:
       scheduler-booking: { condition: service_started }
       scheduler-daily: { condition: service_started }
   nominatim:
-    image: mediagis/nominatim:5.3@sha256:168c30e20fbba0c2e8199fca7a8aa2640e8cc1a62f8b05b1958897796fdb38f1
+    image: waterflex-scheduler-nominatim:local
+    pull_policy: build
+    build: ./infra/images/nominatim
     environment:
       PBF_PATH: /maps/omaha.osm.pbf
       # A file path, never "true": the image would then download TIGER data from a third-party server. The image
@@ -180,7 +188,9 @@ services:
       - nominatim-db:/var/lib/postgresql/16/main
     ports: ["127.0.0.1:8082:8080"]
   tiles:
-    image: protomaps/go-pmtiles:v1.31.2@sha256:06574f01f55a78f78f887bc7ebf729a5c093c0d6e17d9876300cfcb0758b59d3
+    image: waterflex-scheduler-pmtiles:local
+    pull_policy: build
+    build: ./infra/images/pmtiles
     command: ["serve", "/maps", "--public-url=http://localhost:8083", "--cors=http://localhost:3001"]
     volumes: ["map-data:/maps:ro"]
     ports: ["127.0.0.1:8083:8080"]
@@ -302,7 +312,9 @@ services:
     volumes: ["map-data:/maps"]
   tile-import:
     profiles: ["map-import"]
-    image: ghcr.io/onthegomap/planetiler:0.11.2@sha256:8700aa6806247a3272fca820f99559ff3ec8b313bb54192edad9565c9880b3cc
+    image: waterflex-scheduler-planetiler:local
+    pull_policy: build
+    build: ./infra/images/planetiler
     volumes: ["map-data:/maps"]
 volumes:
   app-db:
