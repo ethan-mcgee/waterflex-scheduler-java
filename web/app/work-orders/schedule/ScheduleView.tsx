@@ -17,6 +17,7 @@ import { moveCheckStart, recordMoveCheck, requestMoveCheck } from "@/lib/moveChe
 import { useAppointmentDrag, type DropCell, type Grip } from "./useAppointmentDrag";
 import { usePlacement, type PlacementSubject } from "./usePlacement";
 import { useScheduleVersion } from "./useScheduleVersion";
+import { useLiveHold } from "@/app/portal/LiveChanges";
 import { useJobOffers, type JobOffer } from "./useJobOffers";
 import { useSaveNotice } from "./useSaveNotice";
 import SaveToast from "./SaveToast";
@@ -1241,9 +1242,10 @@ export default function ScheduleView({
   useAbortOnUnmount(useCallback(() => inFlight.current?.abort(), []));
 
   // Another dispatcher, a booking or the overnight run changed the schedule: the page reloads its visits and asks the
-  // open placement's places again. A drag or a save in progress is left alone; the next check finds the change again.
+  // open placement's places again. A drag or a save in progress holds the checks; the change is applied when it ends.
   const [updated, setUpdated] = useState(false);
   const busy = drag !== null || (placement !== null && placement.status === "ready" && placement.saving) || notice.undoing;
+  useLiveHold(busy);
   useScheduleVersion(metroId, monday, version, () => {
     if (busy) return;
     router.refresh();

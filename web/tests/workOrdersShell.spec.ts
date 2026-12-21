@@ -637,6 +637,34 @@ test.describe("the work orders section", () => {
     await expect(pinOf(page)).toHaveAttribute("aria-label", routedPin("Wo Second Tech"));
   });
 
+  test("Map View redraws another dispatcher's move within seconds while the tab stays open, with no reload", async ({ page }) => {
+    const served = await serveRoutes(page, routesOf(fixture, fixture.first));
+    await page.goto(`/work-orders/schedule?metroId=${fixture.metroId}&view=map&date=${DATE}`);
+    await expect(pinOf(page)).toHaveAttribute("aria-label", routedPin("Wo First Tech"));
+    await page.evaluate(() => { Reflect.set(window, "liveTestMark", true); });
+
+    served.next = routesOf(fixture, fixture.second);
+    await moveVisit(fixture);
+    // No focus and no wait for the twenty second check: the database's change hint brings it.
+    await expect(pinOf(page)).toHaveAttribute("aria-label", routedPin("Wo Second Tech"), { timeout: 5_000 });
+    expect(await page.evaluate(() => Reflect.get(window, "liveTestMark") === true)).toBe(true);
+  });
+
+  test("with the live stream refused, the calendar still catches up on its own check", async ({ page }) => {
+    await page.clock.install();
+    await page.route("**/api/live", route => route.fulfill({ status: 503, contentType: "application/json", body: JSON.stringify({ error: "Unavailable" }) }));
+    const served = await serveRoutes(page, routesOf(fixture, fixture.first));
+    await page.goto(`/work-orders/schedule?metroId=${fixture.metroId}&view=map&date=${DATE}`);
+    await expect(pinOf(page)).toHaveAttribute("aria-label", routedPin("Wo First Tech"));
+    const before = served.count;
+
+    served.next = routesOf(fixture, fixture.second);
+    await moveVisit(fixture);
+    await page.clock.runFor(21_000);
+    await expect.poll(() => served.count).toBeGreaterThan(before);
+    await expect(pinOf(page)).toHaveAttribute("aria-label", routedPin("Wo Second Tech"));
+  });
+
   test("when the moved day's routes cannot be drawn, the map says so and pins the visits where they now are", async ({ page }) => {
     const served = await serveRoutes(page, routesOf(fixture, fixture.first));
     await page.goto(`/work-orders/schedule?metroId=${fixture.metroId}&view=map&date=${DATE}`);

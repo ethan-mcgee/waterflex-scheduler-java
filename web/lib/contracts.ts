@@ -472,8 +472,11 @@ const placementKind = z.enum(["NEW", "KEEPS_PROMISE", "CHANGES_PROMISE"]);
 export const placementSaved = z.object({ saved: z.literal(true), appointmentId: text, kind: placementKind, undoId: text }).strict();
 export const placementUndoRequest = z.object({ metroId: text, undoId: text }).strict();
 export const placementUndone = z.object({ undone: z.literal(true), kind: placementKind }).strict();
-/** The schedule's version for a week: an opaque text that changes whenever anything the schedule page shows changes. */
-export const scheduleVersionAnswer = z.object({ version: text }).strict();
+/**
+ * A version a page checks to tell its data changed: an opaque text, such as the schedule's for a week or the overnight
+ * plans'. The page reloads when it differs from the one it was rendered with.
+ */
+export const versionAnswer = z.object({ version: text }).strict();
 export type PlacementUndone = z.infer<typeof placementUndone>;
 export type PlacementPreviewRequest = z.infer<typeof placementPreviewRequest>;
 export type PlacementPreview = z.infer<typeof placementPreview>;

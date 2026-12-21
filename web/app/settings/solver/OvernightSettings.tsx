@@ -7,8 +7,16 @@ import { errorMessage, overnightRun, overnightRunRequested, overnightSettings, o
 import { MAX_RUN_TIMES, runActive } from "@/lib/overnightCore";
 import { PortalUnreachable, portalFetch } from "@/lib/portalFetch";
 import CancelOvernightRun from "@/app/components/CancelOvernightRun";
+import { useLiveHint } from "@/app/portal/LiveChanges";
+import type { LiveTopic } from "@/lib/liveChangesCore";
 import ui from "@/app/components/ui.module.css";
 import styles from "./settings.module.css";
+
+const OVERNIGHT_TOPICS: readonly LiveTopic[] = ["overnight"];
+/** How often the runs are read while one is waiting or running, besides each change the database announces. */
+const RUN_CHECK_MS = 30_000;
+/** How soon a read that failed is tried again: the portal is unreachable, so no change hint will come either. */
+const RETRY_MS = 5_000;
 
 type Run = z.infer<typeof overnightRun>;
 type Settings = z.infer<typeof overnightSettings>;
@@ -62,13 +70,16 @@ export default function OvernightSettings({ initialTimes, zoneLabel }: { initial
   const load = useCallback(() => fetchSettings().then(apply), [apply]);
   useEffect(() => { void fetchSettings().then(apply); }, [apply]);
   const current = runs.find(run => runActive(run.status)) ?? null;
-  // While a run is queued or running, its days appear as they finish; after a failed refresh, the page keeps trying.
-  const polling = current !== null || pollError !== null;
+  // The runs are read again when the database announces an overnight change, so a run's days appear as it makes them.
+  // While a run is queued or running, a slow timer reads them too: whether a worker is running changes with time, not
+  // with a write, and a hint is lost while the stream is down. After a failed read the page tries again soon.
+  useLiveHint(OVERNIGHT_TOPICS, () => { void load(); });
+  const every = pollError !== null ? RETRY_MS : current !== null ? RUN_CHECK_MS : null;
   useEffect(() => {
-    if (!polling) return;
-    const timer = setInterval(() => { void load(); }, 5000);
+    if (every === null) return;
+    const timer = setInterval(() => { void load(); }, every);
     return () => clearInterval(timer);
-  }, [polling, load]);
+  }, [every, load]);
 
   async function save(next: string[]) {
     setBusy(true); setStatus(null);

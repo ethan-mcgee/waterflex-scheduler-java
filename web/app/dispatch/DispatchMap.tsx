@@ -117,7 +117,8 @@ export default function DispatchMap({ technicians, appointments, timezone, metro
       if (!request.signal.aborted) callbacks.current.onProposalGeometry?.({ error: errorMessage(cause, "Optimized routes are unavailable."), status: null });
     });
     return () => request.abort();
-  }, [proposalId, date, proposalKey]);
+    // A new revision of the day asks for the plan again, as a day changed since it was made refuses it.
+  }, [proposalId, date, proposalKey, revision]);
 
   const colorByTech = useMemo(() => new Map(technicians.map(tech => [tech.id, tech.color])), [technicians]);
   const nameByTech = useMemo(() => new Map(technicians.map(tech => [tech.id, tech.name])), [technicians]);

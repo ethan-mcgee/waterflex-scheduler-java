@@ -24,6 +24,8 @@ import { shiftDate, shortDate } from "@/app/dispatch/format";
 import { changedAppointmentIds, changedRouteTechnicianIds } from "@/lib/planDiff";
 import { columnFolded, columnRunId, foldsByItself, nextToReview, reviewPosition, toReview, type DaysChoice, type OvernightReview } from "@/lib/overnightReviewCore";
 import type { ActiveRun } from "@/lib/overnightCore";
+import { useLiveHold, useLiveRefresh } from "@/app/portal/LiveChanges";
+import { useScheduleVersion, type ScheduleVersionStamp } from "@/app/work-orders/schedule/useScheduleVersion";
 import { DISPATCH_DAY_COOKIE, DISPATCH_PLAN_COOKIE, DISPATCH_VIEW_COOKIE, daysChoiceCookie, forgottenCookie, planToOpen, sessionCookie,
   type DispatchPlanView } from "@/lib/dispatchMemoryCore";
 
@@ -37,6 +39,8 @@ type BoardProps = { metroId: string; timezone: string; date: string; searchSecon
   review: OvernightReview | null; today: string;
   /** The client's overnight run still waiting or running, which may have no days in this metro yet; null when none. */
   activeRun: ActiveRun | null;
+  /** The schedule's version for the day's week as the board was rendered with it. */
+  schedule: ScheduleVersionStamp;
   /** The optimized plan left on the board earlier this session, and the map view it was shown in, to open again. */
   rememberedPlan: string | null; rememberedView: DispatchPlanView | null;
   /** The dispatcher's choice to fold or open the overnight plans column this session, for the run it was made on. */
@@ -89,7 +93,7 @@ function DateStepper({ metroId, date }: { metroId: string; date: string }) {
  * which takes the rest of the window. A metro day's routes are optimized, reviewed and committed through the public
  * scheduling API; an overnight plan is approved or denied, and the column walks the dispatcher through the days.
  */
-export default function DispatchBoard({ metroId, timezone, date, searchSeconds, dayFrozen, technicians, appointments, review, activeRun, today, rememberedPlan,
+export default function DispatchBoard({ metroId, timezone, date, searchSeconds, dayFrozen, technicians, appointments, review, activeRun, schedule, today, rememberedPlan,
   rememberedView, rememberedDaysChoice }: BoardProps) {
   const router = useRouter();
   const [phase, setPhase] = useState<Phase>({ kind: "ready" });
@@ -129,6 +133,13 @@ export default function DispatchBoard({ metroId, timezone, date, searchSeconds, 
   const [cancelling, setCancelling] = useState(false);
   /** How far an Approve all has got; null when none is running. */
   const [approving, setApproving] = useState<{ done: number; of: number } | null>(null);
+
+  // A booking, another dispatcher or the overnight run changed the day's week: the page reloads its visits and the map
+  // redraws the current routes, and asks again for an open plan's, which a changed day refuses. An optimization, an
+  // approval, a denial or a cancel in progress holds the checks; the change is applied when it ends.
+  const refresh = useLiveRefresh();
+  useLiveHold(phase.kind === "running" || committing || denying || cancelling || approving !== null);
+  useScheduleVersion(metroId, schedule.monday, schedule.version, () => { refresh(); setRevision(value => value + 1); });
 
   const showResult = useCallback((proposal: ApiProposal) => {
     setProposalGeometry(null); setCommitError(null); setFocus(null); setSelected(null); setToast(null);

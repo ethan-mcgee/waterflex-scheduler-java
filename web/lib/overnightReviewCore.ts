@@ -128,6 +128,19 @@ export function toReview(days: readonly ReviewDay[]): ReviewDay[] {
   return days.filter(day => day.status === "WAITING");
 }
 
+/**
+ * What the frame compares to tell that the overnight plans it shows changed: each metro's listed run (its status and
+ * start), each listed day's plan and where it stands, and the client's queued or running run with whether a worker is
+ * running. It changes when a run starts or ends, a day is added, a plan is decided, replaced or goes out of date, and
+ * when a day leaves the list at its cutoff. lib/overnightReview.ts hashes it.
+ */
+export function reviewStamp(metros: ReadonlyArray<{ metroId: string; review: OvernightReview | null }>, active: ActiveRun | null): string {
+  const metroParts = [...metros].sort((a, b) => a.metroId.localeCompare(b.metroId)).map(({ metroId, review }) => review === null ? `${metroId}:-`
+    : [metroId, review.runId, review.status, review.startedAt ?? "-", ...review.days.map(day => `${day.serviceDate}=${day.status}/${day.proposalId ?? "-"}`)].join(":"));
+  const activePart = active === null ? "idle" : `${active.runId}:${active.status}:${active.startedAt ?? "-"}:${active.workerSilent ? "silent" : "worker"}`;
+  return [...metroParts, activePart].join("|");
+}
+
 /** How a count of plans still to decide reads beside the Optimize link: "1 overnight plan to review". There is no wording for none. */
 export function toReviewLabel(count: number): string {
   if (!Number.isInteger(count) || count < 1) throw new Error(`Not a count of plans to review: ${count}`);

@@ -1,11 +1,13 @@
+import { createHash } from "node:crypto";
 import { prisma } from "./prisma";
 import { storedProposalOf } from "./apiDispatch";
 import { proposalChanges } from "./apiDispatchCore";
 import { currentLastModified } from "./apiReceipt";
 import type { TechnicianDayKey } from "./apiBookingCore";
-import { changedAfter, firstReviewDate, reviewDay, toReview, type OvernightReview, type StoredDay } from "./overnightReviewCore";
+import { changedAfter, firstReviewDate, reviewDay, reviewStamp, toReview, type OvernightReview, type StoredDay } from "./overnightReviewCore";
 import { clientMetros } from "./workOrdersDay";
 import { RUN_STATUSES } from "./overnightCore";
+import { activeRun } from "./overnight";
 
 const OUTCOMES = ["PROPOSED", "SKIPPED", "FAILED"] as const;
 
@@ -53,15 +55,39 @@ export async function overnightReview(clientId: string, metroId: string, zone: s
 }
 
 /**
- * How many overnight plans wait for the client's decision, over every metro it has a depot in: the count the portal's
- * frame shows beside the Optimize link. Each metro is read as the Optimize page reads it, so the two agree on what
- * waits. Zero when no run has days ahead or every plan is decided.
+ * The client's overnight plans at a glance, for the portal's frame:
+ * - `toReview`: how many plans wait for a decision over every metro it has a depot in, the count beside the Optimize
+ *   link; zero when no run has days ahead or every plan is decided. Each metro is read as the Optimize page reads it,
+ *   so the two agree on what waits.
+ * - `version`: changes whenever what the frame or the Optimize page's overnight column shows changes, so an open page
+ *   can tell it must reload.
  */
-export async function plansToReview(clientId: string, now: Date): Promise<number> {
+export interface OvernightGlance { toReview: number | null; version: string }
+
+/** The version given when stored plans cannot be read; reading them again later gives a real one, and the page reloads. */
+export const UNREAD_VERSION = "unread";
+
+export async function overnightGlance(clientId: string, now: Date): Promise<OvernightGlance> {
+  const metros = [];
   let count = 0;
   for (const metro of await clientMetros(clientId)) {
     const review = await overnightReview(clientId, metro.id, metro.timezone, now);
     if (review !== null) count += toReview(review.days).length;
+    metros.push({ metroId: metro.id, review });
   }
-  return count;
+  const stamp = reviewStamp(metros, await activeRun(clientId));
+  return { toReview: count, version: createHash("sha256").update(stamp).digest("hex").slice(0, 32) };
+}
+
+/**
+ * The glance, or `toReview` null and the unread version when stored plans fail their checks. A damaged plan stops the
+ * Optimize page, which says why; it must not stop every other page, so the frame marks the Optimize link instead.
+ */
+export async function overnightGlanceOrUnread(clientId: string, now: Date): Promise<OvernightGlance> {
+  try {
+    return await overnightGlance(clientId, now);
+  } catch (error) {
+    console.error("Overnight plans to review unavailable", clientId, error);
+    return { toReview: null, version: UNREAD_VERSION };
+  }
 }

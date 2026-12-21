@@ -731,6 +731,105 @@ test("the Optimize link counts the overnight plans that wait, the Work Orders ic
   } finally { await night.cleanup(); await fixture.cleanup(); }
 });
 
+/** Changes made elsewhere reach an open page within this long only by the live stream: without it, a page checks every twenty seconds. */
+const PUSHED = { timeout: 5_000 };
+/** Marks the open document, so a test can tell the page updated in place rather than being loaded again. */
+const markDocument = (page: Page) => page.evaluate(() => { Reflect.set(window, "liveTestMark", true); });
+const documentKept = (page: Page) => page.evaluate(() => Reflect.get(window, "liveTestMark") === true);
+
+test("the overnight plans and the Optimize link's count follow changes made elsewhere while the page is open, with no reload", async ({ page }) => {
+  const fixture = await seed(addCalendarDays(todayInTz("America/Chicago"), 1));
+  const night = await seedOvernight(fixture).catch(async (error: unknown) => { await clearOvernight(fixture); await fixture.cleanup(); throw error; });
+  try {
+    await mockOvernightApis(page, fixture, night.runId);
+    await page.goto(`/work-orders/optimize?metroId=${fixture.metroId}&date=${fixture.date}`);
+    const days = page.getByRole("navigation", { name: "Overnight Plans" });
+    const link = (date: string) => days.getByRole("link", { name: new RegExp(shortDate(date)) });
+    const optimize = page.getByRole("navigation", { name: "Pages", exact: true }).getByRole("link", { name: "Optimize", exact: true });
+    await expect(optimize.locator("[data-plans-to-review]")).toHaveText("2");
+    // The first test of a run may wait for the development server to build the board's routes.
+    await expect(page.getByRole("heading", { name: "Overnight Plan Ready to Review" })).toBeVisible({ timeout: 20_000 });
+    await markDocument(page);
+
+    // Another dispatcher denies the later day's plan, and the run adds a day.
+    const added = addCalendarDays(fixture.date, 4);
+    await prisma.portalApiDailyProposal.update({ where: { id: night.ids.later }, data: { deniedAt: new Date() } });
+    await prisma.portalOvernightDay.create({ data: { runId: night.runId, metroId: fixture.metroId, serviceDate: new Date(`${added}T00:00:00Z`), outcome: "SKIPPED",
+      message: "Added while the page was open." } });
+    await expect(optimize.locator("[data-plans-to-review]")).toHaveText("1", PUSHED);
+    await expect(link(night.dates.later)).toContainText("Denied", PUSHED);
+    await expect(link(added)).toContainText("Skipped", PUSHED);
+    // The plan on the board stays open for review.
+    await expect(page.getByRole("heading", { name: "Overnight Plan Ready to Review" })).toBeVisible();
+    expect(await documentKept(page)).toBe(true);
+
+    // From another section, the Work Orders icon's count goes once the last plan is decided elsewhere.
+    await page.goto("/technicians");
+    const workOrders = page.getByRole("navigation", { name: "Sections" }).getByRole("link", { name: "Work Orders", exact: true });
+    await expect(workOrders.locator("[data-plans-to-review]")).toHaveText("1");
+    await markDocument(page);
+    await prisma.portalApiDailyProposal.update({ where: { id: night.ids.waiting }, data: { deniedAt: new Date() } });
+    await expect(page.locator("[data-plans-to-review]")).toHaveCount(0, PUSHED);
+    expect(await documentKept(page)).toBe(true);
+  } finally { await night.cleanup(); await fixture.cleanup(); }
+});
+
+test("a visit moved elsewhere redraws the board's routes, and the overnight plan open for that day can no longer be applied", async ({ page }) => {
+  const fixture = await seed(addCalendarDays(todayInTz("America/Chicago"), 1));
+  const night = await seedOvernight(fixture).catch(async (error: unknown) => { await clearOvernight(fixture); await fixture.cleanup(); throw error; });
+  try {
+    await mockOvernightApis(page, fixture, night.runId);
+    // The scheduler draws the current routes each time it is asked, and refuses the plan's once its day has changed.
+    let currentAsked = 0, changed = false;
+    await page.route("**/api/dispatch/geometry?**", route => { currentAsked++; return route.fulfill(json(geometry(fixture, "current", 184600))); });
+    await page.route(/\/api\/dispatch\/proposals\/board-night-[^/]+\/geometry$/, route => route.fulfill(changed
+      ? json({ error: "The schedule changed since this proposal was made. Preview the day again." }, 409) : json(geometry(fixture, "proposal", 150000))));
+    await page.goto(`/work-orders/optimize?metroId=${fixture.metroId}&date=${fixture.date}`);
+    const approve = page.getByRole("button", { name: "Approve Plan" });
+    await expect(approve).toBeEnabled({ timeout: 20_000 });
+    await expect.poll(() => currentAsked).toBeGreaterThan(0);
+    const before = currentAsked;
+    await markDocument(page);
+
+    changed = true;
+    await prisma.appointment.update({ where: { id: fixture.north }, data: { sequence: 0 } });
+    await expect.poll(() => currentAsked, PUSHED).toBeGreaterThan(before);
+    await expect(page.locator("[data-save-toast=error]").getByRole("alert"))
+      .toHaveText("This plan can no longer be applied. The schedule changed since this proposal was made. Preview the day again.", PUSHED);
+    await expect(approve).toBeDisabled();
+    expect(await documentKept(page)).toBe(true);
+  } finally { await night.cleanup(); await fixture.cleanup(); }
+});
+
+test("a change to another client's data reaches none of this client's pages", async ({ page }) => {
+  const fixture = await seed(addCalendarDays(todayInTz("America/Chicago"), 1));
+  const night = await seedOvernight(fixture).catch(async (error: unknown) => { await clearOvernight(fixture); await fixture.cleanup(); throw error; });
+  const other = await prisma.client.create({ data: { id: `live-other-${Date.now()}`, name: "Live updates other client" } });
+  try {
+    await mockOvernightApis(page, fixture, night.runId);
+    const checks: string[] = [];
+    page.on("request", request => { if (/\/api\/(overnight|schedule)\/version/.test(request.url())) checks.push(request.url()); });
+    await page.goto(`/work-orders/optimize?metroId=${fixture.metroId}&date=${fixture.date}`);
+    // The stream checks once when it connects; wait for that, then for quiet.
+    await expect.poll(() => checks.length, PUSHED).toBeGreaterThan(0);
+    await page.waitForTimeout(1_000);
+    checks.length = 0;
+
+    const run = await prisma.portalOvernightRun.create({ data: { id: randomUUID(), clientId: other.id, trigger: "MANUAL", status: "QUEUED" } });
+    await prisma.portalOvernightRun.delete({ where: { id: run.id } });
+    await page.waitForTimeout(1_500);
+    expect(checks).toEqual([]);
+
+    // The same change for this client is heard, so the quiet above is not a stream that went silent.
+    await prisma.portalApiDailyProposal.update({ where: { id: night.ids.none }, data: { deniedAt: null } });
+    await expect.poll(() => checks.length, PUSHED).toBeGreaterThan(0);
+  } finally {
+    await prisma.portalOvernightRun.deleteMany({ where: { clientId: other.id } });
+    await prisma.client.delete({ where: { id: other.id } });
+    await night.cleanup(); await fixture.cleanup();
+  }
+});
+
 test("stored overnight plans that cannot be read mark the Optimize link as unread, and every other page still opens", async ({ page }) => {
   const fixture = await seed(addCalendarDays(todayInTz("America/Chicago"), 1));
   try {
