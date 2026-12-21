@@ -140,10 +140,10 @@
   overflow: hidden;
 }
 
-/* A lunch, as the scheduler times it: drawn like a visit's block (inset, rounded, a solid accent on the left over a
-   tint) in slate, so it reads as part of the day apart from the service colors. Flush with its time, as the drive blocks
-   are, so a drive drawn against it meets it on the minute. Above the hour lines and under the visits, so a card dragged
-   over it stays readable. */
+/* A lunch, as the scheduler times it: drawn like a visit's block (inset, rounded, a tint with no edge) in slate, so it
+   reads as part of the day apart from the service colors. Flush with its time, as the drive blocks are, so a drive
+   drawn against it meets it on the minute. Above the hour lines and under the visits, so a card dragged over it stays
+   readable. */
 .lunchBlock {
   --lunch: #64748b;
   position: absolute;
@@ -154,9 +154,8 @@
   flex-direction: column;
   justify-content: center;
   padding: var(--space-1) var(--space-3);
-  border-left: 3px solid var(--lunch);
   border-radius: 6px;
-  background: color-mix(in srgb, var(--lunch) 16%, var(--surface));
+  background: color-mix(in srgb, var(--lunch) 24%, var(--surface));
   color: #334155;
   overflow: hidden;
   pointer-events: none;
@@ -212,9 +211,8 @@
   right: 4px;
   left: 4px;
   z-index: 3;
-  border-left: 3px dotted color-mix(in srgb, var(--svc) 55%, var(--surface));
   border-radius: 4px;
-  background: color-mix(in srgb, var(--svc) 9%, var(--surface));
+  background: color-mix(in srgb, var(--svc) 12%, var(--surface));
   pointer-events: none;
 }
 
@@ -359,7 +357,6 @@
   gap: var(--space-1);
   min-width: 0;
   font-weight: 500;
-  opacity: 0.85;
 }
 
 .visitPlace svg {
@@ -396,7 +393,6 @@
   overflow: hidden;
   font-size: var(--text-xs);
   line-height: 13px;
-  opacity: 0.85;
   -webkit-box-orient: vertical;
 }
 
@@ -658,16 +654,18 @@
   cursor: not-allowed;
 }
 
-/* The card in the user's hand: the visit at full strength, lifted off the calendar, with where a drop would land. */
+/*
+ * The card in the user's hand: the visit at full strength, lifted off the calendar, with where a drop would land. Its
+ * service color (`--svc`) at a visit's tint, with no edge, so it looks like the card it was picked up from.
+ */
 .handCard {
   position: fixed;
   z-index: 40;
   display: flex;
   flex-direction: column;
   padding: var(--space-2) var(--space-3);
-  border: 1px solid var(--brand-soft);
-  border-left: 3px solid var(--brand);
-  border-radius: 5px;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--svc, var(--brand)) 32%, var(--surface));
   box-shadow: 0 10px 24px rgba(15, 23, 42, 0.24);
   pointer-events: none;
   transform: rotate(-1.5deg);
@@ -1211,11 +1209,14 @@
 
 /* Quieter visits and a summary in each column header. */
 
-/* A visit with its drive: the visit is the solid part, the drive the same color, lighter, with a dotted edge. */
+/*
+ * A visit with its drive: the visit is the deeper tint, the drive the same color, lighter. No edge on either: the tints
+ * alone tell them apart. The ZIP and description stay at full strength, as faded text on the deeper tint reads poorly.
+ */
 .driveBlock {
   border: 0;
   border-radius: 6px;
-  background: color-mix(in srgb, var(--svc) 9%, var(--surface));
+  background: color-mix(in srgb, var(--svc) 12%, var(--surface));
   overflow: hidden;
 }
 .driveBlock:hover {
@@ -1227,14 +1228,10 @@
   flex-direction: column;
   justify-content: center;
   padding: var(--space-1) var(--space-3);
-  border-left: 3px solid var(--svc);
-  background: color-mix(in srgb, var(--svc) 22%, var(--surface));
+  background: color-mix(in srgb, var(--svc) 32%, var(--surface));
 }
 .driveBlock .cardCustomer {
   margin-top: 0;
-}
-.driveBlock .driveBand {
-  border-left: 3px dotted color-mix(in srgb, var(--svc) 55%, var(--surface));
 }
 .driveBlock .driveLabel {
   right: 5px;
