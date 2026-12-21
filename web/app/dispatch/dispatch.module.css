@@ -134,12 +134,11 @@
 }
 .reviewDone strong { color: var(--success); font-size: var(--text-sm); }
 
-/* The overnight days: a narrow column at the card's left, grouped by week. Wide enough for "Made Mon, Dec 21, 11:56 AM"
-   on one line. */
+/* The overnight days: a narrow column at the card's left, grouped by week. */
 .overnightDays {
   display: flex;
   flex: none;
-  width: 162px;
+  width: 150px;
   min-height: 0;
   box-sizing: border-box;
   flex-direction: column;
@@ -272,7 +271,7 @@
 .strong { font-weight: 650; }
 .nowrap { white-space: nowrap; }
 .caption { font-size: var(--text-xs); line-height: 13px; color: var(--muted); margin: 0; }
-/* "Made Mon, Dec 21, 11:56 AM" on one line in the narrow overnight column. */
+/* When the plans were made, "Mon, Dec 21, 11:56 AM", on one line in the narrow overnight column. */
 .madeAt { white-space: nowrap; letter-spacing: -0.01em; }
 
 .eyebrow {

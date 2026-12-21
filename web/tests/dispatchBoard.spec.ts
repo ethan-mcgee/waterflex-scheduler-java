@@ -656,7 +656,7 @@ test("the overnight plans are listed beside the panel, and a denied plan is deci
     // One line says when the plans were made, with no count line; Approve all names how many plans wait.
     await expect(days.getByRole("button", { name: "Approve all 2" })).toBeVisible();
     await expect(days.locator("p")).toHaveCount(1);
-    await expect(days.locator("p")).toHaveText(/^Made [A-Z][a-z]{2}, [A-Z][a-z]{2} \d{1,2}, \d{1,2}:\d{2}\s[AP]M$/);
+    await expect(days.locator("p")).toHaveText(/^[A-Z][a-z]{2}, [A-Z][a-z]{2} \d{1,2}, \d{1,2}:\d{2}\s[AP]M$/);
     // A week's heading is its label alone, with no count of its days.
     await expect(days.getByRole("heading", { level: 3 }).first()).not.toHaveText(/\d+$/);
     await expect(link(night.dates.waiting)).toHaveAttribute("aria-current", "date");
@@ -672,7 +672,7 @@ test("the overnight plans are listed beside the panel, and a denied plan is deci
     await expect(page.getByRole("complementary", { name: "What Changed" })).not.toContainText("saves new versions");
     // What Changed scrolls with no bar beside its cards, and the column says when the plans were made on one line.
     await expect(page.locator("[data-changes-scroll]")).toHaveCSS("scrollbar-width", "none");
-    const made = days.getByText(/^Made /);
+    const made = days.locator("p").first();
     await expect(made).toBeVisible();
     const lineHeight = await made.evaluate(element => parseFloat(getComputedStyle(element).lineHeight));
     expect((await made.boundingBox())?.height ?? Infinity).toBeLessThanOrEqual(lineHeight + 1);
