@@ -10,7 +10,7 @@ import styles from "../../customers.module.css";
 
 const KINDS: readonly { kind: NeighbourKind; label: string }[] = [{ kind: "DELIVERY", label: "Delivery" }, { kind: "RENTAL", label: "Rental" }, { kind: "EQUIPMENT", label: "Equipment" }];
 
-/** The customer's address beside a map of it, with their neighbouring customers when asked for. */
+/** The customer's address and the choice of neighbors over a map of them, with their neighbouring customers when asked for. */
 export default function NeighbourMap({ pin, label, customers, more, miles, address, kinds }: {
   pin: { lat: number; lng: number }; label: string; customers: NearbyCustomer[]; more: boolean; miles: number; address: ReactNode;
   /** The kinds the dealership has imported, so a filter that could only ever find nobody is not offered. */
@@ -28,7 +28,7 @@ export default function NeighbourMap({ pin, label, customers, more, miles, addre
   const within = `within ${miles} ${miles === 1 ? "mile" : "miles"}`;
   return (
     <div className={styles.mapPage}>
-      <aside>
+      <div className={styles.mapCards}>
         {address}
         <div className={styles.panel}>
           <fieldset className={styles.mapKinds}><legend>Show Neighboring Customers</legend>
@@ -39,13 +39,15 @@ export default function NeighbourMap({ pin, label, customers, more, miles, addre
           {missing.length > 0 && <p className={styles.hint}>Not imported for this dealership yet, so it cannot be chosen: {missing.map(item => item.label).join(", ")}.</p>}
           {shown && <p role="status">{drawn.length === 0 ? `No ${all ? "other" : "such"} customer ${within}.` : more ? `${drawn.length} of the nearest ${customers.length} customers ${within}.` : `${drawn.length} ${drawn.length === 1 ? "customer" : "customers"} ${within}.`}</p>}
         </div>
+      </div>
+      <div className={styles.mapArea}>
+        <CustomerMap pin={pin} label={label} neighbours={drawn} selected={chosen?.accountNumber ?? null} onSelect={setSelected} />
         {chosen !== null && <div className={styles.panel} data-chosen-neighbour>
           <h2>{chosen.name ?? "Name not given"}</h2>
           <p>Account {chosen.accountNumber}<br />{chosen.address}<br />{chosen.miles.toFixed(1)} mi away</p>
           <Link href={customerHref(chosen.accountNumber)}>Open Customer</Link>
         </div>}
-      </aside>
-      <CustomerMap pin={pin} label={label} neighbours={drawn} selected={chosen?.accountNumber ?? null} onSelect={setSelected} />
+      </div>
     </div>
   );
 }
