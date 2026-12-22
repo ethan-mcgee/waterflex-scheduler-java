@@ -523,6 +523,14 @@
   overscroll-behavior: contain;
 }
 
+/*
+ * Until the grid has measured itself its visits are about to move, so it takes no press: one that starts on a visit
+ * would end where the visit no longer is, and do nothing.
+ */
+.dayGrid[data-hour-fitted="false"] {
+  pointer-events: none;
+}
+
 .dayCorner,
 .dayColumnHeader {
   position: sticky;
@@ -740,6 +748,7 @@
 }
 
 .scheduleMain {
+  position: relative;
   display: flex;
   min-width: 0;
   min-height: 0;
@@ -1126,9 +1135,52 @@
   flex: 0 0 auto;
 }
 
-.driveNotice {
-  margin: 0 0 var(--space-4);
-  color: var(--muted);
+/*
+ * What the calendar has to say (drive times it could not load, why a move has no place) lies over its bottom edge
+ * rather than above it: it arrives after the page does, and a line that took its own height would push every visit
+ * down under the pointer. Read, never pressed, so what is under it still takes the pointer. Its words wrap rather than
+ * being cut short, since it cannot be hovered for the rest.
+ */
+.calendarNotes {
+  position: absolute;
+  right: var(--space-6);
+  bottom: var(--space-6);
+  left: var(--space-6);
+  /* Over the grid's own layers (its corner is 7), under the card in hand and the drawers (40). */
+  z-index: 8;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-4);
+  pointer-events: none;
+}
+
+/* The save note takes the window's bottom right corner for its few seconds (.toastRegion); these wait just above it. */
+.wrap:has([data-save-toast]) .calendarNotes {
+  bottom: 60px;
+}
+
+/* Where the day is a list (a phone), it scrolls: they go under it, so its last visit can always be read. */
+@container calendar (max-width: 416px) {
+  .calendarNotes {
+    position: static;
+    order: 1;
+  }
+
+  .calendarNotes:not(:empty) {
+    padding: var(--space-4) 0;
+  }
+}
+
+.calendarNote {
+  max-width: min(640px, 100%);
+  margin: 0;
+  padding: var(--space-4) var(--space-6);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface);
+  box-shadow: 0 6px 24px rgba(24, 25, 25, 0.16);
+  color: var(--ink);
   font-size: var(--text-sm);
 }
 

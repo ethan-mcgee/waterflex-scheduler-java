@@ -639,7 +639,8 @@ function DayGrid({
   // The hour height that fits the whole day in the space the page gives the grid, measured before paint and on resize.
   const [hourPx, setHourPx] = useState(DEFAULT_HOUR_PX);
   // False until the grid has measured itself, which happens only in the browser once hydrated: until then the server's
-  // layout at the default hour shows, its visits are not yet where they will settle, and pressing them does nothing.
+  // layout at the default hour shows, its visits are not yet where they will settle, and the grid takes no press
+  // (calendar.module.css).
   const [fitted, setFitted] = useState(false);
   // Whether the day reaches the grid's bottom, ending on the frame's edge; until measured, and when its hours are held
   // to the tallest readable, it stops short and draws its own end.
@@ -1274,7 +1275,7 @@ export default function ScheduleView({
   const openSubjectDetails = subjectItem?.kind === "appointment" ? () => { if (subjectItem.kind === "appointment") setSelected(subjectItem.appointment); } : null;
 
   /**
-   * What a move says above the calendar, only when there is something to say: its places could not be found, it was
+   * What a move says over the calendar, only when there is something to say: its places could not be found, it was
    * dropped where no start fits, nothing fits this week, the schedule changed under it, or the day's stops could not be
    * timed. A job says these in its column.
    */
@@ -1427,11 +1428,8 @@ export default function ScheduleView({
   }
 
   return (
-    <div className={styles.wrap} data-dragging={drag !== null ? "true" : undefined} data-drive={drive.status}>
+    <div className={styles.wrap} data-dragging={drag !== null ? "true" : undefined}>
       {check !== null && <MoveCheckBanner check={check} onDismiss={() => { inFlight.current?.abort(); setCheck(null); }} />}
-      {moveStatus !== null && <p className={styles.subtle} role={moveStatus.alert ? "alert" : "status"} data-move-status
-        data-placement-notice={moveStatus.notice ? "true" : undefined}>{moveStatus.text}</p>}
-      {technicians.length > 0 && <DriveNotice drive={drive} technicians={technicians} />}
 
       <div className={styles.scheduleBody}>
       <PlacementPanel jobs={shownJobs} waitingCount={jobs.length} view={compact ? "dual" : "day"} placement={placement?.subject.kind === "job" ? placement : null} timezone={timezone}
@@ -1449,6 +1447,11 @@ export default function ScheduleView({
           <DayGrid date={date} technicians={visibleTechnicians} byCell={drawnByCell} absences={absences} timelineStart={timelineStart}
             timelineEnd={timelineEnd} timezone={timezone} onSelect={openAppointment} drag={cardDrag} dropState={dropState} overlay={overlay} drive={drive} visitDrives={shownDrives} ifSaved={ifSaved} onEmptyClick={emptyClick}
             onEmptyDoubleClick={emptyDoubleClick} />
+          <div className={styles.calendarNotes}>
+            {moveStatus !== null && <p className={styles.calendarNote} role={moveStatus.alert ? "alert" : "status"} data-move-status
+              data-placement-notice={moveStatus.notice ? "true" : undefined}>{moveStatus.text}</p>}
+            <DriveNotice drive={drive} technicians={technicians} />
+          </div>
           <div className={styles.agenda} aria-label="Daily schedule agenda">
             {shown.map((day) => {
               const entries = visibleTechnicians.flatMap(
@@ -1556,9 +1559,9 @@ function DriveNotice({ drive, technicians }: { drive: DriveState; technicians: S
   // Loading says nothing: the cards fill in their drive times when they arrive.
   if (drive.status === "loading") return null;
   if (drive.status === "error")
-    return <p className={styles.driveNotice} role="status" data-drive-unavailable="true">Drive times are unavailable: {drive.message} Visits are shown without them.</p>;
+    return <p className={styles.calendarNote} role="status" data-drive-unavailable="true">Drive times are unavailable: {drive.message} Visits are shown without them.</p>;
   if (drive.status !== "ready" || drive.drive.skipped.length === 0) return null;
-  return <p className={styles.driveNotice} role="status">
+  return <p className={styles.calendarNote} role="status">
     {drive.drive.skipped.map(day => `Drive times for ${technicians.find(item => item.id === day.technicianId)?.name ?? day.technicianId} could not be worked out: ${day.message}`).join(" ")}
   </p>;
 }

@@ -1,4 +1,4 @@
-import { test, expect, type Locator, type Page } from "@playwright/test";
+import { test, expect, type Locator, type Page } from "./portalTest";
 import { createPrismaClient } from "../lib/portalDatabase";
 import { initialAvailability } from "../lib/technicianAvailability";
 import { DEFAULT_CLIENT_ID } from "../lib/clients";
@@ -112,12 +112,8 @@ const pinOf = (page: Page) => page.locator("[data-work-orders-map] [data-stop-ma
 const routedPin = (technician: string) => new RegExp(`^${technician}, stop 1: .*planned 10:20 AM$`);
 const visitPin = (technician: string) => new RegExp(`^${technician}, stop 1: .*planned 10:15 AM$`);
 
-/**
- * Waits until the calendar has fitted its hours to the space it ends up with: a note about the drive times, if any,
- * appears above it once they settle, and the calendar fits its day again so the last hour ends on its bottom edge.
- */
+/** Waits until the calendar has fitted its hours to its space, so the last hour ends on its bottom edge. */
 async function calendarSettled(page: Page, technicianId: string) {
-  await expect(page.locator("[data-drive]")).not.toHaveAttribute("data-drive", "loading");
   await expect(async () => {
     const grid = calendar(page);
     const labels = grid.locator("[data-hour-label]");

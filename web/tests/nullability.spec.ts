@@ -1,4 +1,4 @@
-import { test, expect } from "@playwright/test";
+import { test, expect } from "./portalTest";
 import { createPrismaClient } from "../lib/portalDatabase";
 import { z } from "zod";
 import { initialAvailability } from "../lib/technicianAvailability";
