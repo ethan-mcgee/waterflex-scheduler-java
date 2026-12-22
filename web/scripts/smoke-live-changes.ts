@@ -67,6 +67,11 @@ async function main() {
     // An import of many accounts in one transaction announces once and moves the version once.
     await expect("an import of many accounts", () => prisma.account.createMany({ data: Array.from({ length: 200 }, (_, index) => ({ clientId: one,
       accountNumber: `B${run}-${index}`, line1: "2 Main", city: "Omaha", state: "NE", postalCode: "68102", source: "smoke", importedAt: new Date() })) }), ["accounts"]);
+    // What the portal keeps about an account belongs to the account's client.
+    await expect("an account's remark saved", () => prisma.accountProfile.create({ data: { accountId: account.id, remark: "Live remark" } }), ["customers"]);
+    const activity = await prisma.accountActivity.create({ data: { accountId: account.id, type: "Phone Call", occurredAt: new Date(), description: "Live call", createdBy: "Live" } });
+    await expect("an activity corrected", () => prisma.accountActivity.update({ where: { id: activity.id }, data: { description: "Live call 2" } }), ["customers"]);
+    await expect("a task added", () => prisma.accountTask.create({ data: { accountId: account.id, type: "Reminder", dueDate: DAY, subject: "Live task", activityId: activity.id, createdBy: "Live" } }), ["customers"]);
     await expect("a recurring series added", () => prisma.recurringSeries.create({ data: { clientId: one, accountId: account.id, serviceId: service.id,
       intervalUnit: "MONTH", intervalCount: 3, startDate: DAY } }), ["schedule"]);
 

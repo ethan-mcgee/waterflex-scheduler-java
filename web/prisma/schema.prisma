@@ -362,6 +362,9 @@ enum JobStatus {
 
 model Job {
   id                        String          @id @default(cuid())
+  // The number people say, counting up from 10001 across all clients. Jobs from before the numbers were given theirs in
+  // no particular order, so lists sort by createdAt.
+  orderNumber               Int             @unique @default(autoincrement())
   customerId                String
   customer                  Customer        @relation(fields: [customerId], references: [id])
   addressId                 String
@@ -425,13 +428,74 @@ model Account {
   postalCode      String
   lat             Float?
   lng             Float?
-  source          String // WATERFLEX_IMPORT
+  source          String // WATERFLEX_IMPORT, or DEMO for the fictional accounts of scripts/seed-demo-customers.ts
   importedAt      DateTime          @db.Timestamptz(6)
   customer        Customer?
   recurringSeries RecurringSeries[]
+  profile         AccountProfile?
+  activities      AccountActivity[]
+  tasks           AccountTask[]
 
   @@unique([clientId, accountNumber])
   @@map("account")
+}
+
+// What the portal itself keeps about an account. WaterFlex's fields stay on Account, which each import overwrites; a
+// phone or email corrected here is null until corrected, and then wins over the imported one.
+model AccountProfile {
+  accountId   String   @id
+  account     Account  @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  remark      String?
+  phone       String?
+  email       String?
+  textOptOut  Boolean  @default(false)
+  emailOptOut Boolean  @default(false)
+  // Moved by each save, so a save over a newer one is refused.
+  version     Int      @default(1)
+  updatedAt   DateTime @default(now()) @db.Timestamptz(6)
+
+  @@map("account_profile")
+}
+
+// Something that happened with a customer: a call, a missed delivery, a price change. Never edited, only added.
+model AccountActivity {
+  id          String        @id @default(cuid())
+  accountId   String
+  account     Account       @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  type        String // one of ACTIVITY_TYPES (lib/customerTasksCore.ts)
+  occurredAt  DateTime      @db.Timestamptz(6)
+  callerName  String?
+  description String
+  createdBy   String // the name typed in: the portal has no logins yet
+  createdAt   DateTime      @default(now()) @db.Timestamptz(6)
+  tasks       AccountTask[]
+
+  @@index([accountId, occurredAt], map: "account_activity_account")
+  @@map("account_activity")
+}
+
+// Something to do for a customer by a date. A repeating one makes the next when it is done.
+model AccountTask {
+  id          String           @id @default(cuid())
+  accountId   String
+  account     Account          @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  type        String // one of TASK_TYPES (lib/customerTasksCore.ts)
+  assignee    String?
+  dueDate     DateTime         @db.Date
+  subject     String
+  description String?
+  repeatUnit  RecurrenceUnit?
+  repeatCount Int? // with repeatUnit: 1 to 52 weeks, or 1 to 24 months
+  // The activity it was added with, if any.
+  activityId  String?
+  activity    AccountActivity? @relation(fields: [activityId], references: [id], onDelete: SetNull)
+  createdBy   String
+  createdAt   DateTime         @default(now()) @db.Timestamptz(6)
+  completedAt DateTime?        @db.Timestamptz(6)
+  completedBy String?
+
+  @@index([accountId, dueDate], map: "account_task_account")
+  @@map("account_task")
 }
 
 enum RecurrenceUnit {

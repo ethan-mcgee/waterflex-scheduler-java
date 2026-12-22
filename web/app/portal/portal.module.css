@@ -299,3 +299,22 @@
 
 /* A page that needs every pixel for its map (the dispatch board, marked data-tight-page) keeps narrower margins. */
 .frame:has([data-tight-page]) .content { padding: var(--space-5) var(--space-6) var(--space-6); }
+
+/* A page made to be printed (a work order, marked data-print-page) prints alone, without the frame around it. */
+@media print {
+  .frame:has([data-print-page]) {
+    display: block;
+    min-height: 0;
+    background: #ffffff;
+  }
+
+  .frame:has([data-print-page]) .rail,
+  .frame:has([data-print-page]) .topbar,
+  .frame:has([data-print-page]) .sections {
+    display: none;
+  }
+
+  .frame:has([data-print-page]) .content {
+    padding: 0;
+  }
+}
