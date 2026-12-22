@@ -1,4 +1,4 @@
-import { test, expect, type Locator, type Page } from "@playwright/test";
+import { test, expect, type Locator, type Page } from "./portalTest";
 import { CATEGORY_COLORS, serviceColor, type ServiceColor } from "../lib/categoryColors";
 import { createPrismaClient } from "../lib/portalDatabase";
 import { initialAvailability } from "../lib/technicianAvailability";
@@ -478,10 +478,7 @@ test.describe("placing and moving on the schedule", () => {
   test("clicking a visit asks once for every place it could go and draws them on the calendar, the sidebar left as it is", async ({ page }) => {
     const sent = await mockPlacement(page, movePreview(fixture), { status: 200, body: { saved: true, appointmentId: fixture.south, kind: "KEEPS_PROMISE", undoId: "undo-1" } });
     await page.goto(`/work-orders/schedule?metroId=${fixture.metroId}&date=${DATE}`);
-    // A click straight after the page loads can land while the grid is still hydrating, and the visit it opens is lost;
-    // the grid fits its hours only once hydrated, so waiting for it to settle means its handlers are attached.
     const south = grid(page).locator(`[data-appointment-id="${fixture.south}"]`);
-    await settledBox(page, south);
     await south.click();
     await expect(page.getByRole("dialog")).toHaveCount(0);
     // The Unassigned column says nothing of the move: no places, no promise, no Save, and the waiting jobs as they were.
@@ -572,6 +569,23 @@ test.describe("placing and moving on the schedule", () => {
     await expect(place(page, fixture.second, undefined, undefined, utc(18))).toBeVisible();
     await expect(south.locator("[data-subject-caption]")).toHaveCount(0);
     expect(previews).toHaveLength(1);
+  });
+
+  test("a visit pressed while the page is still loading is picked up once the calendar has taken its size", async ({ page }) => {
+    await mockPlacement(page, movePreview(fixture), { status: 200, body: { saved: true } });
+    // The server's calendar shows before the page's scripts run, at an hour height the browser is about to change.
+    const scripts = Promise.withResolvers<void>();
+    await page.route("**/_next/static/**/*.js*", async route => { await scripts.promise; await route.continue(); });
+    await page.goto(`/work-orders/schedule?metroId=${fixture.metroId}&date=${DATE}`, { waitUntil: "commit" });
+    const south = card(page, fixture.first, fixture.south);
+    await expect(south).toBeVisible();
+    await expect(grid(page)).toHaveAttribute("data-hour-fitted", "false");
+    const pressed = south.click();
+    // Long enough for a press to land on the calendar the server drew, were it let through.
+    await page.waitForTimeout(500);
+    scripts.resolve();
+    await pressed;
+    await expect(grid(page).getByRole("button", { name: /^Details for / })).toBeVisible();
   });
 
   test("selecting a visit moves nothing: its day stays as booked until a place is picked, which says the times it would give", async ({ page }) => {
@@ -1187,10 +1201,7 @@ test.describe("placing and moving on the schedule", () => {
   test("a recommended place clicked, then Enter, saves the move; the note names the customer and counts down five seconds", async ({ page }) => {
     const sent = await mockPlacement(page, movePreview(fixture), { status: 200, body: { saved: true, appointmentId: fixture.south, kind: "KEEPS_PROMISE", undoId: "undo-1" } });
     await page.goto(`/work-orders/schedule?metroId=${fixture.metroId}&date=${DATE}`);
-    // Clicked only once the grid has fitted itself, which proves the page is hydrated: a click replayed by hydration
-    // loses its placement when the dev server's strict mode mounts the page a second time.
     const south = card(page, fixture.first, fixture.south);
-    await settledBox(page, south);
     await south.click();
     await place(page, fixture.second, undefined, undefined, utc(18)).click();
     await expect(foot(page)).toHaveAttribute("data-placement-state", "KEEPS_PROMISE");
@@ -1213,6 +1224,21 @@ test.describe("placing and moving on the schedule", () => {
     const viewport = page.viewportSize();
     expect(box !== null && viewport !== null && box.x + box.width > viewport.width - 60 && box.y + box.height > viewport.height - 60).toBe(true);
     await expect(note).toHaveCount(0, { timeout: 7_000 });
+  });
+
+  test("the save note and the calendar's own notes are both readable at once, on a small laptop too", async ({ page }) => {
+    await mockPlacement(page, movePreview(fixture), { status: 200, body: { saved: true, appointmentId: fixture.south, kind: "KEEPS_PROMISE", undoId: "undo-1" } });
+    await page.route(url => url.pathname === "/api/schedule/drive",
+      route => route.fulfill({ status: 503, contentType: "application/json", body: JSON.stringify({ error: "Scheduling is not connected for this client." }) }));
+    await page.setViewportSize({ width: 1280, height: 720 });
+    await page.goto(`/work-orders/schedule?metroId=${fixture.metroId}&date=${DATE}`);
+    await card(page, fixture.first, fixture.south).click();
+    await place(page, fixture.second, undefined, undefined, utc(18)).click();
+    await footSave(page).click();
+    await expect(page.locator("[data-save-toast]")).toBeVisible();
+    const [saved, note] = await Promise.all([page.locator("[data-save-toast]").boundingBox(), page.locator("[data-drive-unavailable]").boundingBox()]);
+    if (saved === null || note === null) throw new Error("Expected both notes on screen");
+    expect(note.y + note.height).toBeLessThanOrEqual(saved.y);
   });
 
   test("Enter saves a place picked by drag and drop too", async ({ page }) => {
@@ -1474,6 +1500,43 @@ test.describe("placing and moving on the schedule", () => {
     expect(created[1]).toMatchObject({ line1: "4 Oak St", confirmedPin: { manuallyConfirmed: true } });
     expect((await prisma.job.findUniqueOrThrow({ where: { id: fixture.job } })).status).toBe("CANCELLED");
     expect(sent.searches).toHaveLength(2);
+  });
+
+  test("a map still loading as the times take its place never blocks finding times again", async ({ page }) => {
+    await mockBookingLocation(page);
+    // Saving the work order waits, so the map can be left loading, its tiles never answered, before it goes away.
+    const saving = Promise.withResolvers<void>();
+    const created: unknown[] = [];
+    await page.route("**/api/schedule/placement/job", async route => {
+      created.push(route.request().postDataJSON());
+      await saving.promise;
+      await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ jobId: fixture.job, followUp: false }) });
+    });
+    const sent = await mockPlacement(page, jobPreview(fixture), { status: 200, body: { saved: true } }, offersFound(fixture.job));
+    const form = await startNewWorkOrder(page, fixture.metroId);
+    await expect(form.getByRole("button", { name: "Saving..." })).toBeVisible();
+    let asked = 0;
+    await page.route("http://localhost:8083/omaha/**/*.mvt", () => { asked++; });
+    for (let step = 0; step < 3; step++) await form.getByRole("button", { name: "Zoom out" }).click();
+    await expect.poll(() => asked).toBeGreaterThan(0);
+    saving.resolve();
+    await expect(form.locator('[data-offer="offer-1"]')).toBeVisible();
+    await expect(form.getByLabel("Service location map")).toHaveCount(0);
+
+    // New minutes: the place is the one already confirmed, so the times can be asked for again.
+    await form.getByLabel("Time Allotted (min)").fill("75");
+    await form.getByRole("button", { name: "Find Times" }).click();
+    await expect(form.locator('[data-offer="offer-1"]')).toBeVisible();
+    expect(sent.searches).toHaveLength(2);
+    expect(created).toHaveLength(1);
+
+    // A new customer name takes the job in again: the first is discarded only with the second one sent.
+    await form.getByLabel("First Name", { exact: true }).fill("Renamed");
+    await form.getByRole("button", { name: "Find Times" }).click();
+    await expect(form.locator('[data-offer="offer-1"]')).toBeVisible();
+    expect(created).toHaveLength(2);
+    expect(created[1]).toMatchObject({ firstName: "Renamed", line1: "2 Elm St", confirmedPin: { manuallyConfirmed: true } });
+    expect(sent.searches).toHaveLength(3);
   });
 
   test("a double click on open time opens an empty form, and only lets go while a job is being placed", async ({ page }) => {

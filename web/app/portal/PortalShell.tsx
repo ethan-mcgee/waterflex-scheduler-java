@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useId, useState, type ReactNode } from "react";
+import { useEffect, useId, useState, type ReactNode } from "react";
 import { Bell, Building2, ChevronLeft, ChevronRight, CircleQuestionMark, FlaskConical, SlidersHorizontal, UserRound, Users } from "lucide-react";
 import type { ClientSummary } from "@/lib/clients";
 import { locate, OPTIMIZE_HREF, sectionHome, visibleSections, type SectionKey } from "@/lib/portalSections";
@@ -62,6 +62,9 @@ export default function PortalShell({ clients, activeClientId, showBookingTests,
   children: ReactNode;
 }) {
   const pathname = usePathname();
+  // The server's page shows before anything on it works. An effect runs only once React has taken it over, so the mark
+  // tells the browser tests when a page can be used (tests/portalTest.ts).
+  useEffect(() => { document.documentElement.dataset.hydrated = "true"; }, []);
   const mark = reviewMark(plansToReview);
   // The mark is a description, not part of a link's name, so "Optimize" and "Work Orders" still answer by their names.
   const markId = useId();

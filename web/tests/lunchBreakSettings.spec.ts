@@ -1,4 +1,4 @@
-import { test, expect, type Page } from "@playwright/test";
+import { test, expect, type Page } from "./portalTest";
 import { INITIAL_LUNCH_RULE, lunchRuleStateResponse, sameLunchRule, type LunchRule } from "../lib/lunchBreak";
 import { withDefaultClientClock } from "./clientClockFixture";
 

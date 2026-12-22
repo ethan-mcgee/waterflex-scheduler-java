@@ -1,4 +1,4 @@
-import { test, expect, type Locator, type Page } from "@playwright/test";
+import { test, expect, type Locator, type Page } from "./portalTest";
 import { serviceColor, type CategoryColor } from "../lib/categoryColors";
 import { CLIENT_COOKIE } from "../lib/clients";
 import { customerHref } from "../lib/customerSections";

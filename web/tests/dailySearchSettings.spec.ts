@@ -1,4 +1,4 @@
-import { test, expect, type Page } from "@playwright/test";
+import { test, expect, type Page } from "./portalTest";
 
 async function fill(page: Page, method: string, cost: string, fairness: string) {
   await page.getByLabel("Search Method").selectOption(method);

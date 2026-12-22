@@ -1,4 +1,4 @@
-import { test, expect, type Page } from "@playwright/test";
+import { test, expect, type Page } from "./portalTest";
 import { createPrismaClient } from "../lib/portalDatabase";
 import { initialAvailability } from "../lib/technicianAvailability";
 import { DEFAULT_CLIENT_ID } from "../lib/clients";
@@ -92,8 +92,7 @@ test.describe("the schedule fits the window", () => {
         await page.setViewportSize({ width, height });
         await page.goto(`/work-orders/schedule?metroId=${fixture.metroId}&date=${DATE}${view === "day" ? "" : `&view=${view}`}`);
         if (view === "map") await expect(page.locator("[data-work-orders-map]")).toBeVisible();
-        // The line about drive times arrives after the page and takes height from the grid, which then fits its hours
-        // again. A column is as tall as its hours, so once one has settled the grid has its final fit.
+        // A column is as tall as its hours, so once one has settled the grid has its final fit.
         else await settledBox(page, page.locator("[data-drop-technician]").last());
         await page.screenshot({ path: test.info().outputPath(`${view}-${width}x${height}.png`) });
 
@@ -113,6 +112,29 @@ test.describe("the schedule fits the window", () => {
       }
     });
   }
+
+  test("the note about drive times lies over the calendar and never moves it", async ({ page }) => {
+    const answered = Promise.withResolvers<void>();
+    await page.route(url => url.pathname === "/api/schedule/drive", async route => {
+      await answered.promise;
+      await route.fulfill({ status: 503, contentType: "application/json", body: JSON.stringify({ error: "Scheduling is not connected for this client." }) });
+    });
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto(`/work-orders/schedule?metroId=${fixture.metroId}&date=${DATE}`);
+    const calendar = page.locator('[data-schedule-view="day"]'), visit = calendar.locator("[data-appointment-id]");
+    await expect(calendar).toHaveAttribute("data-hour-fitted", "true");
+    const boxes = async () => ({ calendar: await calendar.boundingBox(), visit: await visit.boundingBox(), hourPx: await calendar.getAttribute("data-hour-px") });
+    const before = await boxes();
+    answered.resolve();
+    const note = page.locator("[data-drive-unavailable]");
+    await expect(note).toBeVisible();
+    expect(await boxes()).toEqual(before);
+    // It is read, not pressed: what lies under it still takes the pointer.
+    const box = await note.boundingBox();
+    if (box === null) throw new Error("Expected the note on screen");
+    expect(await page.evaluate(([x, y]) => document.elementFromPoint(x, y)?.closest('[data-schedule-view="day"]') !== null,
+      [box.x + box.width / 2, box.y + box.height / 2] as const)).toBe(true);
+  });
 
   test("other pages still scroll as before", async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 400 });

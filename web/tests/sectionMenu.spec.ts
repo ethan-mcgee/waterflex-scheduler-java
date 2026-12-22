@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page } from "./portalTest";
 import { DEFAULT_CLIENT_ID } from "../lib/clients";
 import { createPrismaClient } from "../lib/portalDatabase";
 import { withDefaultClientClock } from "./clientClockFixture";
