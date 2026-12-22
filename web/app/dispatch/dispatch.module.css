@@ -680,50 +680,81 @@
 }
 
 /*
- * Google's credit over satellite imagery, in the "i"'s place: the Google Maps logo, unaltered at its own 18px height with
- * the clear space Google asks for, then Google's imagery credit on one line. A long credit opens in full on a click.
+ * Google's credit over satellite imagery, in the "i"'s place, straight on the imagery with no box behind it. Google asks
+ * for its outlined logo on imagery, 16 to 19px high, with 10px clear to its left, right and top and 5px below. The row
+ * spans the width the credit may use and passes the pointer through to the map.
  */
 .googleCredit {
+  position: absolute;
+  right: 10px;
+  bottom: 5px;
+  left: 10px;
+  z-index: 2;
   display: flex;
   align-items: center;
-  gap: 6px;
-  max-width: 100%;
-  padding: 5px 10px 5px 10px;
-  border-radius: 12px;
-  background: #ffffff;
+  justify-content: flex-end;
+  pointer-events: none;
 }
 
+/* On the route maps it keeps 10px clear of the legend: of its pill (84px), or of its card (208px) while that is open. */
+:has(> .legendFrame) > .googleCredit { left: 104px; }
+
+:has(> .legendFrame[data-open]) > .googleCredit { left: 228px; }
+
+/* Google's file is 105 by 22px: its 18px logo and a 2px outline around it. This draws the logo itself at 16px. */
 .googleLogo {
   flex: none;
-  width: 98px;
-  height: 18px;
-  background: url("/google/google-maps-logo.svg") no-repeat center / contain;
+  width: calc(105px * 16 / 18);
+  height: calc(22px * 16 / 18);
+  background: url("/google/google-maps-logo-outlined.svg") no-repeat center / contain;
 }
 
-.googleCopyright {
-  min-width: 0;
-  padding: 0;
+.googleCopyright,
+.googleSources {
+  color: #ffffff;
+  font: 400 10px/13px "Aptos", "Segoe UI", sans-serif;
+  text-shadow: 0 0 2px #000000, 0 0 3px #000000, 0 1px 2px #000000;
+  white-space: nowrap;
+}
+
+/* The space from the logo is padding, so the text's measured width includes it. */
+.googleCopyright { padding-left: 10px; }
+
+.googleCopyright[data-hidden] { position: absolute; right: 0; visibility: hidden; }
+
+/* Its padding makes the button 25px high to press, and the margin keeps the row at the logo's height. */
+.googleSources {
+  flex: none;
+  margin: -6px 0 -6px 10px;
+  padding: 6px 0;
   border: 0;
+  border-radius: 3px;
   background: none;
+  text-decoration: underline;
+  cursor: pointer;
+  pointer-events: auto;
+}
+
+/* Two rings, so one of them reads on any imagery. */
+.googleSources:focus-visible { outline: none; box-shadow: 0 0 0 2px var(--ink), 0 0 0 4px #ffffff; }
+
+/* Opened above the row and left of the zoom buttons, so it covers neither them nor the logo. */
+.googleSourcesCard {
+  position: absolute;
+  right: 40px;
+  bottom: calc(100% + 10px);
+  max-width: calc(100% - 40px);
+  box-sizing: border-box;
+  margin: 0;
+  padding: 6px 10px;
+  border-radius: 6px;
+  background: #ffffff;
   color: var(--ink);
   font: 400 11px/16px "Aptos", "Segoe UI", sans-serif;
-  text-align: left;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  filter: drop-shadow(0 4px 10px rgba(24, 25, 25, 0.16));
   cursor: pointer;
+  pointer-events: auto;
 }
-
-.googleCopyright:focus-visible { outline: 2px solid var(--ink); outline-offset: 1px; border-radius: 2px; }
-
-.googleCredit[data-expanded] { align-items: flex-start; }
-
-.googleCredit[data-expanded] .googleCopyright { white-space: normal; }
-
-/* Google's credit is taller than the "i" (its 18px logo and clear space), so the zoom buttons above it stand higher. */
-:has(> .creditShadow .googleCredit) > .mapControls { bottom: 50px; }
-
-:has(> .creditShadow .googleCredit) > .mapControlsCompact { bottom: 48px; }
 
 /*
  * The zoom and fit buttons: white pills in the lower right, on the legend's and credit's drop shadow. They stack 10px
@@ -838,6 +869,8 @@
 
 .mapNotice { top: 10px; color: var(--ink-soft); }
 .mapError { bottom: 10px; border-radius: 6px; color: var(--danger); }
+/* Google's credit has no box of its own, so an error stands 10px above it rather than behind its white text. */
+:has(> .googleCredit) > .mapError { bottom: 35px; }
 
 .viewSwitch {
   position: absolute;

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { Map as MapLibreMap } from "maplibre-gl";
 import { z } from "zod";
 import { MAP_CREDIT } from "@/lib/localMapStyle";
@@ -11,13 +11,33 @@ const attribution = z.object({ copyright: z.string() });
 const SETTLE_MS = 500;
 
 /**
- * Google's credit while a map draws its satellite imagery: the Google Maps logo and the imagery credit Google gives for
- * the area in view, shown in full in the lower right, as Google's terms ask. A long credit is cut to one line and opens
- * in full on a click. Until Google answers, the logo stands alone.
+ * Google's credit while a map draws its satellite imagery: Google's outlined logo and the imagery credit Google gives for
+ * the area in view, drawn straight on the imagery in the lower right, as Google's terms ask. The credit shows in full
+ * where it fits on one line beside the logo. Where it does not, "Data Sources" stands in for it and opens it in full, the
+ * form Google gives for a map too small for the credit. The logo always shows; until Google answers, it stands alone.
  */
 function GoogleCredit({ map }: { map: MapLibreMap }) {
   const [copyright, setCopyright] = useState<string | null>(null);
-  const [expanded, setExpanded] = useState(false);
+  const [fits, setFits] = useState(true);
+  const [open, setOpen] = useState(false);
+  const row = useRef<HTMLDivElement>(null);
+  const logo = useRef<HTMLSpanElement>(null);
+  const full = useRef<HTMLSpanElement>(null);
+  const credited = copyright !== null && copyright !== "";
+  // The full credit stays in the page, hidden where it does not fit, so it is measured at its own width. The observer
+  // answers once at the start, then when the map, the legend beside the credit or the credit's own text changes size.
+  useLayoutEffect(() => {
+    const line = row.current, mark = logo.current, text = full.current;
+    if (line === null || mark === null || text === null) return;
+    const observer = new ResizeObserver(() => {
+      const fit = mark.offsetWidth + text.offsetWidth <= line.clientWidth;
+      setFits(fit);
+      if (fit) setOpen(false);
+    });
+    observer.observe(line);
+    observer.observe(text);
+    return () => observer.disconnect();
+  }, [credited]);
   useEffect(() => {
     let timer: ReturnType<typeof setTimeout> | null = null;
     let request: AbortController | null = null;
@@ -40,12 +60,11 @@ function GoogleCredit({ map }: { map: MapLibreMap }) {
     map.on("moveend", settled);
     return () => { map.off("moveend", settled); if (timer !== null) clearTimeout(timer); request?.abort(); };
   }, [map]);
-  return <div className={styles.creditShadow}>
-    <div className={styles.googleCredit} data-expanded={expanded ? "" : undefined}>
-      <span className={styles.googleLogo} role="img" aria-label="Google Maps" />
-      {copyright !== null && copyright !== "" &&
-        <button type="button" className={styles.googleCopyright} title={copyright} aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>{copyright}</button>}
-    </div>
+  return <div ref={row} className={styles.googleCredit}>
+    <span ref={logo} className={styles.googleLogo} role="img" aria-label="Google Maps" />
+    {credited && <span ref={full} className={styles.googleCopyright} data-hidden={fits ? undefined : ""}>{copyright}</span>}
+    {credited && !fits && <button type="button" className={styles.googleSources} aria-expanded={open} onClick={() => setOpen(!open)}>Data Sources</button>}
+    {credited && open && <p className={styles.googleSourcesCard} onClick={() => setOpen(false)}>{copyright}</p>}
   </div>;
 }
 
