@@ -73,22 +73,24 @@ model DepotEndpointPolicy {
 
 /// A client the portal schedules for, standing in for WaterFlex Software. Its API token is in the environment.
 model Client {
-  id                String                   @id
-  name              String
-  createdAt         DateTime                 @default(now()) @db.Timestamptz(6)
-  dealerships       Dealership[]
-  technicians       Technician[]
-  customers         Customer[]
-  solverSettings    ClientSolverSettings?
-  apiOfferSets      PortalApiOfferSet[]
-  apiDailyProposals PortalApiDailyProposal[]
-  overnightTimes    ClientOvernightTime[]
-  overnightRuns     PortalOvernightRun[]
-  bookingTestRuns   BookingTestRun[]
-  accounts          Account[]
-  recurringSeries   RecurringSeries[]
-  reasonCodes       ServiceCatalog[]
-  liveVersion       PortalLiveVersion?
+  id                  String                   @id
+  name                String
+  createdAt           DateTime                 @default(now()) @db.Timestamptz(6)
+  dealerships         Dealership[]
+  technicians         Technician[]
+  customers           Customer[]
+  solverSettings      ClientSolverSettings?
+  apiOfferSets        PortalApiOfferSet[]
+  apiDailyProposals   PortalApiDailyProposal[]
+  overnightTimes      ClientOvernightTime[]
+  overnightRuns       PortalOvernightRun[]
+  bookingTestRuns     BookingTestRun[]
+  accounts            Account[]
+  recurringSeries     RecurringSeries[]
+  reasonCodes         ServiceCatalog[]
+  liveVersion         PortalLiveVersion?
+  customerDataImports CustomerDataImport[]
+  products            Product[]
 
   @@map("client")
 }
@@ -414,9 +416,9 @@ model JobReasonCode {
 // WaterFlex's account export (scripts/import-accounts.ts) until the portal can ask WaterFlex itself; lib/accountLookup.ts
 // reads it for booking, and the schedule's calendar loader reads only its number for the visit cards. An account without coordinates can be booked only as a follow-up.
 model Account {
-  id              String            @id @default(cuid())
+  id              String               @id @default(cuid())
   clientId        String
-  client          Client            @relation(fields: [clientId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  client          Client               @relation(fields: [clientId], references: [id], onDelete: Restrict, onUpdate: Restrict)
   accountNumber   String
   name            String?
   phone           String?
@@ -429,14 +431,26 @@ model Account {
   lat             Float?
   lng             Float?
   source          String // WATERFLEX_IMPORT, or DEMO for the fictional accounts of scripts/seed-demo-customers.ts
-  importedAt      DateTime          @db.Timestamptz(6)
+  importedAt      DateTime             @db.Timestamptz(6)
   customer        Customer?
   recurringSeries RecurringSeries[]
   profile         AccountProfile?
   activities      AccountActivity[]
   tasks           AccountTask[]
+  billing         AccountBilling?
+  balances        AccountBalance[]
+  invoices        Invoice[]
+  documents       AccountDocument[]
+  deliveries      Delivery[]
+  services        AccountService[]
+  transactions    AccountTransaction[]
+  equipment       Equipment[]
+  prices          AccountPrice[]
+  deposits        AccountDeposit[]
+  customFields    AccountCustomField[]
 
   @@unique([clientId, accountNumber])
+  @@unique([clientId, id])
   @@map("account")
 }
 
@@ -496,6 +510,403 @@ model AccountTask {
 
   @@index([accountId, dueDate], map: "account_task_account")
   @@map("account_task")
+}
+
+/// Which kinds of customer data a client has, and when they last came in. No row means the kind was never imported.
+model CustomerDataImport {
+  clientId   String
+  client     Client   @relation(fields: [clientId], references: [id], onDelete: Cascade, onUpdate: Restrict)
+  kind       String // one of IMPORT_KINDS (lib/customerImportCore.ts)
+  source     String // WATERFLEX_IMPORT or DEMO
+  rowCount   Int
+  importedAt DateTime @db.Timestamptz(6)
+
+  @@id([clientId, kind])
+  @@map("customer_data_import")
+}
+
+/// Something the dealership sells; externalId is its code.
+model Product {
+  id         String   @id @default(cuid())
+  clientId   String
+  client     Client   @relation(fields: [clientId], references: [id], onDelete: Cascade, onUpdate: Restrict)
+  source     String
+  externalId String
+  name       String
+  unitPrice  Decimal? @db.Decimal(12, 4)
+  taxable    Boolean?
+  active     Boolean  @default(true)
+
+  @@unique([clientId, source, externalId])
+  @@map("product")
+}
+
+/// How WaterFlex bills an account, and where the account stands. One row per account. A tax ID keeps only its last four digits.
+model AccountBilling {
+  clientId              String
+  accountId             String    @id
+  account               Account   @relation(fields: [clientId, accountId], references: [clientId, id], onDelete: Cascade, onUpdate: Restrict)
+  source                String
+  billingCode           String?
+  billBy                String?
+  statementType         String?
+  terms                 String?
+  billingCycle          String?
+  statementMessage      String?
+  poNumber              String?
+  autopayMethod         String?
+  sendStatementsTo      String?
+  processingOption      String?
+  status                String?
+  customerType          String?
+  standbyReason         String?
+  terminationReason     String?
+  creditStatus          String?
+  creditWarning         String?
+  mapOptimization       String?
+  lateChargeCode        String?
+  taxIdLastFour         String?
+  stateTaxCode          String?
+  localTaxCode          String?
+  otherTaxCode          String?
+  deliveryInstructions  String?
+  noticeLetter          String?
+  noticePeriod          String?
+  payByInvoice          Boolean?
+  mailInvoices          Boolean?
+  receiveInserts        Boolean?
+  includeRouteInvoices  Boolean?
+  groupBilling          Boolean?
+  marketing             Boolean?
+  sendDelinquentNotices Boolean?
+  signatureRequired     Boolean?
+  financeCharge         Boolean?
+  paperStatementFee     Boolean?
+  fuelSurcharge         Boolean?
+  discountInvoices      Boolean?
+  taxExempt             Boolean?
+  lastPaymentDate       DateTime? @db.Date
+  startDate             DateTime? @db.Date
+  reinstateDate         DateTime? @db.Date
+  terminationDate       DateTime? @db.Date
+  noticeDate            DateTime? @db.Date
+  autopayLimit          Decimal?  @db.Decimal(12, 2)
+  lastPaymentAmount     Decimal?  @db.Decimal(12, 2)
+  creditLimit           Decimal?  @db.Decimal(12, 2)
+  noticeBalance         Decimal?  @db.Decimal(12, 2)
+  delinquentBalance     Decimal?  @db.Decimal(12, 2)
+  financeChargeRate     Decimal?  @db.Decimal(6, 3)
+  discountRate          Decimal?  @db.Decimal(6, 3)
+
+  @@unique([clientId, accountId])
+  @@map("account_billing")
+}
+
+/// An invoice; externalId is its number.
+model Invoice {
+  id          String        @id @default(cuid())
+  clientId    String
+  accountId   String
+  account     Account       @relation(fields: [clientId, accountId], references: [clientId, id], onDelete: Cascade, onUpdate: Restrict)
+  source      String
+  externalId  String
+  status      String
+  invoiceDate DateTime      @db.Date
+  total       Decimal       @db.Decimal(12, 2)
+  openAmount  Decimal?      @db.Decimal(12, 2)
+  subtotal    Decimal?      @db.Decimal(12, 2)
+  netDeposit  Decimal?      @db.Decimal(12, 2)
+  freight     Decimal?      @db.Decimal(12, 2)
+  discount    Decimal?      @db.Decimal(12, 2)
+  tax         Decimal?      @db.Decimal(12, 2)
+  terms       String?
+  shipVia     String?
+  poNumber    String?
+  soNumber    String?
+  shipDate    DateTime?     @db.Date
+  lines       InvoiceLine[]
+
+  @@unique([clientId, source, externalId])
+  @@index([accountId, invoiceDate], map: "invoice_account")
+  @@map("invoice")
+}
+
+/// A statement or document WaterFlex holds; the portal keeps its name and date, not the file.
+model AccountDocument {
+  id           String   @id @default(cuid())
+  clientId     String
+  accountId    String
+  account      Account  @relation(fields: [clientId, accountId], references: [clientId, id], onDelete: Cascade, onUpdate: Restrict)
+  source       String
+  externalId   String
+  type         String
+  name         String
+  documentDate DateTime @db.Date
+
+  @@unique([clientId, source, externalId])
+  @@index([accountId, documentDate], map: "account_document_account")
+  @@map("account_document")
+}
+
+/// A delivery; externalId is its number.
+model Delivery {
+  id            String         @id @default(cuid())
+  clientId      String
+  accountId     String
+  account       Account        @relation(fields: [clientId, accountId], references: [clientId, id], onDelete: Cascade, onUpdate: Restrict)
+  source        String
+  externalId    String
+  status        String
+  deliveryDate  DateTime       @db.Date
+  poNumber      String?
+  truck         String?
+  route         String?
+  stop          String?
+  instructions  String?
+  message       String?
+  invoiceNumber String?
+  total         Decimal?       @db.Decimal(12, 2)
+  lines         DeliveryLine[]
+
+  @@unique([clientId, source, externalId])
+  @@index([accountId, deliveryDate], map: "delivery_account")
+  @@map("delivery")
+}
+
+/// A delivery, rental or contract the account has; externalId is its number.
+model AccountService {
+  id                String               @id @default(cuid())
+  clientId          String
+  accountId         String
+  account           Account              @relation(fields: [clientId, accountId], references: [clientId, id], onDelete: Cascade, onUpdate: Restrict)
+  source            String
+  externalId        String
+  type              String
+  code              String?
+  description       String?
+  salesperson       String?
+  poNumber          String?
+  terminationReason String?
+  standbyReason     String?
+  transactionCode   String?
+  locationNumber    String?
+  location          String?
+  cycleType         String?
+  frequency         String?
+  annualBilling     String?
+  loanNumber        String?
+  employee          String?
+  startDate         DateTime?            @db.Date
+  terminationDate   DateTime?            @db.Date
+  reinstateDate     DateTime?            @db.Date
+  nextDate          DateTime?            @db.Date
+  nextAnnualDate    DateTime?            @db.Date
+  rateChangeDate    DateTime?            @db.Date
+  loanDate          DateTime?            @db.Date
+  firstPaymentDate  DateTime?            @db.Date
+  nextPaymentDate   DateTime?            @db.Date
+  tickets           Boolean?
+  remainingTerms    Int?
+  originalTerms     Int?
+  standbyUnits      Decimal?             @db.Decimal(12, 2)
+  standardQuantity  Decimal?             @db.Decimal(12, 2)
+  rate              Decimal?             @db.Decimal(12, 4)
+  previousRate      Decimal?             @db.Decimal(12, 4)
+  standbyTotal      Decimal?             @db.Decimal(12, 2)
+  standbyTax        Decimal?             @db.Decimal(12, 2)
+  discount          Decimal?             @db.Decimal(12, 2)
+  equipmentDeposit  Decimal?             @db.Decimal(12, 2)
+  crateDeposit      Decimal?             @db.Decimal(12, 2)
+  paymentAmount     Decimal?             @db.Decimal(12, 2)
+  remainingBalance  Decimal?             @db.Decimal(12, 2)
+  saleAmount        Decimal?             @db.Decimal(12, 2)
+  downPayment       Decimal?             @db.Decimal(12, 2)
+  amountFinanced    Decimal?             @db.Decimal(12, 2)
+  interestToDate    Decimal?             @db.Decimal(12, 2)
+  interestThisYear  Decimal?             @db.Decimal(12, 2)
+  interestRate      Decimal?             @db.Decimal(6, 3)
+  stops             AccountServiceStop[]
+
+  @@unique([clientId, source, externalId])
+  @@index([accountId], map: "account_service_account")
+  @@map("account_service")
+}
+
+/// One line of an account's history.
+model AccountTransaction {
+  id              String    @id @default(cuid())
+  clientId        String
+  accountId       String
+  account         Account   @relation(fields: [clientId, accountId], references: [clientId, id], onDelete: Cascade, onUpdate: Restrict)
+  source          String
+  externalId      String
+  transactionDate DateTime  @db.Date
+  description     String
+  total           Decimal   @db.Decimal(12, 2)
+  invoiceNumber   String?
+  reference       String?
+  billed          Boolean?
+  statementDate   DateTime? @db.Date
+  quantity        Decimal?  @db.Decimal(12, 2)
+  returned        Decimal?  @db.Decimal(12, 2)
+  unitPrice       Decimal?  @db.Decimal(12, 4)
+  tax             Decimal?  @db.Decimal(12, 2)
+
+  @@unique([clientId, source, externalId])
+  @@index([accountId, transactionDate], map: "account_transaction_account")
+  @@map("account_transaction")
+}
+
+/// Equipment at the account's address.
+model Equipment {
+  id                   String    @id @default(cuid())
+  clientId             String
+  accountId            String
+  account              Account   @relation(fields: [clientId, accountId], references: [clientId, id], onDelete: Cascade, onUpdate: Restrict)
+  source               String
+  externalId           String
+  description          String
+  serialNumber         String?
+  owner                String?
+  serviceNumber        String?
+  condition            String?
+  location             String?
+  vendorInvoiceNumber  String?
+  installedDate        DateTime? @db.Date
+  warrantyDate         DateTime? @db.Date
+  extendedWarrantyDate DateTime? @db.Date
+
+  @@unique([clientId, source, externalId])
+  @@index([accountId], map: "equipment_account")
+  @@map("equipment")
+}
+
+/// A price agreed with the account in place of the usual one: one unit price, or breaks by quantity.
+model AccountPrice {
+  id          String              @id @default(cuid())
+  clientId    String
+  accountId   String
+  account     Account             @relation(fields: [clientId, accountId], references: [clientId, id], onDelete: Cascade, onUpdate: Restrict)
+  source      String
+  externalId  String
+  description String
+  reason      String?
+  breakType   String?
+  deposit     Decimal?            @db.Decimal(12, 4)
+  unitPrice   Decimal?            @db.Decimal(12, 4)
+  breaks      AccountPriceBreak[]
+
+  @@unique([clientId, source, externalId])
+  @@index([accountId], map: "account_price_account")
+  @@map("account_price")
+}
+
+/// A deposit held for the account.
+model AccountDeposit {
+  id          String   @id @default(cuid())
+  clientId    String
+  accountId   String
+  account     Account  @relation(fields: [clientId, accountId], references: [clientId, id], onDelete: Cascade, onUpdate: Restrict)
+  source      String
+  externalId  String
+  description String
+  quantity    Decimal? @db.Decimal(12, 2)
+  amount      Decimal? @db.Decimal(12, 2)
+
+  @@unique([clientId, source, externalId])
+  @@index([accountId], map: "account_deposit_account")
+  @@map("account_deposit")
+}
+
+/// A field the dealership added in WaterFlex; externalId is its name.
+model AccountCustomField {
+  id              String   @id @default(cuid())
+  clientId        String
+  accountId       String
+  account         Account  @relation(fields: [clientId, accountId], references: [clientId, id], onDelete: Cascade, onUpdate: Restrict)
+  source          String
+  externalId      String
+  value           String?
+  showOnWorkOrder Boolean?
+
+  @@unique([accountId, externalId])
+  @@map("account_custom_field")
+}
+
+/// The account's balance for one period, aged by days. A bucket WaterFlex did not give is null, never zero.
+model AccountBalance {
+  clientId  String
+  accountId String
+  account   Account  @relation(fields: [clientId, accountId], references: [clientId, id], onDelete: Cascade, onUpdate: Restrict)
+  source    String
+  period    String
+  amount    Decimal  @db.Decimal(12, 2)
+  days0     Decimal? @db.Decimal(12, 2)
+  days31    Decimal? @db.Decimal(12, 2)
+  days61    Decimal? @db.Decimal(12, 2)
+  days91    Decimal? @db.Decimal(12, 2)
+  days121   Decimal? @db.Decimal(12, 2)
+  days151   Decimal? @db.Decimal(12, 2)
+
+  @@id([accountId, period])
+  @@map("account_balance")
+}
+
+model InvoiceLine {
+  invoiceId     String
+  invoice       Invoice  @relation(fields: [invoiceId], references: [id], onDelete: Cascade, onUpdate: Restrict)
+  position      Int
+  description   String
+  shipped       Decimal? @db.Decimal(12, 2)
+  returned      Decimal? @db.Decimal(12, 2)
+  unitPrice     Decimal? @db.Decimal(12, 4)
+  extendedPrice Decimal? @db.Decimal(12, 2)
+  tax           Decimal? @db.Decimal(12, 2)
+  total         Decimal? @db.Decimal(12, 2)
+
+  @@id([invoiceId, position])
+  @@map("invoice_line")
+}
+
+model DeliveryLine {
+  deliveryId    String
+  delivery      Delivery @relation(fields: [deliveryId], references: [id], onDelete: Cascade, onUpdate: Restrict)
+  position      Int
+  description   String
+  quantity      Decimal? @db.Decimal(12, 2)
+  returned      Decimal? @db.Decimal(12, 2)
+  unitPrice     Decimal? @db.Decimal(12, 4)
+  extendedPrice Decimal? @db.Decimal(12, 2)
+  tax           Decimal? @db.Decimal(12, 2)
+  total         Decimal? @db.Decimal(12, 2)
+
+  @@id([deliveryId, position])
+  @@map("delivery_line")
+}
+
+/// Where a delivery service's stops are; one service may have several.
+model AccountServiceStop {
+  serviceId String
+  service   AccountService @relation(fields: [serviceId], references: [id], onDelete: Cascade, onUpdate: Restrict)
+  position  Int
+  route     String?
+  truck     String?
+  stop      String?
+
+  @@id([serviceId, position])
+  @@map("account_service_stop")
+}
+
+model AccountPriceBreak {
+  priceId     String
+  agreedPrice AccountPrice @relation(fields: [priceId], references: [id], onDelete: Cascade, onUpdate: Restrict)
+  position    Int
+  atLeast     Decimal      @db.Decimal(12, 2)
+  upTo        Decimal?     @db.Decimal(12, 2)
+  price       Decimal      @db.Decimal(12, 4)
+
+  @@id([priceId, position])
+  @@map("account_price_break")
 }
 
 enum RecurrenceUnit {

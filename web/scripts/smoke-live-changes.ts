@@ -72,6 +72,26 @@ async function main() {
     const activity = await prisma.accountActivity.create({ data: { accountId: account.id, type: "Phone Call", occurredAt: new Date(), description: "Live call", createdBy: "Live" } });
     await expect("an activity corrected", () => prisma.accountActivity.update({ where: { id: activity.id }, data: { description: "Live call 2" } }), ["customers"]);
     await expect("a task added", () => prisma.accountTask.create({ data: { accountId: account.id, type: "Reminder", dueDate: DAY, subject: "Live task", activityId: activity.id, createdBy: "Live" } }), ["customers"]);
+    // Customer data reaches the open customer pages, a record's own row and its lines alike.
+    const owned = { clientId: one, accountId: account.id, source: "smoke" };
+    await expect("a product added", () => prisma.product.create({ data: { clientId: one, source: "smoke", externalId: "P1", name: "Water" } }), ["customers"]);
+    await expect("a kind imported", () => prisma.customerDataImport.create({ data: { clientId: one, kind: "invoices", source: "smoke", rowCount: 1, importedAt: new Date() } }), ["customers"]);
+    await expect("billing added", () => prisma.accountBilling.create({ data: { ...owned, status: "Active" } }), ["customers"]);
+    await expect("a balance added", () => prisma.accountBalance.create({ data: { ...owned, period: "CURRENT_BALANCE", amount: "80.00" } }), ["customers"]);
+    const invoice = await prisma.invoice.create({ data: { ...owned, externalId: "1", status: "Open", invoiceDate: DAY, total: "10.00" } });
+    await expect("an invoice paid", () => prisma.invoice.update({ where: { id: invoice.id }, data: { openAmount: "0.00" } }), ["customers"]);
+    await expect("an invoice's line added", () => prisma.invoiceLine.create({ data: { invoiceId: invoice.id, position: 1, description: "Water" } }), ["customers"]);
+    const delivery = await prisma.delivery.create({ data: { ...owned, externalId: "1", status: "Scheduled", deliveryDate: DAY } });
+    await expect("a delivery's line added", () => prisma.deliveryLine.create({ data: { deliveryId: delivery.id, position: 1, description: "Water" } }), ["customers"]);
+    const accountService = await prisma.accountService.create({ data: { ...owned, externalId: "1", type: "DELIVERY" } });
+    await expect("a service's stop added", () => prisma.accountServiceStop.create({ data: { serviceId: accountService.id, position: 1, route: "6" } }), ["customers"]);
+    const price = await prisma.accountPrice.create({ data: { ...owned, externalId: "1", description: "Water", breakType: "CUMULATIVE" } });
+    await expect("a price's break added", () => prisma.accountPriceBreak.create({ data: { priceId: price.id, position: 1, atLeast: "1", price: "6.97" } }), ["customers"]);
+    await expect("a transaction added", () => prisma.accountTransaction.create({ data: { ...owned, externalId: "1", transactionDate: DAY, description: "Water", total: "6.97" } }), ["customers"]);
+    await expect("equipment added", () => prisma.equipment.create({ data: { ...owned, externalId: "1", description: "Softener" } }), ["customers"]);
+    await expect("a document added", () => prisma.accountDocument.create({ data: { ...owned, externalId: "1", type: "STATEMENT", name: "January", documentDate: DAY } }), ["customers"]);
+    await expect("a deposit added", () => prisma.accountDeposit.create({ data: { ...owned, externalId: "1", description: "Bottle" } }), ["customers"]);
+    await expect("a custom field added", () => prisma.accountCustomField.create({ data: { ...owned, externalId: "Gate", value: "4411" } }), ["customers"]);
     await expect("a recurring series added", () => prisma.recurringSeries.create({ data: { clientId: one, accountId: account.id, serviceId: service.id,
       intervalUnit: "MONTH", intervalCount: 3, startDate: DAY } }), ["schedule"]);
 
