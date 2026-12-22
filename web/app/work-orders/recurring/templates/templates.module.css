@@ -1,0 +1,19 @@
+/* The Templates view: a search over the list, and the note in a template's window about who else it changes. */
+
+.search {
+  display: flex;
+  align-items: center;
+  gap: var(--space-7);
+  margin-bottom: var(--space-6);
+  color: var(--wo-ink-soft);
+  font-size: var(--text-md);
+}
+
+.notice {
+  margin: 0;
+  padding: var(--space-5) var(--space-6);
+  border-radius: var(--wo-radius-field);
+  background: var(--wo-canvas);
+  color: var(--wo-ink-soft);
+  font-size: var(--text-md);
+}

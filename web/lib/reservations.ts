@@ -100,8 +100,11 @@ export async function bookReservation(clientId: string, id: string, contact: z.i
   const extraReasonCodes = [extraFirst, extraSecond].filter((code): code is string => code !== undefined);
   const intake = await intakeJob(clientId, { requestId: `recurring-reservation-${reservation.id}`, accountNumber: series.account.accountNumber, ...contact,
     serviceCode: series.service.code, ...(extraReasonCodes.length > 0 ? { extraReasonCodes } : {}),
-    ...(series.workOrderType === null ? {} : { workOrderType: series.workOrderType }) });
+    ...(series.workOrderType === null ? {} : { workOrderType: series.workOrderType }), ...(series.durationMin === null ? {} : { durationMin: series.durationMin }),
+    ...(series.customerRequest === null ? {} : { customerRequest: series.customerRequest }), ...(series.purchaseOrder === null ? {} : { purchaseOrder: series.purchaseOrder }),
+    ...(series.callFirst === null ? {} : { callFirst: series.callFirst }) });
   if ("refusal" in intake) return fail(intake.refusal.status, intake.refusal.body.error);
+  if (series.showBalance !== null) await prisma.job.update({ where: { id: intake.job.id }, data: { showBalance: series.showBalance } });
   const { count } = await prisma.reservation.updateMany({ where: { id, status: "RESERVED" }, data: { status: "BOOKED", jobId: intake.job.id } });
   if (count === 0) {
     const now = await prisma.reservation.findUnique({ where: { id } });

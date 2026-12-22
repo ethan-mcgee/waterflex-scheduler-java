@@ -7,7 +7,10 @@ import { shapeWorkOrder, VISIT_INCLUDE, type CustomerWorkOrder } from "./custome
 import { formatTimeRange } from "./date";
 import { parseItemPrice, parseQuantity } from "./deliveryCore";
 import { centsToDecimal } from "./moneyCore";
-import { nextDue, type Recurrence } from "./recurringDemandCore";
+import { nextDue } from "./recurringDemandCore";
+import { afterVisit, planEnded } from "./recurringPlanCore";
+import { endOf, isRunning, recurrenceOf, releaseOutdated } from "./recurringSeries";
+import { Refused, written, type Failure } from "./refusedWrite";
 import type { reviewFinalize, reviewSave } from "./reviewContracts";
 import { minuteOfDay, type ReasonCodeRef } from "./workOrdersDayCore";
 import { chargeAmounts, clockMinutes, clockText, dueAfterVisit, PAGE_SIZE, pageCount, priceText, quantityText, storedDraft, type ArchiveFilter, type ReviewDraft } from "./workOrderReviewCore";
@@ -19,13 +22,6 @@ import { chargeAmounts, clockMinutes, clockText, dueAfterVisit, PAGE_SIZE, pageC
 
 type Db = Prisma.TransactionClient;
 const fullName = ({ firstName, lastName }: { firstName: string; lastName: string }) => `${firstName} ${lastName}`;
-type Failure = { status: number; error: string };
-/** Refuses a write from inside its transaction, so nothing of it is kept. */
-class Refused extends Error { constructor(readonly status: number, message: string) { super(message); } }
-async function written<T>(work: (tx: Db) => Promise<T>): Promise<T | Failure> {
-  try { return await prisma.$transaction(work); }
-  catch (error) { if (error instanceof Refused) return { status: error.status, error: error.message }; throw error; }
-}
 
 /** One work order in the outstanding list or the archive. */
 export interface ListedWorkOrder extends CustomerWorkOrder {
@@ -86,8 +82,8 @@ export async function archiveChoices(clientId: string) {
   return { technicians, types: types.flatMap(row => row.workOrderType === null ? [] : [row.workOrderType]) };
 }
 
-/** A visit's recurring services: what the customer has on a schedule, and when each is next due if this visit counts for it. */
-export interface CountedSeries { id: string; name: string; dueDate: string; nextDue: string }
+/** A visit's recurring services: what the customer has on a schedule, and when each is next due if this visit counts for it; null when it would be the plan's last. */
+export interface CountedSeries { id: string; name: string; dueDate: string; nextDue: string | null }
 async function countedSeries(db: Db, clientId: string, jobId: string, visitDate: string): Promise<CountedSeries[]> {
   const job = await db.job.findUniqueOrThrow({ where: { id: jobId }, select: { serviceId: true, reasonCodes: { select: { reasonCodeId: true } }, reservation: { select: { seriesId: true } }, customer: { select: { accountId: true } } } });
   const { accountId } = job.customer;
@@ -96,9 +92,9 @@ async function countedSeries(db: Db, clientId: string, jobId: string, visitDate:
   const rows = await db.recurringSeries.findMany({ where: { clientId, accountId, active: true, OR: [{ serviceId: { in: codes } }, ...(job.reservation === null ? [] : [{ id: job.reservation.seriesId }])] },
     orderBy: { startDate: "asc" }, include: { service: { select: { code: true, name: true } } } });
   return rows.flatMap(row => {
-    const recurrence: Recurrence = { intervalUnit: row.intervalUnit, intervalCount: row.intervalCount, startDate: dayOf(row.startDate), lastVisitDate: row.lastVisitDate === null ? null : dayOf(row.lastVisitDate) };
-    const next = dueAfterVisit(recurrence, visitDate);
-    return next === null ? [] : [{ id: row.id, name: `${row.service.code} ${row.service.name}`, dueDate: nextDue(recurrence), nextDue: next }];
+    const recurrence = recurrenceOf(row), next = dueAfterVisit(recurrence, visitDate);
+    if (next === null || !isRunning(row)) return [];
+    return [{ id: row.id, name: `${row.service.code} ${row.service.name}`, dueDate: nextDue(recurrence), nextDue: planEnded(next, afterVisit(endOf(row))) ? null : next }];
   });
 }
 
@@ -202,6 +198,8 @@ export const finalizeReview = (clientId: string, jobId: string, { finalizedBy, s
   const offered = await countedSeries(tx, clientId, jobId, visitDate);
   if (seriesIds.some(id => !offered.some(series => series.id === id))) throw new Refused(409, "This customer's recurring visits changed elsewhere. Check them, then finalize again.");
   await tx.recurringSeries.updateMany({ where: { clientId, id: { in: seriesIds } }, data: { lastVisitDate: new Date(`${visitDate}T00:00:00.000Z`) } });
+  await tx.recurringSeries.updateMany({ where: { clientId, id: { in: seriesIds }, visitsDone: { not: null } }, data: { visitsDone: { increment: 1 } } });
+  await releaseOutdated(tx, seriesIds);
   await tx.workOrderReview.update({ where: { jobId }, data: { finalizedAt: now, finalizedBy } });
   await tx.job.update({ where: { id: jobId }, data: { status: "COMPLETED" } });
   return { orderNumber };

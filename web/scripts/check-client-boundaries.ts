@@ -82,6 +82,22 @@ async function main() {
       await run(series, acme, acme, acme, acme);
       await rejects("recurring series can only use a reason code of its own client", "INSERT INTO recurring_reason_code (\"seriesId\",position,\"reasonCodeId\") VALUES (?,2,?)", acme, `${brook}-second-code`);
 
+      // A template and the series made from it stay within one client, and a series has at most one end, which counts its visits.
+      const template = "INSERT INTO recurring_template (id,\"clientId\",name,\"serviceId\",\"workOrderType\",\"callFirst\",\"showBalance\",\"intervalUnit\",\"intervalCount\",source) VALUES (?,?,?,?,'Service',false,false,'MONTH',?::int,'PORTAL')";
+      await rejects("recurring template can only use a reason code of its own client", template, `${acme}-template-crossed`, acme, "Crossed", brook, "6");
+      await rejects("recurring_template_interval", template, `${acme}-template-long`, acme, "Long", acme, "25");
+      for (const client of [acme, brook]) await run(template, client, client, "Filters", client, "6");
+      await rejects("recurring_template_clientId_name_key", template, `${acme}-template-again`, acme, "Filters", acme, "3");
+      await rejects("clientId cannot change", "UPDATE recurring_template SET \"clientId\"=? WHERE id=?", brook, acme);
+      await rejects("recurring template can only use a reason code of its own client", "INSERT INTO recurring_template_code (\"templateId\",position,\"reasonCodeId\") VALUES (?,2,?)", acme, `${brook}-second-code`);
+      await rejects("only use a template of its own client", "UPDATE recurring_series SET \"templateId\"=? WHERE id=?", brook, acme);
+      await rejects("only prefer a technician of its own client", "UPDATE recurring_series SET \"preferredTechnicianId\"=? WHERE id=?", brook, acme);
+      await run("UPDATE recurring_series SET \"templateId\"=?,\"preferredTechnicianId\"=? WHERE id=?", acme, acme, acme);
+      await rejects("recurring_series_templateId_fkey", "DELETE FROM recurring_template WHERE id=?", acme);
+      await rejects("recurring_series_visits", "UPDATE recurring_series SET \"endAfterVisits\"=4 WHERE id=?", acme);
+      await rejects("recurring_series_one_end", "UPDATE recurring_series SET \"endAfterVisits\"=4,\"visitsDone\"=0,\"endDate\"='2027-01-05' WHERE id=?", acme);
+      await rejects("recurring_series_preferred_time", "UPDATE recurring_series SET \"preferredTime\"='NIGHT' WHERE id=?", acme);
+
       // What the portal keeps about an account belongs to that account, and so to its client; a task never holds half of
       // a repeat or of its completion.
       const task = "INSERT INTO account_task (id,\"accountId\",type,\"dueDate\",subject,\"createdBy\",\"repeatUnit\",\"repeatCount\",\"completedAt\",\"completedBy\") VALUES (?,?,'Reminder','2026-01-05','Check','Tester',?::\"RecurrenceUnit\",?::integer,?::timestamptz,?)";

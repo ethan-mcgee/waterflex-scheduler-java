@@ -94,6 +94,10 @@ async function main() {
     await expect("a custom field added", () => prisma.accountCustomField.create({ data: { ...owned, externalId: "Gate", value: "4411" } }), ["customers"]);
     await expect("a recurring series added", () => prisma.recurringSeries.create({ data: { clientId: one, accountId: account.id, serviceId: service.id,
       intervalUnit: "MONTH", intervalCount: 3, startDate: DAY } }), ["schedule"]);
+    const template = await prisma.recurringTemplate.create({ data: { clientId: one, name: "Live template", serviceId: service.id, workOrderType: "Service", callFirst: false, showBalance: false,
+      intervalUnit: "MONTH", intervalCount: 6, source: "PORTAL" } });
+    await expect("a recurring template retired", () => prisma.recurringTemplate.update({ where: { id: template.id }, data: { active: false } }), ["outreach"]);
+    await expect("a recurring template's second code added", () => prisma.recurringTemplateCode.create({ data: { templateId: template.id, position: 2, reasonCodeId: service.id } }), ["outreach"]);
 
     // A depot and its policy belong to their dealership's client.
     const depot = await prisma.depot.create({ data: { metroId: metro.id, dealershipId: dealership.id, name: "Live depot", lat: 41.25, lng: -95.93 } });
@@ -190,6 +194,7 @@ async function main() {
       () => prisma.technicianDayChange.deleteMany({ where: { technician: { clientId: one } } }),
       () => prisma.technician.deleteMany({ where: { clientId: one } }),
       () => prisma.recurringSeries.deleteMany({ where: { clientId: one } }),
+      () => prisma.recurringTemplate.deleteMany({ where: { clientId: one } }),
       () => prisma.job.deleteMany({ where: { customer: { clientId: one } } }),
       () => prisma.address.deleteMany({ where: { customer: { clientId: one } } }),
       () => prisma.customer.deleteMany({ where: { clientId: one } }),

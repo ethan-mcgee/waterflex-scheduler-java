@@ -3,10 +3,11 @@ import { prisma } from "./prisma";
 import { addCalendarDays, todayInTz } from "./date";
 import { shiftOn, SnapshotError } from "./clientSnapshot";
 import { validateVersions } from "./technicianAvailability";
-import { suggestedMinutes } from "./reasonCodesCore";
+import { PREFERRED_TIMES } from "./recurringPlanCore";
+import { customerSeriesOf, SERIES_INCLUDE } from "./recurringSeries";
 import { minuteOfDay, placeLine, type ReasonCodeRef } from "./workOrdersDayCore";
 import {
-  bookableMinutes, demandWeeks, freeIntervals, nearestDepot, nextDue, totalMinutes, weekOfDue, type Interval, type RecurrenceUnit,
+  bookableMinutes, demandWeeks, freeIntervals, nearestDepot, totalMinutes, weekOfDue, type Interval, type RecurrenceUnit,
 } from "./recurringDemandCore";
 import { lunchNeed, lunchRuleColumns, lunchRuleOn, storedLunchVersion, validateLunchVersions, type LunchNeed, type LunchRuleVersion } from "./lunchBreak";
 
@@ -36,7 +37,11 @@ export interface DemandSeries {
   branchId: string | null;
   workOrderType: string | null;
   codes: ReasonCodeRef[];
-  /** The time the codes suggest; null when a code's minutes are unusable, so the series cannot be reserved. */
+  /** The template it was made from, if any. */
+  template: { id: string; name: string } | null;
+  /** The technician and time of day the customer prefers, "Lee Q, Morning"; null for neither. */
+  prefers: string | null;
+  /** The time allotted, or else what the codes suggest; null when a code's minutes are unusable, so the series cannot be reserved. */
   durationMin: number | null;
   intervalUnit: RecurrenceUnit;
   intervalCount: number;
@@ -161,31 +166,30 @@ export async function demandBranches(db: Db, clientId: string): Promise<Array<De
     lat: branch.lat, lng: branch.lng, radiusMi: branch.metro.serviceRadiusMi }));
 }
 
-/** A client's active series as the page shows them, each with its due date, branch and live reservation. */
+/** A client's running series as the page shows them, each with its due date, branch and live reservation. */
 export async function demandSeries(db: Db, clientId: string, branches: ReadonlyArray<{ id: string; lat: number; lng: number; radiusMi: number }>,
   weeks: readonly string[], today: string, seriesIds?: readonly string[]): Promise<DemandSeries[]> {
   const rows = await db.recurringSeries.findMany({
     where: { clientId, active: true, ...(seriesIds === undefined ? {} : { id: { in: [...seriesIds] } }) },
-    include: { account: true, service: true, reasonCodes: { include: { reasonCode: true }, orderBy: { position: "asc" } },
+    include: { ...SERIES_INCLUDE, account: true,
       reservations: { where: { status: { not: "RELEASED" } },
         include: { technician: { select: { name: true } }, job: { select: { appointment: { select: { id: true } } } },
           series: { select: { account: { select: { name: true, accountNumber: true } } } } } } },
   });
-  return rows.map(row => {
-    const codes = [row.service, ...row.reasonCodes.map(item => item.reasonCode)];
-    const dueDate = nextDue({ intervalUnit: row.intervalUnit, intervalCount: row.intervalCount, startDate: day(row.startDate),
-      lastVisitDate: row.lastVisitDate === null ? null : day(row.lastVisitDate) });
+  return rows.flatMap(row => {
+    const { running, dueDate, codes, minutes, template, preferredTechnician, preferredTime } = customerSeriesOf(row);
+    if (!running) return [];
     const { lat, lng } = row.account;
     const location = lat !== null && lng !== null ? { lat, lng } : null;
     const live = row.reservations.find(item => day(item.dueDate) === dueDate);
-    return { id: row.id, accountNumber: row.account.accountNumber, customerName: row.account.name, phone: row.account.phone, email: row.account.email,
+    return [{ id: row.id, accountNumber: row.account.accountNumber, customerName: row.account.name, phone: row.account.phone, email: row.account.email,
       addressLine: [row.account.line1, row.account.line2].filter(Boolean).join(", "),
       place: placeLine(row.account.city, row.account.state, row.account.postalCode), location,
       branchId: location === null ? null : nearestDepot(location, branches),
-      workOrderType: row.workOrderType, codes: codes.map(code => ({ code: code.code, name: code.name })),
-      durationMin: suggestedMinutes(codes), intervalUnit: row.intervalUnit, intervalCount: row.intervalCount,
+      workOrderType: row.workOrderType, codes, template,
+      prefers: [preferredTechnician?.name, preferredTime === null ? undefined : PREFERRED_TIMES[preferredTime]].filter(Boolean).join(", ") || null, durationMin: minutes, intervalUnit: row.intervalUnit, intervalCount: row.intervalCount,
       lastVisitDate: row.lastVisitDate === null ? null : day(row.lastVisitDate), dueDate, week: weekOfDue(dueDate, weeks), overdue: dueDate < today,
-      reservation: live === undefined ? null : reservationView(live) };
+      reservation: live === undefined ? null : reservationView(live) }];
   }).sort((a, b) => a.dueDate.localeCompare(b.dueDate) || a.accountNumber.localeCompare(b.accountNumber));
 }
 

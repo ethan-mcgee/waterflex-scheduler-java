@@ -164,7 +164,7 @@ export default function ReviewDialog({ review, onClose, onDone }: { review: Open
       {step === "repair" ? <RepairStep {...parts} /> : step === "equipment" ? <EquipmentStep {...parts} /> : <ChargesStep {...parts} />}
       {last && <>
         {review.series.map(series => <div key={series.id}><CheckField label={`Count This as the ${series.name} Visit`} checked={!skipped.includes(series.id)} onChange={counts => setSkipped(counts ? skipped.filter(id => id !== series.id) : [...skipped, series.id])} />
-          <p className={styles.hint}>It is due {shortDate(series.dueDate)}. Counting this visit makes the next one due {shortDate(series.nextDue)}.</p></div>)}
+          <p className={styles.hint}>It is due {shortDate(series.dueDate)}. {series.nextDue === null ? "This visit would be its last." : `Counting this visit makes the next one due ${shortDate(series.nextDue)}.`}</p></div>)}
         <InputField label="Finalized By" value={name} maxLength={MAX_STAFF_NAME} required onChange={value => { setName(value); setError(null); }} />
       </>}
       {error !== null && <p className={styles.error} role="alert">{error}</p>}

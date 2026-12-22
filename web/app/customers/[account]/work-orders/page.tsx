@@ -3,11 +3,13 @@ import { ClipboardList } from "lucide-react";
 import { customerHref } from "@/lib/customerSections";
 import { shortDate, visitText, WORK_ORDER_STATES } from "@/lib/customerWorkOrdersCore";
 import { customerWorkOrders } from "@/lib/customers";
+import { customerSeries, seriesChoices } from "@/lib/recurringSeries";
 import { CodeLines } from "@/app/work-orders/WorkOrderList";
 import { EmptyState } from "@/app/portal/ui";
 import { LiveData } from "@/app/portal/LiveChanges";
 import { CUSTOMER_TOPICS, CustomerPageHeader, NoCustomer } from "../../CustomerFrame";
 import { AddWorkOrderButton } from "../../AddWorkOrder";
+import { NewRecurringButton, RecurringWorkOrders } from "../../RecurringWorkOrders";
 import { openCustomer } from "../../openCustomer";
 import { workOrderFor } from "../../orderChoices";
 import styles from "../../customers.module.css";
@@ -18,10 +20,11 @@ export default async function CustomerWorkOrdersPage({ params }: { params: Promi
   const opened = await openCustomer(params);
   if (opened.kind !== "open") return <NoCustomer opened={opened} />;
   const { clientId, customer, version, zone } = opened;
-  const [orders, adding] = await Promise.all([customerWorkOrders(clientId, customer.id, zone), workOrderFor(clientId, customer, zone)]);
+  const [orders, adding, rows, choices] = await Promise.all([customerWorkOrders(clientId, customer.id, zone), workOrderFor(clientId, customer, zone), customerSeries(clientId, customer.id), seriesChoices(clientId)]);
+  const recurring = { accountNumber: adding.accountNumber, who: adding.who, today: adding.today, choices };
   return <>
     <LiveData topics={CUSTOMER_TOPICS} version={version} />
-    <CustomerPageHeader customer={customer} title="Work Orders" actions={<AddWorkOrderButton {...adding} />} />
+    <CustomerPageHeader customer={customer} title="Work Orders" actions={<><NewRecurringButton {...recurring} /><AddWorkOrderButton {...adding} /></>} />
     {orders.length === 0 ? <EmptyState icon={ClipboardList} title="No Work Orders">This customer has had no work order in the portal.</EmptyState>
       : <div className={styles.tablePanel}><table className={styles.table}>
         <thead><tr><th>Order</th><th>Type</th><th>Requested</th><th>Status</th><th>Date</th><th>Technician</th><th>Reason Codes</th><th>Result Codes</th></tr></thead>
@@ -36,5 +39,6 @@ export default async function CustomerWorkOrdersPage({ params }: { params: Promi
           <td><CodeLines codes={order.resultCodes} none="None yet" /></td>
         </tr>)}</tbody>
       </table></div>}
+    <RecurringWorkOrders {...recurring} rows={rows} />
   </>;
 }

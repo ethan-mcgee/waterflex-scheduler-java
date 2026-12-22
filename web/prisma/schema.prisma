@@ -92,6 +92,7 @@ model Client {
   customerDataImports CustomerDataImport[]
   products            Product[]
   resultCodes         ResultCode[]
+  recurringTemplates  RecurringTemplate[]
 
   @@map("client")
 }
@@ -221,6 +222,7 @@ model Technician {
   timeOffRequests      TimeOffRequest[]
   depotAssignments     TechnicianDepotAssignment[]
   reservations         Reservation[]
+  preferredBy          RecurringSeries[]
   photo                TechnicianPhoto?
 
   @@index([active])
@@ -300,11 +302,13 @@ model ServiceCatalog {
   createdAt      DateTime @default(now())
   updatedAt      DateTime @updatedAt
 
-  jobs                 Job[]
-  qualifications       TechnicianQualification[]
-  jobReasonCodes       JobReasonCode[]
-  recurringSeries      RecurringSeries[]
-  recurringReasonCodes RecurringReasonCode[]
+  jobs                   Job[]
+  qualifications         TechnicianQualification[]
+  jobReasonCodes         JobReasonCode[]
+  recurringSeries        RecurringSeries[]
+  recurringReasonCodes   RecurringReasonCode[]
+  recurringTemplates     RecurringTemplate[]
+  recurringTemplateCodes RecurringTemplateCode[]
 
   @@unique([clientId, code])
   @@map("service_catalog")
@@ -1010,26 +1014,78 @@ enum ReservationStatus {
 // A customer's recurring service, such as a filter change every 3 months. Its next due date is worked out (the last
 // visit plus the interval, or the start date before any visit), never stored. Its first reason code is serviceId and
 // its second and third are in reasonCodes, as on a job.
+/// A service the client repeats, set up once and used for any customer's recurring series.
+model RecurringTemplate {
+  id              String                  @id @default(cuid())
+  clientId        String
+  client          Client                  @relation(fields: [clientId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  name            String
+  serviceId       String
+  service         ServiceCatalog          @relation(fields: [serviceId], references: [id], onDelete: Restrict)
+  reasonCodes     RecurringTemplateCode[]
+  workOrderType   String
+  durationMin     Int? // null follows the codes' suggested time
+  customerRequest String?
+  callFirst       Boolean
+  showBalance     Boolean
+  intervalUnit    RecurrenceUnit
+  intervalCount   Int
+  active          Boolean                 @default(true) // false: retired, so no longer offered
+  source          String // PORTAL, or DEMO
+  createdAt       DateTime                @default(now()) @db.Timestamptz(6)
+  series          RecurringSeries[]
+
+  @@unique([clientId, name])
+  @@map("recurring_template")
+}
+
+model RecurringTemplateCode {
+  templateId   String
+  template     RecurringTemplate @relation(fields: [templateId], references: [id], onDelete: Cascade)
+  position     Int // 2 or 3
+  reasonCodeId String
+  reasonCode   ServiceCatalog    @relation(fields: [reasonCodeId], references: [id], onDelete: Restrict)
+
+  @@id([templateId, position])
+  @@unique([templateId, reasonCodeId])
+  @@map("recurring_template_code")
+}
+
 model RecurringSeries {
-  id            String                @id @default(cuid())
-  clientId      String
-  client        Client                @relation(fields: [clientId], references: [id], onDelete: Restrict, onUpdate: Restrict)
-  accountId     String
-  account       Account               @relation(fields: [accountId], references: [id], onDelete: Restrict, onUpdate: Restrict)
-  serviceId     String
-  service       ServiceCatalog        @relation(fields: [serviceId], references: [id], onDelete: Restrict)
-  reasonCodes   RecurringReasonCode[]
-  workOrderType String?
-  intervalUnit  RecurrenceUnit
-  intervalCount Int // 1 to 52 weeks, or 1 to 24 months
-  startDate     DateTime              @db.Date
-  lastVisitDate DateTime?             @db.Date
-  active        Boolean               @default(true)
-  createdAt     DateTime              @default(now()) @db.Timestamptz(6)
-  reservations  Reservation[]
+  id                    String                @id @default(cuid())
+  clientId              String
+  client                Client                @relation(fields: [clientId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  accountId             String
+  account               Account               @relation(fields: [accountId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  serviceId             String
+  service               ServiceCatalog        @relation(fields: [serviceId], references: [id], onDelete: Restrict)
+  reasonCodes           RecurringReasonCode[]
+  workOrderType         String?
+  intervalUnit          RecurrenceUnit
+  intervalCount         Int // 1 to 52 weeks, or 1 to 24 months
+  startDate             DateTime              @db.Date
+  lastVisitDate         DateTime?             @db.Date
+  active                Boolean               @default(true)
+  createdAt             DateTime              @default(now()) @db.Timestamptz(6)
+  templateId            String?
+  template              RecurringTemplate?    @relation(fields: [templateId], references: [id], onDelete: Restrict)
+  ownFields             String[]              @default([]) // the template's fields changed for this customer (lib/recurringPlanCore.ts)
+  durationMin           Int? // the time allotted; null follows the codes' suggestion
+  customerRequest       String?
+  purchaseOrder         String?
+  callFirst             Boolean? // null: the series does not say, as an imported one
+  showBalance           Boolean?
+  endDate               DateTime?             @db.Date // no visit is due after it
+  endAfterVisits        Int?
+  visitsDone            Int? // finalized since endAfterVisits was set; null without it
+  preferredTechnicianId String?
+  preferredTechnician   Technician?           @relation(fields: [preferredTechnicianId], references: [id], onDelete: SetNull)
+  preferredTime         String? // MORNING or AFTERNOON
+  reservations          Reservation[]
 
   @@unique([accountId, serviceId])
   @@index([clientId], map: "recurring_series_client")
+  @@index([templateId], map: "recurring_series_template")
   @@map("recurring_series")
 }
 

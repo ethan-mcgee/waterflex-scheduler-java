@@ -19,9 +19,10 @@ export const LIVE_CHANNEL = "portal_change";
  * daily plans), `roster` (a technician and their photo, qualifications, depots, availability and shift overrides),
  * `time_off` (requests, their intervals and analysis reports), `branches` (dealerships, depots and their policies), `settings` (solver settings, overnight run times,
  * the lunch rule), `reason_codes` and `accounts`; and as 20261222130000_customers adds: `customers` (what the portal keeps
- * about an account: its remark and corrected contact details, tasks and activity log).
+ * about an account: its remark and corrected contact details, tasks and activity log); and as
+ * 20261222170000_recurring_templates adds: `outreach` (recurring templates).
  */
-export const LIVE_TOPICS = ["schedule", "overnight", "roster", "time_off", "branches", "settings", "reason_codes", "accounts", "customers"] as const;
+export const LIVE_TOPICS = ["schedule", "overnight", "roster", "time_off", "branches", "settings", "reason_codes", "accounts", "customers", "outreach"] as const;
 export const liveTopic = z.enum(LIVE_TOPICS);
 export type LiveTopic = z.infer<typeof liveTopic>;
 

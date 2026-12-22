@@ -1,6 +1,6 @@
 // Fills the default client (Omaha) with fictional customers for the Customers section: accounts numbered DEMO-1001
-// onward, the visits they had and what was done on them, their tasks and activity log, and their billing, deliveries,
-// services, transactions and equipment. Run by hand only; no other client ever gets any.
+// onward, the visits they had and what was done on them, their recurring work orders and the templates of these, their
+// tasks and activity log, and their billing, deliveries, services, transactions and equipment. Run by hand only; no other client ever gets any.
 //   npx tsx scripts/seed-demo-customers.ts --client default
 //   npx tsx scripts/seed-demo-customers.ts --client default --remove
 // A second run adds only what is missing, so it changes nothing. --remove deletes the demo's own rows; a demo customer
@@ -14,6 +14,8 @@ import { localMinute } from "../lib/zonedTime";
 import { PORTAL_SOURCE } from "../lib/deliveryCore";
 import { DEMO_ID_PREFIX, DEMO_STAFF, planDemoCustomers } from "../lib/demoCustomersCore";
 import { DEMO_RESULT_CODES, DEMO_RESULT_PREFIX, demoWorkOrderType, planDemoReviews } from "../lib/demoReviewsCore";
+import { DEMO_TEMPLATE_PREFIX, planDemoRecurring } from "../lib/demoRecurringCore";
+import { ownFields } from "../lib/recurringPlanCore";
 import { minuteOfDay } from "../lib/workOrdersDayCore";
 import { required } from "../lib/contracts";
 import { storeCustomerData } from "../lib/customerDataStore";
@@ -56,6 +58,30 @@ async function review(clientId: string, zone: string) {
     await tx.workOrderCharge.createMany({ data: plan.flatMap(({ jobId, charge }) => charge === null ? [] : [{ jobId, position: 1, ...charge }]) });
   }, TIMEOUT);
   console.log(plan.length === 0 ? "What was done on their visits was already there." : `Added what was done on ${plan.length} finished visits.`);
+}
+
+/** The recurring templates, and a recurring work order for the demo customers that never had one. */
+async function repeat(clientId: string, today: string) {
+  const services = await prisma.serviceCatalog.findMany({ where: { clientId, active: true }, select: { id: true, code: true } });
+  const technicians = await prisma.technician.findMany({ where: { clientId, active: true }, orderBy: { id: "asc" }, select: { id: true } });
+  const accounts = await prisma.account.findMany({ where: { clientId, source: DEMO_SOURCE }, orderBy: { accountNumber: "asc" }, select: { id: true, recurringSeries: { select: { id: true } } } });
+  const plan = planDemoRecurring({ accounts, codes: new Set(services.map(service => service.code)), technicians: technicians.map(technician => technician.id), today });
+  const serviceOf = (code: string | undefined) => required(services.find(service => service.code === code)?.id, `Reason code ${code ?? ""}`);
+  const extra = (codes: readonly string[]) => codes.slice(1).map((code, index) => ({ position: index + 2, reasonCodeId: serviceOf(code) }));
+  // Matched by name: a template of the same name that someone made is used as it is.
+  const known = await prisma.recurringTemplate.findMany({ where: { clientId }, select: { id: true, name: true } });
+  const templates = plan.templates.filter(item => !known.some(row => row.id === item.id || row.name.toLowerCase() === item.name.toLowerCase()));
+  const series = plan.series.filter(item => accounts.some(account => account.id === item.accountId && account.recurringSeries.length === 0));
+  await prisma.$transaction(async tx => {
+    for (const { reasonCodes, ...item } of templates) await tx.recurringTemplate.create({ data: { ...item, clientId, serviceId: serviceOf(reasonCodes[0]), source: DEMO_SOURCE, reasonCodes: { create: extra(reasonCodes) } } });
+    const made = await tx.recurringTemplate.findMany({ where: { clientId, id: { startsWith: DEMO_TEMPLATE_PREFIX } }, select: { id: true } });
+    for (const { template, ownDurationMin, startDate, endAfterVisits, ...item } of series) {
+      const { id: templateId, name: _name, reasonCodes, ...details } = template, durationMin = ownDurationMin ?? details.durationMin, linked = made.some(row => row.id === templateId);
+      await tx.recurringSeries.create({ data: { ...item, ...details, durationMin, clientId, templateId: linked ? templateId : null, ownFields: linked ? ownFields(template, { ...template, durationMin }) : [], serviceId: serviceOf(reasonCodes[0]),
+        startDate: utcDay(startDate), endAfterVisits, visitsDone: endAfterVisits === null ? null : 0, reasonCodes: { create: extra(reasonCodes) } } });
+    }
+  }, TIMEOUT);
+  console.log(templates.length + series.length === 0 ? "Their recurring work orders were already there." : `Added ${templates.length} recurring templates and ${series.length} recurring work orders.`);
 }
 
 async function seed(clientId: string) {
@@ -105,6 +131,7 @@ async function seed(clientId: string) {
   for (const kind of IMPORT_KINDS) if (!present.has(kind)) added.push(`${await store(clientId, kind, data[kind])} ${kind}`);
   console.log(added.length === 0 ? "Their customer data was already there." : `Added ${added.join(", ")}.`);
   await review(clientId, zone);
+  await repeat(clientId, today);
 }
 
 async function remove(clientId: string) {
@@ -123,6 +150,9 @@ async function remove(clientId: string) {
     await tx.job.deleteMany({ where: { customerId: { in: customerIds } } });
     await tx.address.deleteMany({ where: { customerId: { in: customerIds } } });
     await tx.customer.deleteMany({ where: { id: { in: customerIds } } });
+    // A recurring work order takes its reservations with it, and a demo template goes once none is left that uses it.
+    await tx.recurringSeries.deleteMany({ where: { accountId: { in: accountIds } } });
+    await tx.recurringTemplate.deleteMany({ where: { clientId, source: DEMO_SOURCE, series: { none: {} } } });
     await tx.account.deleteMany({ where: { id: { in: accountIds } } });
     // A job takes its review with it; a demo result code goes once no work order has it.
     await tx.resultCode.deleteMany({ where: { clientId, id: { startsWith: DEMO_RESULT_PREFIX }, results: { none: {} } } });
