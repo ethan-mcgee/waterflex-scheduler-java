@@ -1,6 +1,6 @@
 // Fills the default client (Omaha) with fictional customers for the Customers section: accounts numbered DEMO-1001
-// onward, the visits they had, their tasks and activity log, and their billing, deliveries, services, transactions and
-// equipment. Run by hand only; no other client ever gets any.
+// onward, the visits they had and what was done on them, their recurring work orders with the templates of these and what
+// customers were told about them, their tasks and activity log, and their billing, deliveries, services, transactions and equipment. Run by hand only; no other client ever gets any.
 //   npx tsx scripts/seed-demo-customers.ts --client default
 //   npx tsx scripts/seed-demo-customers.ts --client default --remove
 // A second run adds only what is missing, so it changes nothing. --remove deletes the demo's own rows; a demo customer
@@ -8,11 +8,20 @@
 import { createPrismaClient } from "../lib/portalDatabase";
 import { DEFAULT_CLIENT_ID } from "../lib/clients";
 import { requireClientTimeZone } from "../lib/clientTimeZone";
-import { DEMO_SOURCE } from "../lib/accountLookup";
 import { todayInTz } from "../lib/date";
 import { localMinute } from "../lib/zonedTime";
 import { PORTAL_SOURCE } from "../lib/deliveryCore";
 import { DEMO_ID_PREFIX, DEMO_STAFF, planDemoCustomers } from "../lib/demoCustomersCore";
+import { DEMO_RESULT_CODES, DEMO_RESULT_PREFIX, demoWorkOrderType, planDemoReviews } from "../lib/demoReviewsCore";
+import { DEMO_TEMPLATE_PREFIX, planDemoRecurring } from "../lib/demoRecurringCore";
+import { planDemoOutreach } from "../lib/demoOutreachCore";
+import { contactOf, DEMO_SOURCE, shapeCustomer } from "../lib/accountLookup";
+import { dayOf } from "../lib/customerDataCore";
+import { companyName } from "../lib/outreach";
+import { fillMessage, messageValues, reachOf, STANDARD_MESSAGE } from "../lib/outreachCore";
+import { ownFields } from "../lib/recurringPlanCore";
+import { customerSeriesOf, SERIES_INCLUDE } from "../lib/recurringSeries";
+import { minuteOfDay } from "../lib/workOrdersDayCore";
 import { required } from "../lib/contracts";
 import { storeCustomerData } from "../lib/customerDataStore";
 import { IMPORT_KINDS, type CustomerKind } from "../lib/customerImportCore";
@@ -28,6 +37,82 @@ async function store<K extends CustomerKind>(clientId: string, kind: K, rows: De
   const { stored, problems } = await storeCustomerData(prisma, { clientId, source: DEMO_SOURCE, importedAt: new Date() }, kind, rows.map((row, index) => ({ line: index + 1, row })));
   if (problems.length > 0) throw new Error(`The demo's ${kind} do not fit its customers: ${problems.map(problem => problem.message).join("; ")}`);
   return stored;
+}
+
+/** What was done on the demo's finished visits, for those that do not say yet, and a type for those without one. */
+async function review(clientId: string, zone: string) {
+  const mine = { id: { startsWith: DEMO_ID_PREFIX }, customer: { clientId, account: { source: DEMO_SOURCE } } };
+  const untyped = await prisma.job.findMany({ where: { ...mine, workOrderType: null }, select: { id: true } });
+  const jobs = await prisma.job.findMany({ where: { ...mine, status: "COMPLETED", review: null }, orderBy: { orderNumber: "asc" }, select: { id: true, durationMin: true, appointment: { select: { plannedStart: true, plannedEnd: true } },
+    customer: { select: { account: { select: { equipment: { where: { source: DEMO_SOURCE }, orderBy: { externalId: "asc" }, take: 1, select: { id: true, description: true } } } } } } } });
+  const products = await prisma.product.findMany({ where: { clientId, source: DEMO_SOURCE, active: true, unitPrice: { not: null } }, orderBy: { externalId: "asc" } });
+  const visits = jobs.map(job => ({ ...job, visit: required(job.appointment, `${job.id} visit`) }));
+  const plan = planDemoReviews(visits.map(({ id, durationMin, visit, customer }) => ({ jobId: id, startMin: minuteOfDay(visit.plannedStart.toISOString(), zone), durationMin, equipment: customer.account?.equipment[0] ?? null })),
+    products.map(product => ({ id: product.id, name: product.name, unitPrice: required(product.unitPrice, `${product.id} price`).toFixed(4), taxable: product.taxable !== false })));
+  await prisma.$transaction(async tx => {
+    // A code of the same name that someone made is used as it is.
+    if (plan.length > 0) await tx.resultCode.createMany({ data: DEMO_RESULT_CODES.map(({ code, name }) => ({ id: `${DEMO_RESULT_PREFIX}${code}`, clientId, code, name })), skipDuplicates: true });
+    const codes = await tx.resultCode.findMany({ where: { clientId, code: { in: DEMO_RESULT_CODES.map(item => item.code) } }, select: { id: true, code: true } });
+    for (const { id } of untyped) await tx.job.update({ where: { id }, data: { workOrderType: demoWorkOrderType(id) } });
+    await tx.workOrderReview.createMany({ data: plan.map(({ jobId, startMin, endMin, notes, finalizedBy }) => {
+      const finalizedAt = new Date(required(visits.find(item => item.id === jobId), jobId).visit.plannedEnd.getTime() + 7_200_000);
+      return { jobId, startMin, endMin, notes, finalizedBy, finalizedAt, updatedAt: finalizedAt };
+    }) });
+    await tx.workOrderResult.createMany({ data: plan.flatMap(({ jobId, resultCodes }) => resultCodes.map((code, index) => ({ jobId, position: index + 1, resultCodeId: required(codes.find(item => item.code === code)?.id, `Result code ${code}`) }))) });
+    await tx.workOrderEquipment.createMany({ data: plan.flatMap(({ jobId, equipment }) => equipment === null ? [] : [{ jobId, position: 1, ...equipment }]) });
+    await tx.workOrderCharge.createMany({ data: plan.flatMap(({ jobId, charge }) => charge === null ? [] : [{ jobId, position: 1, ...charge }]) });
+  }, TIMEOUT);
+  console.log(plan.length === 0 ? "What was done on their visits was already there." : `Added what was done on ${plan.length} finished visits.`);
+}
+
+/** The recurring templates, and a recurring work order for the demo customers that never had one. */
+async function repeat(clientId: string, today: string) {
+  const services = await prisma.serviceCatalog.findMany({ where: { clientId, active: true }, select: { id: true, code: true } });
+  const technicians = await prisma.technician.findMany({ where: { clientId, active: true }, orderBy: { id: "asc" }, select: { id: true } });
+  const accounts = await prisma.account.findMany({ where: { clientId, source: DEMO_SOURCE }, orderBy: { accountNumber: "asc" }, select: { id: true, recurringSeries: { select: { id: true } } } });
+  const plan = planDemoRecurring({ accounts, codes: new Set(services.map(service => service.code)), technicians: technicians.map(technician => technician.id), today });
+  const serviceOf = (code: string | undefined) => required(services.find(service => service.code === code)?.id, `Reason code ${code ?? ""}`);
+  const extra = (codes: readonly string[]) => codes.slice(1).map((code, index) => ({ position: index + 2, reasonCodeId: serviceOf(code) }));
+  // Matched by name: a template of the same name that someone made is used as it is.
+  const known = await prisma.recurringTemplate.findMany({ where: { clientId }, select: { id: true, name: true } });
+  const templates = plan.templates.filter(item => !known.some(row => row.id === item.id || row.name.toLowerCase() === item.name.toLowerCase()));
+  const series = plan.series.filter(item => accounts.some(account => account.id === item.accountId && account.recurringSeries.length === 0));
+  await prisma.$transaction(async tx => {
+    for (const { reasonCodes, ...item } of templates) await tx.recurringTemplate.create({ data: { ...item, clientId, serviceId: serviceOf(reasonCodes[0]), source: DEMO_SOURCE, reasonCodes: { create: extra(reasonCodes) } } });
+    const made = await tx.recurringTemplate.findMany({ where: { clientId, id: { startsWith: DEMO_TEMPLATE_PREFIX } }, select: { id: true } });
+    for (const { template, ownDurationMin, startDate, endAfterVisits, ...item } of series) {
+      const { id: templateId, name: _name, reasonCodes, ...details } = template, durationMin = ownDurationMin ?? details.durationMin, linked = made.some(row => row.id === templateId);
+      await tx.recurringSeries.create({ data: { ...item, ...details, durationMin, clientId, templateId: linked ? templateId : null, ownFields: linked ? ownFields(template, { ...template, durationMin }) : [], serviceId: serviceOf(reasonCodes[0]),
+        startDate: utcDay(startDate), endAfterVisits, visitsDone: endAfterVisits === null ? null : 0, reasonCodes: { create: extra(reasonCodes) } } });
+    }
+  }, TIMEOUT);
+  console.log(templates.length + series.length === 0 ? "Their recurring work orders were already there." : `Added ${templates.length} recurring templates and ${series.length} recurring work orders.`);
+}
+
+/** What the demo's recurring customers were told, for those whose due visits nothing has happened for yet. Nothing is sent. */
+async function tell(clientId: string, zone: string, today: string) {
+  const rows = await prisma.recurringSeries.findMany({ where: { clientId, active: true, id: { startsWith: DEMO_ID_PREFIX }, account: { source: DEMO_SOURCE } }, orderBy: { account: { accountNumber: "asc" } }, include: { ...SERIES_INCLUDE, outreachCycles: { select: { id: true } }, account: { include: { profile: true,
+    customer: { select: { jobs: { where: { id: { startsWith: DEMO_ID_PREFIX }, status: { in: ["SCHEDULED", "COMPLETED"] }, outreachCycles: { none: {} } }, select: { id: true, orderNumber: true, status: true, appointment: { select: { serviceDate: true } } } } } } } } } });
+  // Planned for all of them together, once: one told something before has cycles, and keeps what it has.
+  if (rows.some(row => row.outreachCycles.length > 0)) { console.log("Their outreach was already there."); return; }
+  const facts = rows.flatMap(row => {
+    const series = customerSeriesOf(row), customer = shapeCustomer(row.account), { textOptOut, emailOptOut } = customer.profile, { text, email } = reachOf({ ...contactOf(customer), textOptOut, emailOptOut });
+    return series.running ? [{ row, customer, id: row.id, dueDate: series.dueDate, text, email, visits: (row.account.customer?.jobs ?? []).flatMap(job => job.appointment === null ? [] : [{ jobId: job.id, orderNumber: job.orderNumber, date: dayOf(job.appointment.serviceDate), status: job.status === "COMPLETED" ? "COMPLETED" as const : "SCHEDULED" as const }])
+      .filter(visit => visit.date < today).sort((a, b) => b.date.localeCompare(a.date)) }] : [];
+  });
+  const plan = planDemoOutreach(facts, today), company = await companyName(clientId), at = (date: string, minute: number) => localMinute(date, minute, false, zone);
+  await prisma.$transaction(async tx => {
+    for (const { seriesId, dueDate, jobId, reminders, closed, messages, events } of plan) {
+      const { row, customer } = required(facts.find(item => item.id === seriesId), seriesId), id = `${seriesId}-${dueDate}`, values = messageValues(company, { customer: customer.name ?? "there", service: row.service.name, dueDate, address: customer.line1 });
+      await tx.outreachCycle.create({ data: { id, seriesId, dueDate: utcDay(dueDate), jobId, remindEveryDays: reminders?.everyDays ?? null, remindMost: reminders?.most ?? null,
+        ...(closed === null ? {} : { outcome: closed.outcome, reason: closed.reason, note: closed.note, closedBy: DEMO_STAFF, closedAt: at(closed.on, 960) }),
+        messages: { create: messages.map(({ number, channel, recipient, status, problem, on }) => ({ id: `${id}-${number}-${channel.toLowerCase()}`, number, channel, recipient, status, problem, createdBy: DEMO_STAFF, subject: channel === "TEXT" ? null : fillMessage(STANDARD_MESSAGE.emailSubject, values),
+          body: fillMessage(channel === "TEXT" ? STANDARD_MESSAGE.textBody : STANDARD_MESSAGE.emailBody, values), sentAt: status === "NOT_SENT" || status === "SCHEDULED" ? null : at(on, 540), scheduledFor: status === "SCHEDULED" ? at(on, 540) : null, createdAt: status === "SCHEDULED" ? at(today, 0) : at(on, 540) })) },
+        events: { create: events.map(({ on, ...event }, index) => ({ id: `${id}-event-${index + 1}`, ...event, createdBy: DEMO_STAFF, createdAt: at(on, 600 + index) })) } } });
+      if (closed?.outcome === "ENDED") await tx.recurringSeries.update({ where: { id: seriesId }, data: { active: false } });
+    }
+  }, TIMEOUT);
+  console.log(`Added what happened for ${plan.length} due visits.`);
 }
 
 async function seed(clientId: string) {
@@ -76,6 +161,9 @@ async function seed(clientId: string) {
   const added: string[] = [];
   for (const kind of IMPORT_KINDS) if (!present.has(kind)) added.push(`${await store(clientId, kind, data[kind])} ${kind}`);
   console.log(added.length === 0 ? "Their customer data was already there." : `Added ${added.join(", ")}.`);
+  await review(clientId, zone);
+  await repeat(clientId, today);
+  await tell(clientId, zone, today);
 }
 
 async function remove(clientId: string) {
@@ -94,7 +182,12 @@ async function remove(clientId: string) {
     await tx.job.deleteMany({ where: { customerId: { in: customerIds } } });
     await tx.address.deleteMany({ where: { customerId: { in: customerIds } } });
     await tx.customer.deleteMany({ where: { id: { in: customerIds } } });
+    // A recurring work order takes its reservations with it, and a demo template goes once none is left that uses it.
+    await tx.recurringSeries.deleteMany({ where: { accountId: { in: accountIds } } });
+    await tx.recurringTemplate.deleteMany({ where: { clientId, source: DEMO_SOURCE, series: { none: {} } } });
     await tx.account.deleteMany({ where: { id: { in: accountIds } } });
+    // A job takes its review with it; a demo result code goes once no work order has it.
+    await tx.resultCode.deleteMany({ where: { clientId, id: { startsWith: DEMO_RESULT_PREFIX }, results: { none: {} } } });
     // An account takes its customer data with it. What is the client's goes only with the last demo customer.
     if (kept.length === 0) {
       await tx.product.deleteMany({ where: { clientId, source: DEMO_SOURCE } });

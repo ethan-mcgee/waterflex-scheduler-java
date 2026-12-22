@@ -156,10 +156,9 @@ test.describe("the work orders section", () => {
     await expect(sections.getByRole("link", { name: "New Work Order" })).toHaveCount(0);
   });
 
-  test("the placeholder sections show no rows and keep their filters disabled", async ({ page }) => {
-    await page.goto("/work-orders/archive");
-    await expect(page.getByRole("main").getByRole("status")).toContainText("Archive is not built yet");
-    for (const label of ["Technician", "Work Order Type", "Date From", "Date To"]) await expect(page.getByLabel(label, { exact: true })).toBeDisabled();
+  test("the placeholder section shows no rows", async ({ page }) => {
+    await page.goto("/work-orders/statistics");
+    await expect(page.getByRole("main").getByRole("status")).toContainText("Statistics is not built yet");
     await expect(page.locator("table")).toHaveCount(0);
   });
 

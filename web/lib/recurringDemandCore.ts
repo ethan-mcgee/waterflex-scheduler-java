@@ -19,6 +19,8 @@ export interface Recurrence {
   /** "YYYY-MM-DD": the first due date, before any visit. */
   startDate: string;
   lastVisitDate: string | null;
+  /** The due date last skipped; left out by what cannot be skipped, such as a task. */
+  skippedDue?: string | null;
 }
 
 /** The weeks the demand grid shows. */
@@ -37,11 +39,16 @@ function addMonths(date: string, months: number): string {
   return `${String(targetYear).padStart(4, "0")}-${String(targetMonth + 1).padStart(2, "0")}-${String(Math.min(day, lastDay)).padStart(2, "0")}`;
 }
 
-/** The next due date: the last visit plus the interval (a month keeps its day, or the month's last), or the start date. */
+/**
+ * The next due date: the last visit plus the interval (a month keeps its day, or the month's last), or the start date.
+ * A skipped due date counts as if its visit was done that day, unless a later visit moved the next one further.
+ */
 export function nextDue(series: Recurrence): string {
-  if (series.lastVisitDate === null) return series.startDate;
-  return series.intervalUnit === "WEEK" ? addCalendarDays(series.lastVisitDate, 7 * series.intervalCount)
-    : addMonths(series.lastVisitDate, series.intervalCount);
+  const after = (date: string) => series.intervalUnit === "WEEK" ? addCalendarDays(date, 7 * series.intervalCount) : addMonths(date, series.intervalCount);
+  const due = series.lastVisitDate === null ? series.startDate : after(series.lastVisitDate);
+  if (series.skippedDue === undefined || series.skippedDue === null) return due;
+  const afterSkip = after(series.skippedDue);
+  return afterSkip > due ? afterSkip : due;
 }
 
 /** The Mondays of the weeks the grid shows: this week's, or next week's on a weekend, and the three after. */
@@ -184,7 +191,11 @@ export function weekLabel(monday: string): string {
     : `${month(monday)} ${dayOf(monday)} - ${month(friday)} ${dayOf(friday)}`;
 }
 
-export interface CellSeries { branchId: string | null; week: string | null; durationMin: number | null; reservation: { status: "RESERVED" | "BOOKED" } | null }
+export interface CellSeries { branchId: string | null; week: string | null; durationMin: number | null; reservation: { status: "RESERVED" | "BOOKED" } | null;
+  /** The visit booked for this due date from the outreach page, without a reservation. */
+  outreachVisit: { placed: boolean } | null }
+/** Whether the due visit has its work order, from a reservation or from outreach. */
+export const isBooked = (item: Pick<CellSeries, "reservation" | "outreachVisit">): boolean => item.outreachVisit !== null || item.reservation?.status === "BOOKED";
 export interface CellDay { branchId: string; date: string; freeMin: number }
 
 /** One grid cell: a branch's due customers in a week, and the free technician time left from today on. */
@@ -205,9 +216,9 @@ export interface DemandCell {
 
 export function demandCell(series: readonly CellSeries[], days: readonly CellDay[], branchId: string, week: string, today: string): DemandCell {
   const due = series.filter(item => item.branchId === branchId && item.week === week);
-  const booked = due.filter(item => item.reservation?.status === "BOOKED").length;
-  const reserved = due.filter(item => item.reservation?.status === "RESERVED").length;
-  const unreserved = due.filter(item => item.reservation === null);
+  const booked = due.filter(isBooked).length;
+  const reserved = due.filter(item => !isBooked(item) && item.reservation?.status === "RESERVED").length;
+  const unreserved = due.filter(item => !isBooked(item) && item.reservation === null);
   const timed = unreserved.flatMap(item => item.durationMin === null ? [] : [item.durationMin]);
   const openMin = timed.reduce((sum, minutes) => sum + minutes, 0);
   const freeMin = days.filter(item => item.branchId === branchId && mondayOfWeek(item.date) === week && item.date >= today)

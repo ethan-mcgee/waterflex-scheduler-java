@@ -6,6 +6,7 @@ import { neighbours, shortDate, WORK_ORDER_STATES } from "@/lib/customerWorkOrde
 import { customerWorkOrders } from "@/lib/customers";
 import { formatTimeRange } from "@/lib/date";
 import { money } from "@/lib/moneyCore";
+import { finishedReview } from "@/lib/workOrderReviews";
 import { Button, EmptyState } from "@/app/portal/ui";
 import { LiveData } from "@/app/portal/LiveChanges";
 import { CUSTOMER_TOPICS, CustomerPageHeader, NoCustomer } from "../../../CustomerFrame";
@@ -13,6 +14,7 @@ import { openCustomer } from "../../../openCustomer";
 import { currentBalance } from "../../../orderChoices";
 import PrintButton from "../../../PrintButton";
 import TicketBalanceButton from "../../../TicketBalanceButton";
+import VisitReview from "../../../VisitReview";
 import styles from "../../../customers.module.css";
 
 export const dynamic = "force-dynamic";
@@ -35,6 +37,7 @@ export default async function CustomerWorkOrderPage({ params }: { params: Promis
   </>;
 
   const balance = order.showBalance ? await currentBalance(clientId, customer.id) : null;
+  const review = await finishedReview(clientId, order.jobId);
   const { previous, next } = neighbours(orders.map(item => item.orderNumber), order.orderNumber);
   const { visit, workOrder } = order;
   const step = (number: number | null, label: string, content: ReactNode) => number === null ? null
@@ -72,6 +75,7 @@ export default async function CustomerWorkOrderPage({ params }: { params: Promis
         <Row label="Message to Technician">{workOrder.technicianMessage}</Row>
         {order.state === "CANCELLED" && <Row label="Cancellation Reason">{visit?.cancellationReason}</Row>}
       </dl>
+      {review !== null && <VisitReview review={review} zone={zone} />}
     </div>
   </div>;
 }

@@ -91,6 +91,10 @@ model Client {
   liveVersion         PortalLiveVersion?
   customerDataImports CustomerDataImport[]
   products            Product[]
+  resultCodes         ResultCode[]
+  recurringTemplates  RecurringTemplate[]
+  messageTemplates    MessageTemplate[]
+  feedback            PortalFeedback[]
 
   @@map("client")
 }
@@ -220,6 +224,7 @@ model Technician {
   timeOffRequests      TimeOffRequest[]
   depotAssignments     TechnicianDepotAssignment[]
   reservations         Reservation[]
+  preferredBy          RecurringSeries[]
   photo                TechnicianPhoto?
 
   @@index([active])
@@ -299,11 +304,14 @@ model ServiceCatalog {
   createdAt      DateTime @default(now())
   updatedAt      DateTime @updatedAt
 
-  jobs                 Job[]
-  qualifications       TechnicianQualification[]
-  jobReasonCodes       JobReasonCode[]
-  recurringSeries      RecurringSeries[]
-  recurringReasonCodes RecurringReasonCode[]
+  jobs                   Job[]
+  qualifications         TechnicianQualification[]
+  jobReasonCodes         JobReasonCode[]
+  recurringSeries        RecurringSeries[]
+  recurringReasonCodes   RecurringReasonCode[]
+  recurringTemplates     RecurringTemplate[]
+  recurringTemplateCodes RecurringTemplateCode[]
+  messageTemplate        MessageTemplate?
 
   @@unique([clientId, code])
   @@map("service_catalog")
@@ -396,6 +404,8 @@ model Job {
   manualFollowUpStatus String?
   manualFollowUpReason String?
   reservation          Reservation?
+  review               WorkOrderReview?
+  outreachCycles       OutreachCycle[]
 
   @@map("job")
 }
@@ -411,6 +421,84 @@ model JobReasonCode {
   @@id([jobId, position])
   @@unique([jobId, reasonCodeId])
   @@map("job_reason_code")
+}
+
+// What a visit ended in. Each client has its own codes.
+model ResultCode {
+  id        String            @id @default(cuid())
+  clientId  String
+  client    Client            @relation(fields: [clientId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  code      String
+  name      String
+  active    Boolean           @default(true)
+  createdAt DateTime          @default(now()) @db.Timestamptz(6)
+  results   WorkOrderResult[]
+
+  @@unique([clientId, code])
+  @@map("result_code")
+}
+
+// What was done on a visit, recorded after its time has passed: a draft until it is finalized, which completes the job.
+model WorkOrderReview {
+  jobId       String               @id
+  job         Job                  @relation(fields: [jobId], references: [id], onDelete: Cascade)
+  startMin    Int? // the actual times, in minutes of the visit's day; null when nobody gave them
+  endMin      Int?
+  notes       String?
+  version     Int                  @default(1)
+  updatedAt   DateTime             @default(now()) @db.Timestamptz(6)
+  finalizedAt DateTime?            @db.Timestamptz(6)
+  finalizedBy String?
+  results     WorkOrderResult[]
+  equipment   WorkOrderEquipment[]
+  charges     WorkOrderCharge[]
+
+  @@map("work_order_review")
+}
+
+model WorkOrderResult {
+  jobId        String
+  review       WorkOrderReview @relation(fields: [jobId], references: [jobId], onDelete: Cascade)
+  position     Int // 1 to 3
+  resultCodeId String
+  resultCode   ResultCode      @relation(fields: [resultCodeId], references: [id], onDelete: Restrict)
+
+  @@id([jobId, position])
+  @@unique([jobId, resultCodeId])
+  @@map("work_order_result")
+}
+
+model WorkOrderEquipment {
+  jobId               String
+  review              WorkOrderReview @relation(fields: [jobId], references: [jobId], onDelete: Cascade)
+  position            Int
+  equipmentId         String? // the customer's record it was picked from; null when typed, or since removed by an import
+  equipment           Equipment?      @relation(fields: [equipmentId], references: [id], onDelete: SetNull)
+  description         String
+  condition           String?
+  purchaseDate        DateTime?       @db.Date
+  price               Decimal?        @db.Decimal(12, 2)
+  warranty            String?
+  vendorInvoiceNumber String?
+
+  @@id([jobId, position])
+  @@map("work_order_equipment")
+}
+
+model WorkOrderCharge {
+  jobId         String
+  review        WorkOrderReview @relation(fields: [jobId], references: [jobId], onDelete: Cascade)
+  position      Int
+  productId     String?
+  product       Product?        @relation(fields: [productId], references: [id], onDelete: SetNull)
+  description   String
+  quantity      Decimal         @db.Decimal(12, 2)
+  unitPrice     Decimal         @db.Decimal(12, 4)
+  extendedPrice Decimal         @db.Decimal(12, 2)
+  tax           Decimal?        @db.Decimal(12, 2) // null: not known, never zero
+
+  @@id([jobId, position])
+  @@map("work_order_charge")
 }
 
 // A WaterFlex customer account: its service address and the coordinates WaterFlex geocoded it to. Filled from
@@ -528,15 +616,16 @@ model CustomerDataImport {
 
 /// Something the dealership sells; externalId is its code.
 model Product {
-  id         String   @id @default(cuid())
+  id         String            @id @default(cuid())
   clientId   String
-  client     Client   @relation(fields: [clientId], references: [id], onDelete: Cascade, onUpdate: Restrict)
+  client     Client            @relation(fields: [clientId], references: [id], onDelete: Cascade, onUpdate: Restrict)
   source     String
   externalId String
   name       String
-  unitPrice  Decimal? @db.Decimal(12, 4)
+  unitPrice  Decimal?          @db.Decimal(12, 4)
   taxable    Boolean?
-  active     Boolean  @default(true)
+  active     Boolean           @default(true)
+  charges    WorkOrderCharge[]
 
   @@unique([clientId, source, externalId])
   @@map("product")
@@ -764,10 +853,10 @@ model AccountTransaction {
 
 /// Equipment at the account's address.
 model Equipment {
-  id                   String    @id @default(cuid())
+  id                   String               @id @default(cuid())
   clientId             String
   accountId            String
-  account              Account   @relation(fields: [clientId, accountId], references: [clientId, id], onDelete: Cascade, onUpdate: Restrict)
+  account              Account              @relation(fields: [clientId, accountId], references: [clientId, id], onDelete: Cascade, onUpdate: Restrict)
   source               String
   externalId           String
   description          String
@@ -777,9 +866,10 @@ model Equipment {
   condition            String?
   location             String?
   vendorInvoiceNumber  String?
-  installedDate        DateTime? @db.Date
-  warrantyDate         DateTime? @db.Date
-  extendedWarrantyDate DateTime? @db.Date
+  installedDate        DateTime?            @db.Date
+  warrantyDate         DateTime?            @db.Date
+  extendedWarrantyDate DateTime?            @db.Date
+  reviews              WorkOrderEquipment[]
 
   @@unique([clientId, source, externalId])
   @@index([accountId], map: "equipment_account")
@@ -928,26 +1018,80 @@ enum ReservationStatus {
 // A customer's recurring service, such as a filter change every 3 months. Its next due date is worked out (the last
 // visit plus the interval, or the start date before any visit), never stored. Its first reason code is serviceId and
 // its second and third are in reasonCodes, as on a job.
+/// A service the client repeats, set up once and used for any customer's recurring series.
+model RecurringTemplate {
+  id              String                  @id @default(cuid())
+  clientId        String
+  client          Client                  @relation(fields: [clientId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  name            String
+  serviceId       String
+  service         ServiceCatalog          @relation(fields: [serviceId], references: [id], onDelete: Restrict)
+  reasonCodes     RecurringTemplateCode[]
+  workOrderType   String
+  durationMin     Int? // null follows the codes' suggested time
+  customerRequest String?
+  callFirst       Boolean
+  showBalance     Boolean
+  intervalUnit    RecurrenceUnit
+  intervalCount   Int
+  active          Boolean                 @default(true) // false: retired, so no longer offered
+  source          String // PORTAL, or DEMO
+  createdAt       DateTime                @default(now()) @db.Timestamptz(6)
+  series          RecurringSeries[]
+
+  @@unique([clientId, name])
+  @@map("recurring_template")
+}
+
+model RecurringTemplateCode {
+  templateId   String
+  template     RecurringTemplate @relation(fields: [templateId], references: [id], onDelete: Cascade)
+  position     Int // 2 or 3
+  reasonCodeId String
+  reasonCode   ServiceCatalog    @relation(fields: [reasonCodeId], references: [id], onDelete: Restrict)
+
+  @@id([templateId, position])
+  @@unique([templateId, reasonCodeId])
+  @@map("recurring_template_code")
+}
+
 model RecurringSeries {
-  id            String                @id @default(cuid())
-  clientId      String
-  client        Client                @relation(fields: [clientId], references: [id], onDelete: Restrict, onUpdate: Restrict)
-  accountId     String
-  account       Account               @relation(fields: [accountId], references: [id], onDelete: Restrict, onUpdate: Restrict)
-  serviceId     String
-  service       ServiceCatalog        @relation(fields: [serviceId], references: [id], onDelete: Restrict)
-  reasonCodes   RecurringReasonCode[]
-  workOrderType String?
-  intervalUnit  RecurrenceUnit
-  intervalCount Int // 1 to 52 weeks, or 1 to 24 months
-  startDate     DateTime              @db.Date
-  lastVisitDate DateTime?             @db.Date
-  active        Boolean               @default(true)
-  createdAt     DateTime              @default(now()) @db.Timestamptz(6)
-  reservations  Reservation[]
+  id                    String                @id @default(cuid())
+  clientId              String
+  client                Client                @relation(fields: [clientId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  accountId             String
+  account               Account               @relation(fields: [accountId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  serviceId             String
+  service               ServiceCatalog        @relation(fields: [serviceId], references: [id], onDelete: Restrict)
+  reasonCodes           RecurringReasonCode[]
+  workOrderType         String?
+  intervalUnit          RecurrenceUnit
+  intervalCount         Int // 1 to 52 weeks, or 1 to 24 months
+  startDate             DateTime              @db.Date
+  lastVisitDate         DateTime?             @db.Date
+  active                Boolean               @default(true)
+  createdAt             DateTime              @default(now()) @db.Timestamptz(6)
+  templateId            String?
+  template              RecurringTemplate?    @relation(fields: [templateId], references: [id], onDelete: Restrict)
+  ownFields             String[]              @default([]) // the template's fields changed for this customer (lib/recurringPlanCore.ts)
+  durationMin           Int? // the time allotted; null follows the codes' suggestion
+  customerRequest       String?
+  purchaseOrder         String?
+  callFirst             Boolean? // null: the series does not say, as an imported one
+  showBalance           Boolean?
+  endDate               DateTime?             @db.Date // no visit is due after it
+  endAfterVisits        Int?
+  visitsDone            Int? // finalized since endAfterVisits was set; null without it
+  preferredTechnicianId String?
+  preferredTechnician   Technician?           @relation(fields: [preferredTechnicianId], references: [id], onDelete: SetNull)
+  preferredTime         String? // MORNING or AFTERNOON
+  skippedDue            DateTime?             @db.Date // the due date last skipped; the next is at least an interval after it
+  reservations          Reservation[]
+  outreachCycles        OutreachCycle[]
 
   @@unique([accountId, serviceId])
   @@index([clientId], map: "recurring_series_client")
+  @@index([templateId], map: "recurring_series_template")
   @@map("recurring_series")
 }
 
@@ -1354,4 +1498,94 @@ model SatelliteTileUsage {
   tiles Int    @default(0)
 
   @@map("satellite_tile_usage")
+}
+
+// One due date of a recurring series, made when something first happens for it. Where it stands is worked out from its
+// messages, calls and work order (lib/outreachCore.ts).
+model OutreachCycle {
+  id                 String            @id @default(cuid())
+  seriesId           String
+  series             RecurringSeries   @relation(fields: [seriesId], references: [id], onDelete: Cascade)
+  dueDate            DateTime          @db.Date
+  jobId              String? // the work order taken in for the visit
+  job                Job?              @relation(fields: [jobId], references: [id], onDelete: SetNull)
+  remindEveryDays    Int? // null with remindMost: no reminders were asked for
+  remindMost         Int?
+  remindersStoppedAt DateTime?         @db.Timestamptz(6)
+  outcome            String? // SKIPPED or ENDED; null while it is open or was visited
+  reason             String?
+  note               String?
+  closedBy           String?
+  closedAt           DateTime?         @db.Timestamptz(6)
+  createdAt          DateTime          @default(now()) @db.Timestamptz(6)
+  messages           OutreachMessage[]
+  events             OutreachEvent[]
+
+  @@unique([seriesId, dueDate])
+  @@index([jobId], map: "outreach_cycle_job")
+  @@map("outreach_cycle")
+}
+
+model OutreachMessage {
+  id           String        @id @default(cuid())
+  cycleId      String
+  cycle        OutreachCycle @relation(fields: [cycleId], references: [id], onDelete: Cascade)
+  number       Int // the notice it belongs to, counting from 1
+  channel      String // TEXT or EMAIL
+  recipient    String
+  subject      String? // null for a text
+  body         String
+  status       String // NOT_SENT, SCHEDULED, SENT, DELIVERED, FAILED or CANCELLED
+  problem      String? // why it failed
+  scheduledFor DateTime?     @db.Timestamptz(6)
+  sentAt       DateTime?     @db.Timestamptz(6)
+  createdBy    String
+  createdAt    DateTime      @default(now()) @db.Timestamptz(6)
+
+  @@unique([cycleId, number, channel])
+  @@map("outreach_message")
+}
+
+model OutreachEvent {
+  id          String        @id @default(cuid())
+  cycleId     String
+  cycle       OutreachCycle @relation(fields: [cycleId], references: [id], onDelete: Cascade)
+  kind        String // CALL, BOOKED or REMINDERS_STOPPED
+  outcome     String? // a call's: SPOKE, MESSAGE or NO_ANSWER
+  note        String?
+  orderNumber Int? // the work order booked
+  createdBy   String? // null only for a booking by someone whose name was not kept
+  createdAt   DateTime      @default(now()) @db.Timestamptz(6)
+
+  @@index([cycleId, createdAt], map: "outreach_event_cycle")
+  @@map("outreach_event")
+}
+
+// What a service's notices say; a service without one uses the standard message.
+model MessageTemplate {
+  serviceId    String         @id
+  service      ServiceCatalog @relation(fields: [serviceId], references: [id], onDelete: Cascade)
+  clientId     String
+  client       Client         @relation(fields: [clientId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  textBody     String
+  emailSubject String
+  emailBody    String
+  updatedAt    DateTime       @default(now()) @db.Timestamptz(6)
+
+  @@index([clientId], map: "message_template_client")
+  @@map("message_template")
+}
+
+/// Feedback sent from the Help Center (/help). It stays in the portal: nobody is emailed.
+model PortalFeedback {
+  id        String   @id @default(cuid())
+  clientId  String
+  client    Client   @relation(fields: [clientId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  name      String
+  email     String?
+  message   String
+  createdAt DateTime @default(now()) @db.Timestamptz(6)
+
+  @@index([clientId, createdAt], map: "portal_feedback_client")
+  @@map("portal_feedback")
 }

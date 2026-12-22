@@ -5,7 +5,7 @@ import { calendarDateInTz } from "./date";
 import { localMinute } from "./zonedTime";
 import { requireClientTimeZone } from "./clientTimeZone";
 import { WORK_ORDER_INCLUDE, workOrderFields } from "./workOrderFields";
-import type { WorkOrderFields } from "./workOrdersDayCore";
+import type { ReasonCodeRef, WorkOrderFields } from "./workOrdersDayCore";
 import { workOrderState, type WorkOrderState } from "./customerWorkOrdersCore";
 import { nextTaskDue, type TaskRepeat } from "./customerTasksCore";
 import type { activityCreate, profileSave, taskDetails } from "./customerContracts";
@@ -27,6 +27,8 @@ export interface CustomerWorkOrder {
   /** The day it was taken in, on the client's clock. */
   requestedOn: string;
   workOrder: WorkOrderFields;
+  /** What the visit ended in, as its review says; none until it is reviewed. */
+  resultCodes: ReasonCodeRef[];
   /** Whether its ticket shows what the customer owes. */
   showBalance: boolean;
   /** Its visit; null until it is placed on the calendar. A cancelled visit keeps the day it had. */
@@ -35,13 +37,14 @@ export interface CustomerWorkOrder {
     metroId: string | null; cancellationReason: string | null } | null;
 }
 
-const VISIT_INCLUDE = { ...WORK_ORDER_INCLUDE, appointment: { include: { technician: { select: { name: true,
+/** What to load with a job to list it as a work order. */
+export const VISIT_INCLUDE = { ...WORK_ORDER_INCLUDE, review: { select: { results: { orderBy: { position: "asc" }, select: { resultCode: { select: { code: true, name: true } } } } } }, appointment: { include: { technician: { select: { name: true,
   depotAssignments: { orderBy: { effectiveDate: "asc" }, select: { effectiveDate: true, depot: { select: { metroId: true } } } } } } } } } satisfies Prisma.JobInclude;
 
-function shapeWorkOrder(job: Prisma.JobGetPayload<{ include: typeof VISIT_INCLUDE }>, zone: string): CustomerWorkOrder {
+export function shapeWorkOrder(job: Prisma.JobGetPayload<{ include: typeof VISIT_INCLUDE }>, zone: string): CustomerWorkOrder {
   const { appointment } = job;
   return { jobId: job.id, orderNumber: job.orderNumber, state: workOrderState(job.status, job.manualFollowUpStatus),
-    requestedOn: calendarDateInTz(job.createdAt, zone), workOrder: workOrderFields(job), showBalance: job.showBalance === true,
+    requestedOn: calendarDateInTz(job.createdAt, zone), workOrder: workOrderFields(job), resultCodes: job.review?.results.map(row => row.resultCode) ?? [], showBalance: job.showBalance === true,
     visit: appointment === null ? null : { serviceDate: day(appointment.serviceDate), plannedStart: appointment.plannedStart.toISOString(),
       plannedEnd: appointment.plannedEnd.toISOString(), windowStart: appointment.windowStart.toISOString(), windowEnd: appointment.windowEnd.toISOString(),
       technicianName: appointment.technician.name, cancellationReason: appointment.cancellationReason,
