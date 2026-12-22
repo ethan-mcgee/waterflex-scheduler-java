@@ -2,8 +2,9 @@ import { Inbox } from "lucide-react";
 import { prisma } from "@/lib/prisma";
 import { activeClient } from "@/lib/activeClient";
 import { WORK_ORDER_INCLUDE, workOrderFields } from "@/lib/workOrderFields";
+import { leadCategory } from "@/lib/reasonCodeCategories";
 import { workOrderLabel } from "@/lib/workOrdersDayCore";
-import { Button, EmptyState, PageHeader, Panel } from "@/app/portal/ui";
+import { Button, CategoryTag, EmptyState, PageHeader, Panel } from "@/app/portal/ui";
 import FollowUpActions from "./FollowUpActions";
 import { LiveData } from "@/app/portal/LiveChanges";
 import { liveVersion } from "@/lib/liveVersion";
@@ -37,10 +38,11 @@ export default async function FollowUpPage() {
           const reason = job.manualFollowUpReason;
           // A located job still waiting for the calendar can be placed on the schedule directly.
           const placeable = job.status === "PENDING" && job.address.lat !== null && job.address.lng !== null;
+          const fields = workOrderFields(job);
           return <tr key={job.id} data-follow-up={job.id}>
             <td><strong>{job.customer.firstName} {job.customer.lastName}</strong><small title="Reference">{job.id}</small></td>
             <td>{job.customer.phone}<small>{job.customer.email}</small></td>
-            <td>{workOrderLabel(workOrderFields(job))}</td>
+            <td><CategoryTag category={leadCategory(fields.reasonCodes)} /><small>{workOrderLabel(fields)}</small></td>
             <td>{job.address.line1}<small>{job.address.city}, {job.address.state} {job.address.postalCode}</small></td>
             <td>{reason === null ? "Not recorded" : REASON[reason] ?? reason}</td>
             <td>{status === null ? "Not recorded" : <span className={styles.status} data-status={status}>{STATUS[status] ?? status}</span>}</td>

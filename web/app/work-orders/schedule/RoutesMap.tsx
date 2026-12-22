@@ -3,10 +3,12 @@
 import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useMemo, useState } from "react";
+import { useMemo, useState, type CSSProperties } from "react";
 import { ChevronDown, ChevronUp, PanelLeftClose, PanelLeftOpen } from "lucide-react";
 import MapLegend from "@/app/dispatch/MapLegend";
 import type { BoardAppointment, BoardTechnician } from "@/app/dispatch/types";
+import { serviceColor } from "@/lib/categoryColors";
+import { leadCategory } from "@/lib/reasonCodeCategories";
 import {
   workOrderLabel,
   clockLabel, durationLabel, routeOf, type WaitingWorkOrder, type WorkOrderCard, type WorkOrderTechnician, type WorkOrdersDay,
@@ -28,13 +30,19 @@ function boardTechnician(tech: WorkOrderTechnician): BoardTechnician {
 
 function boardAppointment(card: WorkOrderCard): BoardAppointment {
   return { id: card.appointmentId, technicianId: card.technicianId, sequence: card.sequence, windowStart: card.windowStart, windowEnd: card.windowEnd,
-    plannedStart: card.plannedStart, plannedEnd: card.plannedEnd, customerName: card.customerName, serviceName: workOrderLabel(card.workOrder),
+    plannedStart: card.plannedStart, plannedEnd: card.plannedEnd, customerName: card.customerName, serviceName: workOrderLabel(card.workOrder), category: leadCategory(card.workOrder.reasonCodes),
     addressLine: `${card.street}, ${card.place}`, lat: card.lat, lng: card.lng, durationMin: card.durationMin,
     geocodePrecision: card.geocodePrecision, pinConfirmedAt: card.pinConfirmedAt, jobStatus: card.jobStatus };
 }
 
-function RouteCard({ tech, cards, typeBackground, open, onToggle }: {
-  tech: WorkOrderTechnician; cards: readonly WorkOrderCard[]; typeBackground: (code: string) => string; open: boolean; onToggle: () => void;
+/** A stop's time stands on its category's color, as its card does on the calendar. */
+function timeStyle(stop: WorkOrderCard): CSSProperties & Record<"--svc", string> {
+  const { color, text } = serviceColor(leadCategory(stop.workOrder.reasonCodes));
+  return { "--svc": color, color: text };
+}
+
+function RouteCard({ tech, cards, open, onToggle }: {
+  tech: WorkOrderTechnician; cards: readonly WorkOrderCard[]; open: boolean; onToggle: () => void;
 }) {
   const route = routeOf(tech.id, cards);
   const span = route.startMin !== null && route.endMin !== null ? ` · ${clockLabel(route.startMin)} to ${clockLabel(route.endMin)} · ${durationLabel(route.endMin - route.startMin)}` : "";
@@ -48,7 +56,7 @@ function RouteCard({ tech, cards, typeBackground, open, onToggle }: {
         {route.stops.map((stop, index) => <li key={stop.appointmentId}>
           <span className={styles.stopNumber} style={{ background: tech.color }}>{index + 1}</span>
           <span className={styles.stopBody}>
-            <span><mark style={{ background: typeBackground(stop.typeCode) }}>{clockLabel(stop.startMin)}</mark> {stop.place}</span>
+            <span><mark style={timeStyle(stop)}>{clockLabel(stop.startMin)}</mark> {stop.place}</span>
             <small>{workOrderLabel(stop.workOrder)}</small>
           </span>
           {stop.status && <StatusIcon status={stop.status} />}
@@ -121,11 +129,6 @@ export default function RoutesMap({ day, technicians, cards, waiting, view, foll
   const mapTechnicians = useMemo(() => day.technicians.map(boardTechnician), [day.technicians]);
   const mapAppointments = useMemo(() => day.cards.map(boardAppointment), [day.cards]);
   const revision = useMemo(() => routesVersion(day), [day]);
-  const typeBackground = (code: string) => {
-    const type = day.types.find(item => item.code === code);
-    if (type === undefined) throw new Error(`Work order type ${code} is missing from the day's types`);
-    return type.background;
-  };
   const stopCount = cards.filter(card => technicians.some(tech => tech.id === card.technicianId)).length;
 
   return (
@@ -136,7 +139,7 @@ export default function RoutesMap({ day, technicians, cards, waiting, view, foll
           <h3>Routes <small>{technicians.length} {technicians.length === 1 ? "technician" : "technicians"} · {stopCount} stops</small></h3>
           <button type="button" className={styles.iconButton} onClick={() => setExpanded(false)} aria-label="Collapse routes"><PanelLeftClose size={14} aria-hidden /></button>
         </div>
-        {technicians.map(tech => <RouteCard key={tech.id} tech={tech} cards={cards} typeBackground={typeBackground} open={openRoutes.has(tech.id)}
+        {technicians.map(tech => <RouteCard key={tech.id} tech={tech} cards={cards} open={openRoutes.has(tech.id)}
           onToggle={() => setOpenRoutes(current => { const next = new Set(current); if (!next.delete(tech.id)) next.add(tech.id); return next; })} />)}
         <UnassignedList waiting={waiting} metroId={day.metro.id} date={day.date} />
       </aside>

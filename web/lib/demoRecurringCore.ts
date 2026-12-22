@@ -16,9 +16,10 @@ const TEMPLATES: readonly DemoTemplate[] = [
   template("inspection", "Annual Inspection", { workOrderType: "Service", reasonCodes: ["SYSTEM_INSPECTION"], durationMin: null, customerRequest: "Inspect the softener, the tank and the lines", callFirst: true, showBalance: false, intervalUnit: "MONTH", intervalCount: 12 }),
   template("softener", "Softener Service", { workOrderType: "Maintenance", reasonCodes: ["REPAIR_DIAGNOSTIC", "SYSTEM_INSPECTION"], durationMin: 60, customerRequest: "Check the resin, refill the salt and test the hardness", callFirst: true, showBalance: true, intervalUnit: "MONTH", intervalCount: 3 }),
   template("salt", "Salt Level Check", { workOrderType: "Service", reasonCodes: ["SYSTEM_INSPECTION"], durationMin: 15, customerRequest: null, callFirst: false, showBalance: false, intervalUnit: "WEEK", intervalCount: 4 }),
+  template("reverse-osmosis", "Reverse Osmosis Service", { workOrderType: "Maintenance", reasonCodes: ["RO_FILTERS"], durationMin: null, customerRequest: "Change the filters and test the membrane", callFirst: false, showBalance: false, intervalUnit: "MONTH", intervalCount: 12 }),
 ];
 /** The templates in turn as customers have them; the salt check is left for someone to try. */
-const TURNS = [0, 1, 0, 2, 0, 1] as const;
+const TURNS = [0, 1, 4, 2, 0, 1] as const;
 /** How far off each plan's next visit is, in days; one customer in five has no plan. */
 const DUE_IN = [-12, 3, 9, 24, -5, 1, 16, 38, -2, 5, 11, 29, 6, 13, 52, 20] as const;
 

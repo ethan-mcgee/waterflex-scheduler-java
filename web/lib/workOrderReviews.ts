@@ -12,7 +12,8 @@ import { afterVisit, planEnded } from "./recurringPlanCore";
 import { endOf, isRunning, recurrenceOf, releaseOutdated } from "./recurringSeries";
 import { Refused, written, type Failure } from "./refusedWrite";
 import type { reviewFinalize, reviewSave } from "./reviewContracts";
-import { minuteOfDay, type ReasonCodeRef } from "./workOrdersDayCore";
+import type { CodeRef } from "./reasonCodeCategories";
+import { minuteOfDay } from "./workOrdersDayCore";
 import { chargeAmounts, clockMinutes, clockText, dueAfterVisit, PAGE_SIZE, pageCount, priceText, quantityText, storedDraft, type ArchiveFilter, type ReviewDraft } from "./workOrderReviewCore";
 
 /**
@@ -222,7 +223,7 @@ export const finalizeReview = (clientId: string, jobId: string, { finalizedBy, s
   return { orderNumber };
 });
 
-export interface FinishedReview { start: number | null; end: number | null; notes: string | null; finalizedBy: string | null; finalizedAt: Date | null; results: ReasonCodeRef[]; equipment: StoredReview["equipment"]; charges: StoredReview["charges"] }
+export interface FinishedReview { start: number | null; end: number | null; notes: string | null; finalizedBy: string | null; finalizedAt: Date | null; results: CodeRef[]; equipment: StoredReview["equipment"]; charges: StoredReview["charges"] }
 /** What a finalized work order's review says; null for one completed without a review. */
 export async function finishedReview(clientId: string, jobId: string): Promise<FinishedReview | null> {
   const review = await prisma.workOrderReview.findFirst({ where: { jobId, finalizedAt: { not: null }, job: { customer: { clientId } } }, include: REVIEW_INCLUDE });

@@ -27,7 +27,7 @@ import { enterConfirms, focusKind, undoPressed } from "@/lib/scheduleKeysCore";
 import type { InsertionGap } from "@/lib/insertionContract";
 import { attachedDrive, driveLabel, lunchSplit, previewDrives, type LunchSplit, type VisitDrive } from "@/lib/scheduleDrive";
 import { laneLayout, type LaneItem, type LanePlace } from "@/lib/scheduleLanes";
-import type { ServiceColor } from "@/lib/serviceColors";
+import type { ServiceColor } from "@/lib/categoryColors";
 import { UNHELD_REASON_TEXT, type LunchOrder, type UnheldReason } from "@/lib/lunchBreak";
 import { useScheduleDrive, type DriveState } from "./useScheduleDrive";
 import type { PlacementPreview, PlacementSaved } from "@/lib/contracts";

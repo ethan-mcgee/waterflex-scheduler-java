@@ -1,6 +1,6 @@
 // Fills the default client (Omaha) with fictional customers for the Customers section: accounts numbered DEMO-1001
 // onward, the visits they had and what was done on them, their recurring work orders with the templates of these and what
-// customers were told about them, their tasks and activity log, and their billing, deliveries, services, transactions and equipment. Run by hand only; no other client ever gets any.
+// customers were told about them, the reason codes and categories of these, their tasks and activity log, and their billing, deliveries, services, transactions and equipment. Run by hand only; no other client ever gets any.
 //   npx tsx scripts/seed-demo-customers.ts --client default
 //   npx tsx scripts/seed-demo-customers.ts --client default --remove
 // A second run adds only what is missing, so it changes nothing. --remove deletes the demo's own rows; a demo customer
@@ -12,6 +12,7 @@ import { todayInTz } from "../lib/date";
 import { localMinute } from "../lib/zonedTime";
 import { PORTAL_SOURCE } from "../lib/deliveryCore";
 import { DEMO_ID_PREFIX, DEMO_STAFF, planDemoCustomers } from "../lib/demoCustomersCore";
+import { DEMO_CATEGORIES, DEMO_CATEGORY_PREFIX, DEMO_CODE_PREFIX, unsorted } from "../lib/demoCodesCore";
 import { DEMO_RESULT_CODES, DEMO_RESULT_PREFIX, demoWorkOrderType, planDemoReviews } from "../lib/demoReviewsCore";
 import { DEMO_TEMPLATE_PREFIX, planDemoRecurring } from "../lib/demoRecurringCore";
 import { planDemoOutreach } from "../lib/demoOutreachCore";
@@ -20,6 +21,8 @@ import { dayOf } from "../lib/customerDataCore";
 import { companyName } from "../lib/outreach";
 import { fillMessage, messageValues, reachOf, STANDARD_MESSAGE } from "../lib/outreachCore";
 import { ownFields } from "../lib/recurringPlanCore";
+import { moveCodesIn, VisitsNeedQualifying } from "../lib/reasonCodeActions";
+import { catalogCodes, closeQualifications, heldQualifications, lockQualifications } from "../lib/reasonCodeQualifications";
 import { customerSeriesOf, SERIES_INCLUDE } from "../lib/recurringSeries";
 import { minuteOfDay } from "../lib/workOrdersDayCore";
 import { required } from "../lib/contracts";
@@ -37,6 +40,43 @@ async function store<K extends CustomerKind>(clientId: string, kind: K, rows: De
   const { stored, problems } = await storeCustomerData(prisma, { clientId, source: DEMO_SOURCE, importedAt: new Date() }, kind, rows.map((row, index) => ({ line: index + 1, row })));
   if (problems.length > 0) throw new Error(`The demo's ${kind} do not fit its customers: ${problems.map(problem => problem.message).join("; ")}`);
   return stored;
+}
+
+/**
+ * The demo's reason codes and their categories. The client's own codes are sorted with them only while nobody has
+ * sorted them; otherwise its categories stay as they are, and only the demo's new codes are put in theirs.
+ */
+async function sortCodes(clientId: string) {
+  const added = await prisma.$transaction(async tx => {
+    await lockQualifications(tx, clientId);
+    const [before, categories, held] = await Promise.all([catalogCodes(tx, clientId), tx.reasonCodeCategory.findMany({ where: { clientId }, orderBy: { sortOrder: "asc" } }), heldQualifications(tx, clientId)]);
+    const fresh = unsorted(before.map(({ code, name, categoryId }) => ({ code, name, category: categories.find(item => item.id === categoryId)?.name ?? null })), categories.map(item => item.name));
+    // Everyone who does any of the client's work does the demo's too.
+    const technicians = [...new Set(held.map(row => row.technicianId))];
+    let count = 0;
+    for (const { id: demoId, name, color, own, codes } of DEMO_CATEGORIES) {
+      const missing = codes.filter(item => !before.some(row => row.code === item.code)), sorted = fresh ? own.filter(code => before.some(row => row.code === code)) : [];
+      if (missing.length + sorted.length === 0) continue;
+      const last = await tx.reasonCodeCategory.aggregate({ where: { clientId }, _max: { sortOrder: true } });
+      const existing = categories.find(item => item.name.toLowerCase() === name.toLowerCase())?.id;
+      const id = existing ?? (await tx.reasonCodeCategory.create({ data: { id: demoId, clientId, name, color, sortOrder: (last._max.sortOrder ?? -1) + 1 } })).id;
+      try { if (sorted.length > 0) await moveCodesIn(tx, clientId, sorted, id, []); }
+      catch (error) {
+        if (!(error instanceof VisitsNeedQualifying)) throw error;
+        await moveCodesIn(tx, clientId, sorted, id, error.visits.map(visit => visit.technicianId));
+      }
+      for (const [index, item] of missing.entries()) {
+        const made = await tx.serviceCatalog.create({ data: { ...item, id: `${DEMO_CODE_PREFIX}${item.code}`, clientId, categoryId: id, sortOrder: 100 + count + index } });
+        if (existing === undefined && sorted.length === 0) await tx.technicianQualification.createMany({ data: technicians.map(technicianId => ({ technicianId, serviceId: made.id })) });
+      }
+      count += missing.length;
+    }
+    await closeQualifications(tx, clientId);
+    // The categories the first characters gave are empty now.
+    if (fresh) await tx.reasonCodeCategory.deleteMany({ where: { id: { in: categories.map(item => item.id) }, codes: { none: {} } } });
+    return count;
+  }, TIMEOUT);
+  console.log(added === 0 ? "Its reason codes were already there." : `Added ${added} reason codes.`);
 }
 
 /** What was done on the demo's finished visits, for those that do not say yet, and a type for those without one. */
@@ -118,6 +158,7 @@ async function tell(clientId: string, zone: string, today: string) {
 async function seed(clientId: string) {
   const zone = await requireClientTimeZone(clientId, prisma);
   const today = todayInTz(zone);
+  await sortCodes(clientId);
   const services = await prisma.serviceCatalog.findMany({ where: { clientId, active: true }, orderBy: { code: "asc" } });
   const technicians = await prisma.technician.findMany({ where: { clientId, active: true }, orderBy: { id: "asc" }, select: { id: true } });
   const taken = await prisma.appointment.findMany({ where: { technician: { clientId }, serviceDate: { lt: utcDay(today) } }, select: { technicianId: true, serviceDate: true } });
@@ -188,6 +229,12 @@ async function remove(clientId: string) {
     await tx.account.deleteMany({ where: { id: { in: accountIds } } });
     // A job takes its review with it; a demo result code goes once no work order has it.
     await tx.resultCode.deleteMany({ where: { clientId, id: { startsWith: DEMO_RESULT_PREFIX }, results: { none: {} } } });
+    // A demo reason code goes once nothing names it, and a demo category once no code is in it.
+    const idle = await tx.serviceCatalog.findMany({ where: { clientId, id: { startsWith: DEMO_CODE_PREFIX }, jobs: { none: {} }, jobReasonCodes: { none: {} }, recurringSeries: { none: {} }, recurringReasonCodes: { none: {} },
+      recurringTemplates: { none: {} }, recurringTemplateCodes: { none: {} }, messageTemplate: null }, select: { id: true } });
+    await tx.technicianQualification.deleteMany({ where: { serviceId: { in: idle.map(item => item.id) } } });
+    await tx.serviceCatalog.deleteMany({ where: { id: { in: idle.map(item => item.id) } } });
+    await tx.reasonCodeCategory.deleteMany({ where: { clientId, id: { startsWith: DEMO_CATEGORY_PREFIX }, codes: { none: {} } } });
     // An account takes its customer data with it. What is the client's goes only with the last demo customer.
     if (kept.length === 0) {
       await tx.product.deleteMany({ where: { clientId, source: DEMO_SOURCE } });

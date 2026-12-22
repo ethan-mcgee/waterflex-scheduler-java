@@ -1,7 +1,6 @@
 import { MapPinOff } from "lucide-react";
 import { activeClient } from "@/lib/activeClient";
 import { loadDemand } from "@/lib/recurringDemand";
-import { workOrderTypes } from "@/lib/recurringSeries";
 import { EmptyState, PageHeader } from "@/app/portal/ui";
 import RecurringDemand from "./RecurringDemand";
 import RecurringTabs from "./RecurringTabs";
@@ -21,7 +20,7 @@ export default async function RecurringWorkOrdersPage({ searchParams: query }: {
   const clientId = (await activeClient()).id;
   // Read before the demand, so a change made between the two reads reloads the page once rather than being missed.
   const version = await liveVersion(clientId);
-  const [data, types] = await Promise.all([loadDemand(clientId), workOrderTypes(clientId)]);
+  const data = await loadDemand(clientId);
   const live = <LiveData topics={["schedule", "roster", "branches", "settings", "reason_codes", "time_off", "accounts", "outreach"]} version={version} />;
   const header = <PageHeader crumbs={["Work Orders", "Recurring"]} title="Recurring Work Orders" description={ABOUT[tab]} />;
   if (data === null) return <>
@@ -33,6 +32,6 @@ export default async function RecurringWorkOrdersPage({ searchParams: query }: {
   return <>
     {live}
     {header}
-    <RecurringDemand data={data} types={types} tab={tab} template={template} key={template} />
+    <RecurringDemand data={data} tab={tab} template={template} key={template} />
   </>;
 }

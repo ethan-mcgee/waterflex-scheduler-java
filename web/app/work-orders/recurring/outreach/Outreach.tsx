@@ -12,8 +12,7 @@ import type { OutreachData, OutreachRow } from "@/lib/outreach";
 import { DONE_WINDOWS, DUE_WINDOWS, groupRows, OUTREACH_STATUSES, OUTREACH_TABS, reminderText, tabOf, type OutreachTab, type RowGroup } from "@/lib/outreachCore";
 import { visitStart, type VisitStart } from "@/lib/outreachContracts";
 import { formatStoredPhone } from "@/lib/phone";
-import { pastelOf, typePastels } from "@/lib/workOrdersDayCore";
-import { Button, FilterBar, Panel, TypeTag } from "@/app/portal/ui";
+import { Button, FilterBar, Panel, OrderKind } from "@/app/portal/ui";
 import { SelectField } from "@/app/portal/ui/fields";
 import { useLiveRefresh } from "@/app/portal/LiveChanges";
 import { WorkOrderDialog } from "@/app/customers/AddWorkOrder";
@@ -69,7 +68,7 @@ function Standing({ row, onContact }: { row: OutreachRow; onContact: () => void 
 type Opened = { kind: "call" | "contact" | "history" | "stop"; row: OutreachRow } | { kind: "skip"; rows: OutreachRow[] } | { kind: "book"; start: VisitStart };
 
 /** The outreach page: due recurring visits by how far each customer is, with what staff can do about them. */
-export default function Outreach({ data, types }: { data: OutreachData; types: readonly string[] }) {
+export default function Outreach({ data }: { data: OutreachData }) {
   const { tab, days, today, counts, sending } = data, router = useRouter(), refresh = useLiveRefresh(), about = ABOUT[tab], open = isOpen(tab);
   const [filters, setFilters] = useState(NO_FILTERS);
   const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
@@ -82,7 +81,7 @@ export default function Outreach({ data, types }: { data: OutreachData; types: r
   const popover = useRef<HTMLDivElement>(null);
   const { tell, note } = useNotice();
 
-  const pastels = typePastels(types), filtering = Object.values(filters).some(value => value !== "");
+  const filtering = Object.values(filters).some(value => value !== "");
   const shown = data.rows.filter(row => (filters.type === "" || row.workOrderType === filters.type) && (filters.technician === "" || row.technician?.name === filters.technician) && (filters.branch === "" || row.branch === filters.branch)
     && (filters.city === "" || row.city === filters.city) && (filters.status === "" || OUTREACH_STATUSES[row.status].label === filters.status));
   const picked = shown.filter(row => selected.has(row.key)), groups = groupRows(tab, shown, today);
@@ -116,7 +115,7 @@ export default function Outreach({ data, types }: { data: OutreachData; types: r
     return <tr key={row.key} data-cycle={row.key} data-selected={selected.has(row.key) || undefined}>
       {open && <td>{check([row], `Select ${row.customer}`)}</td>}
       <td><Link href={customerHref(row.accountNumber)}>{row.customer}</Link>{row.demo && <span className={styles.demo}>Demo Data</span>}<small>Acct {row.accountNumber}, {row.city}</small></td>
-      <td>{row.workOrderType !== null && <TypeTag label={row.workOrderType} background={pastelOf(pastels, row.workOrderType)} />}<span className={styles.service}>{serviceOf(row)}</span><small>{row.repeats}</small></td>
+      <td><OrderKind codes={row.codes} type={row.workOrderType} /><span className={styles.service}>{serviceOf(row)}</span><small>{row.repeats}</small></td>
       <td>{shortDate(row.dueDate)}{open && <small data-problem={due.late || undefined}>{due.text}</small>}</td>
       {open ? <td><span data-problem={(row.reach.text === null && row.reach.email === null) || undefined}>{row.reach.label}</span></td>
         : <td>{row.visit === null ? <span className={styles.quiet}>No visit</span> : <><Link href={customerHref(row.accountNumber, "work-orders", row.visit.orderNumber)}>Order {row.visit.orderNumber}</Link><small>{row.visit.when ?? "No day yet"}</small></>}</td>}

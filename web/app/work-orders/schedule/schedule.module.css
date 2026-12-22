@@ -419,7 +419,7 @@ div.routeHead {
 .stopBody mark {
   padding: 0 var(--space-2);
   border-radius: 2px;
-  color: var(--wo-ink);
+  background: color-mix(in srgb, var(--svc) 32%, var(--wo-surface));
   font-size: var(--text-xs);
 }
 

@@ -7,8 +7,8 @@ import { groupByDue } from "@/lib/outreachCore";
 import type { DemandBranch, DemandSeries } from "@/lib/recurringDemand";
 import { repeatText } from "@/lib/recurringPlanCore";
 import { PanelEmpty } from "@/app/customers/PanelEmpty";
-import { Button, Panel } from "@/app/portal/ui";
-import { SeriesStatus, SeriesType } from "./SeriesTags";
+import { Button, OrderKind, Panel } from "@/app/portal/ui";
+import { SeriesStatus } from "./SeriesTags";
 import { customerOf } from "./labels";
 import outreach from "./outreach/outreach.module.css";
 import styles from "./recurring.module.css";
@@ -20,13 +20,13 @@ export function NoSeries() {
 }
 
 /** Every active series by when it is next due, with its branch and where its due visit stands. `total` counts them before the filters. */
-export default function SeriesList({ series, total, branches, types, today, onClear }: {
-  series: readonly DemandSeries[]; total: number; branches: readonly DemandBranch[]; types: readonly string[]; today: string; onClear: () => void;
+export default function SeriesList({ series, total, branches, today, onClear }: {
+  series: readonly DemandSeries[]; total: number; branches: readonly DemandBranch[]; today: string; onClear: () => void;
 }) {
   const row = (item: DemandSeries) => { const due = dueText(item.dueDate, today); return <tr key={item.id} data-series-row={item.id}>
     <td><Link href={customerHref(item.accountNumber, "work-orders")}>{customerOf(item)}</Link><small>Acct {item.accountNumber}, {item.place}</small></td>
     <td>{item.addressLine}</td>
-    <td><SeriesType series={item} types={types} /><span className={outreach.service}>{item.codes.map(code => code.name).join(", ")}</span>{item.template !== null && <small>Template: {item.template.name}</small>}</td>
+    <td><OrderKind codes={item.codes} type={item.workOrderType} /><span className={outreach.service}>{item.codes.map(code => code.name).join(", ")}</span>{item.template !== null && <small>Template: {item.template.name}</small>}</td>
     <td className={styles.short}>{repeatText(item.intervalUnit, item.intervalCount)}{item.prefers !== null && <small>Prefers {item.prefers}</small>}</td>
     <td className={styles.short}>{item.lastVisitDate === null ? <span className={outreach.quiet}>Not recorded</span> : shortDate(item.lastVisitDate)}</td>
     <td className={styles.short}>{shortDate(item.dueDate)}<small data-problem={due.late || undefined}>{due.text}</small></td>

@@ -3,12 +3,13 @@ import type { ReactNode } from "react";
 import { customerHref } from "@/lib/customerSections";
 import { shortDate, visitText } from "@/lib/customerWorkOrdersCore";
 import type { ListedWorkOrder, WorkOrderPage } from "@/lib/workOrderReviews";
-import type { ReasonCodeRef } from "@/lib/workOrdersDayCore";
+import type { CodeRef } from "@/lib/reasonCodeCategories";
+import { OrderKind } from "@/app/portal/ui";
 import { scheduleHref } from "./schedule/scheduleHref";
 import styles from "@/app/customers/customers.module.css";
 
 /** Reason or result codes, one to a line. */
-export function CodeLines({ codes, none }: { codes: readonly ReasonCodeRef[]; none: string }) {
+export function CodeLines({ codes, none }: { codes: readonly CodeRef[]; none: string }) {
   return codes.length === 0 ? <span className={styles.quiet}>{none}</span> : codes.map(code => <span key={code.code} className={styles.codeLine}>{code.code} {code.name}</span>);
 }
 
@@ -30,7 +31,7 @@ export default function WorkOrderList({ orders, status, noResult, action }: {
       return <tr key={order.jobId} data-order={order.orderNumber}>
         <td>{href === null ? order.orderNumber : <Link href={href}>{order.orderNumber}</Link>}</td>
         <td>{order.customer}</td>
-        <td>{order.workOrder.workOrderType ?? <span className={styles.quiet}>Not given</span>}</td>
+        <td><OrderKind codes={order.workOrder.reasonCodes} type={order.workOrder.workOrderType} none="Not given" /></td>
         <td className={styles.short}>{shortDate(order.requestedOn)}</td>
         <td>{status(order)}</td>
         <td className={styles.short}>{visitText(order.state, order.visit?.serviceDate ?? null)}</td>

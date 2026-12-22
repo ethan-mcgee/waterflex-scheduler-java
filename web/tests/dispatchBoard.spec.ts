@@ -256,6 +256,8 @@ test("the board optimizes, compares and commits a metro day on the map", async (
     await expect(detail).toContainText("Stop 1 of 1 · Board Second Tech · Optimized Plan");
     await expect(detail).toContainText("Rooftop Match");
     await expect(detail).toContainText("Scheduled");
+    // The kind of work, as its card on the Schedule is colored; this fixture's code is in no category.
+    await expect(detail.locator("[data-category-tag]")).toHaveText("Uncategorized");
     await detail.getByRole("button", { name: "Close stop details" }).click();
     await expect(detail).toHaveCount(0);
 

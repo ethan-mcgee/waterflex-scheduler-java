@@ -56,6 +56,6 @@ export const ticketBalance = z.object({ showBalance: z.boolean() }).strict();
 const dayMinute = z.int().min(0).max(1440);
 export const customerDay = z.object({ metro: z.object({ id: text, name: text, timezone: text }).strict(), date,
   technicians: z.array(z.object({ id: text, name: text, color: text, shift: z.object({ startMin: dayMinute, endMin: dayMinute }).strict().nullable() }).strict()),
-  visits: z.array(z.object({ id: text, technicianId: text, startMin: dayMinute, endMin: dayMinute, customerName: text, reason: text, place: text, tint: text, border: text, text }).strict()),
+  visits: z.array(z.object({ id: text, technicianId: text, startMin: dayMinute, endMin: dayMinute, customerName: text, reason: text, place: text, color: text, text }).strict()),
   absences: z.array(z.object({ technicianId: text, startMin: dayMinute, endMin: dayMinute }).strict()) }).strict();
 export type CustomerDay = z.infer<typeof customerDay>;

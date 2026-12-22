@@ -1,3 +1,5 @@
+import type { CategoryRef } from "@/lib/reasonCodeCategories";
+
 export interface BoardTechnician {
   id: string;
   name: string;
@@ -20,6 +22,8 @@ export interface BoardAppointment {
   plannedEnd: string;
   customerName: string;
   serviceName: string;
+  /** The first reason code's category; null when the code is in none. */
+  category: CategoryRef | null;
   addressLine: string;
   lat: number | null;
   lng: number | null;

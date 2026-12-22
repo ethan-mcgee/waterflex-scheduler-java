@@ -4,6 +4,8 @@
  * without coordinates keeps null ones, and a row that cannot be read is reported and skipped.
  */
 
+import { MAX_CATEGORY_NAME } from "./reasonCodeCategories";
+
 export interface CsvTable { header: string[]; rows: { line: number; values: string[] }[] }
 
 /** RFC 4180 CSV: quoted fields may hold commas, quotes ("") and line breaks. A blank line is skipped. */
@@ -126,11 +128,13 @@ export interface ReasonCodeRow {
   bufferPct: number | null;
   /** How often the code led a visit in the client's imported history; null when the file does not say. */
   historyCount: number | null;
+  /** The category to put the code in; null when the file does not say, which leaves it where it is. */
+  category: string | null;
 }
 
 /**
- * Reason codes: each code with its label, its minutes (a whole number above zero) and optionally its buffer and its
- * history count (a whole number, zero or more).
+ * Reason codes: each code with its label, its minutes (a whole number above zero) and optionally its buffer, its
+ * history count (a whole number, zero or more) and its category.
  */
 export function parseReasonCodes(text: string): { codes: ReasonCodeRow[]; problems: ImportProblem[] } {
   const table = readCsv(text);
@@ -138,7 +142,7 @@ export function parseReasonCodes(text: string): { codes: ReasonCodeRow[]; proble
   const column = (names: readonly string[], required = true) => locate(table.header, names, required, missing);
   const at = { code: column(["code", "complaint_c"]), name: column(["label", "name", "description"]),
     minutes: column(["minutes", "est_duration_min"]), buffer: column(["buffer_pct", "buffer"], false),
-    historyCount: column(["history_count"], false) };
+    historyCount: column(["history_count"], false), category: column(["category"], false) };
   refuseMissing(missing);
   const codes: ReasonCodeRow[] = [], problems: ImportProblem[] = [], seen = new Set<string>();
   for (const { line, values } of table.rows) {
@@ -159,8 +163,10 @@ export function parseReasonCodes(text: string): { codes: ReasonCodeRow[]; proble
     if (historyCount !== null && (!Number.isSafeInteger(historyCount) || historyCount < 0)) {
       problems.push({ line, message: `Reason code ${code} needs its history count as a whole number, zero or more` }); continue;
     }
+    const category = cell(values, at.category);
+    if (category !== null && category.length > MAX_CATEGORY_NAME) { problems.push({ line, message: `Reason code ${code} has a category longer than ${MAX_CATEGORY_NAME} characters` }); continue; }
     seen.add(code);
-    codes.push({ code, name, estDurationMin: minutes, bufferPct, historyCount });
+    codes.push({ code, name, estDurationMin: minutes, bufferPct, historyCount, category });
   }
   return { codes, problems };
 }

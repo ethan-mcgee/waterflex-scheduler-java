@@ -3,17 +3,16 @@ import { prisma } from "./prisma";
 import { PORTAL_SOURCE } from "./deliveryCore";
 import type { TemplateInput } from "./recurringContracts";
 import { visitText, type TemplateField, type VisitDetails } from "./recurringPlanCore";
-import { isRunning, reasonCodeIds, releaseOutdated, templateLock, visitDetailsOf } from "./recurringSeries";
+import { CODES_INCLUDE, isRunning, reasonCodeIds, releaseOutdated, templateLock, visitDetailsOf } from "./recurringSeries";
 import { suggestedMinutes } from "./reasonCodesCore";
 import { Refused, written, type Failure } from "./refusedWrite";
-import type { ReasonCodeRef } from "./workOrdersDayCore";
+import { reasonCodeRef, type ReasonCodeRef } from "./reasonCodeCategories";
 
 /**
  * The client's recurring templates. A series made from one holds its own copy of every value; saving the template
  * writes the new values into the series that use it, but for the fields that were changed for that customer.
  */
 
-const TEMPLATE_INCLUDE = { service: true, reasonCodes: { include: { reasonCode: true }, orderBy: { position: "asc" } } } satisfies Prisma.RecurringTemplateInclude;
 
 export interface TemplateRow extends VisitDetails {
   id: string;
@@ -33,11 +32,11 @@ const revisionOf = (row: { name: string; active: boolean }, details: VisitDetail
 
 /** Every template of the client, the ones offered first. */
 export async function recurringTemplates(clientId: string): Promise<TemplateRow[]> {
-  const rows = await prisma.recurringTemplate.findMany({ where: { clientId }, orderBy: [{ active: "desc" }, { name: "asc" }], include: { ...TEMPLATE_INCLUDE,
+  const rows = await prisma.recurringTemplate.findMany({ where: { clientId }, orderBy: [{ active: "desc" }, { name: "asc" }], include: { ...CODES_INCLUDE,
     series: { select: { active: true, intervalUnit: true, intervalCount: true, startDate: true, lastVisitDate: true, skippedDue: true, endDate: true, endAfterVisits: true, visitsDone: true } } } });
   return rows.map(row => {
     const codes = [row.service, ...row.reasonCodes.map(item => item.reasonCode)], details = visitDetailsOf(row);
-    return { id: row.id, name: row.name, active: row.active, ...details, codes: codes.map(({ code, name }) => ({ code, name })), minutes: row.durationMin ?? suggestedMinutes(codes),
+    return { id: row.id, name: row.name, active: row.active, ...details, codes: codes.map(reasonCodeRef), minutes: row.durationMin ?? suggestedMinutes(codes),
       customers: row.series.filter(isRunning).length, used: row.series.length > 0, revision: revisionOf(row, details) };
   });
 }
@@ -62,7 +61,7 @@ export const addTemplate = (clientId: string, input: TemplateInput): Promise<{ i
 /** Saves a template over the values it was opened with, and writes them into the running series that use it. */
 export const saveTemplate = (clientId: string, id: string, input: TemplateInput): Promise<{ id: string; followed: number } | Failure> => written(async tx => {
   await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${templateLock(clientId)}))`;
-  const row = await tx.recurringTemplate.findFirst({ where: { id, clientId }, include: TEMPLATE_INCLUDE });
+  const row = await tx.recurringTemplate.findFirst({ where: { id, clientId }, include: CODES_INCLUDE });
   if (row === null) throw new Refused(404, "This template is no longer there.");
   const before = visitDetailsOf(row);
   if (revisionOf(row, before) !== input.revision) throw new Refused(409, "This template was changed elsewhere. Load their changes, then save again.");

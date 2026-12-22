@@ -14,7 +14,7 @@ import { durationLabel } from "@/lib/workOrdersDayCore";
 import { CodeLines } from "@/app/work-orders/WorkOrderList";
 import { useLiveHold, useLiveRefresh } from "@/app/portal/LiveChanges";
 import { useSyncedDraft } from "@/app/portal/useSyncedDraft";
-import { Button, ChangedElsewhere } from "@/app/portal/ui";
+import { Button, ChangedElsewhere, OrderKind } from "@/app/portal/ui";
 import { customerApi, send } from "./browser";
 import { ChoiceField, InputField } from "./fields";
 import { Confirm, Modal, ModalForm, QuitConfirm } from "./Modal";
@@ -173,7 +173,7 @@ export function RecurringWorkOrders({ rows, ...props }: RecurringFor & { rows: C
     <div className={styles.tablePanel}><table className={styles.table}>
       <thead><tr><th>Type</th><th>Reason Codes</th><th>Repeats</th><th>Last Visit</th><th>Next Due</th><th>Time Allotted</th><th>Preferences</th><th><span className="sr-only">Actions</span></th></tr></thead>
       <tbody>{rows.map(row => { const due = dueText(row.dueDate, props.today); return <tr key={row.id} data-recurring={row.id} data-ended={row.running ? undefined : true}>
-        <td>{row.workOrderType ?? <span className={styles.quiet}>Not given</span>}{row.template !== null && <small>{row.template.name}</small>}</td>
+        <td><OrderKind codes={row.codes} type={row.workOrderType} none="Not given" />{row.template !== null && <small>{row.template.name}</small>}</td>
         <td><CodeLines codes={row.codes} none="None" /></td>
         <td>{repeatText(row.intervalUnit, row.intervalCount)}{row.running && <small>{endText(row)}</small>}</td>
         <td>{row.lastVisitDate === null ? <span className={styles.quiet}>None yet</span> : shortDate(row.lastVisitDate)}</td>

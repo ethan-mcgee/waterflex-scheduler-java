@@ -13,8 +13,7 @@ import { formatInterval, fromMinutes, toMinutes } from "./format";
 import StandardAvailabilityGrid, { type StandardDay } from "./StandardAvailabilityGrid";
 import TechnicianProfileModal, { type ProfileDraft, type ProfileSave } from "./TechnicianProfileModal";
 import styles from "./technicians.module.css";
-import QualificationGroups, { type QualificationService } from "./QualificationGroups";
-import { groupReasonCodes } from "@/lib/reasonCodeGroups";
+import QualificationGroups, { qualificationUnits, type QualificationService, type QualificationUnit } from "./QualificationGroups";
 import { useLiveHold } from "@/app/portal/LiveChanges";
 import { ChangedElsewhere } from "@/app/portal/ui";
 import { useSyncedDraft } from "@/app/portal/useSyncedDraft";
@@ -52,7 +51,7 @@ export default function TechnicianRoster({ technicians, services, metros, dealer
   const moveMin = earliestMoveDate(timeZone);
   const currentAssignment = tech?.depotAssignments.filter(item => item.effectiveDate <= today).at(-1);
   const moveDateAssignment = tech?.depotAssignments.filter(item => item.effectiveDate <= (moveIso ?? today)).at(-1);
-  const serviceGroups = useMemo(() => groupReasonCodes(services), [services]);
+  const units = useMemo(() => qualificationUnits(services), [services]);
   const filtered = useMemo(() => technicians.filter(item => item.name.toLowerCase().includes(search.toLowerCase())), [technicians, search]);
 
   function resetDraft(open = false) {
@@ -90,11 +89,11 @@ export default function TechnicianRoster({ technicians, services, metros, dealer
       await readResponse(response, success); setMessage("Exception removed. Default shift hours restored."); router.refresh();
     } catch (error) { setMessage(errorMessage(error)); } finally { setBusy(false); }
   }
-  async function toggleQualification(group: string, qualified: boolean) {
+  async function toggleQualification(unit: QualificationUnit, qualified: boolean) {
     if (!tech) return;
     const technicianId = tech.id; setBusy(true); setMessage("");
     try {
-      const response = await fetch("/api/dispatch/qualification", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ technicianId, group, qualified }) });
+      const response = await fetch("/api/dispatch/qualification", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ technicianId, for: unit.for, qualified }) });
       await readResponse(response, success); setMessage("Qualification updated."); router.refresh();
     } catch (error) { setMessage(errorMessage(error)); } finally { setBusy(false); }
   }
@@ -143,7 +142,7 @@ export default function TechnicianRoster({ technicians, services, metros, dealer
       {tech ? <div className={`${ui.card} ${styles.detail}`}>
         <div className={styles.detailHead}><div className={styles.detailId}><Avatar name={tech.name} color={profileFor(tech).color} photoUrl={tech.photoUrl} size={42} /><div><h2>{tech.name}</h2>{!tech.active && <span className={styles.inactive}>Inactive Technician</span>}</div></div>
           <div className={styles.detailActions}>
-            <span className={`${ui.pill} ${ui.pillBrand}`}>{serviceGroups.filter(group => group.codes.every(service => tech.qualifications.includes(service.id))).length} of {serviceGroups.length} reason code groups qualified</span>
+            <span className={`${ui.pill} ${ui.pillBrand}`}>Qualified for {units.filter(unit => unit.codes.every(service => tech.qualifications.includes(service.id))).length} of {units.length} categories</span>
             <button className={ui.button} type="button" onClick={() => { setModalError(""); setShowProfileModal(true); }}>Edit Profile</button>
             <button className={`${ui.button} ${ui.buttonBrand}`} type="button" disabled={busy} onClick={() => resetDraft(true)}>+ Add Exception</button>
           </div></div>
@@ -159,7 +158,7 @@ export default function TechnicianRoster({ technicians, services, metros, dealer
         </div>
 
         <p className={ui.sectionLabel} title="A work order's first reason code decides which technicians are qualified for it.">Reason Code Qualifications</p><div data-profile-qualifications><QualificationGroups className={`${styles.chipRow} ${styles.profileQualifications}`} services={services}
-          held={new Set(tech.qualifications)} disabled={busy} onToggle={(group, _serviceIds, qualified) => { void toggleQualification(group, qualified); }} /></div>
+          held={new Set(tech.qualifications)} disabled={busy} onToggle={(unit, qualified) => { void toggleQualification(unit, qualified); }} /></div>
 
         <p className={ui.sectionLabel}>Current Weekly Availability</p>
         <StandardAvailabilityGrid days={versionFor(tech, today).days} />

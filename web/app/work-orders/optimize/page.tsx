@@ -10,6 +10,7 @@ import { scheduleVersion } from "@/lib/scheduleVersion";
 import { overnightReview } from "@/lib/overnightReview";
 import { frozen } from "@/lib/apiTimeOffCore";
 import { activeRun } from "@/lib/overnight";
+import { CATEGORY_SELECT, categoryRef } from "@/lib/reasonCodeCategories";
 import { loadSolverSettings } from "@/lib/clientSettingsStore";
 import { MapPinOff } from "lucide-react";
 import DispatchBoard from "@/app/dispatch/DispatchBoard";
@@ -65,7 +66,7 @@ export default async function OptimizePage({
       job: {
         include: {
           customer: true,
-          service: true,
+          service: { include: { category: { select: CATEGORY_SELECT } } },
           address: true,
         },
       },
@@ -111,6 +112,7 @@ export default async function OptimizePage({
       plannedEnd: a.plannedEnd.toISOString(),
       customerName: `${a.job.customer.firstName} ${a.job.customer.lastName}`,
       serviceName: a.job.service.name,
+      category: categoryRef(a.job.service.category),
       addressLine: [a.job.address.line1, a.job.address.line2, a.job.address.city].filter(Boolean).join(", "),
       lat: a.job.address.lat,
       lng: a.job.address.lng,

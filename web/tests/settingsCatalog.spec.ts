@@ -28,7 +28,7 @@ test("a reason code added, edited and retired in Settings is what the new work o
     const row = page.locator('[data-reason-code="UI_SET_LEAK"]');
     await expect(row).toContainText("Settings leak");
     // 40 minutes plus 10% suggests 44.
-    await expect(row.locator("td").nth(4)).toHaveText("44");
+    await expect(row.locator("td").nth(5)).toHaveText("44");
     await expect(row).toContainText("Active");
 
     // The same code cannot be added twice.
@@ -44,7 +44,7 @@ test("a reason code added, edited and retired in Settings is what the new work o
     await expect(page.getByRole("alert").filter({ hasText: "from 1 to 720" })).toBeVisible();
     await row.getByLabel("Minutes for UI_SET_LEAK").fill("60");
     await row.getByRole("button", { name: "Save" }).click();
-    await expect(row.locator("td").nth(4)).toHaveText("66");
+    await expect(row.locator("td").nth(5)).toHaveText("66");
     expect(await prisma.serviceCatalog.findUnique({ where: { clientId_code: { clientId: DEFAULT_CLIENT_ID, code: "UI_SET_LEAK" } } })).toMatchObject({ estDurationMin: 60, bufferPct: 0.1, active: true });
 
     await expect(await reasonCodeMatches(page, metro.metroId, "UI_SET_LEAK")).toHaveCount(1);

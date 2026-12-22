@@ -1,8 +1,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  cardAccountLine, cardMatches, clockLabel, durationLabel, hasFilters, hourLabel, initials, itemMatches, minuteOfDay, NO_FILTERS, pastelOf, placeLine, routeOf,
-  TYPE_PASTELS, typePastels, waitingMatches, workOrderStatus, type WaitingWorkOrder, type WorkOrderCard, type WorkOrderFields, type WorkOrderTechnician,
+  cardAccountLine, cardMatches, clockLabel, durationLabel, hasFilters, hourLabel, initials, itemMatches, minuteOfDay, NO_FILTERS, placeLine, routeOf,
+  waitingMatches, workOrderStatus, type WaitingWorkOrder, type WorkOrderCard, type WorkOrderFields, type WorkOrderTechnician,
 } from "./workOrdersDayCore";
 
 const card = (overrides: Partial<WorkOrderCard>): WorkOrderCard => ({
@@ -15,25 +15,10 @@ const technician = (shift: WorkOrderTechnician["shift"]): WorkOrderTechnician =>
   ({ id: "t1", name: "Alex Rivera", color: "#dc2626", initials: "AR", photoUrl: null, homeLat: 41.3, homeLng: -95.9, shift, usualShift: { startMin: 480, endMin: 1020 } });
 /** Work order fields for a test item: its codes (the first being its type code) and its work order type. */
 function fields(first: string, workOrderType: string | null, ...extra: string[]): WorkOrderFields {
-  return { reasonCodes: [first, ...extra].map(code => ({ code, name: code })), workOrderType, purchaseOrder: null, technicianMessage: null,
+  return { reasonCodes: [first, ...extra].map(code => ({ code, name: code, category: null })), workOrderType, purchaseOrder: null, technicianMessage: null,
     customerRequest: null, callFirst: null, durationMin: 45, suggestedDurationMin: null, durationOverridden: false };
 }
 const waiting: WaitingWorkOrder = { jobId: "j9", typeCode: "REPAIR", typeName: "Repair", workOrder: fields("REPAIR", "Repair", "SALT"), customerName: "Bo Li", place: "Bellevue, NE 68005", durationMin: 45, located: true };
-
-test("types get the design's pastels in code order, whatever order they load in", () => {
-  const pastels = typePastels(["REPAIR", "FILTER_SWAP"]);
-  assert.equal(pastelOf(pastels, "FILTER_SWAP"), TYPE_PASTELS[0]);
-  assert.equal(pastelOf(pastels, "REPAIR"), TYPE_PASTELS[1]);
-  assert.deepEqual(typePastels(["FILTER_SWAP", "REPAIR"]), pastels);
-});
-
-test("past the palette the pastels repeat; duplicate and unknown types are refused, never colored by default", () => {
-  const codes = Array.from({ length: TYPE_PASTELS.length + 1 }, (_, index) => `T${String(index).padStart(2, "0")}`);
-  const pastels = typePastels(codes);
-  assert.equal(pastelOf(pastels, `T${TYPE_PASTELS.length}`), pastelOf(pastels, "T00"));
-  assert.throws(() => typePastels(["A", "A"]), /unique/);
-  assert.throws(() => pastelOf(pastels, "MISSING"), /has no color/);
-});
 
 test("only statuses the portal keeps become work order statuses", () => {
   assert.equal(workOrderStatus("SCHEDULED"), "SCHEDULED");
@@ -91,7 +76,7 @@ test("waiting work orders have no status, so a status filter hides them", () => 
 });
 
 test("a calendar visit with no status shown never matches a status filter, but still matches type and place", () => {
-  const visit = { workOrder: { workOrderType: null, reasonCodes: [{ code: "SOFTENER", name: "Softener" }] }, status: null, place: "Omaha, NE 68102" };
+  const visit = { workOrder: { workOrderType: null, reasonCodes: [{ code: "SOFTENER", name: "Softener", category: null }] }, status: null, place: "Omaha, NE 68102" };
   // A work order without a type never matches a type filter.
   assert.equal(itemMatches(visit, { ...NO_FILTERS, type: "Repair" }), false);
   assert.equal(itemMatches(visit, NO_FILTERS), true);

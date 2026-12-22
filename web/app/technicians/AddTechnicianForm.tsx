@@ -40,7 +40,7 @@ export default function AddTechnicianForm({ services, metros, dealerships, depot
   function toggleDay(dayOfWeek: number) {
     setDays((current) => current.map((day) => (day.dayOfWeek === dayOfWeek ? { ...day, available: !day.available } : day)));
   }
-  // A technician is qualified for whole reason code groups, so a chip adds or removes every code of its group.
+  // A technician is qualified for whole categories, so a chip adds or removes every code of its category.
   function toggleGroup(serviceIds: readonly string[], qualified: boolean) {
     setQuals((current) => qualified ? [...new Set([...current, ...serviceIds])] : current.filter((item) => !serviceIds.includes(item)));
   }
@@ -104,7 +104,7 @@ export default function AddTechnicianForm({ services, metros, dealerships, depot
             <label className={ui.sectionLabel} title="A work order's first reason code decides which technicians are qualified for it.">Reason Code Qualifications</label>
             <div style={{ marginBottom: "var(--space-7)" }}>
               <QualificationGroups className={styles.chipRow} services={services} held={new Set(quals)} disabled={false}
-                onToggle={(_group, serviceIds, qualified) => toggleGroup(serviceIds, qualified)} />
+                onToggle={(unit, qualified) => toggleGroup(unit.codes.map(code => code.id), qualified)} />
             </div>
 
             {message && <p role="alert" className={styles.errorText}>{message}</p>}

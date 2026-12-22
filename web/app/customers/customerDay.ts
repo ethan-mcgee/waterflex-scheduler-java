@@ -27,6 +27,6 @@ export async function loadCustomerDay(clientId: string, place: { lat: number; ln
   return { metro, date, technicians,
     visits: calendar.appointments.filter(visit => visit.date === date && shown.has(visit.technicianId)).map(visit => ({ id: visit.id, technicianId: visit.technicianId,
       startMin: minuteOn(new Date(visit.plannedStart), date, metro.timezone), endMin: minuteOn(new Date(visit.plannedEnd), date, metro.timezone),
-      customerName: visit.customerName, reason: workOrderLabel(visit.workOrder), place: visit.place, tint: visit.serviceColor.tint, border: visit.serviceColor.border, text: visit.serviceColor.text })),
+      customerName: visit.customerName, reason: workOrderLabel(visit.workOrder), place: visit.place, color: visit.serviceColor.color, text: visit.serviceColor.text })),
     absences: calendar.absences.filter(absence => absence.date === date && shown.has(absence.technicianId)).map(({ technicianId, startMin, endMin }) => ({ technicianId, startMin, endMin })) };
 }
