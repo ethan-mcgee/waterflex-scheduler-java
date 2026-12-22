@@ -12,6 +12,9 @@ on:
     paths:
       - '**'
       - '!**/*.md'
+  # The whole suite on any branch, as main gets it: gh workflow run ci.yml --ref <branch>. It publishes no images, which
+  # images.yml builds only after a push.
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -21,7 +24,33 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  # What a pull request changes decides which of the jobs below it runs (infra/ci_scope.py); a push to main runs them all.
+  # A job that is always needed names no `needs` and starts at once.
+  changes:
+    name: Changed parts
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      java: ${{ steps.scope.outputs.java }}
+      portal: ${{ steps.scope.outputs.portal }}
+      image: ${{ steps.scope.outputs.image }}
+      integration: ${{ steps.scope.outputs.integration }}
+      vm: ${{ steps.scope.outputs.vm }}
+      browser: ${{ steps.scope.outputs.browser }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          # A pull request is checked out as its merge into main, whose first parent is main without it.
+          fetch-depth: 2
+      - name: Choose the checks this run needs
+        id: scope
+        env:
+          EVENT: ${{ github.event_name }}
+        run: python3 infra/ci_scope.py --event "$EVENT"
+
   java-javac:
+    needs: changes
+    if: needs.changes.outputs.java == 'true'
     name: Java build and tests (javac)
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -51,6 +80,8 @@ jobs:
           retention-days: 7
 
   java-nullability:
+    needs: changes
+    if: needs.changes.outputs.java == 'true'
     name: Java build and tests (nullability)
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -75,6 +106,8 @@ jobs:
           retention-days: 7
 
   portal-checks:
+    needs: changes
+    if: needs.changes.outputs.portal == 'true'
     name: Portal checks
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -116,6 +149,8 @@ jobs:
 
   # The browser tests run `next dev` on the runner, so only this job runs the image the portal's containers use.
   portal-image:
+    needs: changes
+    if: needs.changes.outputs.image == 'true'
     name: Portal image
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -156,7 +191,7 @@ jobs:
       - name: Validate workflows with actionlint and ShellCheck
         run: |
           command -v shellcheck
-          curl --fail --silent --show-error --location https://github.com/rhysd/actionlint/releases/download/v1.7.12/actionlint_1.7.12_linux_amd64.tar.gz -o "$RUNNER_TEMP/actionlint.tar.gz"
+          curl --fail --silent --show-error --location --connect-timeout 20 --max-time 120 --retry 5 --retry-all-errors https://github.com/rhysd/actionlint/releases/download/v1.7.12/actionlint_1.7.12_linux_amd64.tar.gz -o "$RUNNER_TEMP/actionlint.tar.gz"
           echo "8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8  $RUNNER_TEMP/actionlint.tar.gz" | sha256sum --check
           tar -xzf "$RUNNER_TEMP/actionlint.tar.gz" -C "$RUNNER_TEMP" actionlint
           "$RUNNER_TEMP/actionlint" -color
@@ -177,6 +212,8 @@ jobs:
   # contracts, the conformance kit and the load tool), `public-api` and `portal` (the smokes). A step without a part runs
   # in all of them; infra/test_ci_workflow_contract.py checks that every check names one of the parts.
   integration-core:
+    needs: changes
+    if: needs.changes.outputs.integration == 'true'
     name: Database and core workflows (${{ matrix.part }})
     runs-on: ubuntu-latest
     timeout-minutes: 25
@@ -420,23 +457,25 @@ jobs:
       - uses: actions/checkout@v7
       - name: Install oasdiff
         run: |
-          curl --fail --silent --show-error --location https://github.com/oasdiff/oasdiff/releases/download/v1.35.0/oasdiff_1.35.0_linux_amd64.tar.gz -o "$RUNNER_TEMP/oasdiff.tar.gz"
+          curl --fail --silent --show-error --location --connect-timeout 20 --max-time 120 --retry 5 --retry-all-errors https://github.com/oasdiff/oasdiff/releases/download/v1.35.0/oasdiff_1.35.0_linux_amd64.tar.gz -o "$RUNNER_TEMP/oasdiff.tar.gz"
           echo "a8023002fcb2eaa7f5758148a9303cb63d33b939886df312268bc0fc7b939140  $RUNNER_TEMP/oasdiff.tar.gz" | sha256sum --check
           tar -xzf "$RUNNER_TEMP/oasdiff.tar.gz" -C "$RUNNER_TEMP" oasdiff
       # v1 changes only additively (infra/openapi-compat/README.md): compare the spec with the one it replaces, the pull
-      # request's base or, on main, the commit before the push.
+      # request's base, on main the commit before the push, and main itself for a run started by hand.
       - name: Compare the v1 contract with the one it replaces
         env:
-          BASE_SHA: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}
+          BASE_SHA: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before || 'refs/heads/main' }}
         run: |
           git fetch --no-tags --depth=1 origin "$BASE_SHA"
-          python3 infra/openapi_compat.py --against "$BASE_SHA" --oasdiff "$RUNNER_TEMP/oasdiff"
+          python3 infra/openapi_compat.py --against FETCH_HEAD --oasdiff "$RUNNER_TEMP/oasdiff"
 
   # The VM's own stack, built from this tree and checked over HTTPS through scheduler-proxy (infra/check-vm-stack.sh):
   # new images for nginx, Prometheus, Postgres or the JRE, proxy configuration and Dockerfiles run here before merging,
   # where the jobs above only render the Compose files. Its two parts each start the stack: `proxy` checks what it
   # answers, `failover` what it does when replicas hang or stop.
   vm-stack:
+    needs: changes
+    if: needs.changes.outputs.vm == 'true'
     name: VM stack over HTTPS (${{ matrix.part }})
     runs-on: ubuntu-latest
     timeout-minutes: 25
@@ -497,32 +536,36 @@ jobs:
           path: ${{ runner.temp }}/vm-stack/
           retention-days: 7
 
+  # The summary checks. A skipped job counts as passed only when `changes` succeeded and left it out; any other skip, a
+  # failure or a cancellation fails them.
   build-and-unit:
     name: Build and unit
-    needs: [java-javac, java-nullability, portal-checks, portal-image, infrastructure-evidence, api-compatibility]
+    needs: [changes, java-javac, java-nullability, portal-checks, portal-image, infrastructure-evidence, api-compatibility]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 2
     steps:
-      - name: Require every check to succeed
+      - name: Require every check this run needs to succeed
         env:
-          ALL_SUCCEEDED: ${{ needs.java-javac.result == 'success' && needs.java-nullability.result == 'success' && needs.portal-checks.result == 'success' && needs.portal-image.result == 'success' && needs.infrastructure-evidence.result == 'success' && needs.api-compatibility.result == 'success' }}
+          ALL_SUCCEEDED: ${{ needs.changes.result == 'success' && (needs.java-javac.result == 'success' || (needs.java-javac.result == 'skipped' && needs.changes.outputs.java == 'false')) && (needs.java-nullability.result == 'success' || (needs.java-nullability.result == 'skipped' && needs.changes.outputs.java == 'false')) && (needs.portal-checks.result == 'success' || (needs.portal-checks.result == 'skipped' && needs.changes.outputs.portal == 'false')) && (needs.portal-image.result == 'success' || (needs.portal-image.result == 'skipped' && needs.changes.outputs.image == 'false')) && needs.infrastructure-evidence.result == 'success' && needs.api-compatibility.result == 'success' }}
         run: test "$ALL_SUCCEEDED" = true
 
   booking-and-optimizer-integration:
     name: Booking and optimizer integration
-    needs: [integration-core, vm-stack]
+    needs: [changes, integration-core, vm-stack]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 2
     steps:
-      - name: Require every check to succeed
+      - name: Require every check this run needs to succeed
         env:
-          ALL_SUCCEEDED: ${{ needs.integration-core.result == 'success' && needs.vm-stack.result == 'success' }}
+          ALL_SUCCEEDED: ${{ needs.changes.result == 'success' && (needs.integration-core.result == 'success' || (needs.integration-core.result == 'skipped' && needs.changes.outputs.integration == 'false')) && (needs.vm-stack.result == 'success' || (needs.vm-stack.result == 'skipped' && needs.changes.outputs.vm == 'false')) }}
         run: test "$ALL_SUCCEEDED" = true
 
   # The browser suite in parts (web/lib/browserSegments.ts), each with its own database and portal.
   browser-regressions:
+    needs: changes
+    if: needs.changes.outputs.browser == 'true'
     name: Browser regressions (${{ matrix.segment }})
     runs-on: ubuntu-latest
     timeout-minutes: 20

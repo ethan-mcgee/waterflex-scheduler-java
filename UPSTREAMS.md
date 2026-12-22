@@ -21,7 +21,7 @@ The upstream projects this repository started from, with the version used here a
   - **Version used here:** 3.17.0, compiled here with a patched Go (`infra/images/prometheus/Dockerfile`).
   - **Source revision checked 2026-12-21:** `09044a3c117f4690a75518ae0ef591a9c7181939` (tag `v3.17.0`).
 - **[Apache Maven Wrapper](https://github.com/apache/maven-wrapper/tree/maven-wrapper-3.3.4)**
-  - **Version used here:** Wrapper 3.3.4 in `only-script` mode (no `maven-wrapper.jar`), Maven distribution 3.10.1 (`.mvn/wrapper/maven-wrapper.properties`).
+  - **Version used here:** Wrapper 3.3.4 in `only-script` mode (no `maven-wrapper.jar`), Maven distribution 3.10.3 from Google's copy of Maven Central (`.mvn/wrapper/maven-wrapper.properties`).
   - **Source revision checked 2026-10-22:** `c82bcee2275b9ee2afd0fab17fdec05e1c6f67aa` (tag `maven-wrapper-3.3.4`).
 
 The routing code follows GraphHopper's [Java car profile example](https://github.com/graphhopper/graphhopper/blob/11.1/example/src/main/java/com/graphhopper/example/RoutingExample.java). No upstream source code was copied into the services.

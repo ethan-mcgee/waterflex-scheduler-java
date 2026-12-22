@@ -1,11 +1,12 @@
 # CI runtime and coverage
 
-`.github/workflows/ci.yml` runs on pull requests to `main` and pushes to `main`. Markdown-only changes skip it. Independent work runs in parallel jobs to shorten push-to-result time; more concurrent runners and repeated service setup cost more total runner minutes. The three longest checks also run in parts, one job each. GitHub limits how many jobs an account runs at once (20 on the Free plan), and a run already starts 16, so a finer split would mostly wait in the queue.
+`.github/workflows/ci.yml` runs on pull requests to `main` and pushes to `main`. Markdown-only changes skip it. A pull request runs the jobs that check what it changes, and a push to `main` runs all of them ([Which jobs a pull request runs](#which-jobs-a-pull-request-runs)). Independent work runs in parallel jobs to shorten push-to-result time; more concurrent runners and repeated service setup cost more total runner minutes. The three longest checks also run in parts, one job each. GitHub limits how many jobs an account runs at once (20 on the Free plan), and a full run already starts 16 at once, so a finer split would mostly wait in the queue.
 
 Two other workflows run outside pull requests: `solver-assertions.yml` (scheduled Timefold `FULL_ASSERT`, `NON_INTRUSIVE_FULL_ASSERT` and `PHASE_ASSERT` campaigns) and `maintenance.yml` (weekly image builds, vulnerability scans of the built and the released images, and npm audit; the runbook's ["The weekly image scan"](operations-runbook.md#the-weekly-image-scan) says what to do when one fails).
 
 ## Jobs
 
+- `changes`: chooses the jobs below that the run needs (`infra/ci_scope.py`) and lists them on the run's summary page.
 - `java-javac`: the complete Maven reactor, including the opt-in `campaign-benchmark` module, under javac.
 - `java-nullability`: the same reactor under ECJ with the strict nullability settings (`-Pnullability`, reading `.settings/org.eclipse.jdt.core.prefs`).
 - `portal-checks`: Prisma generation, lint, typecheck, unit tests and production build of `web/`, plus the host conformance kit's typecheck and unit tests.
@@ -21,9 +22,31 @@ Two other workflows run outside pull requests: `solver-assertions.yml` (schedule
   - `failover`: a hung booking replica and the 503 with no replica.
 - `browser-regressions`: Playwright Chromium against an isolated schema, in five parts by area of the portal (`schedule`, `work-orders`, `customers`, `optimize-recurring` and `other`), each with its own database. `web/lib/browserSegments.ts` lists the specs of each part, and `other` takes every spec it does not list, so a new spec needs no change there. To run one part locally, set `UI_SEGMENT` for `npm run test:ui`. The satellite map tests run in `customers`, the shortest part.
 
-**Build and unit** (needs `java-javac`, `java-nullability`, `portal-checks`, `portal-image`, `infrastructure-evidence`, `api-compatibility`) and **Booking and optimizer integration** (needs `integration-core`, `vm-stack`) are aggregate checks. They run with `always()` and succeed only when every dependency's result is `success`, which for a job in parts means every part, so a failure, cancellation or unexpected skip cannot produce a green aggregate. Cancelling the whole workflow can cancel an aggregate too, which is also not success.
+**Build and unit** (needs `java-javac`, `java-nullability`, `portal-checks`, `portal-image`, `infrastructure-evidence`, `api-compatibility`) and **Booking and optimizer integration** (needs `integration-core`, `vm-stack`) are aggregate checks. They run with `always()` and succeed only when every dependency's result is `success`, which for a job in parts means every part, or when `changes` succeeded and left the job out. A failure, a cancellation or a skip for any other reason cannot produce a green aggregate. Cancelling the whole workflow can cancel an aggregate too, which is also not success.
 
-`infra/test_ci_workflow_contract.py` pins this structure: it checks the jobs, the aggregates' dependencies, that every integration check runs in exactly one part and that retired jobs and settings stay gone. `web/lib/browserSegments.test.ts` checks that every browser spec runs in exactly one part and that CI runs all of them.
+`infra/test_ci_workflow_contract.py` pins this structure: it checks the jobs, the aggregates' dependencies, that every integration check runs in exactly one part, that a change to a script a job runs also runs that job, and that retired jobs and settings stay gone. `web/lib/browserSegments.test.ts` checks that every browser spec runs in exactly one part and that CI runs all of them.
+
+## Which jobs a pull request runs
+
+`infra/ci_scope.py` holds one ordered list of rules, from a path to the jobs that check it. The first rule a path matches decides, and a pull request runs the jobs of all its files together:
+
+- **Always:** `infrastructure-evidence`, whose tests read files from the whole repository, and `api-compatibility`.
+- **The scheduler and the calculation engine:** both Java jobs, `integration-core` and `vm-stack`, and for the scheduler's own sources `portal-checks`, which compares them with the API contract.
+- **The portal's pages:** `portal-checks` and every part of `browser-regressions`, since the pages share one frame and `web/lib`. `web/lib` and the portal's API routes add `integration-core`; its packages, database and scripts also add `portal-image`.
+- **`deploy/` and `infra/images/`:** `vm-stack`.
+- **Everything:** a change to `ci.yml` or to the rules themselves, and any file no rule names, so a new folder is checked in full until a rule says what it affects.
+
+A push to `main` always runs every job, and the VM's images are built only after that run passes. A break that a pull request's jobs did not cover therefore shows on `main` and never reaches the VM through a release. To run every job on a branch before merging it, start the workflow by hand, which publishes no images:
+
+```sh
+gh workflow run ci.yml --ref <branch>
+```
+
+When a job starts to depend on another folder, add the folder to its rules in the same change.
+
+## Downloads
+
+Maven Central limits requests per IP address and answers 429 past the limit. GitHub's runners share their addresses and the image builds start with nothing saved, so builds failed at random. `.mvn/maven.config` gives every build, on a workstation, in CI and in the service images, the settings in `.mvn/settings.xml`: Google's copy of Maven Central is asked first and Maven Central only for what the copy lacks, and a file whose checksum does not match fails the build. The Maven distribution itself comes from the same copy (`.mvn/wrapper/maven-wrapper.properties`).
 
 ## Secrets
 

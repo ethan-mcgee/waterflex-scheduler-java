@@ -114,7 +114,9 @@ if runs proxy; then
   grep -q '"role":"daily"' "$out/body" && pass "private /health/daily reaches a daily replica" || fail "private /health/daily did not reach a daily replica"
 
   echo "== Conformance kit over HTTPS"
-  issued=$("${compose[@]}" run --rm -T scheduler-admin --command=issue-token conformance "Conformance kit" "vm stack check")
+  # --no-deps: the stack is up, and `run` would build its database's image again and replace the container under the
+  # schedulers, whose next token check would fail.
+  issued=$("${compose[@]}" run --rm --no-deps -T scheduler-admin --command=issue-token conformance "Conformance kit" "vm stack check")
   token_id=$(sed -n 's/^id: //p' <<< "$issued")
   export SCHEDULER_STUDY_TOKEN
   SCHEDULER_STUDY_TOKEN=$(sed -n 's/^token: //p' <<< "$issued")
@@ -125,7 +127,7 @@ if runs proxy; then
       --metro sandbox --time-zone America/Chicago --points fixture --out "$out/kit"); then pass "conformance kit"
   else fail "conformance kit (report in $out/kit)"; fi
   unset SCHEDULER_STUDY_TOKEN
-  "${compose[@]}" run --rm -T scheduler-admin --command=revoke-token "$token_id" > /dev/null && pass "kit token revoked" || fail "kit token $token_id not revoked"
+  "${compose[@]}" run --rm --no-deps -T scheduler-admin --command=revoke-token "$token_id" > /dev/null && pass "kit token revoked" || fail "kit token $token_id not revoked"
 fi
 
 if runs failover; then
