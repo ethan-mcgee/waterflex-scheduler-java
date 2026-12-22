@@ -27,9 +27,9 @@ type Props = {
 };
 
 /**
- * The map's zoom and fit buttons: white pills in the lower right, stacked above the credit's "i". A button that cannot
- * act (zoom in at the closest zoom, fit with nothing to frame) is marked aria-disabled rather than disabled, so a keyboard
- * user holding focus on it keeps their place as the zoom reaches its limit.
+ * The map's zoom and fit buttons: white pills in the lower right, stacked above the credit's "i" on a street map. A
+ * button that cannot act (zoom in at the closest zoom, fit with nothing to frame) is marked aria-disabled rather than
+ * disabled, so a keyboard user holding focus on it keeps their place as the zoom reaches its limit.
  */
 export default function MapControls({ map, size = "full", onFit, fitDisabled = false }: Props) {
   const subscribe = useCallback((changed: () => void) => {

@@ -11,13 +11,14 @@ const attribution = z.object({ copyright: z.string() });
 const SETTLE_MS = 500;
 
 /**
- * Google's credit while a map draws its satellite imagery: the Google Maps logo and the imagery credit Google gives for
- * the area in view, shown in full in the lower right, as Google's terms ask. A long credit is cut to one line and opens
- * in full on a click. Until Google answers, the logo stands alone.
+ * Google's credit while a map draws its satellite imagery, straight on the imagery: in the upper right of the route maps
+ * and the lower left of the small ones. Google's outlined logo always shows, and "Data Sources" opens the imagery credit
+ * Google gives for the area in view. The logo stands alone until Google answers, and where Google names no source, as it
+ * often does zoomed out.
  */
 function GoogleCredit({ map }: { map: MapLibreMap }) {
   const [copyright, setCopyright] = useState<string | null>(null);
-  const [expanded, setExpanded] = useState(false);
+  const [open, setOpen] = useState(false);
   useEffect(() => {
     let timer: ReturnType<typeof setTimeout> | null = null;
     let request: AbortController | null = null;
@@ -40,19 +41,19 @@ function GoogleCredit({ map }: { map: MapLibreMap }) {
     map.on("moveend", settled);
     return () => { map.off("moveend", settled); if (timer !== null) clearTimeout(timer); request?.abort(); };
   }, [map]);
-  return <div className={styles.creditShadow}>
-    <div className={styles.googleCredit} data-expanded={expanded ? "" : undefined}>
-      <span className={styles.googleLogo} role="img" aria-label="Google Maps" />
-      {copyright !== null && copyright !== "" &&
-        <button type="button" className={styles.googleCopyright} title={copyright} aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>{copyright}</button>}
-    </div>
+  return <div className={styles.googleCredit}>
+    <span className={styles.googleLogo} role="img" aria-label="Google Maps" />
+    {copyright !== null && copyright !== "" && <>
+      <button type="button" className={styles.googleSources} aria-expanded={open} onClick={() => setOpen(!open)}>Data Sources</button>
+      {open && <p className={styles.googleSourcesCard} onClick={() => setOpen(false)}>{copyright}</p>}
+    </>}
   </div>;
 }
 
 /**
- * The map's credit in its lower right. Over satellite imagery it is Google's (`GoogleCredit`). Over the portal's
- * streets it is a small "i" that opens the tiles' credit to its left; a click on the open credit, or on the "i" again,
- * closes it. Every street map starts with it closed.
+ * The map's credit. Over satellite imagery it is Google's (`GoogleCredit`). Over the portal's streets it is a small "i"
+ * in the lower right that opens the tiles' credit to its left; a click on the open credit, or on the "i" again, closes
+ * it. Every street map starts with it closed.
  */
 export default function MapCredit({ map = null, satellite = false }: { map?: MapLibreMap | null; satellite?: boolean }) {
   const [open, setOpen] = useState(false);
