@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import AppShell from "./AppShell";
+import "./fonts.css";
 import "./globals.css";
 import "maplibre-gl/dist/maplibre-gl.css";
 
