@@ -21,6 +21,10 @@
   gap: var(--space-7);
 }
 
+.form textarea {
+  min-height: 144px;
+}
+
 .form > button {
   justify-self: center;
 }

@@ -86,22 +86,32 @@ export function weekSpan(monday: string): string {
   return `${month(monday)} ${Number(monday.slice(8))} - ${month(monday) === month(sunday) ? "" : `${month(sunday)} `}${Number(sunday.slice(8))}`;
 }
 
+const group = <T>(key: string, label: string, rows: readonly T[], belongs: (row: T) => boolean, tone: RowGroup<T>["tone"] = null): RowGroup<T> => ({ key, label, tone, rows: rows.filter(belongs) });
+const by = <T>(value: (row: T) => string) => (a: T, b: T) => value(a).localeCompare(value(b));
+const filled = <T>(groups: readonly RowGroup<T>[], order: (a: T, b: T) => number) => groups.filter(item => item.rows.length > 0).map(item => ({ ...item, rows: item.rows.sort(order) }));
+
+/** The rows of `open` dates in this week, next week and later; one without a date is in none of them. */
+function weeksAhead<T>(rows: readonly T[], today: string, date: (row: T) => string | null, open: (row: T) => boolean): RowGroup<T>[] {
+  const week = mondayOfWeek(today), next = addCalendarDays(week, 7), later = addCalendarDays(week, 14);
+  const between = (from: string | null, to: string | null) => (row: T) => { const day = date(row); return open(row) && day !== null && (from === null || day >= from) && (to === null || day < to); };
+  return [group("this-week", `This Week, ${weekSpan(week)}`, rows, between(null, next)), group("next-week", `Next Week, ${weekSpan(next)}`, rows, between(next, later)), group("later", "Later", rows, between(later, null))];
+}
+
+/** Rows by when they are due, the earliest first and the empty groups left out: overdue, this week, next week and later. */
+export function groupByDue<T extends { dueDate: string }>(rows: readonly T[], today: string): RowGroup<T>[] {
+  return filled([group("overdue", "Overdue", rows, row => row.dueDate < today, "late"), ...weeksAhead(rows, today, row => row.dueDate, row => row.dueDate >= today)], by(row => row.dueDate));
+}
+
 /** A tab's rows in its groups, the empty ones left out: by due date, by what they wait for, by visit date or by when they closed. */
 export function groupRows<T extends Grouped>(tab: OutreachTab, rows: readonly T[], today: string): RowGroup<T>[] {
-  const week = mondayOfWeek(today), next = addCalendarDays(week, 7), later = addCalendarDays(week, 14), last = addCalendarDays(week, -7);
-  const group = (key: string, label: string, belongs: (row: T) => boolean, tone: RowGroup<T>["tone"] = null): RowGroup<T> => ({ key, label, tone, rows: rows.filter(belongs) });
-  const ahead = (date: (row: T) => string | null, open: (row: T) => boolean) => {
-    const between = (from: string | null, to: string | null) => (row: T) => { const day = date(row); return open(row) && day !== null && (from === null || day >= from) && (to === null || day < to); };
-    return [group("this-week", `This Week, ${weekSpan(week)}`, between(null, next)), group("next-week", `Next Week, ${weekSpan(next)}`, between(next, later)), group("later", "Later", between(later, null))];
-  };
-  const by = (value: (row: T) => string) => (a: T, b: T) => value(a).localeCompare(value(b));
-  const groups = tab === "waiting" ? [group("scheduled", "Send Scheduled", row => row.status === "SCHEDULED"), group("problem", "Delivery Problem", row => row.status === "PROBLEM", "attention"), group("waiting", "Waiting for the Customer", row => row.status === "WAITING")]
-    : tab === "booked" ? [group("attention", "Needs Attention", row => row.status !== "BOOKED", "attention"), ...ahead(row => row.visitDate, row => row.status === "BOOKED")]
-      : tab === "completed" ? [group("this-week", `This Week, ${weekSpan(week)}`, row => row.closedOn !== null && row.closedOn >= week), group("last-week", `Last Week, ${weekSpan(last)}`, row => row.closedOn !== null && row.closedOn >= last && row.closedOn < week),
-        group("earlier", "Earlier", row => row.closedOn === null || row.closedOn < last)]
-        : [group("overdue", "Overdue", row => row.dueDate < today, "late"), ...ahead(row => row.dueDate, row => row.dueDate >= today)];
-  const order = tab === "completed" ? (a: T, b: T) => (b.closedOn ?? "").localeCompare(a.closedOn ?? "") : tab === "booked" ? by(row => row.visitDate ?? row.dueDate) : by(row => row.dueDate);
-  return groups.filter(item => item.rows.length > 0).map(item => ({ ...item, rows: item.rows.sort(order) }));
+  const week = mondayOfWeek(today), last = addCalendarDays(week, -7);
+  if (tab === "waiting") return filled([group("scheduled", "Send Scheduled", rows, row => row.status === "SCHEDULED"), group("problem", "Delivery Problem", rows, row => row.status === "PROBLEM", "attention"),
+    group("waiting", "Waiting for the Customer", rows, row => row.status === "WAITING")], by(row => row.dueDate));
+  if (tab === "booked") return filled([group("attention", "Needs Attention", rows, row => row.status !== "BOOKED", "attention"), ...weeksAhead(rows, today, row => row.visitDate, row => row.status === "BOOKED")], by(row => row.visitDate ?? row.dueDate));
+  if (tab === "completed") return filled([group("this-week", `This Week, ${weekSpan(week)}`, rows, row => row.closedOn !== null && row.closedOn >= week),
+    group("last-week", `Last Week, ${weekSpan(last)}`, rows, row => row.closedOn !== null && row.closedOn >= last && row.closedOn < week), group("earlier", "Earlier", rows, row => row.closedOn === null || row.closedOn < last)],
+  (a, b) => (b.closedOn ?? "").localeCompare(a.closedOn ?? ""));
+  return groupByDue(rows, today);
 }
 
 /** How a customer can be written to: a ten-digit number to text and an email, each unless they opted out of it. */

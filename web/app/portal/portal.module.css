@@ -1,13 +1,30 @@
 /* The portal's frame from the developers' design: an icon rail, a top bar, the section's menu and the page on a pale canvas. */
 
 .frame {
+  --menu-width: 144px;
   display: grid;
-  grid-template-columns: 52px 144px minmax(0, 1fr);
+  grid-template-columns: 52px var(--menu-width) minmax(0, 1fr);
   grid-template-rows: 50px minmax(0, 1fr);
   grid-template-areas:
     "rail top top"
     "rail sections content";
   min-height: 100vh;
+}
+
+/*
+ * The design gives a section with long page names a wider menu, so no name takes two lines. The others keep the
+ * narrow one: the schedule and the Optimize map need the room.
+ */
+.frame[data-section="customers"] {
+  --menu-width: 180px;
+}
+
+.frame[data-section="settings"] {
+  --menu-width: 160px;
+}
+
+.frame:is([data-section="branches"], [data-section="testing"]) {
+  --menu-width: 212px;
 }
 
 /* Icon rail */
@@ -116,9 +133,8 @@ button.railItem:hover {
 }
 
 .frame[data-rail-open] .sections {
-  position: relative;
-  left: 142px;
   z-index: 61;
+  transform: translateX(142px);
 }
 
 .railBackdrop {
@@ -200,6 +216,11 @@ button.railItem:hover {
   flex: 0 0 160px;
   font-size: var(--text-2xl);
   color: var(--wo-ink-soft);
+}
+
+/* Beside a customer the search starts where the page does: the menu and the page's margin, less the bar's own. */
+.frame[data-section="customers"] .product {
+  flex-basis: calc(var(--menu-width) + var(--space-9) - var(--space-6) - var(--space-8));
 }
 
 .search {
@@ -321,9 +342,15 @@ button.railItem:hover {
 
 /* Section menu */
 
+/* It stays in view beside a long page, as the rail and the top bar do. */
 .sections {
+  position: sticky;
+  top: 50px;
   grid-area: sections;
+  box-sizing: border-box;
   display: flex;
+  height: calc(100vh - 50px);
+  overflow-y: auto;
   flex-direction: column;
   gap: var(--space-2);
   padding: var(--space-4) var(--space-6);
@@ -341,6 +368,7 @@ button.railItem:hover {
   color: var(--wo-ink);
   font-size: var(--text-lg);
   text-decoration: none;
+  white-space: nowrap;
 }
 
 .sections a:hover {

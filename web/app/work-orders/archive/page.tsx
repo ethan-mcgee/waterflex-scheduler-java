@@ -1,4 +1,4 @@
-import { Archive, Building2, Download } from "lucide-react";
+import { Archive, Building2 } from "lucide-react";
 import { activeClient } from "@/lib/activeClient";
 import { clientTimeZone } from "@/lib/clientTimeZone";
 import { liveVersion } from "@/lib/liveVersion";
@@ -36,10 +36,10 @@ export default async function WorkOrderArchivePage({ searchParams }: { searchPar
   if (list.total === 0 && !filtered) return <>{live}<PageHeader crumbs={crumbs} title={title} />
     <EmptyState icon={Archive} title="No Completed Work Orders" actions={<Button href="/work-orders/outstanding">View Outstanding</Button>}>A work order moves here once its review is finalized.</EmptyState></>;
   return <div data-print-page>{live}
-    <PageHeader crumbs={crumbs} title={title} actions={<>
-      <a className={styles.outlinedLink} href={`/api/work-orders/archive${archiveQuery(filter)}`} download><Download size={14} aria-hidden />Export</a><PrintButton /><EmailButton>Email PDF</EmailButton></>} />
-    <ArchiveFilters here={HERE} filter={filter} technicians={choices.technicians} types={choices.types} />
+    <PageHeader crumbs={crumbs} title={title} actions={<div className={styles.headerActions}>
+      <a href={`/api/work-orders/archive${archiveQuery(filter)}`} download>Export</a><PrintButton /><EmailButton>Email PDF</EmailButton></div>} />
+    <div className={styles.panel}><ArchiveFilters here={HERE} filter={filter} technicians={choices.technicians} types={choices.types} />
     <WorkOrderList orders={list.orders} noResult="No completed work order matches these filters." status={() => <span className={styles.state} data-state="COMPLETED">Completed</span>} />
-    <Pager list={list} href={page => `${HERE}${archiveQuery(filter, page)}`} />
+    <Pager list={list} href={page => `${HERE}${archiveQuery(filter, page)}`} /></div>
   </div>;
 }

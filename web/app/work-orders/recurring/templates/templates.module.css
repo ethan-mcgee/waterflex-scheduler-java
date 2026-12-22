@@ -1,12 +1,19 @@
-/* The Templates view: a search over the list, and the note in a template's window about who else it changes. */
-
+/* The Templates view: the search in the list's head, and the note in a template's window about who else it changes. */
 .search {
   display: flex;
-  align-items: center;
-  gap: var(--space-7);
-  margin-bottom: var(--space-6);
-  color: var(--wo-ink-soft);
-  font-size: var(--text-md);
+  flex: 0 1 260px;
+}
+
+.table strong {
+  font-weight: 500;
+}
+
+.table tr[data-ended] td {
+  color: var(--wo-muted);
+}
+
+.short {
+  white-space: nowrap;
 }
 
 .notice {

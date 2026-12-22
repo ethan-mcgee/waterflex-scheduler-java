@@ -22,7 +22,7 @@
 
 .layout {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 304px;
+  grid-template-columns: minmax(0, 1fr) 336px;
   gap: var(--space-8);
   align-items: start;
   margin-top: var(--space-6);
@@ -40,8 +40,7 @@
 }
 
 .gridPanel,
-.weekPanel,
-.listPanel {
+.weekPanel {
   overflow-x: auto;
   padding: var(--space-7) var(--space-8);
 }
@@ -242,18 +241,21 @@
   background: var(--wo-surface);
 }
 
+/* As tall as the window under the page's head, so its action is in view before the page is scrolled; its middle scrolls. */
 .reservePanel {
   position: sticky;
-  top: 13px;
+  top: 62px;
+  display: flex;
+  max-height: max(380px, calc(100vh - 300px));
+  flex-direction: column;
   overflow: hidden;
-  border: 1px solid var(--wo-line);
   border-radius: var(--wo-radius-panel);
   background: var(--wo-surface);
 }
 
 .reserveHead {
-  padding: var(--space-7) var(--space-8) var(--space-6);
-  border-bottom: 1px solid var(--wo-line);
+  padding: var(--space-7);
+  border-bottom: 1px solid var(--wo-line-soft);
 }
 
 .reserveHead h2 {
@@ -269,11 +271,13 @@
 }
 
 .reserveBody {
-  padding: var(--space-6) var(--space-8);
+  min-height: 0;
+  padding: var(--space-5) var(--space-7) var(--space-7);
+  overflow-y: auto;
 }
 
-.reserveBody + .reserveBody {
-  border-top: 1px solid var(--wo-line-soft);
+.reserveBody > p {
+  margin: 0;
 }
 
 .reserveBody h3 {
@@ -282,37 +286,115 @@
   font-weight: 600;
 }
 
-.dayList,
+.reserveBody section + h3 {
+  margin-top: var(--space-8);
+}
+
+.reserveBody h4 {
+  margin: var(--space-4) 0 0;
+  padding: var(--space-3) var(--space-4);
+  background: var(--wo-canvas);
+  font-size: var(--text-md);
+  font-weight: 600;
+}
+
+.reserveBody h4 span {
+  margin-left: var(--space-4);
+  color: var(--wo-ink-soft);
+  font-weight: 400;
+}
+
+.reserveBody [data-problem] {
+  color: var(--wo-danger);
+}
+
 .customerList {
   margin: 0;
   padding: 0;
   list-style: none;
 }
 
-.dayList li {
+.customerLine {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: var(--space-3);
-  padding: var(--space-3) 0;
-  border-bottom: 1px solid var(--wo-line-soft);
-  font-size: var(--text-md);
-}
-
-.dayList label {
-  display: inline-flex;
-  align-items: center;
   gap: var(--space-4);
 }
 
-.dayList input {
-  width: 14px;
-  height: 14px;
+.customerLine a {
+  color: var(--wo-primary);
+  font-weight: 500;
+  text-decoration: none;
+}
+
+.customerLine a:hover {
+  text-decoration: underline;
+}
+
+.serviceLine {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-4);
+  margin-top: var(--space-2);
+}
+
+.dayGroup {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.dayGroup label {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  padding: var(--space-3) var(--space-4);
+  border-bottom: 1px solid var(--wo-line-soft);
+  font-size: var(--text-md);
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.dayGroup label > span:last-child {
+  margin-left: auto;
+  color: var(--wo-ink-soft);
+}
+
+.dayGroup .dayHead {
+  background: var(--wo-canvas);
+}
+
+.dayGroup svg,
+.reserveBody .muted svg {
+  flex: 0 0 auto;
+  color: var(--wo-primary);
+  vertical-align: -2px;
+}
+
+.techName {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.dayGroup input {
+  width: 15px;
+  height: 15px;
+  flex: 0 0 auto;
+  margin: 0;
   accent-color: var(--wo-primary);
 }
 
-.dayList span {
-  color: var(--wo-ink-soft);
+.reserveFoot {
+  display: grid;
+  gap: var(--space-4);
+  padding: var(--space-6) var(--space-7) var(--space-7);
+  border-top: 1px solid var(--wo-line-soft);
+}
+
+.reserveFoot > p {
+  margin: 0;
 }
 
 .enough,
@@ -329,15 +411,9 @@
   color: var(--wo-warning);
 }
 
-.reserveActions {
-  display: flex;
-  justify-content: flex-end;
-  margin-top: var(--space-5);
-}
-
 .outcome {
-  margin: 0;
-  padding: var(--space-5) var(--space-8);
+  padding: var(--space-4) var(--space-5);
+  border-radius: 6px;
   background: var(--wo-primary-wash);
   font-size: var(--text-md);
 }
@@ -401,32 +477,9 @@
   font: inherit;
 }
 
-.list {
-  width: 100%;
-  border-collapse: collapse;
-  font-size: var(--text-md);
-}
-
-.list th {
-  padding: var(--space-4) var(--space-5);
-  border-bottom: 1px solid var(--wo-line);
-  color: var(--wo-ink-soft);
-  font-weight: 500;
-  text-align: left;
+/* A date, an interval or a status is one line. */
+.short {
   white-space: nowrap;
-}
-
-.list td {
-  padding: var(--space-4) var(--space-5);
-  border-bottom: 1px solid var(--wo-line-soft);
-  vertical-align: top;
-}
-
-.list td small {
-  display: block;
-  margin-top: var(--space-1);
-  color: var(--wo-muted);
-  font-size: var(--text-xs);
 }
 
 @media (max-width: 880px) {
@@ -436,5 +489,11 @@
 
   .reservePanel {
     position: static;
+    max-height: none;
   }
+}
+
+/* The first day stands clear of the note above it. */
+.muted + .dayGroup {
+  margin-top: var(--space-5);
 }

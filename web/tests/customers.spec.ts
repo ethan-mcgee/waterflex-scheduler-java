@@ -85,6 +85,22 @@ async function openDialog(page: Page, button: string, title: string) {
 }
 
 test.describe("Search", () => {
+  test("the search page has no side menu, and an open customer brings theirs", async ({ page }) => {
+    const menu = page.locator("[data-section-menu]"), content = page.getByRole("main");
+    await page.goto("/customers");
+    await expect(search(page)).toBeVisible();
+    await expect(menu).toBeHidden();
+    const [rail, main] = await Promise.all([page.getByRole("navigation", { name: "Sections" }).boundingBox(), content.boundingBox()]);
+    if (rail === null || main === null) throw new Error("The rail or the page is not drawn");
+    expect(main.x).toBe(rail.x + rail.width);
+    await open(page, MAIN);
+    await expect(menu.getByRole("link", { name: "Customer Board" })).toBeVisible();
+    // Going back by the breadcrumb, without a reload, takes the menu away again.
+    await page.getByRole("main").getByRole("link", { name: "Customer Search" }).click();
+    await expect(page).toHaveURL(/\/customers$/);
+    await expect(menu).toBeHidden();
+  });
+
   test("a customer is found by number, name, address or phone, with what matched marked, and opens with Enter", async ({ page }) => {
     await page.goto("/customers");
     await expect(page.locator("[data-portal-frame]")).toHaveAttribute("data-section", "customers");
@@ -96,6 +112,10 @@ test.describe("Search", () => {
     }
     await find(page, MAIN);
     await expect(option).toHaveAttribute("aria-selected", "true");
+    // The results open right under the box, not at the foot of the page.
+    const [box, list] = await Promise.all([search(page).boundingBox(), page.getByRole("listbox").boundingBox()]);
+    if (box === null || list === null) throw new Error("The search and its results are not on the page");
+    expect(list.y - (box.y + box.height)).toBeLessThan(24);
     await search(page).press("Enter");
     await expect(page.getByRole("heading", { name: `Acct ${MAIN} | ${NAME}` })).toBeVisible();
 
@@ -218,8 +238,8 @@ test.describe("Tasks and activity log", () => {
   test("a repeating task is added, and finishing it makes the next one due an interval later", async ({ page }) => {
     await open(page, NEAR, "tasks");
     const dialog = await openDialog(page, "Add Task", "Add Task");
-    await dialog.getByRole("button", { name: "Save" }).click();
-    await expect(dialog.getByRole("alert")).toHaveText("Choose the task's due date.");
+    // Save waits for what every task needs; a value that is wrong is said when it is pressed.
+    await expect(dialog.getByRole("button", { name: "Save" })).toBeDisabled();
     await dialog.getByLabel("Due Date").fill("2031-01-31");
     await dialog.getByLabel("Subject").fill("Check the salt");
     await dialog.getByLabel("Make This Task Recurring").check();
@@ -256,7 +276,7 @@ test.describe("Tasks and activity log", () => {
     const dialog = await openDialog(page, "Add Activity Log", "Add Activity Log");
     await dialog.getByLabel("Activity Description").fill("Asked to move the visit");
     await page.keyboard.press("Escape");
-    const quit = page.getByRole("dialog", { name: "Quit adding this activity?" });
+    const quit = page.getByRole("dialog", { name: "Are you sure you want to quit adding this activity?" });
     await expect(quit).toBeVisible();
     await page.keyboard.press("Escape");
     await expect(quit).toHaveCount(0);
@@ -270,6 +290,12 @@ test.describe("Tasks and activity log", () => {
     await expect(dialog.getByRole("alert")).toContainText("cannot be in the future");
     await dialog.getByLabel("Activity Date and Time").fill(now);
     await dialog.getByLabel("Add Task").check();
+    // The task is a second step, and going back keeps both.
+    await dialog.getByRole("button", { name: "Continue to Add Task" }).click();
+    await dialog.getByRole("button", { name: "Back" }).click();
+    await expect(dialog.getByLabel("Activity Description")).toHaveValue("Asked to move the visit");
+    await dialog.getByRole("button", { name: "Continue to Add Task" }).click();
+    await expect(dialog.getByRole("button", { name: "Save" })).toBeDisabled();
     await dialog.getByLabel("Due Date").fill(addCalendarDays(today, -1));
     await dialog.getByLabel("Subject").fill("Find a new day");
     await dialog.getByRole("button", { name: "Save" }).click();

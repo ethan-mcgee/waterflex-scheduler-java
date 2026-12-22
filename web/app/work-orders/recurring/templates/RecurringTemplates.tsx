@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useState } from "react";
-import { RefreshCw } from "lucide-react";
+import { Plus, RefreshCw, SearchX } from "lucide-react";
 import { errorMessage } from "@/lib/contracts";
 import { MAX_TEMPLATE_NAME, templateDeleted, templateSaved, type TemplateInput } from "@/lib/recurringContracts";
 import { repeatText } from "@/lib/recurringPlanCore";
@@ -13,16 +13,18 @@ import { durationLabel, pastelOf, typePastels } from "@/lib/workOrdersDayCore";
 import { send } from "@/app/customers/browser";
 import { InputField } from "@/app/customers/fields";
 import { Confirm, Modal, ModalForm, QuitConfirm } from "@/app/customers/Modal";
+import { PanelEmpty } from "@/app/customers/PanelEmpty";
 import { useNotice } from "@/app/customers/useNotice";
 import { RepeatFields, VisitFields } from "@/app/customers/VisitFields";
 import { useLiveHold, useLiveRefresh } from "@/app/portal/LiveChanges";
 import { useSyncedDraft } from "@/app/portal/useSyncedDraft";
-import { Button, ChangedElsewhere, EmptyState, PageHeader, TypeTag } from "@/app/portal/ui";
+import { Button, ChangedElsewhere, PageHeader, Panel, TypeTag } from "@/app/portal/ui";
 import { TextField } from "@/app/portal/ui/fields";
 import type { ReasonCodeOption } from "@/app/work-orders/schedule/ReasonCodePicker";
 import { CodeLines } from "@/app/work-orders/WorkOrderList";
 import RecurringTabs from "../RecurringTabs";
 import forms from "@/app/customers/customers.module.css";
+import lists from "../outreach/outreach.module.css";
 import styles from "./templates.module.css";
 
 const API = "/api/recurring/templates";
@@ -56,16 +58,24 @@ function TemplateDialog({ template, codes, types, onClose, onDone }: { template:
   }
   return <Modal title={template === null ? "New Template" : "Edit Template"} onClose={leave}
     note={template === null ? "Set what the visit is and how often it repeats. Use it for any customer." : `${template.name}, used by ${template.customers === 0 ? "no customer" : customersText(template.customers)}`}>
-    <ModalForm action={template === null ? "Save Template" : "Save Changes"} busy={busy} error={error} onCancel={leave} onSubmit={() => void save()}>
+    <ModalForm action={template === null ? "Save Template" : "Save Changes"} ready={problem === null} summary={"problem" in read ? problem : problem ?? visitSummary(draft, read.visit.durationMin ?? suggested)} busy={busy} error={error} onCancel={leave} onSubmit={() => void save()}>
       {changedElsewhere && <ChangedElsewhere message="This template was changed elsewhere while you were editing." onLoad={loadLatest} />}
       {template !== null && template.customers > 0 && <p className={styles.notice}>Changes apply to visits that are not booked yet. Booked and completed visits keep their details, and so does anything that was changed for one customer.</p>}
-      <InputField label="Template Name" value={draft.name} maxLength={MAX_TEMPLATE_NAME} required onChange={value => set({ name: value })} />
+      <InputField label="Template Name" value={draft.name} maxLength={MAX_TEMPLATE_NAME} required hint="For example, Filter Replacement" onChange={value => set({ name: value })} />
       <section className={forms.formSection}><h3>Work Order Details</h3><VisitFields draft={draft} codes={codes} types={types} suggested={suggested} onChange={set} /></section>
       <section className={forms.formSection}><h3>Repeat</h3><div className={forms.fieldPair}><RepeatFields draft={draft} onChange={set} /></div>
         <p className={forms.hint}>The first visit&apos;s date is set for each customer, when their recurring work order is created.</p></section>
     </ModalForm>
-    {quitting && <QuitConfirm title={template === null ? "Quit adding this template?" : "Quit editing this template?"} stay="Continue Editing" onStay={() => setQuitting(false)} onQuit={onClose} />}
+    {quitting && <QuitConfirm what={template === null ? "adding this template" : "editing this template"} stay="Continue Editing" onStay={() => setQuitting(false)} onQuit={onClose} />}
   </Modal>;
+}
+
+/** What saving would keep, in one line: "Maintenance, 45m, every 6 months, call first". */
+function visitSummary(draft: Draft, minutes: number | null): string {
+  const read = readVisit(draft, minutes);
+  if ("problem" in read) return "";
+  const { visit } = read;
+  return [visit.workOrderType, minutes === null ? null : durationLabel(minutes), repeatText(visit.intervalUnit, visit.intervalCount).toLowerCase(), visit.callFirst ? "call first" : null].filter(part => part !== null && part !== "").join(" · ");
 }
 
 /** The dealership's templates: found by name, type or reason code, and added, changed, retired or deleted. */
@@ -92,32 +102,35 @@ export default function RecurringTemplates({ templates, codes, types }: { templa
   const url = (item: TemplateRow) => `${API}/${encodeURIComponent(item.id)}`;
   const retire = (item: TemplateRow) => change(() => send(url(item), "PATCH", { active: !item.active }, templateSaved), item.active ? `The template ${item.name} was retired. Customers who have it keep it.` : `The template ${item.name} is offered again.`, "The template could not be changed. Try again.");
 
-  const add = <Button onClick={() => show(null, "edit")}>New Template</Button>;
+  const add = <Button onClick={() => show(null, "edit")}><Plus size={13} aria-hidden />New Template</Button>;
   return <>
     <PageHeader crumbs={["Work Orders", "Recurring", "Templates"]} title="Recurring Templates" description="Presets for the services you repeat. Pick one when you set up a customer's recurring work order; you can still change it for that customer."
       actions={templates.length === 0 ? undefined : add} />
     <RecurringTabs tab="templates" />
-    {templates.length === 0 ? <EmptyState icon={RefreshCw} title="No Templates Yet" actions={add}>A template holds the work order type, reason codes, time allotted and how often a visit repeats. Create one for each service you repeat, such as a filter replacement every 6 months.</EmptyState> : <>
-      <div className={styles.search}><TextField label="Search Templates" value={query} onChange={setQuery} /><span role="status">{found.length} of {templates.length} templates</span></div>
-      {error !== null && open === null && <p className={forms.error} role="alert">{error}</p>}
-      {found.length === 0 ? <EmptyState icon={RefreshCw} title="No Templates Match" actions={<Button variant="outlined" onClick={() => setQuery("")}>Clear Search</Button>}>No template has these words in its name, request, type or reason codes.</EmptyState>
-        : <div className={forms.tablePanel}><table className={forms.table}>
+    {error !== null && open === null && <p className={forms.error} role="alert">{error}</p>}
+    <Panel className={lists.list} label="Templates">
+      <div className={lists.head}><div><h2>Templates<span>{found.length}</span></h2><p>Editing one changes the visits of its customers that are not booked yet.</p></div>
+        {templates.length > 0 && <div className={styles.search}><TextField label="Search Templates" value={query} onChange={setQuery} /></div>}</div>
+      <p className="sr-only" role="status">{query.trim() === "" ? "" : `${found.length} of ${templates.length} templates`}</p>
+      {templates.length === 0 ? <PanelEmpty icon={RefreshCw} title="No Templates Yet" actions={add}>A template holds the work order type, reason codes, time allotted and how often a visit repeats. Create one for each service you repeat, such as a filter replacement every 6 months.</PanelEmpty>
+        : found.length === 0 ? <PanelEmpty icon={SearchX} title="No Templates Match" actions={<Button variant="outlined" onClick={() => setQuery("")}>Clear Search</Button>}>No template has these words in its name, request, type or reason codes.</PanelEmpty>
+        : <div className={lists.scroll}><table className={`${lists.table} ${styles.table}`}>
           <thead><tr><th>Template</th><th>Work Order Type</th><th>Reason Codes</th><th>Repeats</th><th>Time Allotted</th><th>Options</th><th>In Use</th><th><span className="sr-only">Actions</span></th></tr></thead>
           <tbody>{found.map(item => <tr key={item.id} data-template={item.name} data-ended={item.active ? undefined : true}>
             <td><strong>{item.name}</strong>{item.customerRequest !== null && <small>{item.customerRequest}</small>}</td>
             <td>{item.workOrderType !== null && <TypeTag label={item.workOrderType} background={pastelOf(pastels, item.workOrderType)} />}</td>
             <td><CodeLines codes={item.codes} none="None" /></td>
-            <td>{repeatText(item.intervalUnit, item.intervalCount)}</td>
+            <td className={styles.short}>{repeatText(item.intervalUnit, item.intervalCount)}</td>
             <td>{item.minutes === null ? <span className={forms.quiet}>Not known</span> : durationLabel(item.minutes)}</td>
             <td>{!item.callFirst && !item.showBalance ? <span className={forms.quiet}>None</span> : <>{item.callFirst && <span className={forms.codeLine}>Call first</span>}{item.showBalance && <span className={forms.codeLine}>Shows balance</span>}</>}</td>
-            <td>{item.customers === 0 ? <span className={forms.quiet}>Not used{item.used ? " now" : " yet"}</span> : <Link href={`/work-orders/recurring?${new URLSearchParams({ tab: "list", template: item.id }).toString()}`}>{customersText(item.customers)}</Link>}
+            <td className={styles.short}>{item.customers === 0 ? <span className={forms.quiet}>Not used{item.used ? " now" : " yet"}</span> : <Link href={`/work-orders/recurring?${new URLSearchParams({ tab: "list", template: item.id }).toString()}`}>{customersText(item.customers)}</Link>}
               {!item.active && <small>Retired</small>}</td>
             <td><span className={forms.cardActions}><Button variant="text" disabled={busy} onClick={() => show(item.id, "edit")}>Edit</Button>
               <Button variant="text" disabled={busy} onClick={() => void retire(item)}>{item.active ? "Retire" : "Restore"}</Button>
               {!item.used && <Button variant="text" disabled={busy} onClick={() => show(item.id, "delete")}>Delete</Button>}</span></td>
           </tr>)}</tbody>
         </table></div>}
-    </>}
+    </Panel>
     {open?.what === "edit" && (open.id === null || chosen !== undefined) && <TemplateDialog key={open.id ?? "new"} template={chosen ?? null} codes={codes} types={types} onClose={() => setOpen(null)} onDone={message => { setOpen(null); tell(message); }} />}
     {open?.what === "delete" && chosen !== undefined && <Confirm title={`Delete the template ${chosen.name}?`} note="No customer has used it. It will be gone for good." stay="Keep Template" go={busy ? "Deleting..." : "Delete"} busy={busy} error={error}
       onStay={() => setOpen(null)} onGo={() => void change(() => send(url(chosen), "DELETE", undefined, templateDeleted), `The template ${chosen.name} was deleted.`, "The template could not be deleted. Try again.")} />}

@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  bookableMinutes, demandCell, demandWeeks, firstFit, lunchFits, freeIntervals, hoursLabel, inArea, nearestDepot, nextDue, planReservations, totalMinutes, weekLabel, weekOfDue, weekdays, withoutSpan,
+  bookableMinutes, demandCell, demandWeeks, firstFit, lunchFits, freeIntervals, hoursLabel, inArea, longestFit, nearestDepot, nextDue, planReservations, totalMinutes, weekLabel, weekOfDue, weekdays, withoutSpan,
 } from "./recurringDemandCore";
 
 test("the next due date is the last visit plus the interval, or the start date before any visit", () => {
@@ -54,6 +54,21 @@ test("a reservation takes the earliest quarter hour it fits in, and the time it 
   assert.deepEqual(firstFit([{ start: 485, end: 545 }], 45, null), { start: 495, end: 540 });
   assert.equal(firstFit([{ start: 480, end: 500 }], 30, null), null);
   assert.deepEqual(withoutSpan([{ start: 480, end: 600 }], { start: 495, end: 540 }), [{ start: 480, end: 495 }, { start: 540, end: 600 }]);
+});
+
+test("the longest visit a day takes is what firstFit accepts, with the day's lunch left out", () => {
+  const day = [{ start: 480, end: 1020 }], lunch = { duration: 60, window: { start: 660, end: 840 } };
+  // Nine hours free: all of them without a lunch; with one, the five hours before it at its latest or after it at its earliest.
+  assert.equal(longestFit(day, null), 540);
+  const longest = longestFit(day, lunch);
+  assert.equal(longest, 300);
+  assert.notEqual(firstFit(day, longest, lunch), null);
+  assert.equal(firstFit(day, longest + 1, lunch), null);
+  // Visits start on the quarter hour, so the minutes before the first one do not count.
+  assert.equal(longestFit([{ start: 485, end: 545 }, { start: 600, end: 640 }], null), 50);
+  // No room: nothing free, or only the lunch itself.
+  assert.equal(longestFit([], null), 0);
+  assert.equal(longestFit([{ start: 690, end: 750 }], lunch), 0);
 });
 
 test("customers are reserved earliest due first, never overlapping, and those that fit nowhere stay unplaced", () => {

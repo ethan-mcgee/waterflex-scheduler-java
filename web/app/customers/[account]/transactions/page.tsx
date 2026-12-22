@@ -1,12 +1,13 @@
 import Link from "next/link";
-import { Check, Download } from "lucide-react";
+import { Check, SearchX } from "lucide-react";
 import { customerInvoices, customerTransactions, importedKinds, SHOWN_TRANSACTIONS, transactionChoices } from "@/lib/customerData";
 import { dayOf, historyFilter, historyQuery } from "@/lib/customerDataCore";
 import { customerHref } from "@/lib/customerSections";
 import { shortDate } from "@/lib/customerWorkOrdersCore";
-import { LiveData } from "@/app/portal/LiveChanges";
+import CustomerLive from "@/app/customers/CustomerLive";
 import { CUSTOMER_TOPICS, CustomerPageHeader, NoCustomer } from "../../CustomerFrame";
 import { openCustomer } from "../../openCustomer";
+import { PanelEmpty } from "../../PanelEmpty";
 import PrintButton from "../../PrintButton";
 import { Cash, Day, EmailButton, NothingPage, Quantity, UnitPrice } from "../../values";
 import HistoryFilters from "./HistoryFilters";
@@ -24,12 +25,12 @@ export default async function CustomerTransactionsPage({ params, searchParams }:
   const rows = found.slice(0, SHOWN_TRANSACTIONS), known = new Set(invoices.map(invoice => invoice.externalId)), blank = <span className={styles.quiet} aria-label="Not given">-</span>;
   const here = customerHref(customer.accountNumber, "transactions"), any = choices.descriptions.length > 0;
   return <div data-print-page>
-    <LiveData topics={CUSTOMER_TOPICS} version={version} />
+    <CustomerLive topics={CUSTOMER_TOPICS} version={version} />
     <CustomerPageHeader customer={customer} title="Transactions" actions={any && <>
-      <a className={styles.outlinedLink} href={`/api/customers/${encodeURIComponent(customer.accountNumber)}/transactions${historyQuery(filter)}`} download><Download size={14} aria-hidden />Export</a><PrintButton /><EmailButton>Email PDF</EmailButton></>} />
+      <a href={`/api/customers/${encodeURIComponent(customer.accountNumber)}/transactions${historyQuery(filter)}`} download>Export</a><PrintButton /><EmailButton>Email PDF</EmailButton></>} />
     {!any ? <NothingPage kind="transactions" imported={imported} none="No Transactions" /> : <div className={styles.panel}>
       <HistoryFilters here={here} filter={filter} statements={choices.statements.map(day => ({ value: dayOf(day), label: shortDate(dayOf(day)) }))} descriptions={choices.descriptions} />
-      {rows.length === 0 ? <p className={styles.quiet} role="status">No transaction matches these filters.</p> : <table className={styles.table}>
+      {rows.length === 0 ? <PanelEmpty icon={SearchX} title="No Transactions Found">Modify your search selections and try again.</PanelEmpty> : <table className={`${styles.table} ${styles.bordered}`}>
         <thead><tr><th>Date</th><th>Invoice</th><th>Billed</th><th>Description</th><th>Reference</th>{["Quantity", "Returned", "Unit Price", "Tax", "Total"].map(name => <th key={name} className={styles.number}>{name}</th>)}</tr></thead>
         <tbody>{rows.map(row => <tr key={row.id} data-transaction={row.externalId}><td><Day value={row.transactionDate} /></td>
           <td>{row.invoiceNumber === null ? blank : known.has(row.invoiceNumber) ? <Link href={customerHref(customer.accountNumber, "billing", row.invoiceNumber)}>{row.invoiceNumber}</Link> : row.invoiceNumber}</td>

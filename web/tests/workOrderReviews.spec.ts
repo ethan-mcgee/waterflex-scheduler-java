@@ -214,7 +214,7 @@ test("an open review follows changes made elsewhere, keeps what was typed, and c
   // Leaving with something typed asks first; leaving without does not.
   await notes.fill("Not kept");
   await press(step, "Cancel");
-  await press(page.getByRole("dialog", { name: "Quit this review?" }), "Continue Reviewing");
+  await press(page.getByRole("dialog", { name: "Are you sure you want to quit this review?" }), "Continue Reviewing");
   await expect(notes).toHaveValue("Not kept");
   await prisma.$transaction([prisma.workOrderReview.update({ where: { jobId: job.id }, data: { finalizedAt: new Date(), finalizedBy: "Ann Other" } }), prisma.job.update({ where: { id: job.id }, data: { status: "COMPLETED" } })]);
   const gone = page.getByRole("dialog", { name: "Nothing to Review" });

@@ -13,9 +13,9 @@ export default function HistoryFilters({ here, filter, statements, descriptions 
   return <div className={styles.filters} role="group" aria-label="Filters">
     <ChoiceField label="Statement Date" value={shown.statement ?? ""} onChange={value => choose({ statement: value === "" ? null : value })} options={[{ value: "", label: "All" }, ...statements]} />
     <ChoiceField label="Transaction Description" value={shown.description ?? ""} onChange={value => choose({ description: value === "" ? null : value })} options={[{ value: "", label: "All Transactions" }, ...descriptions.map(value => ({ value, label: value }))]} />
-    <InputField label="From" type="date" value={days.from} onChange={value => setDay("from", value)} />
-    <InputField label="To" type="date" value={days.to} onChange={value => setDay("to", value)} />
     {filtered && <button type="button" className={styles.moreLink} onClick={clear}>Clear Filters</button>}
+    <div className={styles.filterDates}><InputField label="From" type="date" value={days.from} onChange={value => setDay("from", value)} />
+    <InputField label="To" type="date" value={days.to} onChange={value => setDay("to", value)} /></div>
     {backwards && <p className={styles.error} role="alert">The first date must not be after the last.</p>}
   </div>;
 }

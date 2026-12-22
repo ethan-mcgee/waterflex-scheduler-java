@@ -35,9 +35,9 @@ function MatchLine({ match, term }: { match: Match; term: string }) {
     <span className={styles.name}><MarkedText parts={marked("ACCOUNT", match.accountNumber)} />{" "}
       {match.name === null ? <span className={styles.quiet}>Name not given</span> : <MarkedText parts={marked("NAME", match.name)} />}
       {match.demo && <span className={styles.demo}>Demo Data</span>}</span>
-    <span className={styles.where}><MarkedText parts={marked("ADDRESS", match.address)} />
-      {phone !== null && <> · <MarkedText parts={digits === null ? [{ text: phone, hit: false }] : markPhone(phone, digits)} /></>}
-      {match.invoice !== null && <> · Invoice <MarkedText parts={markText(match.invoice, term)} /></>}</span>
+    <span className={styles.where}><span aria-hidden>- </span><MarkedText parts={marked("ADDRESS", match.address)} /></span>
+    <span className={styles.contact}>{phone !== null && <> - <MarkedText parts={digits === null ? [{ text: phone, hit: false }] : markPhone(phone, digits)} /></>}
+      {match.invoice !== null && <> - Invoice <MarkedText parts={markText(match.invoice, term)} /></>}</span>
   </span>;
 }
 
@@ -90,7 +90,7 @@ export default function CustomerSearch({ placement }: { placement: "page" | "bar
   const failure = error !== null && error.term === term ? error.message : null;
   const customers = shown?.customers ?? [];
   const selected = customers[Math.min(active, customers.length - 1)] ?? null;
-  const listed = open && term.length >= MIN_CUSTOMER_QUERY && (shown !== null || failure !== null);
+  const asked = open && term.length >= MIN_CUSTOMER_QUERY, listed = asked && (shown !== null || failure !== null), searching = asked && !listed;
 
   const choose = (match: Match) => { setOpen(false); router.push(match.invoice === null ? customerHref(match.accountNumber) : customerHref(match.accountNumber, "billing", match.invoice)); };
   const onKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
@@ -112,7 +112,8 @@ export default function CustomerSearch({ placement }: { placement: "page" | "bar
         {query === "" ? <Search size={16} aria-hidden />
           : <button type="button" aria-label="Clear the search" onClick={() => { setQuery(""); setOpen(false); input.current?.focus(); }}><CircleX size={16} aria-hidden /></button>}
       </div>
-      <div className={styles.results} hidden={!listed}>
+      <div className={styles.results} hidden={!asked}>
+        {searching && <div className={styles.searching} role="status"><span className="sr-only">Searching</span><i /><i /><i /></div>}
         <ul id={listId} role="listbox" aria-label="Matching customers">
           {customers.map((match, index) => {
             const Icon = KIND_ICON[match.kind];
@@ -123,7 +124,7 @@ export default function CustomerSearch({ placement }: { placement: "page" | "bar
           })}
         </ul>
         {failure !== null ? <p role="alert">{failure}</p>
-          : shown !== null && customers.length === 0 ? <p role="status">No customer matches &ldquo;{term}&rdquo;.</p>
+          : shown !== null && customers.length === 0 ? <p role="status">No customer matches &ldquo;{term}&rdquo;. Please try a different search.</p>
           : shown?.more === true && <p>More customers match. Type more to narrow the list.</p>}
       </div>
     </div>

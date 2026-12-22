@@ -208,7 +208,7 @@ export function WorkOrderDialog({ accountNumber, who, contact, located, services
           <Button onClick={() => void bookTime()} disabled={locked || selected === null}>{booking ? "Booking..." : selected === null ? "Choose a Time" : "Book Appointment"}</Button></>
           : <Button onClick={() => void findTimes()} disabled={locked || times?.status === "searching"}>{busy === "saving" ? "Saving..." : "Find Times"}</Button>}</>}
     </div>
-    {closing && (saved === null ? <QuitConfirm title={visit === undefined ? "Quit adding this work order?" : "Quit booking this visit?"} stay={visit === undefined ? "Continue Adding Work Order" : "Continue Booking Visit"} onStay={() => setClosing(false)} onQuit={onClose} />
+    {closing && (saved === null ? <QuitConfirm what={visit === undefined ? "adding this work order" : "booking this visit"} stay={visit === undefined ? "Continue Adding Work Order" : "Continue Booking Visit"} onStay={() => setClosing(false)} onQuit={onClose} />
       : <Modal title="Keep this work order?" note="It was saved when you asked for times. Keep it waiting in Unassigned to place later, or discard it. The held times are given back either way." onClose={() => { if (!locked) setClosing(false); }} size="narrow">
         {error !== null && <p className={styles.error} role="alert">{error}</p>}
         <div className={styles.formActions}>
@@ -224,7 +224,7 @@ export function AddWorkOrderButton({ compact = false, ...order }: WorkOrderFor &
   const [open, setOpen] = useState(false);
   const { tell, note } = useNotice();
   return <>
-    <Button variant={compact ? "text" : "filled"} onClick={() => setOpen(true)}>{compact ? <>Add New<span className="sr-only"> Work Order</span></> : "Add Work Order"}</Button>
+    <Button variant="text" onClick={() => setOpen(true)}>{compact ? <>Add New<span className="sr-only"> Work Order</span></> : "Add Work Order"}</Button>
     {open && <WorkOrderDialog {...order} onClose={() => setOpen(false)} onDone={message => { setOpen(false); tell(message); }} />}
     {note}
   </>;

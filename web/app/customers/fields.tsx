@@ -3,22 +3,35 @@
 import { useId, type HTMLInputTypeAttribute } from "react";
 import styles from "./customers.module.css";
 
-/* The design's outlined fields with their label on the border, for dates, times, long text and lists without a blank. */
+/* The design's outlined fields: the label stands inside an empty field and moves to its border once it has a value. */
 
-export function InputField({ label, value, onChange, type = "text", maxLength, min, max, inputMode, autoComplete = "off", required = false, disabled = false, suggestions, describedBy }: {
+const OPTIONAL = " (Optional)";
+/** A field's name. "(Optional)" is said under the field, as the design does, and still read with the name. */
+function FieldLabel({ id, label }: { id: string; label: string }) {
+  return <label htmlFor={id}>{label.endsWith(OPTIONAL) ? <>{label.slice(0, -OPTIONAL.length)}<span className="sr-only">{OPTIONAL}</span></> : label}</label>;
+}
+/** The line under a field: what helps to fill it in, or that it may stay empty. */
+function Helper({ id, label, hint }: { id: string; label: string; hint?: string }) {
+  if (hint !== undefined) return <small id={`${id}-hint`} className={styles.helper}>{hint}</small>;
+  return label.endsWith(OPTIONAL) ? <small className={styles.helper} aria-hidden>Optional</small> : null;
+}
+
+export function InputField({ label, value, onChange, type = "text", maxLength, min, max, inputMode, autoComplete = "off", required = false, disabled = false, suggestions, describedBy, hint }: {
   label: string; value: string; onChange: (value: string) => void; type?: HTMLInputTypeAttribute; maxLength?: number; min?: string; max?: string;
   inputMode?: "numeric" | "tel" | "email"; autoComplete?: string; required?: boolean; disabled?: boolean;
   /** Values used before, offered while one is typed. */
   suggestions?: readonly string[]; describedBy?: string;
+  /** Help under the field. */
+  hint?: string;
 }) {
   const id = useId();
   return (
-    <div className={styles.field}>
-      <label htmlFor={id}>{label}</label>
-      <input id={id} type={type} value={value} maxLength={maxLength} min={min} max={max} disabled={disabled} inputMode={inputMode} autoComplete={autoComplete} aria-required={required}
-        list={suggestions === undefined ? undefined : `${id}-list`} aria-describedby={describedBy} onChange={event => onChange(event.target.value)} />
+    <div className={styles.fieldBox}><div className={styles.field}>
+      <FieldLabel id={id} label={label} />
+      <input id={id} type={type} value={value} placeholder=" " maxLength={maxLength} min={min} max={max} disabled={disabled} inputMode={inputMode} autoComplete={autoComplete} aria-required={required}
+        list={suggestions === undefined ? undefined : `${id}-list`} aria-describedby={describedBy ?? (hint === undefined ? undefined : `${id}-hint`)} onChange={event => onChange(event.target.value)} />
       {suggestions !== undefined && <datalist id={`${id}-list`}>{suggestions.map(item => <option key={item} value={item} />)}</datalist>}
-    </div>
+    </div><Helper id={id} label={label} hint={hint} /></div>
   );
 }
 
@@ -44,10 +57,10 @@ export function NoteField({ label, value, onChange, maxLength, required = false 
   return (
     <div className={styles.noteField}>
       <div className={`${styles.field} ${styles.fieldTall}`}>
-        <label htmlFor={id}>{label}</label>
-        <textarea id={id} value={value} maxLength={maxLength} rows={4} aria-required={required} onChange={event => onChange(event.target.value)} />
+        <FieldLabel id={id} label={label} />
+        <textarea id={id} value={value} placeholder=" " maxLength={maxLength} rows={4} aria-required={required} onChange={event => onChange(event.target.value)} />
       </div>
-      <span aria-hidden>{value.length}/{maxLength}</span>
+      <Helper id={id} label={label} /><span aria-hidden>{value.length}/{maxLength}</span>
     </div>
   );
 }

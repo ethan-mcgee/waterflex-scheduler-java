@@ -22,6 +22,7 @@ export default function NotifyPanel({ data, rows, onContact, onClose, onNotified
   const [by, setBy] = useState(staffName);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [failed, setFailed] = useState(false);
   const [previewed, setPreviewed] = useState<string | null>(null);
   const [result, setResult] = useState<{ text: string; skipped: number } | null>(null);
   useLiveHold(busy);
@@ -33,14 +34,14 @@ export default function NotifyPanel({ data, rows, onContact, onClose, onNotified
 
   async function notify() {
     if (by.trim() === "") { setError("Enter your name."); return; }
-    setBusy(true); setError(null);
+    setBusy(true); setError(null); setFailed(false);
     try {
       const sent = await send("/api/recurring/outreach/notify", "POST", { items: rows.map(({ seriesId, dueDate }) => ({ seriesId, dueDate })), by }, notifyResult);
       rememberStaffName(by);
       setResult({ skipped: sent.skipped, text: [sent.sent > 0 ? `${customers(sent.sent)} notified.` : "", sent.failed > 0 ? `${customers(sent.failed)} could not be reached. See Delivery Problem under Waiting for Reply.` : "",
         sent.notSent > 0 ? `${sent.notSent} ${sent.notSent === 1 ? "notice was" : "notices were"} recorded as Not Sent. Nobody was contacted.` : ""].filter(Boolean).join(" ") || "Nobody could be notified." });
       onNotified();
-    } catch (cause) { setError(errorMessage(cause, "The customers could not be notified. Try again.")); }
+    } catch (cause) { setFailed(true); setError(errorMessage(cause, "Something went wrong.")); }
     finally { setBusy(false); }
   }
 
@@ -53,8 +54,8 @@ export default function NotifyPanel({ data, rows, onContact, onClose, onNotified
   </Panel>;
 
   return <Panel className={styles.panel} label="Notify customers">
-    <h2>Notify {customers(rows.length)}</h2>
-    {first !== undefined && last !== undefined && <p>Due {first === last ? shortDate(first) : `${shortDate(first)} to ${shortDate(last)}`}</p>}
+    <header><h2>Notify {customers(rows.length)}</h2>
+      {first !== undefined && last !== undefined && <p>Due {first === last ? shortDate(first) : `${shortDate(first)} to ${shortDate(last)}`}</p>}</header>
     <h3>Who Gets It</h3>
     <dl className={styles.ways}>{ways.map(({ label, count }) => <div key={label} data-problem={label === "No Phone or Email" || label === "Opted Out" || undefined}><dt>{label}</dt><dd>{count}</dd></div>)}</dl>
     {unreachable.length > 0 && <><p>These customers are skipped and stay in Not Notified:</p>
@@ -69,9 +70,10 @@ export default function NotifyPanel({ data, rows, onContact, onClose, onNotified
     <fieldset disabled className={styles.later}><label><input type="radio" name="when" checked readOnly />Now</label><label><input type="radio" name="when" checked={false} readOnly />At a Later Time</label></fieldset>
     <p>Reminders and later sends start once a provider is set up.</p>
     <InputField label="Your Name" value={by} maxLength={MAX_STAFF_NAME} required autoComplete="name" onChange={setBy} />
-    {error !== null && <p className={styles.error} role="alert">{error}</p>}
+    {error !== null && !failed && <p className={styles.error} role="alert">{error}</p>}
+    {error !== null && failed && <div className={styles.failed} role="alert"><strong>{sending ? "The customers were not notified" : "The notices were not recorded"}</strong><p>{error} Your selection and settings are kept.</p></div>}
     <div className={styles.panelActions}><Button variant="text" onClick={onClose} disabled={busy}>Cancel</Button>
-      <Button onClick={() => void notify()} disabled={busy || reachable === 0}>{busy ? "Saving..." : sending ? `Notify ${customers(reachable)}` : `Record ${reachable} ${reachable === 1 ? "Notice" : "Notices"}`}</Button></div>
+      <Button onClick={() => void notify()} disabled={busy || reachable === 0}>{busy ? "Saving..." : failed ? "Try Again" : sending ? `Notify ${customers(reachable)}` : `Record ${reachable} ${reachable === 1 ? "Notice" : "Notices"}`}</Button></div>
     {shown !== undefined && sample !== undefined && <MessageWindow message={shown} values={messageValues(data.company, { customer: sample.customer, service: shown.name, dueDate: sample.dueDate, address: sample.address })} onClose={() => setPreviewed(null)} />}
   </Panel>;
 }

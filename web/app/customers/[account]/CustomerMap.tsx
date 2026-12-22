@@ -67,10 +67,23 @@ export default function CustomerMap({ pin, label, neighbours = NO_NEIGHBOURS, se
       if (customer.shownAs !== undefined) button.dataset.kind = customer.shownAs;
       if (customer.accountNumber === selected) button.dataset.selected = "";
       button.addEventListener("click", event => { event.stopPropagation(); select.current?.(customer.accountNumber); });
-      return new maplibregl.Marker({ element: button }).setLngLat([customer.location.lng, customer.location.lat]).addTo(map);
+      return new maplibregl.Marker({ element: button, anchor: "bottom" }).setLngLat([customer.location.lng, customer.location.lat]).addTo(map);
     });
     return () => { for (const marker of markers) marker.remove(); };
   }, [map, neighbours, selected]);
+
+  // Choosing neighbors shows them all: the map draws back once when one of them stands outside it, and is then the user's to move.
+  const near = useRef(neighbours);
+  useEffect(() => { near.current = neighbours; }, [neighbours]);
+  const shown = neighbours.map(customer => customer.accountNumber).join(" ");
+  useEffect(() => {
+    if (map === null || shown === "") return;
+    const bounds = map.getBounds(), points = near.current.map(customer => customer.location);
+    if (points.every(point => bounds.contains([point.lng, point.lat]))) return;
+    const all = new maplibregl.LngLatBounds([lng, lat], [lng, lat]);
+    for (const point of points) all.extend([point.lng, point.lat]);
+    map.fitBounds(all, { padding: 56, maxZoom: ZOOM, animate: false });
+  }, [map, shown, lat, lng]);
 
   return (
     <div className={styles.map}>

@@ -1,6 +1,6 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
-import { Building2, UserRoundX } from "lucide-react";
+import { Building2, ChevronLeft, ChevronRight, UserRoundX } from "lucide-react";
 import { Button, EmptyState } from "@/app/portal/ui";
 import { LiveData } from "@/app/portal/LiveChanges";
 import type { LiveTopic } from "@/lib/liveChangesCore";
@@ -56,4 +56,27 @@ export function CustomerPageHeader({ customer, title, crumbs, actions }: { custo
       {actions !== undefined && <div className={styles.headerActions}>{actions}</div>}
     </header>
   );
+}
+
+/** Above one work order or invoice: back to its list, the ones before and after it, and its actions, in one row. `what` names it, such as "invoice". */
+export function SheetBar({ list, what, number, previous, next, href, actions }: {
+  list: string; what: string; number: string; previous: string | null; next: string | null; href: (number: string) => string; actions: ReactNode;
+}) {
+  return <div className={styles.sheetBar}>
+    <Link href={list}><ChevronLeft size={16} aria-hidden />Back<span className="sr-only"> to all {what}s</span></Link>
+    <nav aria-label={`${what.charAt(0).toUpperCase()}${what.slice(1)}s`}>
+      {previous !== null && <Link href={href(previous)} aria-label={`Previous ${what}, ${previous}`}><ChevronLeft size={14} aria-hidden />Previous</Link>}
+      <strong>#{number}</strong>
+      {next !== null && <Link href={href(next)} aria-label={`Next ${what}, ${next}`}>Next<ChevronRight size={14} aria-hidden /></Link>}
+    </nav>
+    <div className={styles.headerActions}>{actions}</div>
+  </div>;
+}
+
+/** The head of a work order or invoice's sheet: its number and status, whose it is, and its date at the right. */
+export function SheetHead({ customer, title, status, date }: { customer: CustomerAccount; title: string; status: ReactNode; date: ReactNode }) {
+  return <header className={styles.sheetHead}>
+    <div><h1>{title}</h1>{status}</div><p>{date}</p>
+    <p>{customerName(customer)}, Account {customer.accountNumber} {customer.demo && <DemoTag />}</p>
+  </header>;
 }

@@ -65,25 +65,35 @@ async function seed() {
 }
 
 test("due customers are reserved in free time on a day the technician is in the area, then released or booked", async ({ page }) => {
-  await page.setViewportSize({ width: 1440, height: 1100 });
+  await page.setViewportSize({ width: 1440, height: 1024 });
   const fixture = await seed();
   try {
     await page.goto("/work-orders/recurring");
     await expect(page.getByRole("navigation", { name: "Recurring views" }).getByRole("link", { name: "Demand" })).toHaveAttribute("aria-current", "page");
     const cell = page.locator(`[data-demand-cell="${fixture.depotId}|${fixture.week}"]`);
     // Two located customers are due; the unlocated one has no branch. The shift's 9 hours less the 1 hour visit are free.
-    await expect(cell).toContainText("2 not booked");
+    await expect(cell).toContainText("2 Not Booked");
     await expect(cell).toContainText("0 booked · 0 reserved");
     await cell.click();
     await expect(cell).toHaveAttribute("aria-pressed", "true");
     await expect(page.locator(`[data-week-day="${fixture.day}"]`)).toContainText("9:00 · Booked Neighbor");
 
     const panel = page.getByRole("complementary", { name: "Reserve Times" });
-    await expect(panel.getByRole("heading", { name: "Reserve Times for 2 customers" })).toBeVisible();
-    const near = panel.getByRole("list", { name: "Days in the area" });
-    await expect(near.getByRole("checkbox")).toBeChecked();
-    await expect(near).toContainText("Recurring Tech");
-    await panel.getByRole("button", { name: "Reserve 2 times" }).click();
+    await expect(panel.getByRole("heading", { name: "Reserve Times for 2 Customers" })).toBeVisible();
+    await expect(panel.getByRole("list", { name: "To Reserve" }).getByRole("listitem")).toHaveCount(2);
+    // The day's own checkbox stands for its technicians. The one near the customers is marked, and only that day starts chosen.
+    const near = panel.locator(`[data-day="${fixture.day}"]`), technician = near.getByRole("checkbox", { name: /Recurring Tech/ }), whole = near.getByRole("checkbox").first();
+    await expect(technician).toBeChecked();
+    await expect(near.getByRole("img", { name: "in the area" })).toBeVisible();
+    await whole.uncheck();
+    await expect(technician).not.toBeChecked();
+    const reserve = panel.getByRole("button", { name: "Reserve 2 Times" });
+    await expect(reserve).toBeDisabled();
+    await whole.check();
+    await expect(technician).toBeChecked();
+    // Its one action is in view before the page or the panel is scrolled, however many days are listed.
+    await expect(reserve).toBeInViewport({ ratio: 1 });
+    await reserve.click();
     await expect(panel.getByRole("status")).toHaveText("Reserved 2 times.");
 
     // The free time before the visit holds one 45-minute reservation; the next starts after the visit, never on it.
@@ -102,7 +112,7 @@ test("due customers are reserved in free time on a day the technician is in the 
     if (early === undefined || late === undefined) throw new Error("Two reservations expected");
     const released = panel.locator(`[data-series="${early.seriesId}"]`);
     await released.getByRole("button", { name: "Release" }).click();
-    await expect(released).toContainText("Not Reserved");
+    await expect(panel.getByRole("list", { name: "To Reserve" }).locator(`[data-series="${early.seriesId}"]`)).toContainText("Not Booked");
     expect((await prisma.reservation.findUniqueOrThrow({ where: { id: early.id } })).status).toBe("RELEASED");
 
     const booked = panel.locator(`[data-series="${late.seriesId}"]`);
@@ -119,14 +129,48 @@ test("due customers are reserved in free time on a day the technician is in the 
     expect(row.job).toMatchObject({ status: "PENDING", workOrderType: "Maintenance", durationMin: 45, service: { code: "UI_RECUR_FILTER" },
       customer: { firstName: "Recurring", lastName: "Customer" } });
     await expect(place).toHaveAttribute("href", `/work-orders/schedule?metroId=${fixture.metroId}&date=${fixture.day}&placeJob=${row.jobId ?? ""}`);
-    await expect(cell).toContainText("1 not booked");
+    await expect(cell).toContainText("1 Not Booked");
     await expect(cell).toContainText("1 booked · 0 reserved");
 
     await page.getByRole("navigation", { name: "Recurring views" }).getByRole("link", { name: "List" }).click();
     await expect(page.locator(`[data-series-row="${late.seriesId}"]`)).toContainText("Booked");
     await expect(page.locator(`[data-series-row="${early.seriesId}"]`)).toContainText("Recurring browser branch");
     await expect(page.locator(`[data-series-row="${fixture.unlocated.id}"]`)).toContainText("None: no WaterFlex coordinates");
+    // Both are due today or later this week, so they stand under This Week, each linked to its customer's work orders.
+    const thisWeek = page.locator("[data-group=this-week]");
+    await expect(thisWeek.getByRole("rowheader")).toContainText("This Week");
+    await expect(thisWeek.locator(`[data-series-row="${early.seriesId}"]`).getByRole("link", { name: /^Recurring (First|Second)$/ })).toHaveAttribute("href", /\/customers\/UI-RECUR-[12]\/work-orders$/);
+    // Filters that match nobody say so and can be cleared; a week they leave empty says nobody is due.
+    await page.getByLabel("City / ZIP").fill("no such place");
+    await expect(page.getByRole("heading", { name: "No Recurring Work Orders Match These Filters" })).toBeVisible();
+    await page.getByRole("button", { name: "Clear Filters" }).last().click();
+    await expect(page.locator(`[data-series-row="${late.seriesId}"]`)).toBeVisible();
+    await page.goto("/work-orders/recurring");
+    await page.getByLabel("City / ZIP").fill("no such place");
+    await expect(async () => { await cell.click(); await expect(panel.getByRole("heading", { name: "Nobody Is Due This Week" })).toBeVisible({ timeout: 1_000 }); }).toPass();
   } finally {
     await fixture.cleanup();
+  }
+});
+
+test("a dealership without recurring work orders is told so on both tabs, with a way to its customers", async ({ page, context, baseURL }) => {
+  if (baseURL === undefined) throw new Error("The browser tests have no address");
+  const id = "ui-recurring-none", metro = await prisma.metro.create({ data: { name: "Recurring empty metro", timezone: TZ, serviceRadiusMi: 30 } });
+  await prisma.client.create({ data: { id, name: "Recurring Empty Client" } });
+  const dealership = await prisma.dealership.create({ data: { clientId: id, name: "Recurring empty dealership" } });
+  const depot = await prisma.depot.create({ data: { metroId: metro.id, dealershipId: dealership.id, name: "Recurring empty branch", ...DEPOT } });
+  try {
+    await context.addCookies([{ name: "wf_client", value: id, url: baseURL }]);
+    for (const tab of ["", "?tab=list"]) {
+      await page.goto(`/work-orders/recurring${tab}`);
+      await expect(page.getByRole("heading", { name: "No Recurring Work Orders Yet" })).toBeVisible();
+      await expect(page.getByRole("link", { name: "Find a Customer" })).toHaveAttribute("href", "/customers");
+      await expect(page.locator("[data-demand-cell]")).toHaveCount(0);
+    }
+  } finally {
+    await prisma.depot.delete({ where: { id: depot.id } });
+    await prisma.dealership.delete({ where: { id: dealership.id } });
+    await prisma.client.delete({ where: { id } });
+    await prisma.metro.delete({ where: { id: metro.id } });
   }
 });

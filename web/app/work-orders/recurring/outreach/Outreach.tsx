@@ -13,11 +13,12 @@ import { DONE_WINDOWS, DUE_WINDOWS, groupRows, OUTREACH_STATUSES, OUTREACH_TABS,
 import { visitStart, type VisitStart } from "@/lib/outreachContracts";
 import { formatStoredPhone } from "@/lib/phone";
 import { pastelOf, typePastels } from "@/lib/workOrdersDayCore";
-import { Button, EmptyState, FilterBar, Panel, TypeTag } from "@/app/portal/ui";
+import { Button, FilterBar, Panel, TypeTag } from "@/app/portal/ui";
 import { SelectField } from "@/app/portal/ui/fields";
 import { useLiveRefresh } from "@/app/portal/LiveChanges";
 import { WorkOrderDialog } from "@/app/customers/AddWorkOrder";
 import { ChoiceField } from "@/app/customers/fields";
+import { PanelEmpty } from "@/app/customers/PanelEmpty";
 import { useNotice } from "@/app/customers/useNotice";
 import NotifyPanel from "./NotifyPanel";
 import { CallWindow, ContactWindow, HistoryDrawer, SkipWindow, StopWindow } from "./OutreachWindows";
@@ -131,11 +132,11 @@ export default function Outreach({ data, types }: { data: OutreachData; types: r
     </tbody>; };
 
   const next = DUE_WINDOWS.find(item => item > days);
-  const empty = filtering ? <EmptyState icon={SearchX} title="No Visits Match These Filters" actions={<Button variant="outlined" onClick={() => setFilters(NO_FILTERS)}>Clear Filters</Button>}>None of the {data.rows.length} visits here match.</EmptyState>
-    : !data.plans ? <EmptyState icon={Repeat} title="No Recurring Work Orders Yet" actions={<Button variant="outlined" href="/customers">Find a Customer</Button>}>Create one from a customer&apos;s Work Orders page, and its due visits come here.</EmptyState>
-    : tab !== "not-notified" ? <EmptyState icon={CircleCheck} title="Nothing Here">{about.nothing}</EmptyState>
-      : <EmptyState icon={CircleCheck} title="You're All Caught Up" actions={<>{counts.waiting > 0 && <Button variant="outlined" href={tabHref("waiting")}>View Waiting for Reply</Button>}{next !== undefined && <Button variant="outlined" href={tabHref(tab, next)}>Show Next {next} Days</Button>}</>}>
-        No recurring visit due in the next {days} days waits to be notified.</EmptyState>;
+  const empty = filtering ? <PanelEmpty icon={SearchX} title="No Visits Match These Filters" actions={<Button variant="outlined" onClick={() => setFilters(NO_FILTERS)}>Clear Filters</Button>}>None of the {data.rows.length} visits here match.</PanelEmpty>
+    : !data.plans ? <PanelEmpty icon={Repeat} title="No Recurring Work Orders Yet" actions={<Button variant="outlined" href="/customers">Find a Customer</Button>}>Create one from a customer&apos;s Work Orders page, and its due visits come here.</PanelEmpty>
+    : tab !== "not-notified" ? <PanelEmpty icon={CircleCheck} title="Nothing Here">{about.nothing}</PanelEmpty>
+      : <PanelEmpty icon={CircleCheck} title="You're All Caught Up" actions={<>{counts.waiting > 0 && <Button variant="outlined" href={tabHref("waiting")}>View Waiting for Reply</Button>}{next !== undefined && <Button variant="outlined" href={tabHref(tab, next)}>Show Next {next} Days</Button>}</>}>
+        No recurring visit due in the next {days} days waits to be notified.</PanelEmpty>;
   const windows = tab === "not-notified" ? DUE_WINDOWS : tab === "completed" ? DONE_WINDOWS : null, target = menu?.row ?? null;
 
   return <>
@@ -158,7 +159,7 @@ export default function Outreach({ data, types }: { data: OutreachData; types: r
             <Button variant="outlined" disabled={picked.length === 0} onClick={() => setOpened({ kind: "skip", rows: picked })}>Skip</Button>
             <Button disabled={picked.length === 0 || notifying?.done === false} onClick={() => notify(picked)}>{picked.length === 0 ? "Notify Customers" : `Notify ${picked.length} ${picked.length === 1 ? "Customer" : "Customers"}`}</Button></div></div>}
         {shown.length === 0 ? empty : <div className={styles.scroll}><table className={styles.table}>
-          <thead><tr>{open && <th><span className="sr-only">Selected</span></th>}<th>Customer</th><th>Service</th><th>Due</th><th>{open ? "Reach By" : "Visit"}</th><th>Technician</th><th>Customer Outreach</th></tr></thead>
+          <thead><tr>{open && <th><span className="sr-only">Selected</span></th>}<th>Customer</th><th>Service</th><th>Due</th><th>{open ? "Reach Via" : "Visit"}</th><th>Technician</th><th>Customer Outreach</th></tr></thead>
           {groups.map(section)}
         </table></div>}
       </Panel>

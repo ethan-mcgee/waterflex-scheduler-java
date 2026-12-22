@@ -256,13 +256,23 @@
 }
 
 .pill {
-  display: inline-block;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
   padding: 1px var(--space-4);
   border: 1px solid var(--wo-line);
   border-radius: var(--wo-radius-pill);
   color: var(--wo-ink-soft);
   font-size: var(--text-xs);
   white-space: nowrap;
+}
+
+.pill::before {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: currentcolor;
+  content: "";
 }
 
 .pill[data-status="NOT_CONTACTED"],
@@ -448,6 +458,66 @@
   justify-content: flex-end;
   gap: var(--space-5);
   margin-top: var(--space-4);
+}
+
+/* Who above, the action below, each split from the settings between them. */
+.panel header {
+  margin: 0 calc(-1 * var(--space-7));
+  padding: 0 var(--space-7) var(--space-6);
+  border-bottom: 1px solid var(--wo-line-soft);
+}
+
+.panel .panelActions {
+  margin: var(--space-3) calc(-1 * var(--space-7)) 0;
+  padding: var(--space-6) var(--space-7) 0;
+  border-top: 1px solid var(--wo-line-soft);
+}
+
+.panel .error,
+.failed,
+.panel .failed p {
+  color: var(--wo-danger);
+}
+
+.failed {
+  padding: var(--space-5) var(--space-6);
+  border-radius: 6px;
+  background: var(--danger-wash);
+}
+
+.next h3,
+.next p {
+  margin: 0;
+}
+
+.next h3 {
+  margin-bottom: var(--space-2);
+  font-size: var(--text-lg);
+  font-weight: 600;
+}
+
+.next p {
+  color: var(--wo-ink-soft);
+}
+
+.pairs {
+  display: grid;
+  gap: var(--space-3);
+  margin: 0;
+}
+
+.pairs > div {
+  display: grid;
+  grid-template-columns: 110px minmax(0, 1fr);
+}
+
+.pairs dt {
+  font-weight: 500;
+}
+
+.pairs dd {
+  margin: 0;
+  color: var(--wo-ink-soft);
 }
 
 /* Windows */

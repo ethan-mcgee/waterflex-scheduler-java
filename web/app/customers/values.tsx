@@ -13,7 +13,11 @@ const Missing = () => <span className={styles.quiet}>Not given</span>;
 
 export function Cash({ value }: { value: StoredDecimal | null }) {
   const cents = storedCents(value);
-  return cents === null ? <Missing /> : <>{money(cents)}</>;
+  return cents === null ? <Missing /> : cents < 0 ? <span className={styles.credit}>{money(cents)}</span> : <>{money(cents)}</>;
+}
+/** What is still owed on an invoice: a dash once nothing is. */
+export function OpenCash({ value }: { value: StoredDecimal | null }) {
+  return storedCents(value) === 0 ? <><span aria-hidden>-</span><span className="sr-only">$0.00</span></> : <Cash value={value} />;
 }
 export const UnitPrice = ({ value }: { value: StoredDecimal | null }) => value === null ? <Missing /> : <>{unitPrice(value)}</>;
 export const Quantity = ({ value }: { value: StoredDecimal | null }) => value === null ? <Missing /> : <>{plainDecimal(value)}</>;
@@ -48,5 +52,5 @@ export function NothingPage({ kind, imported, none }: { kind: CustomerKind; impo
 
 /** Drawn as designed, and off: the portal has no email provider. */
 export function EmailButton({ children }: { children: ReactNode }) {
-  return <Button variant="outlined" disabled title="Email is not set up yet.">{children}</Button>;
+  return <Button variant="text" disabled title="Email is not set up yet.">{children}</Button>;
 }

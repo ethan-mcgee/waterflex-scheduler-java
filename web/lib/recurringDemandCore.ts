@@ -121,6 +121,19 @@ export function firstFit(free: readonly Interval[], duration: number, lunch: Lun
   return null;
 }
 
+/**
+ * The longest visit `firstFit` would take in this free time, in minutes; 0 when it takes none. A shorter visit fits
+ * wherever a longer one does, so halving the range finds it.
+ */
+export function longestFit(free: readonly Interval[], lunch: LunchNeed | null): number {
+  let fits = 0, over = 1 + free.reduce((most, span) => Math.max(most, span.end - span.start), 0);
+  while (over - fits > 1) {
+    const minutes = Math.floor((fits + over) / 2);
+    if (firstFit(free, minutes, lunch) === null) over = minutes; else fits = minutes;
+  }
+  return fits;
+}
+
 /** Whether one free span holds the whole lunch inside its window. */
 export function lunchFits(free: readonly Interval[], lunch: LunchNeed): boolean {
   return free.some(span => Math.min(span.end, lunch.window.end) - Math.max(span.start, lunch.window.start) >= lunch.duration);

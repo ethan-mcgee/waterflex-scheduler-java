@@ -89,7 +89,7 @@ function RecurringDialog({ accountNumber, who, today, choices, series, onClose, 
     <div className={styles.formActions}><Button onClick={onClose}>Close</Button></div></Modal>;
   const summary = [template?.name, draft.interval === "" ? undefined : repeatText(draft.intervalUnit, Number(draft.interval)).toLowerCase(), draft.firstVisitDate === "" || lastVisitDate !== null ? undefined : `from ${shortDate(draft.firstVisitDate)}`].filter(Boolean).join(", ");
   return <Modal title={series === null ? "New Recurring Work Order" : "Edit Recurring Work Order"} note={who} onClose={leave} size="wide">
-    <ModalForm action={series === null ? "Create Recurring Work Order" : "Save Changes"} busy={busy} error={error} onCancel={leave} onSubmit={() => void save()}>
+    <ModalForm action={series === null ? "Create Recurring Work Order" : "Save Changes"} ready={problem === null && !changedElsewhere} summary={problem ?? summary} busy={busy} error={error} onCancel={leave} onSubmit={() => void save()}>
       {changedElsewhere && <ChangedElsewhere message="This recurring work order was changed elsewhere while you were editing." onLoad={loadLatest} />}
       <div className={styles.recurring}>
         <div>
@@ -132,18 +132,17 @@ function RecurringDialog({ accountNumber, who, today, choices, series, onClose, 
           <ul><li>Each visit shows under Recurring when it comes due, to be reserved and booked.</li><li>Finalizing a visit sets the next one, counted from the day it was done.</li></ul>
         </aside>
       </div>
-      {summary !== "" && <p className={styles.hint}>{summary}</p>}
     </ModalForm>
-    {quitting && <QuitConfirm title={series === null ? "Quit adding this recurring work order?" : "Quit editing this recurring work order?"} stay="Continue Editing" onStay={() => setQuitting(false)} onQuit={onClose} />}
+    {quitting && <QuitConfirm what={series === null ? "adding this recurring work order" : "editing this recurring work order"} stay="Continue Editing" onStay={() => setQuitting(false)} onQuit={onClose} />}
   </Modal>;
 }
 
-/** Opens the New Recurring Work Order window. */
+/** Opens the New Recurring Work Order window, from the page's head. */
 export function NewRecurringButton(props: RecurringFor) {
   const [open, setOpen] = useState(false);
   const { tell, note } = useNotice();
   return <>
-    <Button variant="outlined" onClick={() => setOpen(true)}>New Recurring Work Order</Button>
+    <Button variant="text" onClick={() => setOpen(true)}>Create Recurring Work Order</Button>
     {open && <RecurringDialog {...props} series={null} onClose={() => setOpen(false)} onDone={message => { setOpen(false); tell(message); }} />}
     {note}
   </>;

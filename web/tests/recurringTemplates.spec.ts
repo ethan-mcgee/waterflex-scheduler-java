@@ -100,16 +100,17 @@ test("a template is added, found, changed, retired, restored and deleted", async
   await expect(page.getByRole("heading", { name: "No Templates Yet" })).toBeVisible();
   await press(page, "New Template");
   const dialog = page.getByRole("dialog", { name: "New Template" });
-  await press(dialog, "Save Template");
-  await expect(dialog.getByRole("alert")).toHaveText("Give the template a name.");
+  // What is still needed stands beside Save, which waits for it.
+  await expect(dialog.getByText("Give the template a name.")).toBeVisible();
+  await expect(dialog.getByRole("button", { name: "Save Template" })).toBeDisabled();
   await dialog.getByLabel("Template Name").fill("Filter Service");
   await dialog.getByLabel("Work Order Type").fill("Maintenance");
   await chooseCode(dialog, "Reason Code", "Filter Change");
   await expect(dialog.getByLabel("Time Allotted (min)")).toHaveValue("45");
   await dialog.getByLabel("Customer Request (Optional)").fill("Replace both filters");
   await dialog.getByLabel("Call First").check();
-  await press(dialog, "Save Template");
-  await expect(dialog.getByRole("alert")).toHaveText("Choose how often it repeats.");
+  await expect(dialog.getByText("Choose how often it repeats.")).toBeVisible();
+  await expect(dialog.getByRole("button", { name: "Save Template" })).toBeDisabled();
   await dialog.getByLabel("Every", { exact: true }).selectOption({ label: "6 months" });
   await press(dialog, "Save Template");
   await expect(page.getByText("The template Filter Service was added.")).toBeVisible();
@@ -137,8 +138,8 @@ test("a template is added, found, changed, retired, restored and deleted", async
   await press(row(page, "Filter Service"), "Edit");
   const editing = page.getByRole("dialog", { name: "Edit Template" });
   await editing.getByLabel("Time Allotted (min)").fill("0");
-  await press(editing, "Save Changes");
-  await expect(editing.getByRole("alert")).toContainText("whole number of minutes from 1 to 720");
+  await expect(editing.getByText("whole number of minutes from 1 to 720")).toBeVisible();
+  await expect(editing.getByRole("button", { name: "Save Changes" })).toBeDisabled();
   await editing.getByLabel("Time Allotted (min)").fill("75");
   await press(editing, "Save Changes");
   await expect(row(page, "Filter Service")).toContainText("1h 15m");
@@ -146,7 +147,7 @@ test("a template is added, found, changed, retired, restored and deleted", async
   await press(row(page, "Filter Service"), "Retire");
   await expect(row(page, "Filter Service")).toContainText("Retired");
   await page.goto(customerHref("T-1", "work-orders"));
-  await press(page, "New Recurring Work Order");
+  await press(page, "Create Recurring Work Order");
   await expect(page.getByRole("dialog").getByLabel("Template", { exact: true }).locator("option")).toHaveText(["No template", "Salt Visit"]);
   await page.goto(templatesPage);
   await press(row(page, "Filter Service"), "Restore");
@@ -160,7 +161,7 @@ test("a customer's recurring work order is made from a template, changed for the
   const { id: templateId } = await template(mine, "Filter Service");
   await page.goto(customerHref("T-1", "work-orders"));
   await expect(page.getByRole("heading", { name: "Recurring Work Orders" })).toHaveCount(0);
-  await press(page, "New Recurring Work Order");
+  await press(page, "Create Recurring Work Order");
   const dialog = page.getByRole("dialog", { name: "New Recurring Work Order" });
   const visits = dialog.getByRole("complementary", { name: "Visit Plan" });
   await dialog.getByLabel("Template", { exact: true }).selectOption({ label: "Filter Service" });
@@ -174,8 +175,8 @@ test("a customer's recurring work order is made from a template, changed for the
 
   await dialog.getByLabel("End Date").fill(addCalendarDays(first, -1));
   await expect(visits).toContainText("No visit is due before it ends.");
-  await press(dialog, "Create Recurring Work Order");
-  await expect(dialog.getByRole("alert")).toHaveText("It ends before its next visit is due. Give a later end.");
+  await expect(dialog.getByText("It ends before its next visit is due. Give a later end.")).toBeVisible();
+  await expect(dialog.getByRole("button", { name: "Create Recurring Work Order" })).toBeDisabled();
   await dialog.getByLabel("Visits", { exact: true }).fill("2");
   await expect(visits).toContainText("Then it ends.");
   await dialog.getByLabel("Time Allotted (min)").fill("60");
@@ -190,13 +191,13 @@ test("a customer's recurring work order is made from a template, changed for the
   for (const text of ["Maintenance", "Filter Service", "Every 6 months", "0 of 2 visits done", shortDate(first), "1h", `Tess Template ${run}, Morning`]) await expect(plan(page, series.id)).toContainText(text);
 
   // The same service again is refused: a customer has one recurring work order for each first reason code.
-  await press(page, "New Recurring Work Order");
+  await press(page, "Create Recurring Work Order");
   await dialog.getByLabel("Template", { exact: true }).selectOption({ label: "Filter Service" });
   await dialog.getByLabel("First Visit Due").fill(first);
   await press(dialog, "Create Recurring Work Order");
   await expect(dialog.getByRole("alert")).toContainText("already has a recurring work order for FILTER Filter Change");
   await press(dialog, "Cancel");
-  await press(page.getByRole("dialog", { name: "Quit adding this recurring work order?" }), "Quit");
+  await press(page.getByRole("dialog", { name: "Are you sure you want to quit adding this recurring work order?" }), "Quit");
 
   // The list finds it by its template.
   await page.goto(templatesPage);
