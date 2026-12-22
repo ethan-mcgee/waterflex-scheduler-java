@@ -1130,3 +1130,288 @@
     display: none;
   }
 }
+
+/* Adding a delivery or a work order from a customer */
+.dialogWide {
+  width: min(980px, calc(100vw - 32px));
+}
+
+.dialogFull {
+  width: min(1240px, calc(100vw - 32px));
+}
+
+.cardActions {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-6);
+}
+
+.fieldTrio {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  align-items: center;
+  gap: var(--space-7) var(--space-6);
+}
+
+.fieldTrio .hint,
+.items .hint,
+.order .hint {
+  margin: 0;
+}
+
+.items h3 {
+  margin: 0 0 var(--space-3);
+  font-size: var(--text-xl);
+  font-weight: 600;
+}
+
+.items td {
+  vertical-align: middle;
+}
+
+.items td:first-child {
+  width: 90px;
+}
+
+.items td:nth-child(3) {
+  width: 120px;
+}
+
+.items td:last-child {
+  width: 40px;
+}
+
+.items input,
+.items select {
+  width: 100%;
+  height: 34px;
+  padding: 0 var(--space-5);
+  border: 1px solid var(--wo-line-field);
+  border-radius: var(--wo-radius-field);
+  background: var(--wo-surface);
+  color: var(--wo-ink);
+  font: inherit;
+}
+
+.items .sum {
+  margin: var(--space-6) 0 var(--space-3);
+  padding-right: var(--space-6);
+  text-align: right;
+}
+
+.addLine {
+  padding: var(--space-4) var(--space-6);
+  border: 0;
+  background: none;
+  color: var(--wo-primary);
+  font-size: var(--text-md);
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.iconButton {
+  display: inline-grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: none;
+  color: var(--wo-ink-soft);
+  cursor: pointer;
+}
+
+.iconButton:hover:not(:disabled) {
+  background: var(--wo-line-soft);
+}
+
+.iconButton:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+
+.order {
+  --gap: var(--space-5);
+  display: grid;
+  grid-template-columns: 400px minmax(0, 1fr);
+  gap: var(--space-8);
+  margin-top: var(--space-7);
+}
+
+.orderForm,
+.orderTimes {
+  display: grid;
+  align-content: start;
+  gap: var(--space-6);
+  min-width: 0;
+}
+
+/* The form's parts come from the schedule's own window, where they sit in three columns; here they are stacked. */
+.order .orderForm > * {
+  grid-column: 1;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.order .orderForm textarea {
+  font-family: inherit;
+}
+
+.orderForm .check + .hint {
+  margin-top: var(--space-2);
+}
+
+.offers {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
+  gap: var(--space-4);
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.offers label {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-4);
+  padding: var(--space-4) var(--space-5);
+  border: 1px solid var(--wo-line-soft);
+  border-radius: var(--wo-radius-field);
+  font-size: var(--text-md);
+  cursor: pointer;
+}
+
+.offers label:has(input:checked) {
+  border-color: var(--wo-primary);
+  background: var(--wo-primary-wash);
+}
+
+.offers span,
+.offers strong,
+.offers small {
+  display: block;
+}
+
+.offers small {
+  color: var(--wo-muted);
+}
+
+.day {
+  min-width: 0;
+  overflow: hidden;
+  border: 1px solid var(--wo-line-soft);
+  border-radius: var(--wo-radius-panel);
+}
+
+.dayHead {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-3) var(--space-4);
+  border-bottom: 1px solid var(--wo-line-soft);
+}
+
+.dayHead h3 {
+  margin: 0;
+  font-size: var(--text-lg);
+}
+
+.dayHead > .quiet {
+  margin-left: auto;
+}
+
+.dayNote {
+  display: grid;
+  place-items: center;
+  min-height: 200px;
+  margin: 0;
+  color: var(--wo-muted);
+  font-size: var(--text-md);
+}
+
+.dayGrid {
+  display: grid;
+  grid-template-columns: 48px repeat(var(--columns), minmax(120px, 1fr));
+  max-height: 460px;
+  overflow: auto;
+}
+
+.dayHours {
+  display: grid;
+  grid-template-rows: repeat(var(--hours), 44px);
+  padding-top: 32px;
+  color: var(--wo-muted);
+  font-size: var(--text-xs);
+  text-align: right;
+}
+
+.dayHours span {
+  padding-right: var(--space-3);
+}
+
+.dayColumn {
+  min-width: 0;
+  border-left: 1px solid var(--wo-line-soft);
+}
+
+.dayColumn h4 {
+  position: sticky;
+  z-index: 2;
+  top: 0;
+  height: 32px;
+  margin: 0;
+  padding: var(--space-3) var(--space-4);
+  overflow: hidden;
+  border-top: 3px solid;
+  background: var(--wo-surface);
+  font-size: var(--text-md);
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dayTrack {
+  position: relative;
+  height: calc(var(--hours) * 44px);
+  background: repeating-linear-gradient(to bottom, var(--wo-line-soft) 0 1px, transparent 1px 44px);
+}
+
+.dayTrack > * {
+  position: absolute;
+  right: 2px;
+  left: 2px;
+  overflow: hidden;
+}
+
+.dayClosed {
+  background: rgba(24, 25, 25, 0.06);
+  color: var(--wo-muted);
+  font-size: var(--text-xs);
+  text-align: center;
+}
+
+.dayOff {
+  inset: 0;
+  display: grid;
+  place-items: center;
+  margin: 0;
+  background: rgba(24, 25, 25, 0.06);
+  color: var(--wo-muted);
+  font-size: var(--text-md);
+}
+
+.dayOffer {
+  border: 1px dashed var(--wo-primary);
+  background: rgba(12, 89, 179, 0.08);
+}
+
+.dayVisit {
+  padding: 1px var(--space-3);
+  border: 1px solid;
+  border-radius: 4px;
+  font-size: var(--text-xs);
+  line-height: 1.3;
+}

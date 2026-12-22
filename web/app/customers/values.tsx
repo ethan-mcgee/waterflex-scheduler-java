@@ -22,6 +22,14 @@ export const Day = ({ value }: { value: Date | null }) => value === null ? <Miss
 export const YesNo = ({ value }: { value: boolean | null }) => value === null ? <Missing /> : <>{value ? "Yes" : "No"}</>;
 export const Words = ({ value }: { value: string | number | null }) => value === null ? <Missing /> : <>{value}</>;
 
+/** What a delivery comes to: its total, or, while its tax is not known, what its items come to before tax. `bare` leaves out the word Total. */
+export function DeliveryTotal({ delivery, bare = false }: { delivery: { total: StoredDecimal | null; lines: readonly { extendedPrice: StoredDecimal | null }[] }; bare?: boolean }) {
+  const extended = delivery.lines.map(line => storedCents(line.extendedPrice));
+  const beforeTax = delivery.total !== null || extended.length === 0 ? null : extended.reduce<number | null>((sum, cents) => sum === null || cents === null ? null : sum + cents, 0);
+  if (beforeTax === null) return <>{!bare && "Total "}<strong><Cash value={delivery.total} /></strong></>;
+  return bare ? <><strong>{money(beforeTax)}</strong> before tax</> : <>Total Before Tax <strong>{money(beforeTax)}</strong></>;
+}
+
 /** Labeled values in columns. */
 export function Facts({ children }: { children: ReactNode }) { return <dl className={styles.facts}>{children}</dl>; }
 export function Fact({ label, wide, children }: { label: string; wide?: boolean; children: ReactNode }) {

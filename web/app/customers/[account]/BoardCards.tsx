@@ -6,7 +6,7 @@ import type { CustomerKind } from "@/lib/customerImportCore";
 import { customerHref, type CustomerPage } from "@/lib/customerSections";
 import { SERVICE_TYPES, serviceType } from "@/lib/customerServicesCore";
 import type { BoardCard } from "@/lib/customerBoardCore";
-import { Cash, Day, Nothing, Words } from "../values";
+import { Cash, Day, DeliveryTotal, Nothing, Words } from "../values";
 import styles from "../customers.module.css";
 
 /** How many of each the board shows; each card's own page has them all. */
@@ -37,7 +37,7 @@ export function DataCardBody({ card, data, accountNumber, today }: { card: DataC
       <td>{PERIOD_LABELS[row.period]}</td>{[row.amount, row.days0, row.days31, row.days61, row.days91, row.days121, row.days151].map((value, index) => <td key={index} className={number}><Cash value={value} /></td>)}</tr>));
     case "deliveries": return data.deliveries.length === 0 ? data.imported.has("deliveries") ? <p className={styles.nothing}>No delivery is scheduled.</p> : nothing("deliveries") : table(<><th>Date</th><th>Status</th><th className={number}>Total</th></>, data.deliveries.slice(0, SHOWN).map(row => {
       const due = dueText(dayOf(row.deliveryDate), today);
-      return <tr key={row.id}><td><Day value={row.deliveryDate} /> <span className={styles.dueNote} data-late={due.late ? "" : undefined}>{due.text}</span></td><td>{row.status}</td><td className={number}><Cash value={row.total} /></td></tr>; }));
+      return <tr key={row.id}><td><Day value={row.deliveryDate} /> <span className={styles.dueNote} data-late={due.late ? "" : undefined}>{due.text}</span></td><td>{row.status}</td><td className={number}><DeliveryTotal delivery={row} bare /></td></tr>; }));
     case "transactions": return data.transactions.length === 0 ? nothing("transactions") : table(<><th>Date</th><th>Description</th><th>Invoice</th><th className={number}>Total</th></>, data.transactions.map(row => <tr key={row.id}>
       <td><Day value={row.transactionDate} /></td><td>{row.description}</td><td>{row.invoiceNumber ?? <span className={styles.quiet}>Not invoiced</span>}</td><td className={number}><Cash value={row.total} /></td></tr>));
     case "invoices": return data.invoices.length === 0 ? nothing("invoices") : table(<><th>Number</th><th>Status</th><th>Date</th><th className={number}>Total</th></>, data.invoices.map(row => <tr key={row.id}>

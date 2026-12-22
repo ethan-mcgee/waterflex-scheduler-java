@@ -125,7 +125,7 @@ export function FinishTaskDialog({ accountNumber, task, onClose, onSaved }: Omit
   const leave = () => { if (!busy) onClose(); };
   const next = task.repeat === null ? "" : ` It repeats ${repeatText(task.repeat).toLowerCase()}, so the next one will be due ${shortDate(nextTaskDue(task.dueDate, task.repeat))}.`;
   return (
-    <Modal title="Mark Task Done" note={`“${task.subject}”, due ${shortDate(task.dueDate)}.${next}`} onClose={leave} narrow>
+    <Modal title="Mark Task Done" note={`“${task.subject}”, due ${shortDate(task.dueDate)}.${next}`} onClose={leave} size="narrow">
       <ModalForm action="Mark Done" busy={busy} error={error} onCancel={leave} onSubmit={() => void save(author, null, async () => {
         const { nextDueDate } = await send(customerApi(accountNumber, `tasks/${encodeURIComponent(task.id)}/done`), "POST", { completedBy: author }, taskFinished);
         onSaved(nextDueDate === null ? "The task is done." : `The task is done. The next one is due ${shortDate(nextDueDate)}.`);

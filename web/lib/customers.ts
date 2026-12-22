@@ -27,6 +27,8 @@ export interface CustomerWorkOrder {
   /** The day it was taken in, on the client's clock. */
   requestedOn: string;
   workOrder: WorkOrderFields;
+  /** Whether its ticket shows what the customer owes. */
+  showBalance: boolean;
   /** Its visit; null until it is placed on the calendar. A cancelled visit keeps the day it had. */
   visit: { serviceDate: string; plannedStart: string; plannedEnd: string; windowStart: string; windowEnd: string; technicianName: string;
     /** The metro whose schedule shows the visit; null when the technician had no branch that day. */
@@ -39,7 +41,7 @@ const VISIT_INCLUDE = { ...WORK_ORDER_INCLUDE, appointment: { include: { technic
 function shapeWorkOrder(job: Prisma.JobGetPayload<{ include: typeof VISIT_INCLUDE }>, zone: string): CustomerWorkOrder {
   const { appointment } = job;
   return { jobId: job.id, orderNumber: job.orderNumber, state: workOrderState(job.status, job.manualFollowUpStatus),
-    requestedOn: calendarDateInTz(job.createdAt, zone), workOrder: workOrderFields(job),
+    requestedOn: calendarDateInTz(job.createdAt, zone), workOrder: workOrderFields(job), showBalance: job.showBalance === true,
     visit: appointment === null ? null : { serviceDate: day(appointment.serviceDate), plannedStart: appointment.plannedStart.toISOString(),
       plannedEnd: appointment.plannedEnd.toISOString(), windowStart: appointment.windowStart.toISOString(), windowEnd: appointment.windowEnd.toISOString(),
       technicianName: appointment.technician.name, cancellationReason: appointment.cancellationReason,
@@ -50,6 +52,12 @@ function shapeWorkOrder(job: Prisma.JobGetPayload<{ include: typeof VISIT_INCLUD
 export async function customerWorkOrders(clientId: string, accountId: string, zone: string): Promise<CustomerWorkOrder[]> {
   const jobs = await prisma.job.findMany({ where: { customer: { clientId, accountId } }, include: VISIT_INCLUDE, orderBy: [{ createdAt: "desc" }, { orderNumber: "desc" }] });
   return jobs.map(job => shapeWorkOrder(job, zone));
+}
+
+/** Has a work order's ticket show what the customer owes, or not. */
+export async function setTicketBalance(clientId: string, accountNumber: string, jobId: string, showBalance: boolean): Promise<{ saved: true } | Failure> {
+  const { count } = await prisma.job.updateMany({ where: { id: jobId, customer: { clientId, account: { accountNumber } } }, data: { showBalance } });
+  return count === 0 ? fail(404, "This customer has no such work order.") : { saved: true };
 }
 
 export interface CustomerTask {

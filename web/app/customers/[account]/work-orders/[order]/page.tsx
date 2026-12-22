@@ -5,11 +5,14 @@ import { customerHref } from "@/lib/customerSections";
 import { neighbours, shortDate, WORK_ORDER_STATES } from "@/lib/customerWorkOrdersCore";
 import { customerWorkOrders } from "@/lib/customers";
 import { formatTimeRange } from "@/lib/date";
+import { money } from "@/lib/moneyCore";
 import { Button, EmptyState } from "@/app/portal/ui";
 import { LiveData } from "@/app/portal/LiveChanges";
 import { CUSTOMER_TOPICS, CustomerPageHeader, NoCustomer } from "../../../CustomerFrame";
 import { openCustomer } from "../../../openCustomer";
+import { currentBalance } from "../../../orderChoices";
 import PrintButton from "../../../PrintButton";
+import TicketBalanceButton from "../../../TicketBalanceButton";
 import styles from "../../../customers.module.css";
 
 export const dynamic = "force-dynamic";
@@ -31,6 +34,7 @@ export default async function CustomerWorkOrderPage({ params }: { params: Promis
     <EmptyState icon={ClipboardX} title="No Such Work Order" actions={<Button href={list}>View Work Orders</Button>}>Account {customer.accountNumber} has no work order {asked}.</EmptyState>
   </>;
 
+  const balance = order.showBalance ? await currentBalance(clientId, customer.id) : null;
   const { previous, next } = neighbours(orders.map(item => item.orderNumber), order.orderNumber);
   const { visit, workOrder } = order;
   const step = (number: number | null, label: string, content: ReactNode) => number === null ? null
@@ -40,6 +44,7 @@ export default async function CustomerWorkOrderPage({ params }: { params: Promis
     <CustomerPageHeader customer={customer} title={`Work Order ${order.orderNumber}`} crumbs={["Work Orders", `Work Order ${order.orderNumber}`]} actions={<>
       {order.state === "SCHEDULED" && visit !== null && visit.metroId !== null
         && <Button variant="outlined" href={`/work-orders/schedule?metroId=${encodeURIComponent(visit.metroId)}&date=${visit.serviceDate}`}>View on Schedule</Button>}
+      <TicketBalanceButton accountNumber={customer.accountNumber} jobId={order.jobId} shown={order.showBalance} />
       <PrintButton />
     </>} />
     <nav className={styles.stepper} aria-label="Work orders">
@@ -58,6 +63,7 @@ export default async function CustomerWorkOrderPage({ params }: { params: Promis
         <Row label="Time Allotted">{workOrder.durationMin} min</Row>
         <Row label="PO Number">{workOrder.purchaseOrder}</Row>
         <Row label="Call First">{workOrder.callFirst === null ? null : workOrder.callFirst ? "Yes" : "No"}</Row>
+        {order.showBalance && <Row label="Current Outstanding Balance">{balance === null ? null : money(balance)}</Row>}
       </dl>
       <dl className={styles.sheetText}>
         <Row label="Service Address">{customer.line1}{customer.line2 !== null && `, ${customer.line2}`}, {customer.city}, {customer.state} {customer.postalCode}</Row>

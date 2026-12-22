@@ -3,9 +3,9 @@ import { readResponse } from "@/lib/contracts";
 
 /* What the customer pages do in the browser: send a change, and remember who is at this desk. */
 
-/** Sends a change and reads the validated answer; throws with the portal's own message when it is refused. */
-export async function send<T>(url: string, method: "POST" | "PATCH", body: unknown, answer: z.ZodType<T>): Promise<T> {
-  return readResponse(await fetch(url, { method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }), answer);
+/** Sends a change (`body` is left out of a DELETE) and reads the validated answer; throws with the portal's own message when it is refused. */
+export async function send<T>(url: string, method: "POST" | "PATCH" | "DELETE", body: unknown, answer: z.ZodType<T>): Promise<T> {
+  return readResponse(await fetch(url, body === undefined ? { method } : { method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }), answer);
 }
 
 /** Where a customer's records are changed. */

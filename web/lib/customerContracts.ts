@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { date, text } from "./contracts";
+import { MAX_DELIVERY_MESSAGE, MAX_ITEM_NAME, MAX_ITEMS, parseItemPrice, parseQuantity } from "./deliveryCore";
 import { isValidPhone } from "./phone";
 import { MATCH_KINDS } from "./customerSearchCore";
 import { ACTIVITY_TYPES, MAX_NOTE, MAX_REPEAT, MAX_STAFF_NAME, MAX_SUBJECT, TASK_TYPES } from "./customerTasksCore";
@@ -40,3 +41,21 @@ export const taskFinished = z.object({ nextDueDate: date.nullable() }).strict();
 export const activityCreate = z.object({ occurredAt: z.string().regex(/^\d{4}-\d{2}-\d{2}T([01]\d|2[0-3]):[0-5]\d$/), type: z.enum(ACTIVITY_TYPES),
   callerName: optionalText(MAX_STAFF_NAME), description: text.max(MAX_NOTE), createdBy: staffName, task: taskDetails.nullable() }).strict();
 export const recordAdded = z.object({ id: text }).strict();
+
+/** A delivery added in the portal. Amounts are never sent: the server works them out from each quantity and unit price. */
+export const deliveryCreate = z.object({ requestId: z.uuid(), date, serviceNumber: text.nullable(), skipNext: z.boolean(), message: optionalText(MAX_DELIVERY_MESSAGE), truck: optionalText(20), poNumber: optionalText(80),
+  items: z.array(z.object({ productId: text.nullable(), description: text.max(MAX_ITEM_NAME), quantity: z.string().refine(value => parseQuantity(value) !== null, "Enter a quantity above zero."),
+    unitPrice: z.string().refine(value => parseItemPrice(value) !== null, "Enter a unit price.") }).strict()).min(1).max(MAX_ITEMS) }).strict();
+export const deliveryAdded = z.object({ number: text }).strict();
+export const deliveryRemoved = z.object({ removed: z.literal(true) }).strict();
+
+/** Whether a work order's ticket shows what the customer owes. */
+export const ticketBalance = z.object({ showBalance: z.boolean() }).strict();
+
+/** One day of the customer's own metro, to look at while a work order is taken in. Times are minutes of the metro's day. */
+const dayMinute = z.int().min(0).max(1440);
+export const customerDay = z.object({ metro: z.object({ id: text, name: text, timezone: text }).strict(), date,
+  technicians: z.array(z.object({ id: text, name: text, color: text, shift: z.object({ startMin: dayMinute, endMin: dayMinute }).strict().nullable() }).strict()),
+  visits: z.array(z.object({ id: text, technicianId: text, startMin: dayMinute, endMin: dayMinute, customerName: text, reason: text, place: text, tint: text, border: text, text }).strict()),
+  absences: z.array(z.object({ technicianId: text, startMin: dayMinute, endMin: dayMinute }).strict()) }).strict();
+export type CustomerDay = z.infer<typeof customerDay>;
