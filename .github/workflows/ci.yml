@@ -32,6 +32,11 @@ jobs:
           distribution: temurin
           java-version: '25'
           cache: maven
+          # Its own saved downloads: the javac and nullability builds use different compilers, and only the first job to
+          # finish saves a copy, so a shared one would leave the other to download its compiler in every run.
+          cache-dependency-path: |
+            **/pom.xml
+            mvnw
       - name: Verify complete reactor including benchmark adapters
         run: ./mvnw -Pcampaign-benchmark clean verify --batch-mode --no-transfer-progress
       - name: Summarize Java tests
@@ -244,10 +249,13 @@ jobs:
       - name: Migrate, seed, and check schema
         working-directory: web
         run: npx prisma migrate deploy && npx prisma db seed && npm run test:schema-contract && npm run test:client-boundaries:integration
+      # The calculation engine is built in the same run (-am) rather than installed first: no job that saves the Maven
+      # downloads uses the install plugin, so it was fetched in every run and failed whenever Maven Central refused.
+      # The engine has no tests to match, so finding none is allowed there and checked for the scheduler afterwards.
       - name: Immutable snapshot, reservation and database admission gates
         run: |
-          ./mvnw -Pnullability -pl calculation-engine -DskipTests install --batch-mode --no-transfer-progress
-          ./mvnw -Pnullability -pl scheduler-service clean package '-Dtest=*IT' -DfailIfNoTests=true --batch-mode --no-transfer-progress
+          ./mvnw -Pnullability -pl scheduler-service -am clean package '-Dtest=*IT' -Dsurefire.failIfNoSpecifiedTests=false --batch-mode --no-transfer-progress
+          ls scheduler-service/target/surefire-reports/TEST-*IT.xml
       - name: Start fixture routing and scheduler
         run: |
           node infra/fixture-routing.mjs > "$RUNNER_TEMP/fixture-routing.log" 2>&1 &
