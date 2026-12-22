@@ -35,6 +35,40 @@ class ParallelCiContractTest(unittest.TestCase):
                     self.assertNotIn("    needs:", self.jobs[key])
                     self.assertNotIn("continue-on-error:", self.jobs[key])
 
+    @staticmethod
+    def steps(job):
+        """The job's steps by name, in order, each with its whole text."""
+        named = re.findall(r"^      - name: ([^\n]+)\n(.*?)(?=^      (?:- |#)|\Z)", job.split("    steps:\n", 1)[1], re.M | re.S)
+        return dict(named)
+
+    def matrix(self, key, axis):
+        values = re.search(rf"^    strategy:\n      fail-fast: false\n      matrix:\n        {axis}: \[([^\]]+)\]$", self.jobs[key], re.M)
+        self.assertIsNotNone(values, f"{key} runs every {axis}, whichever fails")
+        return values.group(1).split(", ")
+
+    def test_every_integration_check_runs_in_exactly_one_part(self):
+        # A step whose condition names no part of the matrix is skipped in every run, and the job still passes.
+        parts = self.matrix("integration-core", "part")
+        steps = self.steps(self.jobs["integration-core"])
+        condition = r"(?m)^        if: matrix\.part == '([\w-]+)'$"
+        checks = {name: re.findall(condition, body) for name, body in steps.items()
+                  if "run-check.mjs" in body or "test:schema-contract" in body or "-Dtest=*IT" in body}
+        self.assertGreaterEqual(len(checks), 22)
+        for name, named in checks.items():
+            with self.subTest(step=name):
+                self.assertEqual(len(named), 1)
+                self.assertIn(named[0], parts)
+        self.assertEqual({named[0] for named in checks.values()}, set(parts))
+        for name, body in steps.items():
+            for part in re.findall(r"matrix\.part [!=]= '([^']*)'", body):
+                with self.subTest(step=name):
+                    self.assertIn(part, parts)
+        # The load tool uses the token the conformance kit's step issued.
+        self.assertEqual(checks["Host conformance kit against the scheduler"], checks["API load tool against the scheduler"])
+        # Every part has a jar: tested in one, only packaged in the others.
+        self.assertIn("if: matrix.part == 'contracts'", steps["Immutable snapshot, reservation and database admission gates"])
+        self.assertIn("if: matrix.part != 'contracts'", steps["Package the scheduler"])
+
     def test_the_v1_contract_is_compared_with_the_one_it_replaces_by_a_pinned_oasdiff(self):
         job = self.jobs["api-compatibility"]
         self.assertRegex(job, r"oasdiff/releases/download/v\d+\.\d+\.\d+/oasdiff_\d+\.\d+\.\d+_linux_amd64\.tar\.gz")
@@ -45,16 +79,38 @@ class ParallelCiContractTest(unittest.TestCase):
 
     def test_the_vm_stack_is_built_and_checked_through_the_proxy(self):
         job = self.jobs["vm-stack"]
-        self.assertIn('run: bash infra/check-vm-stack.sh "$RUNNER_TEMP/vm-stack"', job)
+        self.assertIn('run: bash infra/check-vm-stack.sh "$RUNNER_TEMP/vm-stack" "$PART"', job)
+        self.assertIn("PART: ${{ matrix.part }}", job)
         self.assertIn('docker login --username "$DOCKERHUB_USERNAME" --password-stdin', job)
         self.assertIn("cache-dependency-path: infra/host-conformance/package-lock.json", job)
-        self.assertIn("          name: vm-stack-diagnostics", job)
+        self.assertIn("          name: vm-stack-${{ matrix.part }}-diagnostics", job)
         self.assertEqual(job.count("if: failure()"), 2)
         script = (WORKFLOW.parents[2] / "infra/check-vm-stack.sh").read_text(encoding="utf-8")
         for check in ("promtool check config", "-tls1_1 -cipher 'DEFAULT@SECLEVEL=0'", "ALPN protocol: h2", "00000000000000c3",
                       "--token-env SCHEDULER_STUDY_TOKEN", "--command=revoke-token", "stop scheduler-booking scheduler-daily",
                       "protocols+=(--http2)"):
             self.assertIn(check, script)
+        # Each part of the matrix is a part of the script, and the two together are all of it.
+        parts = self.matrix("vm-stack", "part")
+        self.assertEqual(re.findall(r"(?m)^if runs ([\w-]+); then$", script), parts)
+        self.assertIn(f"case $part in all | {' | '.join(parts)})", script)
+
+    def test_the_vm_stack_builds_the_third_party_images_it_cannot_pull(self):
+        job = self.jobs["vm-stack"]
+        self.assertIn("fetch-depth: 0", job)
+        pull = self.steps(job)["Pull the published third-party images"]
+        self.assertIn("revisions=$(bash infra/image-revisions.sh HEAD)", pull)
+        # The pull policy changes only after every image was pulled; until then Compose's own ("build") stands.
+        self.assertLess(pull.index("exit 0"), pull.index("VENDOR_PULL_POLICY=never"))
+        root = WORKFLOW.parents[2]
+        compose = (root / "deploy/vm/docker-compose.yml").read_text(encoding="utf-8")
+        script = (root / "infra/check-vm-stack.sh").read_text(encoding="utf-8")
+        for name in re.search(r"for name in ([\w ]+); do", pull).group(1).split():
+            with self.subTest(image=name):
+                self.assertIn(f"image: waterflex-scheduler-{name}:${{VENDOR_REVISION:-dev}}\n"
+                              "    pull_policy: ${VENDOR_PULL_POLICY:-build}\n", compose)
+        # `up --build` would ignore the pull policy and compile Prometheus again.
+        self.assertNotRegex(script, r"(?m)^[^#\n]* up [^\n]*--build")
 
     def test_the_portal_image_is_built_and_run(self):
         # The browser tests run `next dev` on the runner, so nothing else in CI runs the image Compose runs.
@@ -93,8 +149,12 @@ class ParallelCiContractTest(unittest.TestCase):
         self.assertIn("./mvnw", job)
         self.assertIn("infra/fixture-routing.mjs", job)
         self.assertIn("if: failure()", job)
-        artifacts = re.findall(r"          name: (.*-diagnostics)", self.text)
+        artifacts = re.findall(r"(?m)^          name: (.+)$", self.text)
         self.assertEqual(len(artifacts), len(set(artifacts)), "each job uploads its own diagnostics")
+        # The jobs of one matrix upload to the same run, where a second artifact of the same name fails.
+        for key, axis in [("integration-core", "part"), ("vm-stack", "part"), ("browser-regressions", "segment")]:
+            with self.subTest(job=key):
+                self.assertRegex(self.jobs[key], rf"(?m)^          name: .*\$\{{\{{ matrix\.{axis} \}}\}}")
 
     def test_the_remote_solver_is_gone(self):
         # The owner removed the remote solver pool on 2026-11-13; the embedded solver is the only calculation path.
