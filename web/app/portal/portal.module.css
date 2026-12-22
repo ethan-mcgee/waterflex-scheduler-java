@@ -1,13 +1,39 @@
 /* The portal's frame from the developers' design: an icon rail, a top bar, the section's menu and the page on a pale canvas. */
 
 .frame {
+  --menu-width: 144px;
   display: grid;
-  grid-template-columns: 52px 144px minmax(0, 1fr);
+  grid-template-columns: 52px var(--menu-width) minmax(0, 1fr);
   grid-template-rows: 50px minmax(0, 1fr);
   grid-template-areas:
     "rail top top"
     "rail sections content";
   min-height: 100vh;
+}
+
+/*
+ * The design gives a section with long page names a wider menu, so no name takes two lines. The others keep the
+ * narrow one: the schedule and the Optimize map need the room.
+ */
+.frame[data-section="customers"] {
+  --menu-width: 180px;
+}
+
+.frame[data-section="settings"] {
+  --menu-width: 160px;
+}
+
+.frame:is([data-section="branches"], [data-section="testing"]) {
+  --menu-width: 212px;
+}
+
+/* A page that stands alone (the customer search, the Help Center) has no menu, and starts beside the rail. */
+.frame[data-alone] {
+  grid-template-columns: 52px 0 minmax(0, 1fr);
+}
+
+.frame[data-alone] .sections {
+  display: none;
 }
 
 /* Icon rail */
@@ -55,6 +81,28 @@
   background: rgba(255, 255, 255, 0.12);
 }
 
+button.railItem {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  font: inherit;
+  cursor: pointer;
+}
+
+button.railItem:hover {
+  background: rgba(255, 255, 255, 0.12);
+}
+
+.railIcon {
+  display: grid;
+  place-items: center;
+}
+
+/* Help and the button that opens the rail, at its foot. */
+.railFoot {
+  margin-top: auto;
+}
+
 .railActive,
 .railActive:hover {
   background: var(--wo-rail-active);
@@ -83,6 +131,74 @@
   color: var(--wo-danger);
 }
 
+/*
+ * The open rail lies over the page, and the section's menu moves beside it, so the page keeps its place and width. Its
+ * layers are above everything a page draws, and a press beside them only closes the rail.
+ */
+.frame[data-rail-open] .rail {
+  z-index: 62;
+  width: 194px;
+  align-items: stretch;
+}
+
+.frame[data-rail-open] .sections {
+  z-index: 61;
+  transform: translateX(142px);
+}
+
+.railBackdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+}
+
+.frame[data-rail-open] .logo {
+  display: flex;
+  width: auto;
+  align-items: center;
+  padding-left: 14px;
+}
+
+.frame[data-rail-open] .railItems {
+  align-items: stretch;
+  padding-inline: 10px;
+}
+
+.frame[data-rail-open] .railItem {
+  display: flex;
+  width: auto;
+  align-items: center;
+  gap: var(--space-4);
+  color: #ffffff;
+  text-decoration: none;
+}
+
+.frame[data-rail-open] .railItem .railIcon {
+  width: 32px;
+  height: 32px;
+  border-radius: 5px;
+}
+
+.frame[data-rail-open] .railActive {
+  background: transparent;
+  font-weight: 600;
+}
+
+.frame[data-rail-open] .railActive .railIcon {
+  background: var(--wo-rail-active);
+}
+
+.railLabel {
+  font-size: var(--text-lg);
+  white-space: nowrap;
+}
+
+.frame[data-rail-open] .railCount {
+  position: static;
+  margin-left: auto;
+  margin-right: var(--space-3);
+}
+
 /* Top bar */
 
 .topbar {
@@ -104,31 +220,9 @@
   color: var(--wo-ink-soft);
 }
 
-.search {
-  display: flex;
-  flex: 1 1 auto;
-  max-width: 608px;
-  height: 32px;
-  align-items: center;
-  gap: var(--space-3);
-  padding: 0 var(--space-6) 0 var(--space-7);
-  border: 1px solid var(--wo-line-soft);
-  border-radius: var(--wo-radius-pill);
-  color: var(--wo-ink-soft);
-}
-
-.search input {
-  flex: 1 1 auto;
-  min-width: 0;
-  border: 0;
-  outline: 0;
-  background: transparent;
-  color: var(--wo-ink);
-  font-size: var(--text-md);
-}
-
-.search input::placeholder {
-  color: var(--wo-ink-soft);
+/* Beside a customer the search starts where the page does: the menu and the page's margin, less the bar's own. */
+.frame[data-section="customers"] .product {
+  flex-basis: calc(var(--menu-width) + var(--space-9) - var(--space-6) - var(--space-8));
 }
 
 .topActions {
@@ -223,9 +317,15 @@
 
 /* Section menu */
 
+/* It stays in view beside a long page, as the rail and the top bar do. */
 .sections {
+  position: sticky;
+  top: 50px;
   grid-area: sections;
+  box-sizing: border-box;
   display: flex;
+  height: calc(100vh - 50px);
+  overflow-y: auto;
   flex-direction: column;
   gap: var(--space-2);
   padding: var(--space-4) var(--space-6);
@@ -243,6 +343,7 @@
   color: var(--wo-ink);
   font-size: var(--text-lg);
   text-decoration: none;
+  white-space: nowrap;
 }
 
 .sections a:hover {
@@ -299,3 +400,22 @@
 
 /* A page that needs every pixel for its map (the dispatch board, marked data-tight-page) keeps narrower margins. */
 .frame:has([data-tight-page]) .content { padding: var(--space-5) var(--space-6) var(--space-6); }
+
+/* A page made to be printed (a work order, marked data-print-page) prints alone, without the frame around it. */
+@media print {
+  .frame:has([data-print-page]) {
+    display: block;
+    min-height: 0;
+    background: #ffffff;
+  }
+
+  .frame:has([data-print-page]) .rail,
+  .frame:has([data-print-page]) .topbar,
+  .frame:has([data-print-page]) .sections {
+    display: none;
+  }
+
+  .frame:has([data-print-page]) .content {
+    padding: 0;
+  }
+}

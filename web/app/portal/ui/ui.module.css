@@ -17,7 +17,6 @@
 
 .button:disabled {
   cursor: not-allowed;
-  opacity: 0.55;
 }
 
 .filled {
@@ -27,14 +26,44 @@
   box-shadow: var(--wo-shadow-raised);
 }
 
+.filled:disabled {
+  border-color: #dfdfdf;
+  background: #dfdfdf;
+  box-shadow: none;
+  color: var(--wo-quiet);
+}
+
 .filled:hover:not(:disabled) {
   background: var(--wo-primary-strong);
+}
+
+.danger {
+  border: 1px solid var(--wo-danger);
+  background: var(--wo-danger);
+  color: #ffffff;
+  box-shadow: var(--wo-shadow-raised);
+}
+
+.danger:disabled {
+  border-color: #dfdfdf;
+  background: #dfdfdf;
+  box-shadow: none;
+  color: var(--wo-quiet);
+}
+
+.danger:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--wo-danger) 85%, #000000);
 }
 
 .outlined {
   border: 1px solid var(--wo-primary-soft);
   background: var(--wo-surface);
   color: var(--wo-primary);
+}
+
+.outlined:disabled {
+  border-color: var(--wo-line);
+  color: var(--wo-quiet);
 }
 
 .outlined:hover:not(:disabled) {
@@ -49,152 +78,8 @@
   color: var(--wo-primary);
 }
 
-/* Outlined fields with a floating label */
-
-.field {
-  position: relative;
-  display: flex;
-  min-width: 120px;
-  height: 32px;
-  flex: 1 1 128px;
-  align-items: center;
-  border: 1px solid var(--wo-line-field);
-  border-radius: var(--wo-radius-field);
-  background: var(--wo-surface);
-}
-
-.field:focus-within {
-  border-color: var(--wo-primary);
-  box-shadow: inset 0 0 0 1px var(--wo-primary);
-}
-
-.field label {
-  position: absolute;
-  top: 50%;
-  left: 9px;
-  transform: translateY(-50%);
-  padding: 0 var(--space-2);
-  color: var(--wo-ink-soft);
-  font-size: var(--text-lg);
-  pointer-events: none;
-  transition: top 120ms ease, font-size 120ms ease;
-}
-
-.field.filled label,
-.field:focus-within label {
-  top: 0;
-  background: var(--wo-surface);
-  color: var(--wo-ink-soft);
-  font-size: var(--text-xs);
-}
-
-.field select,
-.field input,
-.field .swatchButton {
-  width: 100%;
-  height: 100%;
-  padding: 0 var(--space-9) 0 var(--space-6);
-  border: 0;
-  border-radius: inherit;
-  outline: 0;
-  background: transparent;
-  color: var(--wo-ink);
-  font-size: var(--text-lg);
-  appearance: none;
-}
-
-.field input {
-  padding-right: var(--space-6);
-}
-
-.field select,
-.field .swatchButton {
-  cursor: pointer;
-  background-image: linear-gradient(45deg, transparent 50%, var(--wo-ink-soft) 50%), linear-gradient(135deg, var(--wo-ink-soft) 50%, transparent 50%);
-  background-position: calc(100% - 14px) 52%, calc(100% - 10px) 52%;
-  background-repeat: no-repeat;
-  background-size: 4px 4px, 4px 4px;
-}
-
-.field.disabled {
-  border-color: var(--wo-line);
-  background: var(--wo-surface-muted);
-}
-
-.field.disabled label {
+.text:disabled {
   color: var(--wo-quiet);
-}
-
-.field.disabled select {
-  cursor: not-allowed;
-}
-
-/* The swatch select (SwatchSelectField): the field's button reads as a select, its list opens under it. */
-.field .swatchButton {
-  display: flex;
-  min-width: 0;
-  align-items: center;
-  gap: var(--space-3);
-  font-family: inherit;
-  text-align: left;
-}
-
-.swatchValue {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.swatch,
-.swatchNone {
-  width: 10px;
-  height: 10px;
-  flex: 0 0 auto;
-  border-radius: 50%;
-}
-
-.swatchNone {
-  visibility: hidden;
-}
-
-.swatchList {
-  position: absolute;
-  top: calc(100% + var(--space-2));
-  left: -1px;
-  z-index: 40;
-  min-width: calc(100% + 2px);
-  max-height: 320px;
-  margin: 0;
-  padding: var(--space-2) 0;
-  overflow-y: auto;
-  list-style: none;
-  border-radius: var(--wo-radius-field);
-  background: var(--wo-surface);
-  box-shadow: var(--wo-shadow-popover);
-}
-
-.swatchList[hidden] {
-  display: none;
-}
-
-.swatchList li {
-  display: flex;
-  align-items: center;
-  gap: var(--space-4);
-  padding: var(--space-3) var(--space-6);
-  color: var(--wo-ink);
-  font-size: var(--text-lg);
-  white-space: nowrap;
-  cursor: pointer;
-}
-
-.swatchList li[data-active] {
-  background: var(--wo-primary-wash);
-}
-
-.swatchList li[aria-selected="true"] {
-  color: var(--wo-primary);
-  font-weight: 600;
 }
 
 /* Segmented view toggle */
@@ -255,14 +140,29 @@
   fill: #8f9a9d;
 }
 
-.typeTag {
-  display: inline-flex;
-  align-items: center;
+/* Filled as the Schedule fills a visit's card (calendar.module.css), so a category is one color on every page. */
+.categoryTag {
+  display: inline-block;
+  overflow: hidden;
+  max-width: 176px;
   padding: var(--space-1) var(--space-4);
   border-radius: var(--wo-radius-pill);
-  color: #2f3b40;
+  background: color-mix(in srgb, var(--svc) 32%, var(--wo-surface));
   font-size: var(--text-xs);
+  text-overflow: ellipsis;
+  vertical-align: middle;
   white-space: nowrap;
+}
+
+.orderKind {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-4);
+}
+
+.orderKindNone {
+  color: var(--wo-muted);
 }
 
 .status {
@@ -286,12 +186,40 @@
 
 /* Page header */
 
+/* The title and the actions share a row, so they are level whatever is above and below them. */
 .pageHeader {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: var(--space-7);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  column-gap: var(--space-7);
   margin-bottom: var(--space-7);
+}
+
+.pageHeader > div:first-child {
+  display: contents;
+}
+
+.pageHeader > div:first-child > * {
+  grid-column: 1 / -1;
+}
+
+.pageHeader .back {
+  grid-row: 2;
+  justify-self: start;
+}
+
+.pageHeader .description {
+  grid-row: 4;
+}
+
+.pageHeader .title {
+  grid-row: 3;
+  grid-column: 1;
+}
+
+.pageHeader > .headerActions {
+  grid-row: 3;
+  grid-column: 2;
 }
 
 .crumbs ol {
@@ -322,6 +250,24 @@
   line-height: 1.35;
 }
 
+.back {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  margin: var(--space-3) 0 var(--space-1);
+  color: var(--wo-primary);
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.back:hover {
+  text-decoration: underline;
+}
+
+.back svg {
+  margin-left: -3px;
+}
+
 .description {
   margin: var(--space-2) 0 0;
   color: var(--wo-ink-soft);
@@ -331,7 +277,6 @@
 .headerActions {
   display: flex;
   gap: var(--space-4);
-  padding-top: var(--space-7);
 }
 
 /* Filter bar */
@@ -342,6 +287,11 @@
   align-items: center;
   gap: var(--space-3);
   margin-bottom: var(--space-6);
+}
+
+.filterBar > [data-field] {
+  min-width: 120px;
+  flex: 1 1 128px;
 }
 
 .filterLead {
@@ -434,4 +384,74 @@
   background: var(--wo-warning-wash);
   color: var(--wo-ink);
   font-size: var(--text-md);
+}
+
+/* A row's menu */
+
+.more {
+  display: grid;
+  flex: 0 0 auto;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: none;
+  color: var(--wo-ink-soft);
+  cursor: pointer;
+}
+
+.more:hover {
+  background: var(--wo-line-soft);
+}
+
+.menu {
+  position: fixed;
+  inset: auto;
+  min-width: 210px;
+  margin: 0;
+  padding: var(--space-3) 0;
+  border: 0;
+  border-radius: 6px;
+  background: var(--wo-surface);
+  box-shadow: var(--wo-shadow-popover);
+  color: var(--wo-ink);
+  font-size: var(--text-md);
+  text-align: left;
+}
+
+.menu button {
+  display: block;
+  width: 100%;
+  padding: var(--space-4) var(--space-7);
+  white-space: nowrap;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.menu button:hover,
+.menu button:focus-visible {
+  background: var(--wo-primary-wash);
+}
+
+.menu button:disabled {
+  color: var(--wo-quiet);
+  cursor: default;
+}
+
+.menu small {
+  display: block;
+  color: var(--wo-muted);
+  font-size: var(--text-xs);
+}
+
+.menu hr {
+  margin: var(--space-3) 0;
+  border: 0;
+  border-top: 1px solid var(--wo-line-soft);
 }

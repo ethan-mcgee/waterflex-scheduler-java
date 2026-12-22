@@ -1,0 +1,190 @@
+/* The customer search: a pill field with its matches under it, large on its own page and slim in the top bar. */
+
+.search {
+  position: relative;
+  flex: 1 1 auto;
+  max-width: 608px;
+}
+
+.box {
+  display: flex;
+  height: 32px;
+  align-items: center;
+  gap: var(--space-3);
+  padding: 0 var(--space-6) 0 var(--space-7);
+  border: 1px solid var(--wo-line);
+  border-radius: var(--wo-radius-pill);
+  background: var(--wo-surface);
+  color: var(--wo-ink-soft);
+}
+
+.box:focus-within {
+  border-color: var(--wo-primary);
+  box-shadow: inset 0 0 0 1px var(--wo-primary);
+}
+
+.box input {
+  flex: 1 1 auto;
+  min-width: 0;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  color: var(--wo-ink);
+  font-size: var(--text-md);
+}
+
+.box input:focus-visible {
+  outline: 0;
+}
+
+.box input::placeholder {
+  color: var(--wo-ink-soft);
+}
+
+.box button {
+  display: grid;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--wo-muted);
+  cursor: pointer;
+}
+
+.page {
+  width: 100%;
+  flex: 0 0 auto;
+  margin: 0 auto;
+}
+
+.page .box {
+  height: 44px;
+  box-shadow: var(--wo-shadow-raised);
+}
+
+.page .box input {
+  font-size: var(--text-xl);
+}
+
+.results {
+  position: absolute;
+  top: calc(100% + var(--space-2));
+  right: 0;
+  left: 0;
+  z-index: 30;
+  overflow: hidden;
+  border-radius: var(--wo-radius-panel);
+  background: var(--wo-surface);
+  box-shadow: var(--wo-shadow-popover);
+}
+
+.results[hidden] {
+  display: none;
+}
+
+.results ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.results li {
+  display: flex;
+  align-items: center;
+  gap: var(--space-5);
+  padding: var(--space-4) var(--space-7);
+  cursor: pointer;
+}
+
+.results li svg {
+  flex: 0 0 auto;
+  color: var(--wo-muted);
+}
+
+.results li[aria-selected="true"] {
+  background: var(--wo-primary-wash);
+}
+
+.results p {
+  margin: 0;
+  padding: var(--space-5) var(--space-7);
+  color: var(--wo-ink-soft);
+  font-size: var(--text-md);
+}
+
+.line {
+  display: flex;
+  min-width: 0;
+  align-items: baseline;
+  gap: var(--space-2);
+}
+
+/* The whole line reads evenly; only what matched stands out. */
+.name,
+.contact,
+.where {
+  color: var(--wo-ink-soft);
+  font-size: var(--text-lg);
+}
+
+.name {
+  flex: 0 0 auto;
+}
+
+/* Only the address gives way in a narrow row: a phone or invoice number may be what matched. */
+.contact {
+  flex: 0 0 auto;
+  white-space: pre;
+}
+
+.where {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.line mark {
+  background: transparent;
+  color: var(--wo-primary);
+  font-weight: 700;
+}
+
+.quiet {
+  color: var(--wo-muted);
+}
+
+.demo {
+  margin-left: var(--space-3);
+  padding: var(--space-1) var(--space-3);
+  border-radius: var(--wo-radius-pill);
+  background: var(--wo-warning-wash);
+  color: var(--warning);
+  font-size: var(--text-2xs);
+  font-weight: 600;
+}
+
+/* Lines where the matches will be, until the search has answered. */
+.searching {
+  display: grid;
+  gap: var(--space-6);
+  padding: var(--space-6) var(--space-7);
+}
+
+.searching i {
+  height: 12px;
+  border-radius: 4px;
+  background: var(--wo-line-soft);
+}
+
+.searching i:nth-of-type(2) {
+  width: 80%;
+}
+
+.searching i:nth-of-type(3) {
+  width: 60%;
+}
+
+@media (max-width: 760px) {
+  .line {
+    display: grid;
+  }
+}

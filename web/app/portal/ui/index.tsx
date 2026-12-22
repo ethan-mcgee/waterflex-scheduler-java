@@ -4,12 +4,15 @@
  */
 
 import Link from "next/link";
-import type { ReactNode } from "react";
-import { CircleCheck, CircleX, Clock3, ListFilter, X } from "lucide-react";
+import type { CSSProperties, ReactNode } from "react";
+import { ChevronLeft, CircleCheck, CircleX, Clock3, ListFilter, X } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
+import { serviceColor } from "@/lib/categoryColors";
+import { leadCategory, UNCATEGORIZED, type CategoryRef, type ReasonCodeRef } from "@/lib/reasonCodeCategories";
 import styles from "./ui.module.css";
 
-type ButtonVariant = "filled" | "outlined" | "text";
+/** `danger` is for the one action that calls something off for good. */
+type ButtonVariant = "filled" | "outlined" | "text" | "danger";
 
 export function Button({ variant = "filled", href, onClick, disabled, children, type = "button", title }: {
   variant?: ButtonVariant; href?: string; onClick?: () => void; disabled?: boolean; children: ReactNode; type?: "button" | "submit"; title?: string;
@@ -41,9 +44,16 @@ export function Chip({ children, onRemove, removeLabel }: { children: ReactNode;
   );
 }
 
-/** A work order type pill in the type's pastel. */
-export function TypeTag({ label, background }: { label: string; background: string }) {
-  return <span className={styles.typeTag} style={{ background }}>{label}</span>;
+/** A reason code category as a pill in its color, the one its visits have on the Schedule; gray for codes in none. */
+export function CategoryTag({ category }: { category: CategoryRef | null }) {
+  const { color, text } = serviceColor(category), name = category?.name ?? UNCATEGORIZED;
+  const style: CSSProperties & Record<"--svc", string> = { "--svc": color, color: text };
+  return <span className={styles.categoryTag} style={style} title={name} data-category-tag>{name}</span>;
+}
+
+/** What kind of work an order is: its first reason code's category, and the work order type beside it. */
+export function OrderKind({ codes, type, none }: { codes: readonly ReasonCodeRef[]; type: string | null; none?: string }) {
+  return <span className={styles.orderKind}><CategoryTag category={leadCategory(codes)} />{type ?? (none === undefined ? null : <span className={styles.orderKindNone}>{none}</span>)}</span>;
 }
 
 /**
@@ -64,9 +74,9 @@ export function StatusIcon({ status, size = 13 }: { status: WorkOrderStatus; siz
   </span>;
 }
 
-/** Breadcrumb, title, an optional one-line description and actions at the top of every page. */
-export function PageHeader({ crumbs, title, description, actions, className }: {
-  crumbs: readonly string[]; title: string; description?: ReactNode; actions?: ReactNode; className?: string;
+/** Breadcrumb, title, an optional one-line description and actions at the top of every page. `back` is the page this one was opened from. */
+export function PageHeader({ crumbs, title, description, actions, className, back }: {
+  crumbs: readonly string[]; title: string; description?: ReactNode; back?: string; actions?: ReactNode; className?: string;
 }) {
   return (
     <div className={`${styles.pageHeader} ${className ?? ""}`}>
@@ -74,6 +84,7 @@ export function PageHeader({ crumbs, title, description, actions, className }: {
         <nav className={styles.crumbs} aria-label="Breadcrumb">
           <ol>{crumbs.map((crumb, index) => <li key={`${index}-${crumb}`} aria-current={index === crumbs.length - 1 ? "page" : undefined}>{crumb}</li>)}</ol>
         </nav>
+        {back !== undefined && <Link className={styles.back} href={back}><ChevronLeft size={15} aria-hidden />Back</Link>}
         <h1 className={styles.title}>{title}</h1>
         {description !== undefined && <p className={styles.description}>{description}</p>}
       </div>

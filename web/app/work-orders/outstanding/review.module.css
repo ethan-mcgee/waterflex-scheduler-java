@@ -1,0 +1,79 @@
+/* The review window's own parts; the rest is the customer windows' (app/customers/customers.module.css). */
+
+.steps {
+  display: flex;
+  justify-content: center;
+  gap: var(--space-4);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.steps li {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--wo-line-field);
+}
+
+.steps li[aria-current="step"] {
+  background: var(--wo-primary);
+}
+
+.add {
+  justify-self: start;
+}
+
+.withRemove {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--space-4);
+}
+
+/* One piece of equipment. Only when there are several is each named, with a line between them. */
+.item {
+  display: grid;
+  gap: var(--row);
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.item + .item {
+  padding-top: var(--row);
+  border-top: 1px solid var(--wo-line);
+}
+
+.item legend {
+  float: left;
+  padding: 0;
+  font-size: var(--text-lg);
+  font-weight: 600;
+}
+
+.item p {
+  margin: 0;
+}
+
+.inline,
+.remove {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--wo-primary);
+  font: inherit;
+  font-weight: 600;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.remove {
+  justify-self: end;
+  font-size: var(--text-md);
+}
+
+.inline:hover,
+.remove:hover {
+  text-decoration: underline;
+}

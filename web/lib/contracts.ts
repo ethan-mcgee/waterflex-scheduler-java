@@ -1,6 +1,8 @@
 import { z } from "zod";
 import { isValidPhone } from "./phone";
 import { routeInsertions } from "./insertionContract";
+import { CATEGORY_COLORS } from "./categoryColors";
+import { MAX_CATEGORY_NAME } from "./reasonCodeCategories";
 import { MAX_DURATION_MIN, MAX_REASON_CODES, MIN_DURATION_MIN } from "./reasonCodesCore";
 
 // Browser-safe decoders. Keep network and database values unknown until parsed.
@@ -241,20 +243,28 @@ export const workOrderContact = z.object({
 }).strict();
 /** A reason code as Settings edits it: its label, its minutes (1 to 720) and its buffer (0 to 1, so 0.15 is +15%). */
 const reasonCodeTiming = { name: text.max(120), estDurationMin: z.int().min(MIN_DURATION_MIN).max(MAX_DURATION_MIN), bufferPct: finite.min(0).max(1) };
-export const reasonCodeCreate = z.object({ code: text.max(40), ...reasonCodeTiming }).strict();
-export const reasonCodeChange = z.object({ ...reasonCodeTiming, active: z.boolean() }).strict();
+/** The category a code is in; null for none. */
+const codeCategory = text.nullable();
+/** Technicians the user agreed to qualify for a whole category, because a visit they are booked for moves into it. */
+const qualify = z.array(text).max(1000);
+export const reasonCodeCreate = z.object({ code: text.max(40), ...reasonCodeTiming, categoryId: codeCategory }).strict();
+/** `move` is given only when the code changes category, so saving its label never puts it back where it was. */
+export const reasonCodeChange = z.object({ ...reasonCodeTiming, active: z.boolean(), move: z.object({ categoryId: codeCategory, qualify }).strict().optional() }).strict();
 export const reasonCodeSaved = z.object({ code: text }).strict();
-/**
- * Reserving times for due recurring customers in one branch week: the technician-days to use, in the order to fill them,
- * and the series to place. The server works the free time out again; it never trusts the page's copy.
- */
-export const reservationRequest = z.object({ branchId: text, week: date,
-  days: z.array(z.object({ technicianId: text, date }).strict()).min(1).max(100),
-  seriesIds: z.array(text).min(1).max(500) }).strict()
-  .refine(value => new Set(value.seriesIds).size === value.seriesIds.length, "A series can be given once")
-  .refine(value => new Set(value.days.map(item => `${item.technicianId}|${item.date}`)).size === value.days.length, "A day can be given once");
-export const reservationResult = z.object({ reserved: z.array(z.object({ id: text, seriesId: text, technicianId: text, date, startMin: minute, endMin: minute }).strict()),
-  unplaced: z.array(text) }).strict();
+export const reasonCodeMove = z.object({ codes: z.array(text).min(1).max(1000), categoryId: codeCategory, qualify }).strict();
+export const reasonCodesMoved = z.object({ moved: z.int().nonnegative() }).strict();
+/** Why a move was not made: these booked visits would have a technician who is not qualified for them. */
+export const needsQualifying = z.object({ error: text, visits: z.array(z.object({ orderNumber: z.int(), customer: z.string(), date, technicianId: text, technicianName: text,
+  code: text, codeName: text }).strict()).min(1) }).strict();
+/** A reason code category as Settings edits it (lib/reasonCodeCategories.ts). */
+const category = { name: z.string().trim().min(1).max(MAX_CATEGORY_NAME), color: z.enum(CATEGORY_COLORS) };
+export const categoryCreate = z.object(category).strict();
+/** `was` is what the category had when the change was typed; a newer change is not overwritten. */
+export const categoryChange = z.object({ ...category, was: z.object({ name: text, color: z.enum(CATEGORY_COLORS) }).strict() }).strict();
+export const categoryShift = z.object({ by: z.union([z.literal(-1), z.literal(1)]) }).strict();
+/** A category as a page draws a code with it (CategoryRef in lib/reasonCodeCategories.ts). */
+export const codeCategoryRef = z.object({ id: text, name: text, color: z.enum(CATEGORY_COLORS), sortOrder: z.int() }).strict();
+export const categorySaved = z.object({ id: text }).strict();
 /** Booking a reservation takes its work order in; the contact is the person the dispatcher confirmed. */
 export const reservationBookRequest = z.object({ firstName: text, lastName: text, email: text, phone: text }).strict();
 export const reservationBooked = z.object({ jobId: text, placeHref: text }).strict();
@@ -283,8 +293,8 @@ export const previewRequest = z.object({ metroId: text, date, requestId: hostReq
 export const cancelRequestBody = z.object({ requestId: hostRequestId }).strict();
 /** What the cancel route answers: the scheduler is stopping the optimization, or it was not running there. */
 export const cancelOutcome = z.object({ outcome: z.enum(["CANCELLING", "NOT_RUNNING"]) }).strict();
-/** A technician qualified, or not, for a whole reason code group: the first character of its codes (lib/reasonCodeGroups). */
-export const qualificationRequest = z.object({ technicianId: text, group: z.string().length(1), qualified: z.boolean() }).strict();
+/** A technician qualified, or not, for a whole reason code category, or for one code that is in none. */
+export const qualificationRequest = z.object({ technicianId: text, for: z.union([z.object({ categoryId: text }).strict(), z.object({ serviceId: text }).strict()]), qualified: z.boolean() }).strict();
 export const availabilityRequest = z.object({ technicianId: text, date, available: z.boolean(),
   shiftStartMin: minute.nullish(), shiftEndMin: minute.nullish() }).refine(v => !v.available ||
     (v.shiftStartMin != null && v.shiftEndMin != null && v.shiftStartMin < v.shiftEndMin), "Invalid shift hours");

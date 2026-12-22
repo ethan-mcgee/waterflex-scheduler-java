@@ -338,7 +338,6 @@
 
 .routeCard {
   border: 1px solid var(--wo-line);
-  border-left: 4px solid var(--wo-line);
   border-radius: 6px;
   background: var(--wo-surface);
 }
@@ -361,8 +360,10 @@ div.routeHead {
   cursor: default;
 }
 
-.routeHead span {
+.routeHead > span:not([data-technician-avatar]) {
   display: flex;
+  min-width: 0;
+  flex: 1 1 auto;
   flex-direction: column;
 }
 
@@ -419,7 +420,7 @@ div.routeHead {
 .stopBody mark {
   padding: 0 var(--space-2);
   border-radius: 2px;
-  color: var(--wo-ink);
+  background: color-mix(in srgb, var(--svc) 32%, var(--wo-surface));
   font-size: var(--text-xs);
 }
 

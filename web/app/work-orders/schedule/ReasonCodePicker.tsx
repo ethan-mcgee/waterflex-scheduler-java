@@ -1,12 +1,13 @@
 "use client";
 
-import { useId, useState, type KeyboardEvent } from "react";
+import { Fragment, useId, useState, type KeyboardEvent } from "react";
+import { serviceColor } from "@/lib/categoryColors";
+import { groupByCategory, UNCATEGORIZED, type ReasonCodeRef } from "@/lib/reasonCodeCategories";
 import { MAX_REASON_CODES } from "@/lib/reasonCodesCore";
+import { FieldFrame } from "@/app/portal/ui/fields";
 import styles from "./workOrderForm.module.css";
 
-export interface ReasonCodeOption {
-  code: string;
-  name: string;
+export interface ReasonCodeOption extends ReasonCodeRef {
   estDurationMin: number;
   bufferPct: number;
 }
@@ -16,13 +17,13 @@ const LABELS = ["Reason Code", "Second Reason Code", "Third Reason Code"] as con
 /** "Softener service (SOFT), 60 min", as every list of reason codes names one. */
 export const reasonCodeText = (option: ReasonCodeOption) => `${option.name} (${option.code}), ${option.estDurationMin} min`;
 
-/** The options whose name or code holds every word typed, in their own order. */
+/** The options whose name, code or category holds every word typed, under their categories. */
 function matching(options: readonly ReasonCodeOption[], query: string): ReasonCodeOption[] {
   const words = query.toLowerCase().split(/\s+/).filter(word => word !== "");
-  return options.filter(option => {
-    const text = `${option.name} ${option.code}`.toLowerCase();
+  return groupByCategory(options.filter(option => {
+    const text = `${option.name} ${option.code} ${option.category?.name ?? UNCATEGORIZED}`.toLowerCase();
     return words.every(word => text.includes(word));
-  });
+  })).flatMap(group => group.codes);
 }
 
 /**
@@ -39,6 +40,8 @@ function ReasonCodeField({ id, label, options, value, onChoose, disabled }: {
   const [active, setActive] = useState(0);
   const open = query !== null;
   const found = open ? matching(options, query) : [];
+  // A client that sorted none of its codes sees a plain list.
+  const sorted = options.some(option => option.category !== null);
   const listId = `${id}-list`;
   const choose = (option: ReasonCodeOption) => { onChoose(option.code); setQuery(null); };
   const onKey = (event: KeyboardEvent<HTMLInputElement>) => {
@@ -60,25 +63,27 @@ function ReasonCodeField({ id, label, options, value, onChoose, disabled }: {
     }
   };
   const activeOption = found[active];
-  return <div className={styles.combo}>
-    <label className={styles.label} htmlFor={id}>{label}</label>
-    <input id={id} className={styles.input} role="combobox" aria-expanded={open} aria-controls={listId} aria-autocomplete="list"
+  return <FieldFrame id={id} label={label} empty={chosen === null && !open} prompt arrow>
+    <input id={id} type="text" role="combobox" aria-expanded={open} aria-controls={listId} aria-autocomplete="list"
       aria-activedescendant={open && activeOption !== undefined ? `${id}-${activeOption.code}` : undefined} autoComplete="off"
-      placeholder="Type to search reason codes" disabled={disabled}
+      placeholder={open ? "Type to search reason codes" : "Select reason code"} disabled={disabled}
       value={query ?? (chosen === null ? "" : reasonCodeText(chosen))}
       onFocus={event => { setQuery(""); setActive(0); event.currentTarget.select(); }}
       onChange={event => { setQuery(event.target.value); setActive(0); }}
       onBlur={() => setQuery(null)} onKeyDown={onKey} />
     {open && <ul id={listId} className={styles.comboList} role="listbox" aria-label={`${label} options`}>
       {found.length === 0 && <li className={styles.comboEmpty}>No reason code matches.</li>}
-      {found.map((option, index) => <li key={option.code} id={`${id}-${option.code}`} role="option" aria-selected={index === active}
-        className={styles.comboOption} onMouseEnter={() => setActive(index)}
-        // Chosen on mouse down, before the field's blur closes the list.
-        onMouseDown={event => { event.preventDefault(); choose(option); }}>
-        {option.name} <small>({option.code}), {option.estDurationMin} min</small>
-      </li>)}
+      {found.map((option, index) => <Fragment key={option.code}>
+        {sorted && (index === 0 || option.category?.id !== found[index - 1]?.category?.id) && <li className={styles.comboGroup} role="presentation" onMouseDown={event => event.preventDefault()}>
+          <span style={{ background: serviceColor(option.category).color }} aria-hidden />{option.category?.name ?? UNCATEGORIZED}</li>}
+        <li id={`${id}-${option.code}`} role="option" aria-selected={index === active} className={styles.comboOption} onMouseEnter={() => setActive(index)}
+          ref={index === active ? element => element?.scrollIntoView({ block: "nearest" }) : undefined}
+          // Chosen on mouse down, before the field's blur closes the list.
+          onMouseDown={event => { event.preventDefault(); choose(option); }}>
+          {option.name} <small>({option.code}), {option.estDurationMin} min</small>
+        </li></Fragment>)}
     </ul>}
-  </div>;
+  </FieldFrame>;
 }
 
 /**
@@ -95,9 +100,9 @@ export default function ReasonCodePicker({ options, value, onChange, disabled }:
   const id = useId();
   const set = (index: number, code: string) => onChange(value.map((item, at) => at === index ? code : item));
   const canAdd = value.length < MAX_REASON_CODES && value.every(code => code !== "");
-  return <div className={styles.serviceFieldset}>
+  return <div className={styles.codes}>
     {options.length === 0 && <div className={styles.error}>No reason codes are active. Add them under Settings, Reason Codes.</div>}
-    {value.map((code, index) => <div key={index} className={styles.reasonRow}>
+    {value.map((code, index) => <div key={index}>
       <ReasonCodeField id={`${id}-${index}`} label={LABELS[index] ?? `Reason Code ${index + 1}`} value={code} disabled={disabled}
         options={options.filter(option => option.code === code || !value.includes(option.code))} onChoose={next => set(index, next)} />
       {index > 0 && <button type="button" className={styles.linkButton} disabled={disabled}

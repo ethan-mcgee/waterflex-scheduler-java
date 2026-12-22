@@ -1,4 +1,5 @@
-import type { ServiceColor } from "@/lib/serviceColors";
+import type { ServiceColor } from "@/lib/categoryColors";
+import type { ReasonCodeRef } from "@/lib/reasonCodeCategories";
 import type { WorkOrderFields, WorkOrderStatus } from "@/lib/workOrdersDayCore";
 
 export interface ScheduleTechnician {
@@ -23,7 +24,7 @@ export interface ScheduleAppointment {
   accountNumber: string | null;
   serviceCode: string;
   serviceName: string;
-  /** The color the visit is drawn in, from its service. */
+  /** The color the visit is drawn in: its first reason code's category's. */
   serviceColor: ServiceColor;
   /** The work order status, or null for a job state the portal shows no status for. */
   status: WorkOrderStatus | null;
@@ -65,4 +66,4 @@ export interface ScheduleJob {
 }
 
 /** A reason code the new-job form and the work order editor offer, with the minutes that suggest a time. */
-export interface ScheduleService { code: string; name: string; estDurationMin: number; bufferPct: number }
+export interface ScheduleService extends ReasonCodeRef { estDurationMin: number; bufferPct: number }

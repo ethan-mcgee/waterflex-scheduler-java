@@ -3,6 +3,7 @@
  * in workOrdersDay.ts; everything here runs without one, so it is unit tested.
  */
 
+import type { ReasonCodeRef } from "./reasonCodeCategories";
 import { reasonCodesLabel } from "./reasonCodesCore";
 
 export type WorkOrderStatus = "SCHEDULED" | "COMPLETED";
@@ -21,12 +22,9 @@ export interface WorkOrderTechnician {
   usualShift: { startMin: number; endMin: number };
 }
 
-/** A reason code as the portal names it. */
-export interface ReasonCodeRef { code: string; name: string }
-
 /** What a work order says beyond its customer, place and time. Missing values stay null; nothing is filled in. */
 export interface WorkOrderFields {
-  /** One to three codes in order; the first is the job's service, which the scheduler matches qualifications on. */
+  /** One to three codes in order; the first is the job's service, which colors the work order and which the scheduler matches qualifications on. */
   reasonCodes: ReasonCodeRef[];
   workOrderType: string | null;
   purchaseOrder: string | null;
@@ -61,7 +59,7 @@ export interface WorkOrderCard {
   /** Null when the job's status has no work order status yet (see workOrderStatus). */
   status: WorkOrderStatus | null;
   jobStatus: JobStatusName;
-  /** The first reason code, which colors the card and the map pin. */
+  /** The first reason code. */
   typeCode: string; typeName: string;
   workOrder: WorkOrderFields;
   customerName: string; street: string; place: string;
@@ -75,38 +73,12 @@ export interface WaitingWorkOrder {
   jobId: string; typeCode: string; typeName: string; workOrder: WorkOrderFields; customerName: string; place: string; durationMin: number; located: boolean;
 }
 
-export interface WorkOrderType { code: string; name: string; background: string }
-
 export interface WorkOrdersDay {
   metro: { id: string; name: string; timezone: string };
   date: string;
   technicians: WorkOrderTechnician[];
   cards: WorkOrderCard[];
   waiting: WaitingWorkOrder[];
-  /** The types on screen, by name, for the legend and the type filter. */
-  types: WorkOrderType[];
-}
-
-/** The design's card pastels, given to work order types in code order so a type keeps its color on every day. */
-export const TYPE_PASTELS: readonly string[] = [
-  "#ffccbc", "#ffebb3", "#d1c3e8", "#c8e6c8", "#b3e4fb", "#eff4c3", "#f8bbd0", "#b2dfdb", "#cfd8dc", "#c5cae9",
-];
-
-export function typePastels(codes: readonly string[]): Map<string, string> {
-  const sorted = [...codes].sort();
-  if (new Set(sorted).size !== sorted.length) throw new Error("Work order type codes must be unique to be given colors");
-  return new Map(sorted.map((code, index) => {
-    const pastel = TYPE_PASTELS[index % TYPE_PASTELS.length];
-    if (pastel === undefined) throw new Error("The work order type palette is empty");
-    return [code, pastel];
-  }));
-}
-
-/** A type's pastel, which must be known: a missing type is a loading mistake, never a default color. */
-export function pastelOf(pastels: ReadonlyMap<string, string>, code: string): string {
-  const pastel = pastels.get(code);
-  if (pastel === undefined) throw new Error(`Work order type ${code} has no color`);
-  return pastel;
 }
 
 /**

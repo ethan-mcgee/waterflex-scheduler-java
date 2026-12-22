@@ -1,0 +1,90 @@
+/* The Templates view: the search in the list's head, and the note in a template's window about who else it changes. */
+.search {
+  flex: 0 0 184px;
+}
+
+.search > * {
+  width: 100%;
+}
+
+.table strong {
+  font-weight: 500;
+}
+
+.table tr[data-ended] td {
+  color: var(--wo-muted);
+}
+
+.short {
+  white-space: nowrap;
+}
+
+.notice {
+  display: flex;
+  gap: var(--space-5);
+  margin: 0;
+  padding: var(--space-5) var(--space-6);
+  border-radius: var(--wo-radius-field);
+  background: color-mix(in srgb, var(--wo-rail-active) 12%, var(--wo-surface));
+  color: var(--wo-primary-strong);
+  font-size: var(--text-md);
+}
+
+.notice svg {
+  flex: 0 0 auto;
+}
+
+.users {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--wo-primary);
+  font: inherit;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.users:hover {
+  text-decoration: underline;
+}
+
+.customers {
+  max-height: 50vh;
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+}
+
+.customers li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  padding: var(--space-5) 0;
+}
+
+.customers li + li {
+  border-top: 1px solid var(--wo-line-soft);
+}
+
+.customers a {
+  color: var(--wo-primary);
+  font-weight: 500;
+  text-decoration: none;
+}
+
+.customers a:hover {
+  text-decoration: underline;
+}
+
+.customers small {
+  grid-row: 2;
+  color: var(--wo-muted);
+  font-size: var(--text-sm);
+}
+
+.customers span {
+  grid-row: 1 / 3;
+  grid-column: 2;
+  color: var(--wo-ink-soft);
+}

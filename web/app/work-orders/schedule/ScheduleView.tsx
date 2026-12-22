@@ -4,14 +4,15 @@ import Link from "next/link";
 import { errorMessage } from "@/lib/contracts";
 import { useRouter } from "next/navigation";
 import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type PointerEvent as ReactPointerEvent } from "react";
-import { MapPin, TriangleAlert, Utensils } from "lucide-react";
+import { TriangleAlert, Utensils } from "lucide-react";
 import { useAbortOnUnmount } from "@/app/portal/useAbortOnUnmount";
 import { formatTimeRange, todayInTz } from "@/lib/date";
-import { CARD_INSET_PX, cardLayout, dayFillsSpace, DEFAULT_HOUR_PX, fittedHourPx, minCardPx } from "@/lib/calendarFitCore";
+import { CARD_INSET_PX, dayFillsSpace, DEFAULT_HOUR_PX, fittedHourPx, minCardPx } from "@/lib/calendarFitCore";
 import { msToNextMinute, nowMinute } from "@/lib/nowLineCore";
 import { hourMarks } from "@/lib/timeAxisCore";
 import styles from "./calendar.module.css";
-import AvatarPhoto from "@/app/components/AvatarPhoto";
+import { AppointmentCard, laneData, laneStyle, type CardEmphasis, type CardStand, type DriveBand } from "./AppointmentCard";
+import { TechnicianHead } from "./CalendarParts";
 import type { MoveCheckResult } from "@/lib/contracts";
 import { moveCheckStart, recordMoveCheck, requestMoveCheck } from "@/lib/moveCheck";
 import { useAppointmentDrag, type DropCell, type Grip } from "./useAppointmentDrag";
@@ -27,12 +28,12 @@ import { enterConfirms, focusKind, undoPressed } from "@/lib/scheduleKeysCore";
 import type { InsertionGap } from "@/lib/insertionContract";
 import { attachedDrive, driveLabel, lunchSplit, previewDrives, type LunchSplit, type VisitDrive } from "@/lib/scheduleDrive";
 import { laneLayout, type LaneItem, type LanePlace } from "@/lib/scheduleLanes";
-import type { ServiceColor } from "@/lib/serviceColors";
+import type { ServiceColor } from "@/lib/categoryColors";
 import { UNHELD_REASON_TEXT, type LunchOrder, type UnheldReason } from "@/lib/lunchBreak";
 import { useScheduleDrive, type DriveState } from "./useScheduleDrive";
 import type { PlacementPreview, PlacementSaved } from "@/lib/contracts";
 import type { ScheduleAbsence, ScheduleAppointment, ScheduleJob, ScheduleService, ScheduleTechnician } from "./types";
-import { cardAccountLine, hasFilters, initials, itemMatches, workOrderLabel, type CardFilters } from "@/lib/workOrdersDayCore";
+import { hasFilters, itemMatches, workOrderLabel, type CardFilters } from "@/lib/workOrdersDayCore";
 import WorkOrderPanel from "./WorkOrderPanel";
 import EditWorkOrderDialog from "./EditWorkOrderDialog";
 import NewWorkOrderDialog, { type SavedWorkOrder } from "./NewWorkOrderDialog";
@@ -84,141 +85,6 @@ function formatWindow(appointment: ScheduleAppointment, timezone: string): strin
     appointment.windowEnd,
     timezone
   )}`;
-}
-
-/** A drive band of a visit's block: its height on the timeline and what it says. */
-interface DriveBand { px: number; minutes: number; label: string }
-
-/** How a visit card stands out while something is being placed. */
-type CardEmphasis = "selected" | "dimmed" | "trace";
-const EMPHASIS_CLASS: Record<CardEmphasis, string | undefined> = {
-  selected: styles.selectedCard, dimmed: styles.dimmedCard, trace: styles.traceCard,
-};
-type CardStand = "returns" | "held";
-const STAND_CLASS: Record<CardStand, string | undefined> = { returns: styles.returnCard, held: styles.heldCard };
-
-/** The share of the column a shape takes in its lane: its left edge and width inside the cell's side margins. */
-function laneStyle(lane: LanePlace | undefined): CSSProperties {
-  if (lane === undefined || lane.lanes < 2) return {};
-  return { left: `calc(0.35rem + (100% - 0.7rem) * ${lane.lane} / ${lane.lanes})`, right: "auto",
-    width: `calc((100% - 0.7rem) / ${lane.lanes} - 2px)` };
-}
-
-/** The lane as data attributes, for tests and styles; nothing when the shape has the column to itself. */
-function laneData(lane: LanePlace | undefined): Record<string, number> {
-  return lane === undefined || lane.lanes < 2 ? {} : { "data-lane": lane.lane, "data-lanes": lane.lanes };
-}
-
-function AppointmentCard({
-  appointment,
-  timezone,
-  onSelect,
-  timelineStyle,
-  bodyPx,
-  drag,
-  drive,
-  emphasis,
-  ifSaved,
-  caption,
-  lane,
-  stand,
-}: {
-  appointment: ScheduleAppointment;
-  timezone: string;
-  onSelect: (appointment: ScheduleAppointment) => void;
-  timelineStyle?: CSSProperties;
-  /**
-   * On the timeline: how tall the visit itself is drawn, which decides the lines the card has room for. Absent in the
-   * agenda list, where a card is as tall as its lines.
-   */
-  bodyPx?: number;
-  /** Present on the timelines, where a card can be dragged to another place. */
-  drag?: { press: (appointment: ScheduleAppointment, event: ReactPointerEvent) => void; clickSuppressed: () => boolean };
-  /**
-   * On the day view once drive times are in: the drive drawn before (first visit of a stretch) and after the visit. A
-   * leg the lunch separates from the visit is null here and drawn on its own at the lunch's edge.
-   */
-  drive?: { before: DriveBand | null; after: DriveBand | null };
-  /**
-   * While something is being placed: the visit being moved is `selected`, at full strength where it is booked, picked
-   * place or not, and every other visit is `dimmed`; the one in the user's hand while dragging is a `trace`.
-   */
-  emphasis?: CardEmphasis;
-  /** The start the picked place would give this visit, as the card says it; the card stays at its booked time. */
-  ifSaved?: string;
-  /** What the visit being moved says on its own card, in place of its last line: that its places are loading. */
-  caption?: string;
-  /** The lane the card shares with an overlapping place, when it shares one. */
-  lane?: LanePlace;
-  /**
-   * While a visit is moved to a picked place: its old slot `returns` it there when clicked, and every other visit is
-   * `held`, so no other can be picked up until the move is put back, saved or cancelled.
-   */
-  stand?: CardStand;
-}) {
-  const colors = appointment.serviceColor;
-  const layout = cardLayout(bodyPx ?? null, lane?.lanes ?? 1);
-  const label = workOrderLabel(appointment.workOrder);
-  const time = formatTimeRange(appointment.plannedStart, appointment.plannedEnd, timezone);
-  // The customer request is the card's description; a work order without one draws no description line.
-  const request = appointment.workOrder.customerRequest;
-  const description = layout.kind === "stacked" && layout.descriptionLines > 0 && request !== null && request.trim() !== ""
-    ? { text: request, lines: layout.descriptionLines } : null;
-  // The band shows the minutes; where the drive goes is in its title, so the day stays quiet until it is pointed at.
-  const band = (part: DriveBand, edge: "before" | "after") => (
-    <span className={styles.driveBand} style={{ height: part.px }} data-drive={edge} data-drive-minutes={part.minutes} title={part.label}>
-      <span className={styles.driveLabel} style={{ color: colors.text }}>{part.minutes} min</span>
-    </span>
-  );
-  // With its drive, the block is drawn from the service color: the visit solid, the drive the same color, lighter.
-  const blockStyle: CSSProperties & Record<"--svc", string> = { "--svc": colors.color, color: colors.text, ...timelineStyle };
-  const cardStyle: CSSProperties = { borderColor: colors.border, borderLeftColor: colors.color, background: colors.tint, color: colors.text, ...timelineStyle };
-  return (
-    <button
-      className={`${styles.card} ${timelineStyle ? styles.timelineCard : ""} ${drive ? styles.driveBlock : ""} ${emphasis === undefined ? "" : EMPHASIS_CLASS[emphasis] ?? ""} ${ifSaved === undefined ? "" : styles.retimedCard} ${stand === undefined ? "" : STAND_CLASS[stand] ?? ""}`}
-      style={drive ? blockStyle : cardStyle}
-      title={stand === "returns" ? `Put ${appointment.customerName} back where it is now`
-        : stand === "held" ? `${appointment.customerName}, ${workOrderLabel(appointment.workOrder)}. Put the moving visit back, save or cancel it to pick this one.`
-        : `${appointment.customerName}, ${workOrderLabel(appointment.workOrder)}`}
-      type="button"
-      data-appointment-id={appointment.id}
-      data-emphasis={emphasis}
-      data-retimed={ifSaved === undefined ? undefined : "true"}
-      data-stand={stand}
-      {...laneData(lane)}
-      onPointerDown={drag ? (event) => drag.press(appointment, event) : undefined}
-      onClick={() => { if (!drag?.clickSuppressed()) onSelect(appointment); }}
-    >
-      {drive?.before && band(drive.before, "before")}
-      <span className={styles.cardBody}>
-        {layout.kind === "single" ? (
-          <span className={styles.visitLine}>
-            <span className={styles.visitTime}>{time}</span>
-            <span className={styles.visitInlineCustomer}>{appointment.customerName}</span>
-          </span>
-        ) : (
-          <span className={styles.visitLine}>
-            <span className={styles.visitTime}>{time}</span>
-            {layout.place && <span className={styles.visitPlace} data-card-place>
-              <MapPin size={10} aria-hidden />
-              <span className={styles.visitZip}>{appointment.postalCode}</span>
-            </span>}
-          </span>
-        )}
-        {layout.kind === "stacked" && <span className={styles.visitCustomer}>{appointment.customerName}</span>}
-        {/* The time a picked place would give the visit takes the account line, so the card stays its booked height. */}
-        {caption !== undefined ? <span className={`${styles.cardWas} ${styles.visitWas}`} data-subject-caption>{caption}</span>
-          : ifSaved !== undefined ? <span className={`${styles.cardWas} ${styles.visitWas}`}>{ifSaved} if saved</span>
-          : layout.kind === "stacked" && layout.thirdLine !== null && <span className={styles.visitMeta} data-card-meta>
-            {layout.thirdLine === "account" ? cardAccountLine(appointment.accountNumber, label) : label}
-          </span>}
-        {description !== null && <span className={styles.visitDescription} style={{ WebkitLineClamp: description.lines }} data-card-description>
-          {description.text}
-        </span>}
-      </span>
-      {drive?.after && band(drive.after, "after")}
-    </button>
-  );
 }
 
 function TimelineCell({
@@ -822,23 +688,13 @@ function DayGrid({
       {technicians.map((technician, index) => {
         // A day that does not hold at its planned starts is named in the header too, which visits never cover.
         const unheld = drive.status === "ready" ? drive.drive.technicians.find(item => item.technicianId === technician.id)?.unheld ?? null : null;
-        const last = index === technicians.length - 1;
         return (
-          <div className={`${styles.dayColumnHeader} ${last ? styles.lastColumn : ""} ${worksOn(technician, date) ? "" : styles.closedDayHeader}`}
-            style={{ borderTopColor: technician.color }} key={`${technician.id}-header`} data-technician-column={technician.id}>
-            <span className={styles.techWho}>
-              {/* In the technician's color, as on the map, so a column and a route read as the same person; a photo is ringed in it. */}
-              <span className={styles.techAvatar} aria-hidden="true" data-technician-avatar
-                style={{ background: technician.color, ...(technician.photoUrl === null ? {} : { boxShadow: `0 0 0 1.5px ${technician.color}` }) }}>
-                <AvatarPhoto src={technician.photoUrl} fallback={initials(technician.name)} /></span>
-              {/* Cut short in a narrow column, so the whole name shows on hover. */}
-              <span className={styles.techName} title={technician.name}>{technician.name}</span>
-              {/* Beside the name, which keeps every head the same height; the band in the column marks where. */}
-              {unheld !== null && <span className={styles.techUnheld} data-technician-unheld={unheld.reason} role="img"
-                aria-label={UNHELD_REASON_TEXT[unheld.reason]} title={UNHELD_REASON_TEXT[unheld.reason]}>
-                <TriangleAlert size={11} strokeWidth={2.5} aria-hidden="true" /></span>}
-            </span>
-          </div>
+          <TechnicianHead key={`${technician.id}-header`} id={technician.id} technician={technician} closed={!worksOn(technician, date)} last={index === technicians.length - 1}>
+            {/* The band in the column marks where. */}
+            {unheld !== null && <span className={styles.techUnheld} data-technician-unheld={unheld.reason} role="img"
+              aria-label={UNHELD_REASON_TEXT[unheld.reason]} title={UNHELD_REASON_TEXT[unheld.reason]}>
+              <TriangleAlert size={11} strokeWidth={2.5} aria-hidden="true" /></span>}
+          </TechnicianHead>
         );
       })}
       <div className={styles.timeAxis} style={{ height: hours.length * hourPx }} aria-hidden="true">

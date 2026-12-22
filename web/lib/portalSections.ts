@@ -3,7 +3,9 @@
  * whose menu link matches its path most closely, so /technicians/time-off is the Time off page, not the Roster.
  */
 
-export type SectionKey = "work-orders" | "technicians" | "branches" | "settings" | "testing";
+import { CUSTOMERS_HREF } from "./customerSections";
+
+export type SectionKey = "customers" | "work-orders" | "technicians" | "branches" | "settings" | "testing" | "help";
 
 export interface PortalLink { href: string; label: string }
 
@@ -19,6 +21,8 @@ export interface PortalSection {
 export const OPTIMIZE_HREF = "/work-orders/optimize";
 
 export const PORTAL_SECTIONS: readonly PortalSection[] = [
+  // While a customer is open the frame shows that customer's own menu instead (lib/customerSections.ts).
+  { key: "customers", label: "Customers", links: [{ href: CUSTOMERS_HREF, label: "Customer Search" }] },
   { key: "work-orders", label: "Work Orders", links: [
     { href: "/work-orders/schedule", label: "Schedule" },
     { href: OPTIMIZE_HREF, label: "Optimize" },
@@ -31,8 +35,10 @@ export const PORTAL_SECTIONS: readonly PortalSection[] = [
   { key: "technicians", label: "Technicians", links: [{ href: "/technicians", label: "Roster" }, { href: "/technicians/time-off", label: "Time Off" }] },
   { key: "branches", label: "Branches", links: [{ href: "/branches", label: "Dealerships and Depots" }] },
   { key: "settings", label: "Settings", links: [{ href: "/settings/solver", label: "Solver Settings" },
-    { href: "/settings/reason-codes", label: "Reason Codes" }, { href: "/settings/accounts", label: "Accounts" }] },
+    { href: "/settings/reason-codes", label: "Reason Codes" }, { href: "/settings/result-codes", label: "Result Codes" }, { href: "/settings/accounts", label: "Accounts" }] },
   { key: "testing", label: "Booking Test", links: [{ href: "/dispatch/testing", label: "Sequential Booking Test" }], testingOnly: true },
+  // Drawn at the foot of the rail, apart from the others.
+  { key: "help", label: "Help Center", links: [{ href: "/help", label: "Help Center" }] },
 ];
 
 /** The sections this portal shows: the booking test section only where booking tests are enabled. */

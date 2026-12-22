@@ -3,7 +3,7 @@ import { photoUrl } from "./technicianPhotoCore";
 import { resolveWeeklyDay, validateVersions } from "./technicianAvailability";
 import { WORK_ORDER_INCLUDE, workOrderFields } from "./workOrderFields";
 import {
-  initials, minuteOfDay, pastelOf, placeLine, typePastels, workOrderStatus,
+  initials, minuteOfDay, placeLine, workOrderStatus,
   type WaitingWorkOrder, type WorkOrderCard, type WorkOrderTechnician, type WorkOrdersDay,
 } from "./workOrdersDayCore";
 
@@ -51,7 +51,7 @@ export async function loadWorkOrdersDay(clientId: string, metro: { id: string; n
       usualShift: { startMin: tech.shiftStartMin, endMin: tech.shiftEndMin } };
   });
 
-  const [appointments, pendingJobs, catalog] = await Promise.all([
+  const [appointments, pendingJobs] = await Promise.all([
     prisma.appointment.findMany({
       where: { technicianId: { in: members.map(tech => tech.id) }, serviceDate: { gte: dayStart, lt: dayEnd }, cancelledAt: null },
       include: { job: { include: { customer: { select: { firstName: true, lastName: true } }, ...WORK_ORDER_INCLUDE, address: true } } },
@@ -61,9 +61,7 @@ export async function loadWorkOrdersDay(clientId: string, metro: { id: string; n
     prisma.job.findMany({ where: { status: "PENDING", appointment: null, customer: { clientId } }, orderBy: { createdAt: "desc" }, take: 50,
       include: { customer: { select: { firstName: true, lastName: true } }, ...WORK_ORDER_INCLUDE,
         address: { select: { city: true, state: true, postalCode: true, lat: true, lng: true } } } }),
-    prisma.serviceCatalog.findMany({ where: { clientId }, select: { code: true } }),
   ]);
-  const pastels = typePastels(catalog.map(item => item.code));
 
   const cards: WorkOrderCard[] = appointments.map(appointment => {
     const { job } = appointment;
@@ -89,10 +87,5 @@ export async function loadWorkOrdersDay(clientId: string, metro: { id: string; n
     located: job.address.lat !== null && job.address.lng !== null,
   }));
 
-  const shownTypes = new Map<string, string>();
-  for (const item of [...cards, ...waiting]) shownTypes.set(item.typeCode, item.typeName);
-  const types = [...shownTypes.entries()].sort(([, a], [, b]) => a.localeCompare(b))
-    .map(([code, name]) => ({ code, name, background: pastelOf(pastels, code) }));
-
-  return { metro, date, technicians, cards, waiting, types };
+  return { metro, date, technicians, cards, waiting };
 }

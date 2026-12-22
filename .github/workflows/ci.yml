@@ -32,6 +32,11 @@ jobs:
           distribution: temurin
           java-version: '25'
           cache: maven
+          # Its own saved downloads: the javac and nullability builds use different compilers, and only the first job to
+          # finish saves a copy, so a shared one would leave the other to download its compiler in every run.
+          cache-dependency-path: |
+            **/pom.xml
+            mvnw
       - name: Verify complete reactor including benchmark adapters
         run: ./mvnw -Pcampaign-benchmark clean verify --batch-mode --no-transfer-progress
       - name: Summarize Java tests
@@ -168,10 +173,17 @@ jobs:
       - name: Verify experiment and campaign toolkits (no full matrix)
         run: python3 -m unittest discover -s infra -p 'test_*.py' -v
 
+  # Three parts side by side, each with its own databases, router and scheduler: `contracts` (the schema and database
+  # contracts, the conformance kit and the load tool), `public-api` and `portal` (the smokes). A step without a part runs
+  # in all of them; infra/test_ci_workflow_contract.py checks that every check names one of the parts.
   integration-core:
-    name: Database and core workflows
+    name: Database and core workflows (${{ matrix.part }})
     runs-on: ubuntu-latest
     timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [contracts, public-api, portal]
     services:
       postgres:
         image: postgres:16
@@ -241,13 +253,25 @@ jobs:
       - name: Install portal dependencies and generate Prisma client
         working-directory: web
         run: npm ci && npm run prisma:generate
-      - name: Migrate, seed, and check schema
+      - name: Migrate and seed
         working-directory: web
-        run: npx prisma migrate deploy && npx prisma db seed && npm run test:schema-contract && npm run test:client-boundaries:integration
+        run: npx prisma migrate deploy && npx prisma db seed
+      - name: Check schema and client boundaries
+        if: matrix.part == 'contracts'
+        working-directory: web
+        run: npm run test:schema-contract && npm run test:client-boundaries:integration
+      # The calculation engine is built in the same run (-am) rather than installed first: no job that saves the Maven
+      # downloads uses the install plugin, so it was fetched in every run and failed whenever Maven Central refused.
+      # The engine has no tests to match, so finding none is allowed there and checked for the scheduler afterwards.
       - name: Immutable snapshot, reservation and database admission gates
+        if: matrix.part == 'contracts'
         run: |
-          ./mvnw -Pnullability -pl calculation-engine -DskipTests install --batch-mode --no-transfer-progress
-          ./mvnw -Pnullability -pl scheduler-service clean package '-Dtest=*IT' -DfailIfNoTests=true --batch-mode --no-transfer-progress
+          ./mvnw -Pnullability -pl scheduler-service -am clean package '-Dtest=*IT' -Dsurefire.failIfNoSpecifiedTests=false --batch-mode --no-transfer-progress
+          ls scheduler-service/target/surefire-reports/TEST-*IT.xml
+      # The other parts only need the jar; the step above tests it.
+      - name: Package the scheduler
+        if: matrix.part != 'contracts'
+        run: ./mvnw -Pnullability -pl scheduler-service -am clean package -DskipTests --batch-mode --no-transfer-progress
       - name: Start fixture routing and scheduler
         run: |
           node infra/fixture-routing.mjs > "$RUNNER_TEMP/fixture-routing.log" 2>&1 &
@@ -263,6 +287,7 @@ jobs:
           echo "Services did not become healthy" >&2
           exit 1
       - name: Booking location contracts with isolated data
+        if: matrix.part == 'contracts'
         working-directory: web
         # It takes under a minute; a hang fails here with its log kept instead of running to the job limit.
         timeout-minutes: 5
@@ -285,57 +310,75 @@ jobs:
           echo "Scheduler wait over; running the booking location smoke"
           node ../infra/run-check.mjs test:booking-location:integration npx tsx scripts/smoke-booking-location.ts
       - name: Depot pin setup smoke
+        if: matrix.part == 'portal'
         working-directory: web
         run: node ../infra/run-check.mjs test:depot-setup:integration npm run test:depot-setup:integration
       - name: Client solver settings smoke
+        if: matrix.part == 'portal'
         working-directory: web
         run: node ../infra/run-check.mjs test:client-settings:integration npm run test:client-settings:integration
       - name: Client snapshot smoke
+        if: matrix.part == 'portal'
         working-directory: web
         run: node ../infra/run-check.mjs test:client-snapshot:integration npm run test:client-snapshot:integration
       - name: Public API booking smoke
+        if: matrix.part == 'public-api'
         working-directory: web
         run: node ../infra/run-check.mjs test:api-booking:integration npm run test:api-booking:integration
       - name: Public API dispatch smoke
+        if: matrix.part == 'public-api'
         working-directory: web
         run: node ../infra/run-check.mjs test:api-dispatch:integration npm run test:api-dispatch:integration
       - name: Public API repair smoke
+        if: matrix.part == 'public-api'
         working-directory: web
         run: node ../infra/run-check.mjs test:api-repair:integration npm run test:api-repair:integration
       - name: Schedule placement smoke
+        if: matrix.part == 'public-api'
         working-directory: web
         run: node ../infra/run-check.mjs test:api-placement:integration npm run test:api-placement:integration
       - name: Two clients in one metro smoke
+        if: matrix.part == 'public-api'
         working-directory: web
         run: node ../infra/run-check.mjs test:shared-metro:integration npm run test:shared-metro:integration
       - name: Portal overnight optimization smoke
+        if: matrix.part == 'portal'
         working-directory: web
         run: node ../infra/run-check.mjs test:portal-overnight:integration npm run test:portal-overnight:integration
       - name: Live change triggers smoke
+        if: matrix.part == 'portal'
         working-directory: web
         run: node ../infra/run-check.mjs test:live-changes:integration npm run test:live-changes:integration
       - name: Public API depot and assignment changes smoke
+        if: matrix.part == 'public-api'
         working-directory: web
         run: node ../infra/run-check.mjs test:api-master-data:integration npm run test:api-master-data:integration
       - name: Public API cancellation and road geometry smoke
+        if: matrix.part == 'public-api'
         working-directory: web
         run: node ../infra/run-check.mjs test:api-cancel-geometry:integration npm run test:api-cancel-geometry:integration
       - name: Public API fake data smoke
+        if: matrix.part == 'public-api'
         working-directory: web
         run: node ../infra/run-check.mjs test:api-fake-data:integration npm run test:api-fake-data:integration
       - name: Shared address matching smoke
+        if: matrix.part == 'portal'
         working-directory: web
         run: node ../infra/run-check.mjs test:address-matching:integration npm run test:address-matching:integration
       - name: Technician home pin smoke
+        if: matrix.part == 'portal'
         working-directory: web
         run: node ../infra/run-check.mjs test:technician-home:integration npm run test:technician-home:integration
       - name: Satellite tile relay smoke
+        if: matrix.part == 'portal'
         working-directory: web
         run: node ../infra/run-check.mjs test:satellite-tiles:integration npm run test:satellite-tiles:integration
       - name: Sequential booking test runner smoke
+        if: matrix.part == 'portal'
         working-directory: web
         run: node ../infra/run-check.mjs test:booking-tests:integration npm run test:booking-tests:integration
       - name: Host conformance kit against the scheduler
+        if: matrix.part == 'contracts'
         working-directory: infra/host-conformance
         run: |
           npm ci
@@ -344,6 +387,7 @@ jobs:
           node ../run-check.mjs host-conformance npx tsx conformance.ts --url http://127.0.0.1:18000 --token-file "$RUNNER_TEMP/conformance.token"             --metro conformance-fixture --time-zone America/Chicago --points fixture --out "$RUNNER_TEMP/conformance-report"
           cat "$RUNNER_TEMP/conformance-report/conformance-report.md" >> "$GITHUB_STEP_SUMMARY"
       - name: API load tool against the scheduler
+        if: matrix.part == 'contracts'
         working-directory: infra/host-conformance
         run: |
           node ../run-check.mjs api-load npx tsx load.ts --url http://127.0.0.1:18000 --token-file "$RUNNER_TEMP/conformance.token"             --metro conformance-fixture --time-zone America/Chicago --points fixture --scenario mixed --concurrency 2 --duration-s 15             --metrics-url http://127.0.0.1:19000/actuator/prometheus --label ci --out "$RUNNER_TEMP/load-report"
@@ -356,13 +400,13 @@ jobs:
           cat "$RUNNER_TEMP/scheduler.log" 2>/dev/null || true
           cat "$RUNNER_TEMP/reservation-scheduler.log" 2>/dev/null || true
       - name: Summarize database tests
-        if: always()
+        if: always() && matrix.part == 'contracts'
         run: python3 infra/summarize-tests.py 'scheduler-service/target/surefire-reports/TEST-*.xml' --label 'Database integration'
       - name: Upload integration diagnostics
         if: failure()
         uses: actions/upload-artifact@v7
         with:
-          name: integration-core-diagnostics
+          name: integration-core-${{ matrix.part }}-diagnostics
           path: |
             scheduler-service/target/surefire-reports/
             ${{ runner.temp }}/*.log
@@ -390,13 +434,21 @@ jobs:
 
   # The VM's own stack, built from this tree and checked over HTTPS through scheduler-proxy (infra/check-vm-stack.sh):
   # new images for nginx, Prometheus, Postgres or the JRE, proxy configuration and Dockerfiles run here before merging,
-  # where the jobs above only render the Compose files.
+  # where the jobs above only render the Compose files. Its two parts each start the stack: `proxy` checks what it
+  # answers, `failover` what it does when replicas hang or stop.
   vm-stack:
-    name: VM stack over HTTPS
+    name: VM stack over HTTPS (${{ matrix.part }})
     runs-on: ubuntu-latest
     timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [proxy, failover]
     steps:
       - uses: actions/checkout@v7
+        with:
+          # The third-party images' tag is a commit from history (infra/image-revisions.sh).
+          fetch-depth: 0
       - uses: actions/setup-node@v7
         with:
           node-version: '26'
@@ -408,8 +460,29 @@ jobs:
           DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
           DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
         run: echo "$DOCKERHUB_TOKEN" | docker login --username "$DOCKERHUB_USERNAME" --password-stdin
+      # Compiling Prometheus takes about four minutes, so the patched third-party images come from GHCR, where images.yml
+      # publishes them, as the VM gets them. A change to infra/images has a revision that is not published yet: its
+      # images are built here, so it is still checked before it merges.
+      - name: Pull the published third-party images
+        run: |
+          set -euo pipefail
+          revisions=$(bash infra/image-revisions.sh HEAD)
+          vendor=${revisions##* }
+          registry="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}"
+          for name in nginx postgres prometheus; do
+            image="waterflex-scheduler-$name:$vendor"
+            if ! docker pull --quiet "$registry/$image"; then
+              echo "$registry/$image cannot be pulled; the stack builds the third-party images"
+              exit 0
+            fi
+            docker tag "$registry/$image" "$image"
+          done
+          echo "VENDOR_REVISION=$vendor" >> "$GITHUB_ENV"
+          echo "VENDOR_PULL_POLICY=never" >> "$GITHUB_ENV"
       - name: Build the VM images and check the stack through the proxy
-        run: bash infra/check-vm-stack.sh "$RUNNER_TEMP/vm-stack"
+        env:
+          PART: ${{ matrix.part }}
+        run: bash infra/check-vm-stack.sh "$RUNNER_TEMP/vm-stack" "$PART"
       - name: Collect the stack's logs
         if: failure()
         run: |
@@ -420,7 +493,7 @@ jobs:
         if: failure()
         uses: actions/upload-artifact@v7
         with:
-          name: vm-stack-diagnostics
+          name: vm-stack-${{ matrix.part }}-diagnostics
           path: ${{ runner.temp }}/vm-stack/
           retention-days: 7
 
@@ -448,10 +521,15 @@ jobs:
           ALL_SUCCEEDED: ${{ needs.integration-core.result == 'success' && needs.vm-stack.result == 'success' }}
         run: test "$ALL_SUCCEEDED" = true
 
+  # The browser suite in parts (web/lib/browserSegments.ts), each with its own database and portal.
   browser-regressions:
-    name: Browser regressions
+    name: Browser regressions (${{ matrix.segment }})
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        segment: [schedule, work-orders, customers, optimize-recurring, other]
     services:
       postgres:
         image: postgres:16
@@ -497,22 +575,29 @@ jobs:
           exit 1
       - name: Browser regressions in an isolated schema
         working-directory: web
+        env:
+          UI_SEGMENT: ${{ matrix.segment }}
         run: npx prisma migrate deploy && npm run test:ui
       # The maps on Google satellite imagery, with a key against a stand-in for Google (web/playwright.satellite.config.ts).
+      # They run beside the customers' specs only because that part is the shortest.
       - name: Satellite map browser regressions
-        if: success() || failure()
+        if: (success() || failure()) && matrix.segment == 'customers'
         working-directory: web
         run: npm run test:ui:satellite
       - name: Summarize browser tests
         if: always()
+        env:
+          SEGMENT: ${{ matrix.segment }}
         run: |
-          python3 infra/summarize-tests.py 'web/test-results/browser.xml' --label Browser
-          python3 infra/summarize-tests.py 'web/test-results/browser-satellite.xml' --label 'Satellite browser'
+          python3 infra/summarize-tests.py 'web/test-results/browser.xml' --label "Browser ($SEGMENT)"
+          if [ "$SEGMENT" = customers ]; then
+            python3 infra/summarize-tests.py 'web/test-results/browser-satellite.xml' --label 'Satellite browser'
+          fi
       - name: Upload browser diagnostics
         if: failure()
         uses: actions/upload-artifact@v7
         with:
-          name: playwright-report
+          name: playwright-report-${{ matrix.segment }}
           path: |
             web/playwright-report/
             web/playwright-report-satellite/

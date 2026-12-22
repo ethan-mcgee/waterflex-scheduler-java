@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
 import type { z } from "zod";
 import { accountSearchResponse, errorMessage, readResponse, type waterflexAccount } from "@/lib/contracts";
+import { FieldFrame } from "@/app/portal/ui/fields";
 import { useAbortOnUnmount } from "@/app/portal/useAbortOnUnmount";
 import styles from "./workOrderForm.module.css";
 
@@ -91,9 +92,8 @@ export default function AccountPicker({ account, onChoose, disabled }: {
       setFocused(false);
     }
   };
-  return <div className={`${styles.field} ${styles.combo}`}>
-    <label className={styles.label} htmlFor={inputId}>Account</label>
-    <input id={inputId} className={styles.input} type="search" role="combobox" aria-expanded={open} aria-controls={listId}
+  return <FieldFrame id={inputId} label="Account" empty={query === ""} prompt>
+    <input id={inputId} type="search" role="combobox" aria-expanded={open} aria-controls={listId}
       aria-autocomplete="list" aria-activedescendant={open && activeAccount !== undefined ? `${listId}-${activeAccount.id}` : undefined}
       value={query} disabled={disabled} autoComplete="off" placeholder="Account number, name or street"
       onFocus={() => setFocused(true)} onBlur={() => setFocused(false)} onKeyDown={onKey}
@@ -113,5 +113,5 @@ export default function AccountPicker({ account, onChoose, disabled }: {
       {found !== null && found.length > SHOWN_ACCOUNTS && <p className={styles.comboMore} role="status">
         More accounts match. Type more of the number, name or street to narrow them.</p>}
     </div>}
-  </div>;
+  </FieldFrame>;
 }

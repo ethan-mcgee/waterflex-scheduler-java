@@ -73,22 +73,29 @@ model DepotEndpointPolicy {
 
 /// A client the portal schedules for, standing in for WaterFlex Software. Its API token is in the environment.
 model Client {
-  id                String                   @id
-  name              String
-  createdAt         DateTime                 @default(now()) @db.Timestamptz(6)
-  dealerships       Dealership[]
-  technicians       Technician[]
-  customers         Customer[]
-  solverSettings    ClientSolverSettings?
-  apiOfferSets      PortalApiOfferSet[]
-  apiDailyProposals PortalApiDailyProposal[]
-  overnightTimes    ClientOvernightTime[]
-  overnightRuns     PortalOvernightRun[]
-  bookingTestRuns   BookingTestRun[]
-  accounts          Account[]
-  recurringSeries   RecurringSeries[]
-  reasonCodes       ServiceCatalog[]
-  liveVersion       PortalLiveVersion?
+  id                  String                   @id
+  name                String
+  createdAt           DateTime                 @default(now()) @db.Timestamptz(6)
+  dealerships         Dealership[]
+  technicians         Technician[]
+  customers           Customer[]
+  solverSettings      ClientSolverSettings?
+  apiOfferSets        PortalApiOfferSet[]
+  apiDailyProposals   PortalApiDailyProposal[]
+  overnightTimes      ClientOvernightTime[]
+  overnightRuns       PortalOvernightRun[]
+  bookingTestRuns     BookingTestRun[]
+  accounts            Account[]
+  recurringSeries     RecurringSeries[]
+  reasonCodes         ServiceCatalog[]
+  codeCategories      ReasonCodeCategory[]
+  liveVersion         PortalLiveVersion?
+  customerDataImports CustomerDataImport[]
+  products            Product[]
+  resultCodes         ResultCode[]
+  recurringTemplates  RecurringTemplate[]
+  messageTemplates    MessageTemplate[]
+  feedback            PortalFeedback[]
 
   @@map("client")
 }
@@ -218,6 +225,7 @@ model Technician {
   timeOffRequests      TimeOffRequest[]
   depotAssignments     TechnicianDepotAssignment[]
   reservations         Reservation[]
+  preferredBy          RecurringSeries[]
   photo                TechnicianPhoto?
 
   @@index([active])
@@ -294,17 +302,42 @@ model ServiceCatalog {
   sortOrder      Int      @default(0)
   // How often the code appears in the client's imported work order history; null when no history was imported.
   historyCount   Int?
+  // Null while the code is in no category: it is drawn in gray and qualified on its own.
+  categoryId     String?
   createdAt      DateTime @default(now())
   updatedAt      DateTime @updatedAt
 
-  jobs                 Job[]
-  qualifications       TechnicianQualification[]
-  jobReasonCodes       JobReasonCode[]
-  recurringSeries      RecurringSeries[]
-  recurringReasonCodes RecurringReasonCode[]
+  category               ReasonCodeCategory?       @relation(fields: [clientId, categoryId], references: [clientId, id], onDelete: Restrict, onUpdate: Restrict)
+  jobs                   Job[]
+  qualifications         TechnicianQualification[]
+  jobReasonCodes         JobReasonCode[]
+  recurringSeries        RecurringSeries[]
+  recurringReasonCodes   RecurringReasonCode[]
+  recurringTemplates     RecurringTemplate[]
+  recurringTemplateCodes RecurringTemplateCode[]
+  messageTemplate        MessageTemplate?
 
   @@unique([clientId, code])
+  @@index([clientId, categoryId])
   @@map("service_catalog")
+}
+
+/// What a client sorts its reason codes into (Settings, Reason Codes). A category gives its codes their color everywhere in
+/// the portal and is the unit a technician is qualified for. Names are unique for a client whatever their capitals, by an
+/// index on lower(name), and the color is one of the ten in lib/categoryColors.ts (a CHECK constraint).
+model ReasonCodeCategory {
+  id        String           @id @default(cuid())
+  clientId  String
+  client    Client           @relation(fields: [clientId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  name      String
+  color     String
+  sortOrder Int
+  createdAt DateTime         @default(now())
+  updatedAt DateTime         @updatedAt
+  codes     ServiceCatalog[]
+
+  @@unique([clientId, id])
+  @@map("reason_code_category")
 }
 
 // ---------------------------------------------------------------------------
@@ -362,6 +395,9 @@ enum JobStatus {
 
 model Job {
   id                        String          @id @default(cuid())
+  // The number people say, counting up from 10001 across all clients. Jobs from before the numbers were given theirs in
+  // no particular order, so lists sort by createdAt.
+  orderNumber               Int             @unique @default(autoincrement())
   customerId                String
   customer                  Customer        @relation(fields: [customerId], references: [id])
   addressId                 String
@@ -377,6 +413,7 @@ model Job {
   technicianMessage         String?
   callFirst                 Boolean? // null: the work order did not say
   customerRequest           String?
+  showBalance               Boolean? // the ticket shows what the customer owes; null: the work order did not say
   reasonCodes               JobReasonCode[]
   status                    JobStatus       @default(PENDING)
   externalId                String?         @unique
@@ -390,6 +427,8 @@ model Job {
   manualFollowUpStatus String?
   manualFollowUpReason String?
   reservation          Reservation?
+  review               WorkOrderReview?
+  outreachCycles       OutreachCycle[]
 
   @@map("job")
 }
@@ -407,13 +446,91 @@ model JobReasonCode {
   @@map("job_reason_code")
 }
 
+// What a visit ended in. Each client has its own codes.
+model ResultCode {
+  id        String            @id @default(cuid())
+  clientId  String
+  client    Client            @relation(fields: [clientId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  code      String
+  name      String
+  active    Boolean           @default(true)
+  createdAt DateTime          @default(now()) @db.Timestamptz(6)
+  results   WorkOrderResult[]
+
+  @@unique([clientId, code])
+  @@map("result_code")
+}
+
+// What was done on a visit, recorded after its time has passed: a draft until it is finalized, which completes the job.
+model WorkOrderReview {
+  jobId       String               @id
+  job         Job                  @relation(fields: [jobId], references: [id], onDelete: Cascade)
+  startMin    Int? // the actual times, in minutes of the visit's day; null when nobody gave them
+  endMin      Int?
+  notes       String?
+  version     Int                  @default(1)
+  updatedAt   DateTime             @default(now()) @db.Timestamptz(6)
+  finalizedAt DateTime?            @db.Timestamptz(6)
+  finalizedBy String?
+  results     WorkOrderResult[]
+  equipment   WorkOrderEquipment[]
+  charges     WorkOrderCharge[]
+
+  @@map("work_order_review")
+}
+
+model WorkOrderResult {
+  jobId        String
+  review       WorkOrderReview @relation(fields: [jobId], references: [jobId], onDelete: Cascade)
+  position     Int // 1 to 3
+  resultCodeId String
+  resultCode   ResultCode      @relation(fields: [resultCodeId], references: [id], onDelete: Restrict)
+
+  @@id([jobId, position])
+  @@unique([jobId, resultCodeId])
+  @@map("work_order_result")
+}
+
+model WorkOrderEquipment {
+  jobId               String
+  review              WorkOrderReview @relation(fields: [jobId], references: [jobId], onDelete: Cascade)
+  position            Int
+  equipmentId         String? // the customer's record it was picked from; null when typed, or since removed by an import
+  equipment           Equipment?      @relation(fields: [equipmentId], references: [id], onDelete: SetNull)
+  description         String
+  condition           String?
+  purchaseDate        DateTime?       @db.Date
+  price               Decimal?        @db.Decimal(12, 2)
+  warranty            String?
+  vendorInvoiceNumber String?
+
+  @@id([jobId, position])
+  @@map("work_order_equipment")
+}
+
+model WorkOrderCharge {
+  jobId         String
+  review        WorkOrderReview @relation(fields: [jobId], references: [jobId], onDelete: Cascade)
+  position      Int
+  productId     String?
+  product       Product?        @relation(fields: [productId], references: [id], onDelete: SetNull)
+  description   String
+  quantity      Decimal         @db.Decimal(12, 2)
+  unitPrice     Decimal         @db.Decimal(12, 4)
+  extendedPrice Decimal         @db.Decimal(12, 2)
+  tax           Decimal?        @db.Decimal(12, 2) // null: not known, never zero
+
+  @@id([jobId, position])
+  @@map("work_order_charge")
+}
+
 // A WaterFlex customer account: its service address and the coordinates WaterFlex geocoded it to. Filled from
 // WaterFlex's account export (scripts/import-accounts.ts) until the portal can ask WaterFlex itself; lib/accountLookup.ts
 // reads it for booking, and the schedule's calendar loader reads only its number for the visit cards. An account without coordinates can be booked only as a follow-up.
 model Account {
-  id              String            @id @default(cuid())
+  id              String               @id @default(cuid())
   clientId        String
-  client          Client            @relation(fields: [clientId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  client          Client               @relation(fields: [clientId], references: [id], onDelete: Restrict, onUpdate: Restrict)
   accountNumber   String
   name            String?
   phone           String?
@@ -425,13 +542,489 @@ model Account {
   postalCode      String
   lat             Float?
   lng             Float?
-  source          String // WATERFLEX_IMPORT
-  importedAt      DateTime          @db.Timestamptz(6)
+  source          String // WATERFLEX_IMPORT, or DEMO for the fictional accounts of scripts/seed-demo-customers.ts
+  importedAt      DateTime             @db.Timestamptz(6)
   customer        Customer?
   recurringSeries RecurringSeries[]
+  profile         AccountProfile?
+  activities      AccountActivity[]
+  tasks           AccountTask[]
+  billing         AccountBilling?
+  balances        AccountBalance[]
+  invoices        Invoice[]
+  documents       AccountDocument[]
+  deliveries      Delivery[]
+  services        AccountService[]
+  transactions    AccountTransaction[]
+  equipment       Equipment[]
+  prices          AccountPrice[]
+  deposits        AccountDeposit[]
+  customFields    AccountCustomField[]
 
   @@unique([clientId, accountNumber])
+  @@unique([clientId, id])
   @@map("account")
+}
+
+// What the portal itself keeps about an account. WaterFlex's fields stay on Account, which each import overwrites; a
+// phone or email corrected here is null until corrected, and then wins over the imported one.
+model AccountProfile {
+  accountId   String   @id
+  account     Account  @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  remark      String?
+  phone       String?
+  email       String?
+  textOptOut  Boolean  @default(false)
+  emailOptOut Boolean  @default(false)
+  // Moved by each save, so a save over a newer one is refused.
+  version     Int      @default(1)
+  updatedAt   DateTime @default(now()) @db.Timestamptz(6)
+
+  @@map("account_profile")
+}
+
+// Something that happened with a customer: a call, a missed delivery, a price change. Never edited, only added.
+model AccountActivity {
+  id          String        @id @default(cuid())
+  accountId   String
+  account     Account       @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  type        String // one of ACTIVITY_TYPES (lib/customerTasksCore.ts)
+  occurredAt  DateTime      @db.Timestamptz(6)
+  callerName  String?
+  description String
+  createdBy   String // the name typed in: the portal has no logins yet
+  createdAt   DateTime      @default(now()) @db.Timestamptz(6)
+  tasks       AccountTask[]
+
+  @@index([accountId, occurredAt], map: "account_activity_account")
+  @@map("account_activity")
+}
+
+// Something to do for a customer by a date. A repeating one makes the next when it is done.
+model AccountTask {
+  id          String           @id @default(cuid())
+  accountId   String
+  account     Account          @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  type        String // one of TASK_TYPES (lib/customerTasksCore.ts)
+  assignee    String?
+  dueDate     DateTime         @db.Date
+  subject     String
+  description String?
+  repeatUnit  RecurrenceUnit?
+  repeatCount Int? // with repeatUnit: 1 to 52 weeks, or 1 to 24 months
+  // The activity it was added with, if any.
+  activityId  String?
+  activity    AccountActivity? @relation(fields: [activityId], references: [id], onDelete: SetNull)
+  createdBy   String
+  createdAt   DateTime         @default(now()) @db.Timestamptz(6)
+  completedAt DateTime?        @db.Timestamptz(6)
+  completedBy String?
+
+  @@index([accountId, dueDate], map: "account_task_account")
+  @@map("account_task")
+}
+
+/// Which kinds of customer data a client has, and when they last came in. No row means the kind was never imported.
+model CustomerDataImport {
+  clientId   String
+  client     Client   @relation(fields: [clientId], references: [id], onDelete: Cascade, onUpdate: Restrict)
+  kind       String // one of IMPORT_KINDS (lib/customerImportCore.ts)
+  source     String // WATERFLEX_IMPORT or DEMO
+  rowCount   Int
+  importedAt DateTime @db.Timestamptz(6)
+
+  @@id([clientId, kind])
+  @@map("customer_data_import")
+}
+
+/// Something the dealership sells; externalId is its code.
+model Product {
+  id         String            @id @default(cuid())
+  clientId   String
+  client     Client            @relation(fields: [clientId], references: [id], onDelete: Cascade, onUpdate: Restrict)
+  source     String
+  externalId String
+  name       String
+  unitPrice  Decimal?          @db.Decimal(12, 4)
+  taxable    Boolean?
+  active     Boolean           @default(true)
+  charges    WorkOrderCharge[]
+
+  @@unique([clientId, source, externalId])
+  @@map("product")
+}
+
+/// How WaterFlex bills an account, and where the account stands. One row per account. A tax ID keeps only its last four digits.
+model AccountBilling {
+  clientId              String
+  accountId             String    @id
+  account               Account   @relation(fields: [clientId, accountId], references: [clientId, id], onDelete: Cascade, onUpdate: Restrict)
+  source                String
+  billingCode           String?
+  billBy                String?
+  statementType         String?
+  terms                 String?
+  billingCycle          String?
+  statementMessage      String?
+  poNumber              String?
+  autopayMethod         String?
+  sendStatementsTo      String?
+  processingOption      String?
+  status                String?
+  customerType          String?
+  standbyReason         String?
+  terminationReason     String?
+  creditStatus          String?
+  creditWarning         String?
+  mapOptimization       String?
+  lateChargeCode        String?
+  taxIdLastFour         String?
+  stateTaxCode          String?
+  localTaxCode          String?
+  otherTaxCode          String?
+  deliveryInstructions  String?
+  noticeLetter          String?
+  noticePeriod          String?
+  payByInvoice          Boolean?
+  mailInvoices          Boolean?
+  receiveInserts        Boolean?
+  includeRouteInvoices  Boolean?
+  groupBilling          Boolean?
+  marketing             Boolean?
+  sendDelinquentNotices Boolean?
+  signatureRequired     Boolean?
+  financeCharge         Boolean?
+  paperStatementFee     Boolean?
+  fuelSurcharge         Boolean?
+  discountInvoices      Boolean?
+  taxExempt             Boolean?
+  lastPaymentDate       DateTime? @db.Date
+  startDate             DateTime? @db.Date
+  reinstateDate         DateTime? @db.Date
+  terminationDate       DateTime? @db.Date
+  noticeDate            DateTime? @db.Date
+  autopayLimit          Decimal?  @db.Decimal(12, 2)
+  lastPaymentAmount     Decimal?  @db.Decimal(12, 2)
+  creditLimit           Decimal?  @db.Decimal(12, 2)
+  noticeBalance         Decimal?  @db.Decimal(12, 2)
+  delinquentBalance     Decimal?  @db.Decimal(12, 2)
+  financeChargeRate     Decimal?  @db.Decimal(6, 3)
+  discountRate          Decimal?  @db.Decimal(6, 3)
+
+  @@unique([clientId, accountId])
+  @@map("account_billing")
+}
+
+/// An invoice; externalId is its number.
+model Invoice {
+  id          String        @id @default(cuid())
+  clientId    String
+  accountId   String
+  account     Account       @relation(fields: [clientId, accountId], references: [clientId, id], onDelete: Cascade, onUpdate: Restrict)
+  source      String
+  externalId  String
+  status      String
+  invoiceDate DateTime      @db.Date
+  total       Decimal       @db.Decimal(12, 2)
+  openAmount  Decimal?      @db.Decimal(12, 2)
+  subtotal    Decimal?      @db.Decimal(12, 2)
+  netDeposit  Decimal?      @db.Decimal(12, 2)
+  freight     Decimal?      @db.Decimal(12, 2)
+  discount    Decimal?      @db.Decimal(12, 2)
+  tax         Decimal?      @db.Decimal(12, 2)
+  terms       String?
+  shipVia     String?
+  poNumber    String?
+  soNumber    String?
+  shipDate    DateTime?     @db.Date
+  lines       InvoiceLine[]
+
+  @@unique([clientId, source, externalId])
+  @@index([accountId, invoiceDate], map: "invoice_account")
+  @@map("invoice")
+}
+
+/// A statement or document WaterFlex holds; the portal keeps its name and date, not the file.
+model AccountDocument {
+  id           String   @id @default(cuid())
+  clientId     String
+  accountId    String
+  account      Account  @relation(fields: [clientId, accountId], references: [clientId, id], onDelete: Cascade, onUpdate: Restrict)
+  source       String
+  externalId   String
+  type         String
+  name         String
+  documentDate DateTime @db.Date
+
+  @@unique([clientId, source, externalId])
+  @@index([accountId, documentDate], map: "account_document_account")
+  @@map("account_document")
+}
+
+/// A delivery; externalId is its number.
+model Delivery {
+  id            String         @id @default(cuid())
+  clientId      String
+  accountId     String
+  account       Account        @relation(fields: [clientId, accountId], references: [clientId, id], onDelete: Cascade, onUpdate: Restrict)
+  source        String
+  externalId    String
+  status        String
+  deliveryDate  DateTime       @db.Date
+  poNumber      String?
+  truck         String?
+  route         String?
+  stop          String?
+  instructions  String?
+  message       String?
+  invoiceNumber String?
+  total         Decimal?       @db.Decimal(12, 2)
+  // A delivery added in the portal (source PORTAL): its service, the regular date it stands in for, and its retry key.
+  serviceNumber String?
+  skipsDate     DateTime?      @db.Date
+  requestId     String?        @unique
+  lines         DeliveryLine[]
+
+  @@unique([clientId, source, externalId])
+  @@index([accountId, deliveryDate], map: "delivery_account")
+  @@map("delivery")
+}
+
+/// A delivery, rental or contract the account has; externalId is its number.
+model AccountService {
+  id                String               @id @default(cuid())
+  clientId          String
+  accountId         String
+  account           Account              @relation(fields: [clientId, accountId], references: [clientId, id], onDelete: Cascade, onUpdate: Restrict)
+  source            String
+  externalId        String
+  type              String
+  code              String?
+  description       String?
+  salesperson       String?
+  poNumber          String?
+  terminationReason String?
+  standbyReason     String?
+  transactionCode   String?
+  locationNumber    String?
+  location          String?
+  cycleType         String?
+  frequency         String?
+  annualBilling     String?
+  loanNumber        String?
+  employee          String?
+  startDate         DateTime?            @db.Date
+  terminationDate   DateTime?            @db.Date
+  reinstateDate     DateTime?            @db.Date
+  nextDate          DateTime?            @db.Date
+  nextAnnualDate    DateTime?            @db.Date
+  rateChangeDate    DateTime?            @db.Date
+  loanDate          DateTime?            @db.Date
+  firstPaymentDate  DateTime?            @db.Date
+  nextPaymentDate   DateTime?            @db.Date
+  tickets           Boolean?
+  remainingTerms    Int?
+  originalTerms     Int?
+  standbyUnits      Decimal?             @db.Decimal(12, 2)
+  standardQuantity  Decimal?             @db.Decimal(12, 2)
+  rate              Decimal?             @db.Decimal(12, 4)
+  previousRate      Decimal?             @db.Decimal(12, 4)
+  standbyTotal      Decimal?             @db.Decimal(12, 2)
+  standbyTax        Decimal?             @db.Decimal(12, 2)
+  discount          Decimal?             @db.Decimal(12, 2)
+  equipmentDeposit  Decimal?             @db.Decimal(12, 2)
+  crateDeposit      Decimal?             @db.Decimal(12, 2)
+  paymentAmount     Decimal?             @db.Decimal(12, 2)
+  remainingBalance  Decimal?             @db.Decimal(12, 2)
+  saleAmount        Decimal?             @db.Decimal(12, 2)
+  downPayment       Decimal?             @db.Decimal(12, 2)
+  amountFinanced    Decimal?             @db.Decimal(12, 2)
+  interestToDate    Decimal?             @db.Decimal(12, 2)
+  interestThisYear  Decimal?             @db.Decimal(12, 2)
+  interestRate      Decimal?             @db.Decimal(6, 3)
+  stops             AccountServiceStop[]
+
+  @@unique([clientId, source, externalId])
+  @@index([accountId], map: "account_service_account")
+  @@map("account_service")
+}
+
+/// One line of an account's history.
+model AccountTransaction {
+  id              String    @id @default(cuid())
+  clientId        String
+  accountId       String
+  account         Account   @relation(fields: [clientId, accountId], references: [clientId, id], onDelete: Cascade, onUpdate: Restrict)
+  source          String
+  externalId      String
+  transactionDate DateTime  @db.Date
+  description     String
+  total           Decimal   @db.Decimal(12, 2)
+  invoiceNumber   String?
+  reference       String?
+  billed          Boolean?
+  statementDate   DateTime? @db.Date
+  quantity        Decimal?  @db.Decimal(12, 2)
+  returned        Decimal?  @db.Decimal(12, 2)
+  unitPrice       Decimal?  @db.Decimal(12, 4)
+  tax             Decimal?  @db.Decimal(12, 2)
+
+  @@unique([clientId, source, externalId])
+  @@index([accountId, transactionDate], map: "account_transaction_account")
+  @@map("account_transaction")
+}
+
+/// Equipment at the account's address.
+model Equipment {
+  id                   String               @id @default(cuid())
+  clientId             String
+  accountId            String
+  account              Account              @relation(fields: [clientId, accountId], references: [clientId, id], onDelete: Cascade, onUpdate: Restrict)
+  source               String
+  externalId           String
+  description          String
+  serialNumber         String?
+  owner                String?
+  serviceNumber        String?
+  condition            String?
+  location             String?
+  vendorInvoiceNumber  String?
+  installedDate        DateTime?            @db.Date
+  warrantyDate         DateTime?            @db.Date
+  extendedWarrantyDate DateTime?            @db.Date
+  reviews              WorkOrderEquipment[]
+
+  @@unique([clientId, source, externalId])
+  @@index([accountId], map: "equipment_account")
+  @@map("equipment")
+}
+
+/// A price agreed with the account in place of the usual one: one unit price, or breaks by quantity.
+model AccountPrice {
+  id          String              @id @default(cuid())
+  clientId    String
+  accountId   String
+  account     Account             @relation(fields: [clientId, accountId], references: [clientId, id], onDelete: Cascade, onUpdate: Restrict)
+  source      String
+  externalId  String
+  description String
+  reason      String?
+  breakType   String?
+  deposit     Decimal?            @db.Decimal(12, 4)
+  unitPrice   Decimal?            @db.Decimal(12, 4)
+  breaks      AccountPriceBreak[]
+
+  @@unique([clientId, source, externalId])
+  @@index([accountId], map: "account_price_account")
+  @@map("account_price")
+}
+
+/// A deposit held for the account.
+model AccountDeposit {
+  id          String   @id @default(cuid())
+  clientId    String
+  accountId   String
+  account     Account  @relation(fields: [clientId, accountId], references: [clientId, id], onDelete: Cascade, onUpdate: Restrict)
+  source      String
+  externalId  String
+  description String
+  quantity    Decimal? @db.Decimal(12, 2)
+  amount      Decimal? @db.Decimal(12, 2)
+
+  @@unique([clientId, source, externalId])
+  @@index([accountId], map: "account_deposit_account")
+  @@map("account_deposit")
+}
+
+/// A field the dealership added in WaterFlex; externalId is its name.
+model AccountCustomField {
+  id              String   @id @default(cuid())
+  clientId        String
+  accountId       String
+  account         Account  @relation(fields: [clientId, accountId], references: [clientId, id], onDelete: Cascade, onUpdate: Restrict)
+  source          String
+  externalId      String
+  value           String?
+  showOnWorkOrder Boolean?
+
+  @@unique([accountId, externalId])
+  @@map("account_custom_field")
+}
+
+/// The account's balance for one period, aged by days. A bucket WaterFlex did not give is null, never zero.
+model AccountBalance {
+  clientId  String
+  accountId String
+  account   Account  @relation(fields: [clientId, accountId], references: [clientId, id], onDelete: Cascade, onUpdate: Restrict)
+  source    String
+  period    String
+  amount    Decimal  @db.Decimal(12, 2)
+  days0     Decimal? @db.Decimal(12, 2)
+  days31    Decimal? @db.Decimal(12, 2)
+  days61    Decimal? @db.Decimal(12, 2)
+  days91    Decimal? @db.Decimal(12, 2)
+  days121   Decimal? @db.Decimal(12, 2)
+  days151   Decimal? @db.Decimal(12, 2)
+
+  @@id([accountId, period])
+  @@map("account_balance")
+}
+
+model InvoiceLine {
+  invoiceId     String
+  invoice       Invoice  @relation(fields: [invoiceId], references: [id], onDelete: Cascade, onUpdate: Restrict)
+  position      Int
+  description   String
+  shipped       Decimal? @db.Decimal(12, 2)
+  returned      Decimal? @db.Decimal(12, 2)
+  unitPrice     Decimal? @db.Decimal(12, 4)
+  extendedPrice Decimal? @db.Decimal(12, 2)
+  tax           Decimal? @db.Decimal(12, 2)
+  total         Decimal? @db.Decimal(12, 2)
+
+  @@id([invoiceId, position])
+  @@map("invoice_line")
+}
+
+model DeliveryLine {
+  deliveryId    String
+  delivery      Delivery @relation(fields: [deliveryId], references: [id], onDelete: Cascade, onUpdate: Restrict)
+  position      Int
+  description   String
+  quantity      Decimal? @db.Decimal(12, 2)
+  returned      Decimal? @db.Decimal(12, 2)
+  unitPrice     Decimal? @db.Decimal(12, 4)
+  extendedPrice Decimal? @db.Decimal(12, 2)
+  tax           Decimal? @db.Decimal(12, 2)
+  total         Decimal? @db.Decimal(12, 2)
+
+  @@id([deliveryId, position])
+  @@map("delivery_line")
+}
+
+/// Where a delivery service's stops are; one service may have several.
+model AccountServiceStop {
+  serviceId String
+  service   AccountService @relation(fields: [serviceId], references: [id], onDelete: Cascade, onUpdate: Restrict)
+  position  Int
+  route     String?
+  truck     String?
+  stop      String?
+
+  @@id([serviceId, position])
+  @@map("account_service_stop")
+}
+
+model AccountPriceBreak {
+  priceId     String
+  agreedPrice AccountPrice @relation(fields: [priceId], references: [id], onDelete: Cascade, onUpdate: Restrict)
+  position    Int
+  atLeast     Decimal      @db.Decimal(12, 2)
+  upTo        Decimal?     @db.Decimal(12, 2)
+  price       Decimal      @db.Decimal(12, 4)
+
+  @@id([priceId, position])
+  @@map("account_price_break")
 }
 
 enum RecurrenceUnit {
@@ -448,26 +1041,80 @@ enum ReservationStatus {
 // A customer's recurring service, such as a filter change every 3 months. Its next due date is worked out (the last
 // visit plus the interval, or the start date before any visit), never stored. Its first reason code is serviceId and
 // its second and third are in reasonCodes, as on a job.
+/// A service the client repeats, set up once and used for any customer's recurring series.
+model RecurringTemplate {
+  id              String                  @id @default(cuid())
+  clientId        String
+  client          Client                  @relation(fields: [clientId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  name            String
+  serviceId       String
+  service         ServiceCatalog          @relation(fields: [serviceId], references: [id], onDelete: Restrict)
+  reasonCodes     RecurringTemplateCode[]
+  workOrderType   String
+  durationMin     Int? // null follows the codes' suggested time
+  customerRequest String?
+  callFirst       Boolean
+  showBalance     Boolean
+  intervalUnit    RecurrenceUnit
+  intervalCount   Int
+  active          Boolean                 @default(true) // false: retired, so no longer offered
+  source          String // PORTAL, or DEMO
+  createdAt       DateTime                @default(now()) @db.Timestamptz(6)
+  series          RecurringSeries[]
+
+  @@unique([clientId, name])
+  @@map("recurring_template")
+}
+
+model RecurringTemplateCode {
+  templateId   String
+  template     RecurringTemplate @relation(fields: [templateId], references: [id], onDelete: Cascade)
+  position     Int // 2 or 3
+  reasonCodeId String
+  reasonCode   ServiceCatalog    @relation(fields: [reasonCodeId], references: [id], onDelete: Restrict)
+
+  @@id([templateId, position])
+  @@unique([templateId, reasonCodeId])
+  @@map("recurring_template_code")
+}
+
 model RecurringSeries {
-  id            String                @id @default(cuid())
-  clientId      String
-  client        Client                @relation(fields: [clientId], references: [id], onDelete: Restrict, onUpdate: Restrict)
-  accountId     String
-  account       Account               @relation(fields: [accountId], references: [id], onDelete: Restrict, onUpdate: Restrict)
-  serviceId     String
-  service       ServiceCatalog        @relation(fields: [serviceId], references: [id], onDelete: Restrict)
-  reasonCodes   RecurringReasonCode[]
-  workOrderType String?
-  intervalUnit  RecurrenceUnit
-  intervalCount Int // 1 to 52 weeks, or 1 to 24 months
-  startDate     DateTime              @db.Date
-  lastVisitDate DateTime?             @db.Date
-  active        Boolean               @default(true)
-  createdAt     DateTime              @default(now()) @db.Timestamptz(6)
-  reservations  Reservation[]
+  id                    String                @id @default(cuid())
+  clientId              String
+  client                Client                @relation(fields: [clientId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  accountId             String
+  account               Account               @relation(fields: [accountId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  serviceId             String
+  service               ServiceCatalog        @relation(fields: [serviceId], references: [id], onDelete: Restrict)
+  reasonCodes           RecurringReasonCode[]
+  workOrderType         String?
+  intervalUnit          RecurrenceUnit
+  intervalCount         Int // 1 to 52 weeks, or 1 to 24 months
+  startDate             DateTime              @db.Date
+  lastVisitDate         DateTime?             @db.Date
+  active                Boolean               @default(true)
+  createdAt             DateTime              @default(now()) @db.Timestamptz(6)
+  templateId            String?
+  template              RecurringTemplate?    @relation(fields: [templateId], references: [id], onDelete: Restrict)
+  ownFields             String[]              @default([]) // the template's fields changed for this customer (lib/recurringPlanCore.ts)
+  durationMin           Int? // the time allotted; null follows the codes' suggestion
+  customerRequest       String?
+  purchaseOrder         String?
+  callFirst             Boolean? // null: the series does not say, as an imported one
+  showBalance           Boolean?
+  endDate               DateTime?             @db.Date // no visit is due after it
+  endAfterVisits        Int?
+  visitsDone            Int? // finalized since endAfterVisits was set; null without it
+  preferredTechnicianId String?
+  preferredTechnician   Technician?           @relation(fields: [preferredTechnicianId], references: [id], onDelete: SetNull)
+  preferredTime         String? // MORNING or AFTERNOON
+  skippedDue            DateTime?             @db.Date // the due date last skipped; the next is at least an interval after it
+  reservations          Reservation[]
+  outreachCycles        OutreachCycle[]
 
   @@unique([accountId, serviceId])
   @@index([clientId], map: "recurring_series_client")
+  @@index([templateId], map: "recurring_series_template")
   @@map("recurring_series")
 }
 
@@ -874,4 +1521,94 @@ model SatelliteTileUsage {
   tiles Int    @default(0)
 
   @@map("satellite_tile_usage")
+}
+
+// One due date of a recurring series, made when something first happens for it. Where it stands is worked out from its
+// messages, calls and work order (lib/outreachCore.ts).
+model OutreachCycle {
+  id                 String            @id @default(cuid())
+  seriesId           String
+  series             RecurringSeries   @relation(fields: [seriesId], references: [id], onDelete: Cascade)
+  dueDate            DateTime          @db.Date
+  jobId              String? // the work order taken in for the visit
+  job                Job?              @relation(fields: [jobId], references: [id], onDelete: SetNull)
+  remindEveryDays    Int? // null with remindMost: no reminders were asked for
+  remindMost         Int?
+  remindersStoppedAt DateTime?         @db.Timestamptz(6)
+  outcome            String? // SKIPPED or ENDED; null while it is open or was visited
+  reason             String?
+  note               String?
+  closedBy           String?
+  closedAt           DateTime?         @db.Timestamptz(6)
+  createdAt          DateTime          @default(now()) @db.Timestamptz(6)
+  messages           OutreachMessage[]
+  events             OutreachEvent[]
+
+  @@unique([seriesId, dueDate])
+  @@index([jobId], map: "outreach_cycle_job")
+  @@map("outreach_cycle")
+}
+
+model OutreachMessage {
+  id           String        @id @default(cuid())
+  cycleId      String
+  cycle        OutreachCycle @relation(fields: [cycleId], references: [id], onDelete: Cascade)
+  number       Int // the notice it belongs to, counting from 1
+  channel      String // TEXT or EMAIL
+  recipient    String
+  subject      String? // null for a text
+  body         String
+  status       String // NOT_SENT, SCHEDULED, SENT, DELIVERED, FAILED or CANCELLED
+  problem      String? // why it failed
+  scheduledFor DateTime?     @db.Timestamptz(6)
+  sentAt       DateTime?     @db.Timestamptz(6)
+  createdBy    String
+  createdAt    DateTime      @default(now()) @db.Timestamptz(6)
+
+  @@unique([cycleId, number, channel])
+  @@map("outreach_message")
+}
+
+model OutreachEvent {
+  id          String        @id @default(cuid())
+  cycleId     String
+  cycle       OutreachCycle @relation(fields: [cycleId], references: [id], onDelete: Cascade)
+  kind        String // CALL, BOOKED, REMINDERS_STOPPED or SEND_CANCELLED
+  outcome     String? // a call's: SPOKE, MESSAGE or NO_ANSWER
+  note        String?
+  orderNumber Int? // the work order booked
+  createdBy   String? // null only for a booking by someone whose name was not kept
+  createdAt   DateTime      @default(now()) @db.Timestamptz(6)
+
+  @@index([cycleId, createdAt], map: "outreach_event_cycle")
+  @@map("outreach_event")
+}
+
+// What a service's notices say; a service without one uses the standard message.
+model MessageTemplate {
+  serviceId    String         @id
+  service      ServiceCatalog @relation(fields: [serviceId], references: [id], onDelete: Cascade)
+  clientId     String
+  client       Client         @relation(fields: [clientId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  textBody     String
+  emailSubject String
+  emailBody    String
+  updatedAt    DateTime       @default(now()) @db.Timestamptz(6)
+
+  @@index([clientId], map: "message_template_client")
+  @@map("message_template")
+}
+
+/// Feedback sent from the Help Center (/help). It stays in the portal: nobody is emailed.
+model PortalFeedback {
+  id        String   @id @default(cuid())
+  clientId  String
+  client    Client   @relation(fields: [clientId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  name      String
+  email     String?
+  message   String
+  createdAt DateTime @default(now()) @db.Timestamptz(6)
+
+  @@index([clientId, createdAt], map: "portal_feedback_client")
+  @@map("portal_feedback")
 }

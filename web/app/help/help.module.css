@@ -1,0 +1,80 @@
+/* The Help Center: one narrow column in each panel, as in the design. */
+
+.panel {
+  margin-top: var(--space-6);
+  padding: var(--space-9) var(--space-6);
+}
+
+.column {
+  max-width: 420px;
+  margin: 0 auto;
+}
+
+.column h2 {
+  margin: 0;
+  font-size: var(--text-2xl);
+  font-weight: 500;
+}
+
+.form {
+  display: grid;
+  gap: var(--space-7);
+}
+
+.form textarea {
+  min-height: 144px;
+}
+
+.form > button {
+  justify-self: center;
+}
+
+.error {
+  margin: 0;
+  color: var(--wo-danger);
+  font-size: var(--text-md);
+}
+
+.quiet {
+  margin: 0;
+  color: var(--wo-muted);
+  font-size: var(--text-md);
+}
+
+.quiet a {
+  color: var(--wo-primary);
+}
+
+.quiet > span {
+  margin-left: var(--space-3);
+}
+
+.count {
+  margin-left: var(--space-3);
+  padding: 1px 7px;
+  border-radius: var(--wo-radius-pill);
+  background: var(--wo-line-soft);
+  color: var(--wo-ink-soft);
+  font-size: var(--text-sm);
+}
+
+.list {
+  margin: var(--space-5) 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.list li {
+  padding: var(--space-5) 0;
+  border-top: 1px solid var(--wo-line-soft);
+}
+
+.message {
+  margin: 0 0 var(--space-2);
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.column h2 + .quiet {
+  margin-top: var(--space-3);
+}

@@ -1,6 +1,6 @@
 "use client";
 
-import type { PointerEvent as ReactPointerEvent, ReactNode } from "react";
+import type { CSSProperties, PointerEvent as ReactPointerEvent, ReactNode } from "react";
 import { ChevronsLeft, ChevronsRight } from "lucide-react";
 import { todayInTz } from "@/lib/date";
 import { saveGate, verdict, type Verdict } from "@/lib/placementRules";
@@ -26,15 +26,16 @@ interface JobCardActions {
 
 /** One waiting job's card: pressed, it is dragged onto a route; clicked, it is placed. */
 function JobCard({ job, active, onPlace, onPress, clickSuppressed }: JobCardActions & { job: ScheduleJob; active: boolean }) {
+  const tint: CSSProperties & Record<"--svc", string> = { "--svc": job.serviceColor.color, color: job.serviceColor.text };
   return (
     <button type="button" className={`${styles.jobCard} ${active ? styles.jobCardActive : ""}`} data-job-id={job.id} data-waiting-order={job.id}
-      style={{ borderLeftColor: job.serviceColor.color }} disabled={!job.located} onPointerDown={job.located ? event => onPress(job, event) : undefined}
+      style={tint} disabled={!job.located} onPointerDown={job.located ? event => onPress(job, event) : undefined}
       onClick={() => { if (!clickSuppressed()) onPlace(job); }}>
       <span className={styles.cardCustomer}>{job.customerName}</span>
       <span className={styles.cardService}>{workOrderLabel(job.workOrder)}, {job.durationMin} min</span>
-      <span className={styles.subtle}>{job.addressLine}</span>
-      {!job.located && <span className={styles.subtle}>Needs its pin confirmed before it can be placed.</span>}
-      {job.followUp !== null && <span className={styles.subtle}>Follow-up: {job.followUp.toLowerCase()}</span>}
+      <span className={styles.cardService}>{job.addressLine}</span>
+      {!job.located && <span className={styles.cardService}>Needs its pin confirmed before it can be placed.</span>}
+      {job.followUp !== null && <span className={styles.cardService}>Follow-up: {job.followUp.toLowerCase()}</span>}
     </button>
   );
 }

@@ -1,4 +1,5 @@
-import { test, expect, type Page } from "@playwright/test";
+import { test, expect, type Locator, type Page } from "@playwright/test";
+import { CATEGORY_COLORS, serviceColor, type ServiceColor } from "../lib/categoryColors";
 import { createPrismaClient } from "../lib/portalDatabase";
 import { initialAvailability } from "../lib/technicianAvailability";
 import { DEFAULT_CLIENT_ID } from "../lib/clients";
@@ -14,6 +15,15 @@ test.afterAll(async () => { await prisma.$disconnect(); });
 const DATE = "2026-10-05"; // a Monday; America/Chicago is UTC-5, so 15:00 UTC is 10 AM
 const utc = (hour: number, minute = 0) => `${DATE}T${String(hour).padStart(2, "0")}:${String(minute).padStart(2, "0")}:00.000Z`;
 const LOCAL_START_MINUTE = 8 * 60; // the timeline starts at the 8 AM shift start
+
+const rgb = (hex: string) => `rgb(${[1, 3, 5].map(start => Number.parseInt(hex.slice(start, start + 2), 16)).join(", ")})`;
+/** The shades of the category a visit is drawn in, which has no edge to read its color from. */
+async function shadesOf(visit: Locator): Promise<ServiceColor> {
+  const color = await visit.evaluate(element => element instanceof HTMLElement ? element.style.getPropertyValue("--svc") : "");
+  const shades = [null, ...CATEGORY_COLORS].map(name => serviceColor(name === null ? null : { color: name })).find(item => item.color === color);
+  if (shades === undefined) throw new Error(`No category has the color ${color}`);
+  return shades;
+}
 
 type Fixture = { metroId: string; first: string; second: string; north: string; south: string; job: string; unlocated: string; cleanup: () => Promise<void> };
 
@@ -169,7 +179,7 @@ async function startNewWorkOrder(page: Page, metroId: string, load = true, then:
   await form.getByRole("button", { name: "Typed Address" }).click();
   for (const [label, value] of [["First Name", "Fresh"], ["Last Name", "Customer"], ["Email", "fresh@example.invalid"], ["Phone", "4025550111"],
     ["City", "Omaha"], ["State", "NE"], ["ZIP", "68102"]] as const) await form.getByLabel(label, { exact: true }).fill(value);
-  await form.getByPlaceholder("Street address").fill("2 Elm St");
+  await form.getByLabel("Street Address").fill("2 Elm St");
   await chooseReasonCode(form, "UI_PLACE_TEST");
   await form.getByLabel("Customer Request").fill("Gate code 1234, dog in the yard");
   await expect(form.getByRole("button", { name: then })).toBeEnabled();
@@ -585,7 +595,7 @@ test.describe("placing and moving on the schedule", () => {
     const best = place(page, fixture.second, undefined, undefined, utc(15, 30));
     await expect(best).toHaveText("10:30 AM Best +9 min drive");
     // North's places are shaded in its reason code color: the edge in the service color, the text in its ink.
-    const edge = await north.evaluate(element => getComputedStyle(element).borderLeftColor);
+    const shades = await shadesOf(north), edge = rgb(shades.color);
     await expect(best).toHaveCSS("border-top-color", edge);
     await expect(best).toHaveCSS("color", await north.evaluate(element => getComputedStyle(element).color));
     await expect(north).toHaveAttribute("data-emphasis", "selected");
@@ -604,7 +614,7 @@ test.describe("placing and moving on the schedule", () => {
     await expect(north).toHaveCSS("opacity", "1");
     await expect(south).toHaveCSS("opacity", "0.5");
     // The preview is drawn in North's reason code color: its tint, and its edge in the service color.
-    await expect(ghost).toHaveCSS("background-color", await north.evaluate(element => getComputedStyle(element).backgroundColor));
+    await expect(ghost).toHaveCSS("background-color", rgb(shades.tint));
     await expect(ghost).toHaveCSS("border-top-color", edge);
     await expect(south).toHaveAttribute("data-retimed", "true");
     await expect(south).toContainText("1:15 - 2:00 PM");
@@ -818,10 +828,10 @@ test.describe("placing and moving on the schedule", () => {
     await expect(hover).toContainText("1:00 PM: Best, +9 min drive");
     // Drawn in South's reason code color, as the visit is, not the brand blue: its edge and its tint.
     const south = grid(page).locator(`[data-appointment-id="${fixture.south}"]`);
-    await expect(hover).toHaveCSS("border-top-color", await south.evaluate(element => getComputedStyle(element).borderLeftColor));
-    await expect(hover).toHaveCSS("background-color", await south.evaluate(element => getComputedStyle(element).backgroundColor));
+    const shades = await shadesOf(south), edge = rgb(shades.color);
+    await expect(hover).toHaveCSS("border-top-color", edge);
+    await expect(hover).toHaveCSS("background-color", rgb(shades.tint));
     // So is the outline of the column under the pointer.
-    const edge = await south.evaluate(element => getComputedStyle(element).borderLeftColor);
     expect(await cell(page, fixture.second).evaluate(element => getComputedStyle(element).boxShadow)).toContain(edge);
     // Later the same route only offers a start outside the window, which is said on the preview.
     await pointAt(page, fixture.second, 15 * 60 + 30);
@@ -1451,7 +1461,7 @@ test.describe("placing and moving on the schedule", () => {
     const sent = await mockPlacement(page, jobPreview(fixture), { status: 200, body: { saved: true } }, offersFound(fixture.job));
     const form = await startNewWorkOrder(page, fixture.metroId);
     await expect(form.locator('[data-offer="offer-1"]')).toBeVisible();
-    await form.getByPlaceholder("Street address").fill("4 Oak St");
+    await form.getByLabel("Street Address").fill("4 Oak St");
     // The held times are given back, and the third column is the map again, looking up the new address.
     expect(sent.releases).toEqual([{ jobId: fixture.job, offerId: "offer-1" }]);
     await expect(form.getByRole("group", { name: "Service Location" }).getByLabel("Service location map")).toBeVisible();

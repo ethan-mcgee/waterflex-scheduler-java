@@ -1,0 +1,4 @@
+/* A result code has only a code and a label, so its form has fewer columns than the settings lists' own. */
+.addForm {
+  grid-template-columns: minmax(72px, 1fr) minmax(160px, 3fr) auto;
+}

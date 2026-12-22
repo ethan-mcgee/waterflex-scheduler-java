@@ -3,9 +3,11 @@
 import { useEffect, useMemo, useState } from "react";
 import { ListFilter } from "lucide-react";
 import { scheduleDayCookie, scheduleViewCookie } from "@/lib/scheduleMemoryCore";
+import { serviceColor } from "@/lib/categoryColors";
+import { groupByCategory, UNCATEGORIZED } from "@/lib/reasonCodeCategories";
 import { cardMatches, hasFilters, NO_FILTERS, waitingMatches, type CardFilters, type WorkOrdersDay } from "@/lib/workOrdersDayCore";
 import { Chip, EmptyState, FilterBar, Panel, STATUS_LABEL, type WorkOrderStatus } from "@/app/portal/ui";
-import { SelectField, SwatchSelectField, TextField } from "@/app/portal/ui/fields";
+import { InputField, SelectField, SwatchSelectField } from "@/app/portal/ui/fields";
 import type { CalendarData } from "./loadCalendar";
 import DayStepper, { dayHeading } from "./DayStepper";
 import RoutesMap from "./RoutesMap";
@@ -61,12 +63,11 @@ export default function ScheduleWorkspace({ view, calendar, day, mapVersion, met
   const onScreen = calendar !== null ? [...calendar.appointments, ...calendar.jobs] : [...(day?.cards ?? []), ...(day?.waiting ?? [])];
   const typeOptions = [...new Set(onScreen.flatMap(item => item.workOrder.workOrderType ?? []))].sort((a, b) => a.localeCompare(b))
     .map(type => ({ value: type, label: type }));
-  const reasonNames = new Map(onScreen.flatMap(item => item.workOrder.reasonCodes.map(code => [code.code, code.name] as const)));
-  // A calendar card is colored by its first reason code, the job's service, so the filter shows each code's color in
-  // place of a legend. Only the calendar is colored this way; a code that colors nothing on screen has no swatch.
-  const reasonSwatches = new Map(calendar === null ? [] : [...calendar.appointments, ...calendar.jobs].map(item => [item.serviceCode, item.serviceColor.color] as const));
-  const reasonOptions = [...reasonNames.entries()].sort(([, a], [, b]) => a.localeCompare(b))
-    .map(([code, name]) => ({ value: code, label: name, swatch: reasonSwatches.get(code) ?? null }));
+  const reasons = [...new Map(onScreen.flatMap(item => item.workOrder.reasonCodes.map(code => [code.code, code] as const))).values()].sort((a, b) => a.name.localeCompare(b.name));
+  // A visit is colored by its first reason code's category, so the filter lists the codes under their categories, each
+  // with the color, in place of a legend.
+  const reasonOptions = groupByCategory(reasons).flatMap(({ category, codes }) =>
+    codes.map(({ code, name }) => ({ value: code, label: name, swatch: serviceColor(category).color, group: category?.name ?? UNCATEGORIZED })));
 
   const mapTechnicians = useMemo(() => (day?.technicians ?? []).filter(tech => !hidden.has(tech.id)), [day, hidden]);
   const cards = useMemo(() => (day?.cards ?? []).filter(card => cardMatches(card, filters)), [day, filters]);
@@ -105,12 +106,12 @@ export default function ScheduleWorkspace({ view, calendar, day, mapVersion, met
   return <>
     <FilterBar canClear={filtered} onClear={() => setFilters(NO_FILTERS)} className={styles.filters}>
       <SelectField label="Work Order Type" value={filters.type} onChange={type => set({ type })} options={typeOptions}
-        disabled={typeOptions.length === 0 && filters.type === ""} hint={typeOptions.length === 0 ? "No work order on screen has a type." : undefined} />
+        disabled={typeOptions.length === 0 && filters.type === ""} title={typeOptions.length === 0 ? "No work order on screen has a type." : undefined} />
       <SelectField label="Status" value={filters.status} onChange={status => set({ status })}
         options={STATUSES.map(status => ({ value: status, label: STATUS_LABEL[status] }))} />
       <SwatchSelectField label="Reason Code" value={filters.reason} onChange={reason => set({ reason })} options={reasonOptions} />
-      <SelectField label="Branch" value="" options={[]} disabled hint={NOT_YET} />
-      <TextField label="City / ZIP" value={filters.place} onChange={place => set({ place })} />
+      <SelectField label="Branch" value="" options={[]} disabled title={NOT_YET} />
+      <InputField label="City / ZIP" value={filters.place} onChange={place => set({ place })} />
     </FilterBar>
 
     <Panel className={styles.board} label="Schedule">

@@ -3,6 +3,7 @@ import { createPrismaClient } from "../lib/portalDatabase";
 import { initialAvailability } from "../lib/technicianAvailability";
 import { DEFAULT_CLIENT_ID } from "../lib/clients";
 import { MIN_HOUR_PX } from "../lib/calendarFitCore";
+import { settledBox } from "./scheduleGrid";
 
 const prisma = createPrismaClient();
 test.afterAll(async () => { await prisma.$disconnect(); });
@@ -91,7 +92,9 @@ test.describe("the schedule fits the window", () => {
         await page.setViewportSize({ width, height });
         await page.goto(`/work-orders/schedule?metroId=${fixture.metroId}&date=${DATE}${view === "day" ? "" : `&view=${view}`}`);
         if (view === "map") await expect(page.locator("[data-work-orders-map]")).toBeVisible();
-        else await expect(page.locator('[data-schedule-view="day"]')).toBeVisible();
+        // The line about drive times arrives after the page and takes height from the grid, which then fits its hours
+        // again. A column is as tall as its hours, so once one has settled the grid has its final fit.
+        else await settledBox(page, page.locator("[data-drop-technician]").last());
         await page.screenshot({ path: test.info().outputPath(`${view}-${width}x${height}.png`) });
 
         expect(await pageOverflow(page), `${view} at ${width}x${height}`).toEqual({ down: 0, across: 0 });
