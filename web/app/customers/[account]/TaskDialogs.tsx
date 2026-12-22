@@ -24,6 +24,12 @@ function taskBody(draft: TaskDraft) {
   return { type: draft.type, assignee: draft.assignee, dueDate: draft.dueDate, subject: draft.subject, description: draft.description, repeat };
 }
 
+/** Whether a task has all it must have; what is wrong with a value is said when it is saved. */
+const taskFilled = (draft: TaskDraft) => draft.dueDate !== "" && draft.subject.trim() !== "" && (!draft.repeats || draft.count.trim() !== "");
+
+/** The day a new task is dated, at the foot of its form. */
+const CreatedOn = ({ today }: { today: string }) => <p className={styles.createdOn}>Created Date <strong>{shortDate(today)}</strong></p>;
+
 function TaskFields({ draft, onChange }: { draft: TaskDraft; onChange: (draft: TaskDraft) => void }) {
   const set = (changed: Partial<TaskDraft>) => onChange({ ...draft, ...changed });
   return <>
@@ -61,12 +67,12 @@ function useSaving() {
       setBusy(false);
     }
   };
-  return { busy, error, save };
+  return { busy, error, save, clear: () => setError(null) };
 }
 
 interface DialogProps { accountNumber: string; who: string; onClose: () => void; onSaved: (message: string) => void }
 
-export function AddTaskDialog({ accountNumber, who, onClose, onSaved }: DialogProps) {
+export function AddTaskDialog({ accountNumber, who, today, onClose, onSaved }: DialogProps & { today: string }) {
   const [draft, setDraft] = useState(NEW_TASK);
   const [author, setAuthor] = useState(staffName);
   const [quitting, setQuitting] = useState(false);
@@ -74,46 +80,55 @@ export function AddTaskDialog({ accountNumber, who, onClose, onSaved }: DialogPr
   const leave = () => { if (busy) return; if (sameDraft(draft, NEW_TASK)) onClose(); else setQuitting(true); };
   return (
     <Modal title="Add Task" note={who} onClose={leave}>
-      <ModalForm action="Save" busy={busy} error={error} onCancel={leave} onSubmit={() => void save(author, taskProblem(draft), async () => {
+      <ModalForm action="Save" ready={taskFilled(draft) && author.trim() !== ""} busy={busy} error={error} onCancel={leave} onSubmit={() => void save(author, taskProblem(draft), async () => {
         await send(customerApi(accountNumber, "tasks"), "POST", { task: taskBody(draft), createdBy: author }, recordAdded);
         onSaved("The task was added.");
       })}>
         <TaskFields draft={draft} onChange={setDraft} />
         <InputField label={YOUR_NAME} value={author} maxLength={MAX_STAFF_NAME} autoComplete="name" required onChange={setAuthor} />
+        <CreatedOn today={today} />
       </ModalForm>
-      {quitting && <QuitConfirm title="Quit adding this task?" stay="Continue Adding Task" onStay={() => setQuitting(false)} onQuit={onClose} />}
+      {quitting && <QuitConfirm what="adding this task" stay="Continue Adding Task" onStay={() => setQuitting(false)} onQuit={onClose} />}
     </Modal>
   );
 }
 
 interface ActivityDraft { occurredAt: string; type: (typeof ACTIVITY_TYPES)[number]; callerName: string; description: string }
 
-/** Logs what happened. `now` is this moment on the client's clock, "2026-12-21T18:00", which the time starts at. */
+/** Logs what happened and, when asked, adds a task to follow it up as a second step. `now` is this moment on the client's clock, "2026-12-21T18:00", which the time starts at. */
 export function AddActivityDialog({ accountNumber, who, now, onClose, onSaved }: DialogProps & { now: string }) {
   const [first] = useState<ActivityDraft>({ occurredAt: now, type: "Phone Call", callerName: "", description: "" });
   const [draft, setDraft] = useState(first);
   const [task, setTask] = useState<TaskDraft | null>(null);
   const [author, setAuthor] = useState(staffName);
   const [quitting, setQuitting] = useState(false);
-  const { busy, error, save } = useSaving();
+  const [step, setStep] = useState<1 | 2>(1);
+  const { busy, error, save, clear } = useSaving();
+  const go = (to: 1 | 2) => { clear(); setStep(to); };
   const set = (changed: Partial<ActivityDraft>) => setDraft(current => ({ ...current, ...changed }));
   const leave = () => { if (busy) return; if (sameDraft(draft, first) && task === null) onClose(); else setQuitting(true); };
   const problem = draft.occurredAt === "" ? "Enter the date and time of the activity." : draft.description.trim() === "" ? "Describe the activity." : task === null ? null : taskProblem(task);
+  const filled = draft.occurredAt !== "" && draft.description.trim() !== "" && author.trim() !== "";
+  const add = () => save(author, problem, async () => {
+    await send(customerApi(accountNumber, "activities"), "POST", { ...draft, occurredAt: draft.occurredAt.slice(0, 16), createdBy: author, task: task === null ? null : taskBody(task) }, recordAdded);
+    onSaved(task === null ? "The activity was logged." : "The activity was logged and its task was added.");
+  });
   return (
     <Modal title="Add Activity Log" note={who} onClose={leave}>
-      <ModalForm action="Save" busy={busy} error={error} onCancel={leave} onSubmit={() => void save(author, problem, async () => {
-        await send(customerApi(accountNumber, "activities"), "POST", { ...draft, occurredAt: draft.occurredAt.slice(0, 16), createdBy: author, task: task === null ? null : taskBody(task) }, recordAdded);
-        onSaved(task === null ? "The activity was logged." : "The activity was logged and its task was added.");
-      })}>
-        <InputField label="Activity Date and Time" type="datetime-local" value={draft.occurredAt} required onChange={occurredAt => set({ occurredAt })} />
-        <ChoiceField label="Activity Type" value={draft.type} options={asOptions(ACTIVITY_TYPES)} onChange={type => set({ type })} />
-        <InputField label="Caller Name (Optional)" value={draft.callerName} maxLength={MAX_STAFF_NAME} onChange={callerName => set({ callerName })} />
-        <NoteField label="Activity Description" value={draft.description} maxLength={MAX_NOTE} required onChange={description => set({ description })} />
-        <CheckField label="Add Task" checked={task !== null} onChange={checked => setTask(checked ? NEW_TASK : null)} />
-        {task !== null && <fieldset className={styles.taskPart}><legend>Task</legend><TaskFields draft={task} onChange={setTask} /></fieldset>}
-        <InputField label={YOUR_NAME} value={author} maxLength={MAX_STAFF_NAME} autoComplete="name" required onChange={setAuthor} />
-      </ModalForm>
-      {quitting && <QuitConfirm title="Quit adding this activity?" stay="Continue Adding Activity" onStay={() => setQuitting(false)} onQuit={onClose} />}
+      {step === 2 && task !== null
+        ? <ModalForm key="task" action="Save" ready={taskFilled(task)} summary="Step 2 of 2: the task" cancel="Back" busy={busy} error={error} onCancel={() => go(1)} onSubmit={() => void add()}>
+            <TaskFields draft={task} onChange={setTask} />
+            <CreatedOn today={now.slice(0, 10)} />
+          </ModalForm>
+        : <ModalForm key="activity" action={task === null ? "Save" : "Continue to Add Task"} ready={filled} summary={task === null ? undefined : "Step 1 of 2"} busy={busy} error={error} onCancel={leave} onSubmit={() => { if (task === null) void add(); else go(2); }}>
+            <InputField label="Activity Date and Time" type="datetime-local" value={draft.occurredAt} required onChange={occurredAt => set({ occurredAt })} />
+            <ChoiceField label="Activity Type" value={draft.type} options={asOptions(ACTIVITY_TYPES)} onChange={type => set({ type })} />
+            <InputField label="Caller Name (Optional)" value={draft.callerName} maxLength={MAX_STAFF_NAME} onChange={callerName => set({ callerName })} />
+            <NoteField label="Activity Description" value={draft.description} maxLength={MAX_NOTE} required onChange={description => set({ description })} />
+            <InputField label={YOUR_NAME} value={author} maxLength={MAX_STAFF_NAME} autoComplete="name" required onChange={setAuthor} />
+            <CheckField label="Add Task" checked={task !== null} onChange={checked => setTask(checked ? NEW_TASK : null)} />
+          </ModalForm>}
+      {quitting && <QuitConfirm what="adding this activity" stay="Continue Adding Activity" onStay={() => setQuitting(false)} onQuit={onClose} />}
     </Modal>
   );
 }
@@ -126,7 +141,7 @@ export function FinishTaskDialog({ accountNumber, task, onClose, onSaved }: Omit
   const next = task.repeat === null ? "" : ` It repeats ${repeatText(task.repeat).toLowerCase()}, so the next one will be due ${shortDate(nextTaskDue(task.dueDate, task.repeat))}.`;
   return (
     <Modal title="Mark Task Done" note={`“${task.subject}”, due ${shortDate(task.dueDate)}.${next}`} onClose={leave} size="narrow">
-      <ModalForm action="Mark Done" busy={busy} error={error} onCancel={leave} onSubmit={() => void save(author, null, async () => {
+      <ModalForm action="Mark Done" ready={author.trim() !== ""} busy={busy} error={error} onCancel={leave} onSubmit={() => void save(author, null, async () => {
         const { nextDueDate } = await send(customerApi(accountNumber, `tasks/${encodeURIComponent(task.id)}/done`), "POST", { completedBy: author }, taskFinished);
         onSaved(nextDueDate === null ? "The task is done." : `The task is done. The next one is due ${shortDate(nextDueDate)}.`);
       })}>

@@ -25,9 +25,9 @@ function TaskCard({ task, today, full, onDone }: { task: CustomerTask; today: st
   const overdue = task.done === null && task.dueDate < today;
   return (
     <li className={styles.card} data-task={task.id} data-overdue={overdue ? "" : undefined} data-done={task.done === null ? undefined : ""}>
-      <h3>{task.subject}{!full && task.repeat !== null && <Repeat size={12} role="img" aria-label={repeatText(task.repeat)} />}</h3>
-      {task.description !== null && <p>{task.description}</p>}
-      {full ? <dl className={styles.facts}>
+      {!full && <><h3>{task.subject}{task.repeat !== null && <Repeat size={12} role="img" aria-label={repeatText(task.repeat)} />}</h3>
+        {task.description !== null && <p>{task.description}</p>}</>}
+      {full ? <><dl className={styles.facts}>
         <Fact label="Task Type">{task.type}</Fact>
         <Fact label="Assigned To">{task.assignee ?? "Unassigned"}</Fact>
         <Fact label="Due Date">{shortDate(task.dueDate)}{overdue && " (Overdue)"}</Fact>
@@ -35,7 +35,7 @@ function TaskCard({ task, today, full, onDone }: { task: CustomerTask; today: st
         <Fact label="Created Date">{shortDate(task.createdOn)}</Fact>
         <Fact label="Created By">{task.createdBy}</Fact>
         {task.done !== null && <Fact label="Done">{shortDate(task.done.on)} by {task.done.by}</Fact>}
-      </dl> : <p className={styles.cardFoot}>
+      </dl><h3>{task.subject}</h3>{task.description !== null && <p>{task.description}</p>}</> : <p className={styles.cardFoot}>
         <span>{task.assignee === null ? "Unassigned" : `Assigned to ${task.assignee}`}</span>
         <span className={styles.due}>{overdue ? "Overdue" : "Due"} <strong>{shortDate(task.dueDate)}</strong></span>
       </p>}
@@ -48,13 +48,13 @@ function ActivityCard({ activity, zone, full }: { activity: CustomerActivity; zo
   const date = shortDate(calendarDateInTz(new Date(activity.occurredAt), zone));
   return (
     <li className={styles.card} data-activity={activity.id}>
-      <h3>{activity.type}</h3>
-      <p>{activity.description}</p>
-      {full ? <dl className={styles.facts}>
+      {!full && <><h3>{activity.type}</h3><p>{activity.description}</p></>}
+      {full ? <><dl className={styles.facts}>
+        <Fact label="Activity Type">{activity.type}</Fact>
         <Fact label="Date & Time">{date} {clock(activity.occurredAt, zone)}</Fact>
         {activity.callerName !== null && <Fact label="Caller Name">{activity.callerName}</Fact>}
         <Fact label="Logged By">{activity.createdBy}</Fact>
-      </dl> : <p className={styles.cardFoot}><span>{activity.createdBy}</span><span>{date}</span></p>}
+      </dl><p>{activity.description}</p></> : <p className={styles.cardFoot}><span>{activity.createdBy}</span><span>{date}</span></p>}
     </li>
   );
 }
@@ -66,6 +66,20 @@ function nowOnClock(zone: string): string {
   const now = new Date();
   const time = new Intl.DateTimeFormat("en-GB", { timeZone: zone, hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(now);
   return `${calendarDateInTz(now, zone)}T${time}`;
+}
+
+/** "Add Task" and "Add Activity Log" in the head of the Tasks & Activities page. */
+export function TaskActions({ accountNumber, who, today, zone }: { accountNumber: string; who: string; today: string; zone: string }) {
+  const [open, setOpen] = useState<Open>(null);
+  const { tell, note } = useNotice();
+  const close = () => setOpen(null), saved = (message: string) => { close(); tell(message); };
+  return <>
+    <Button variant="text" onClick={() => setOpen({ kind: "task" })}>Add Task</Button>
+    <Button variant="text" onClick={() => setOpen({ kind: "activity", now: nowOnClock(zone) })}>Add Activity Log</Button>
+    {open?.kind === "task" && <AddTaskDialog accountNumber={accountNumber} who={who} today={today} onClose={close} onSaved={saved} />}
+    {open?.kind === "activity" && <AddActivityDialog accountNumber={accountNumber} who={who} now={open.now} onClose={close} onSaved={saved} />}
+    {note}
+  </>;
 }
 
 /**
@@ -89,19 +103,19 @@ export default function TasksAndActivities({ accountNumber, who, tasks, activiti
     <div className={full ? styles.lists : styles.column}>
       <section aria-label="Tasks">
         <div className={styles.listHead}><h2>Tasks{todo.length > 0 && <span className={styles.count}>{todo.length}</span>}</h2>
-          <Button onClick={() => setOpen({ kind: "task" })} title="Add a task"><Plus size={13} aria-hidden />Add<span className="sr-only"> Task</span></Button></div>
+          {!full && <Button onClick={() => setOpen({ kind: "task" })} title="Add a task"><Plus size={13} aria-hidden />Add<span className="sr-only"> Task</span></Button>}</div>
         {todo.length === 0 ? <p className={styles.nothing}>No tasks to do.</p> : <ul className={styles.cards}>{cut(todo).map(card)}</ul>}
         {more(todo.length, "tasks")}
         {full && done.length > 0 && <details className={styles.finished}><summary>Finished Tasks ({done.length})</summary><ul className={styles.cards}>{done.map(card)}</ul></details>}
       </section>
       <section aria-label="Activity Log">
         <div className={styles.listHead}><h2>Activity Log</h2>
-          <Button onClick={() => setOpen({ kind: "activity", now: nowOnClock(zone) })} title="Add an activity"><Plus size={13} aria-hidden />Add<span className="sr-only"> Activity Log</span></Button></div>
+          {!full && <Button onClick={() => setOpen({ kind: "activity", now: nowOnClock(zone) })} title="Add an activity"><Plus size={13} aria-hidden />Add<span className="sr-only"> Activity Log</span></Button>}</div>
         {activities.length === 0 ? <p className={styles.nothing}>No activity has been logged.</p>
           : <ul className={styles.cards}>{cut(activities).map(activity => <ActivityCard key={activity.id} activity={activity} zone={zone} full={full} />)}</ul>}
         {more(activities.length, "activities")}
       </section>
-      {open?.kind === "task" && <AddTaskDialog accountNumber={accountNumber} who={who} onClose={close} onSaved={saved} />}
+      {open?.kind === "task" && <AddTaskDialog accountNumber={accountNumber} who={who} today={today} onClose={close} onSaved={saved} />}
       {open?.kind === "activity" && <AddActivityDialog accountNumber={accountNumber} who={who} now={open.now} onClose={close} onSaved={saved} />}
       {open?.kind === "finish" && <FinishTaskDialog accountNumber={accountNumber} task={open.task} onClose={close} onSaved={saved} />}
       {note}
