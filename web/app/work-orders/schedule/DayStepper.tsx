@@ -18,22 +18,21 @@ export function dayHeading(date: string): string {
 }
 
 /**
- * The day on screen and the ways to change it: a day back or forward, a date from the picker, or today. Every view
- * uses it, so the day reads and moves the same way on the calendar, the map and the two side by side.
+ * The day on screen and the ways to change it: a day back or forward, a date from the picker, or today in the metro's
+ * time zone. The day keeps the width of the longest one, so the arrows stay where they are.
  */
-export default function DayStepper({ metroId, view, date, timezone }: { metroId: string; view: ScheduleViewName; date: string; timezone: string }) {
-  const router = useRouter();
-  // The day a click asked for. Navigation is asynchronous, so a second click before the page arrives counts from the
+export function DaySteps({ date, timezone, onDate, level: Title = "h2" }: { date: string; timezone: string; onDate: (date: string) => void; level?: "h2" | "h3" }) {
+  // The day a click asked for. The page may take a moment to follow, so a second click before it does counts from the
   // first click's day rather than from the one still on screen; quick clicks add up instead of repeating.
   const target = useRef(date);
   useEffect(() => { target.current = date; }, [date]);
-  const go = (next: string) => { target.current = next; router.push(scheduleHref({ metroId, view, date: next })); };
+  const go = (next: string) => { target.current = next; onDate(next); };
 
   return (
     <div className={styles.dayStepper}>
       <button type="button" className={styles.stepButton} aria-label="Previous day" title="Previous day"
         onClick={() => go(addCalendarDays(target.current, -1))}><ChevronLeft size={16} aria-hidden /></button>
-      <h2 className={styles.dayTitle} data-schedule-date={date}>{dayHeading(date)}</h2>
+      <Title className={styles.dayTitle} data-schedule-date={date}>{dayHeading(date)}</Title>
       <button type="button" className={styles.stepButton} aria-label="Next day" title="Next day"
         onClick={() => go(addCalendarDays(target.current, 1))}><ChevronRight size={16} aria-hidden /></button>
       {/* The browser's own date picker, opened from the calendar button; the field itself stays out of sight. */}
@@ -47,4 +46,10 @@ export default function DayStepper({ metroId, view, date, timezone }: { metroId:
       <button type="button" className={styles.todayButton} onClick={() => go(todayInTz(timezone))}>Today</button>
     </div>
   );
+}
+
+/** The Schedule's day, which is its address. Every view uses it, so the day reads and moves the same way on the calendar, the map and the two side by side. */
+export default function DayStepper({ metroId, view, date, timezone }: { metroId: string; view: ScheduleViewName; date: string; timezone: string }) {
+  const router = useRouter();
+  return <DaySteps date={date} timezone={timezone} onDate={next => router.push(scheduleHref({ metroId, view, date: next }))} />;
 }

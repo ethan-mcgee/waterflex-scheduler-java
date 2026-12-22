@@ -73,7 +73,8 @@ const flaws = (dialog: Locator, title: number, field: number | null) => dialog.e
   if (box.left < 0 || box.top < 0 || box.right > innerWidth || box.bottom > innerHeight) found.push("it reaches past the screen");
   if (window.scrollWidth > window.clientWidth) found.push("it scrolls sideways");
   for (const control of window.querySelectorAll<HTMLElement>("input:not([type=checkbox], [type=radio]), select, textarea"))
-    if (control.closest("[data-field]") === null) found.push(`${control.id} is not one of the kit's fields`);
+    // The calendar's own date picker, behind its button, is a way to move the day and not a field of the form.
+    if (control.closest("[data-field], [data-day]") === null) found.push(`${control.id} is not one of the kit's fields`);
   const fields = [...window.querySelectorAll<HTMLElement>("[data-field]")].filter(item => item.offsetHeight > 0).map(item => {
     const label = item.querySelector("label"), frame = item.firstElementChild?.getBoundingClientRect() ?? item.getBoundingClientRect();
     return { name: label?.textContent ?? "A field", column: item.closest("fieldset"), cut: label !== null && !label.classList.contains("sr-only") && label.scrollWidth > label.clientWidth, tall: item.querySelector("textarea") !== null, frame };

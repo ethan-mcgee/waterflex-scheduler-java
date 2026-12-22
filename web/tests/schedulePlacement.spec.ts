@@ -1,4 +1,5 @@
-import { test, expect, type Page } from "@playwright/test";
+import { test, expect, type Locator, type Page } from "@playwright/test";
+import { CATEGORY_COLORS, serviceColor, type ServiceColor } from "../lib/categoryColors";
 import { createPrismaClient } from "../lib/portalDatabase";
 import { initialAvailability } from "../lib/technicianAvailability";
 import { DEFAULT_CLIENT_ID } from "../lib/clients";
@@ -14,6 +15,15 @@ test.afterAll(async () => { await prisma.$disconnect(); });
 const DATE = "2026-10-05"; // a Monday; America/Chicago is UTC-5, so 15:00 UTC is 10 AM
 const utc = (hour: number, minute = 0) => `${DATE}T${String(hour).padStart(2, "0")}:${String(minute).padStart(2, "0")}:00.000Z`;
 const LOCAL_START_MINUTE = 8 * 60; // the timeline starts at the 8 AM shift start
+
+const rgb = (hex: string) => `rgb(${[1, 3, 5].map(start => Number.parseInt(hex.slice(start, start + 2), 16)).join(", ")})`;
+/** The shades of the category a visit is drawn in, which has no edge to read its color from. */
+async function shadesOf(visit: Locator): Promise<ServiceColor> {
+  const color = await visit.evaluate(element => element instanceof HTMLElement ? element.style.getPropertyValue("--svc") : "");
+  const shades = [null, ...CATEGORY_COLORS].map(name => serviceColor(name === null ? null : { color: name })).find(item => item.color === color);
+  if (shades === undefined) throw new Error(`No category has the color ${color}`);
+  return shades;
+}
 
 type Fixture = { metroId: string; first: string; second: string; north: string; south: string; job: string; unlocated: string; cleanup: () => Promise<void> };
 
@@ -585,7 +595,7 @@ test.describe("placing and moving on the schedule", () => {
     const best = place(page, fixture.second, undefined, undefined, utc(15, 30));
     await expect(best).toHaveText("10:30 AM Best +9 min drive");
     // North's places are shaded in its reason code color: the edge in the service color, the text in its ink.
-    const edge = await north.evaluate(element => getComputedStyle(element).borderLeftColor);
+    const shades = await shadesOf(north), edge = rgb(shades.color);
     await expect(best).toHaveCSS("border-top-color", edge);
     await expect(best).toHaveCSS("color", await north.evaluate(element => getComputedStyle(element).color));
     await expect(north).toHaveAttribute("data-emphasis", "selected");
@@ -604,7 +614,7 @@ test.describe("placing and moving on the schedule", () => {
     await expect(north).toHaveCSS("opacity", "1");
     await expect(south).toHaveCSS("opacity", "0.5");
     // The preview is drawn in North's reason code color: its tint, and its edge in the service color.
-    await expect(ghost).toHaveCSS("background-color", await north.evaluate(element => getComputedStyle(element).backgroundColor));
+    await expect(ghost).toHaveCSS("background-color", rgb(shades.tint));
     await expect(ghost).toHaveCSS("border-top-color", edge);
     await expect(south).toHaveAttribute("data-retimed", "true");
     await expect(south).toContainText("1:15 - 2:00 PM");
@@ -818,10 +828,10 @@ test.describe("placing and moving on the schedule", () => {
     await expect(hover).toContainText("1:00 PM: Best, +9 min drive");
     // Drawn in South's reason code color, as the visit is, not the brand blue: its edge and its tint.
     const south = grid(page).locator(`[data-appointment-id="${fixture.south}"]`);
-    await expect(hover).toHaveCSS("border-top-color", await south.evaluate(element => getComputedStyle(element).borderLeftColor));
-    await expect(hover).toHaveCSS("background-color", await south.evaluate(element => getComputedStyle(element).backgroundColor));
+    const shades = await shadesOf(south), edge = rgb(shades.color);
+    await expect(hover).toHaveCSS("border-top-color", edge);
+    await expect(hover).toHaveCSS("background-color", rgb(shades.tint));
     // So is the outline of the column under the pointer.
-    const edge = await south.evaluate(element => getComputedStyle(element).borderLeftColor);
     expect(await cell(page, fixture.second).evaluate(element => getComputedStyle(element).boxShadow)).toContain(edge);
     // Later the same route only offers a start outside the window, which is said on the preview.
     await pointAt(page, fixture.second, 15 * 60 + 30);

@@ -42,16 +42,21 @@ async function chooseCode(dialog: Locator) {
   await dialog.getByRole("option").filter({ hasText: CODE }).click();
 }
 
-/** Two held times: tomorrow 9 to 11 AM, and the day after 1 to 3 PM. */
-const offers = () => [[inDays(1), 9], [inDays(2), 13]].map(([date, hour], index) => ({ offerId: `offer-${index + 1}`, date: String(date),
-  windowStart: at(String(date), Number(hour)).toISOString(), windowEnd: at(String(date), Number(hour) + 2).toISOString(), expiresAt: new Date(Date.now() + 300_000).toISOString() }));
-async function mockBooking(page: Page) {
+/** Two-hour times held for five minutes, or for `heldMs`: each how many days from today, and the hour it starts. */
+const held = (times: ReadonlyArray<readonly [number, number]>, heldMs = 300_000, name = "offer") => times.map(([days, hour], index) => ({ offerId: `${name}-${index + 1}`, date: inDays(days),
+  windowStart: at(inDays(days), hour).toISOString(), windowEnd: at(inDays(days), hour + 2).toISOString(), expiresAt: new Date(Date.now() + heldMs).toISOString() }));
+type Offers = ReturnType<typeof held>;
+/** Tomorrow 9 to 11 AM, and the day after 1 to 3 PM. */
+const twoDays = () => held([[1, 9], [2, 13]]);
+/** Answers for the booking service: the times it finds, and why it refuses the one picked, with the times it has instead. */
+async function mockBooking(page: Page, { offers = twoDays, refuse }: { offers?: () => Offers; refuse?: { error: string; offers: () => Offers } } = {}) {
   const calls: { path: string; body: unknown }[] = [];
   await page.route("**/api/book/**", async route => {
     const path = new URL(route.request().url()).pathname.replace("/api/book/", ""), body: unknown = route.request().postDataJSON();
     calls.push({ path, body });
     const jobId = typeof body === "object" && body !== null && "jobId" in body ? String(body.jobId) : "";
     if (path === "refresh") return route.fulfill({ json: { jobId, offers: offers(), search: { outcome: "AVAILABLE", prescribedSearchCompleted: true, elapsedMs: 50, retryable: false } } });
+    if (path === "select" && refuse !== undefined) return route.fulfill({ status: 409, json: { error: refuse.error, offers: refuse.offers() } });
     if (path === "select") return route.fulfill({ json: { appointmentId: jobId, windowStart: offers()[1]?.windowStart, windowEnd: offers()[1]?.windowEnd, holdId: "hold-1", expiresAt: new Date(Date.now() + 300_000).toISOString() } });
     return route.fulfill({ json: { success: true } });
   });
@@ -223,19 +228,34 @@ test.describe("Add Work Order", () => {
     await dialog.getByLabel("Customer Request").fill("Softener is loud");
     await dialog.getByLabel("Display Current Outstanding Balance on the Ticket").check();
     await dialog.getByRole("button", { name: "Find Times" }).click();
-    // The calendar follows the time picked, and marks its window.
-    await expect(dialog.locator("[data-offer]")).toHaveCount(2);
-    const day = dialog.locator("[data-day]");
+    // The calendar opens on the first day with a time, which is chosen to begin with and marked across the technicians.
+    const day = dialog.locator("[data-day]"), slot = day.locator("[data-offer]"), days = dialog.getByRole("group", { name: "Days with open times" }).getByRole("button");
+    const column = day.locator(`[data-day-technician="${TECHNICIAN}"]`), band = column.locator("[data-offer-band]"), chosen = dialog.locator("footer");
     await expect(day).toHaveAttribute("data-day", inDays(1));
-    const column = day.locator(`[data-day-technician="${TECHNICIAN}"]`);
-    await expect(column.locator("[data-day-visit]")).toContainText("1:00 PM");
-    await expect(column.locator("[data-offer-band]")).toBeVisible();
-    await dialog.locator("[data-offer='offer-2']").click();
+    await expect(days).toHaveText([/1 Time$/, /1 Time$/]);
+    await expect(days.first()).toHaveAttribute("aria-pressed", "true");
+    await expect(slot).toHaveText(/^9:00 - 11:00 AMHeld for [45]:\d\d$/);
+    await expect(slot.getByRole("radio")).toBeChecked();
+    await expect(chosen).toContainText("9:00 AM to 11:00 AM");
+    await expect(column.locator("[data-day-visit]")).toContainText("1:00 - 2:00 PM");
+    await expect(band).toBeVisible();
+    // Another day is only looked at until one of its times is chosen.
+    await days.nth(1).click();
     await expect(day).toHaveAttribute("data-day", inDays(2));
+    await expect(slot.getByRole("radio")).not.toBeChecked();
+    await expect(chosen).toContainText("9:00 AM to 11:00 AM");
+    await slot.click();
+    await expect(slot.getByRole("radio")).toBeChecked();
+    await expect(chosen).toContainText("1:00 PM to 3:00 PM");
+    await expect(band).toBeVisible();
+    // Choosing one books nothing.
+    expect(calls.map(call => call.path)).toEqual(["refresh"]);
     await day.getByRole("button", { name: "Previous day" }).click();
     await expect(day).toHaveAttribute("data-day", inDays(1));
     await expect(column.locator("[data-day-visit]")).toBeVisible();
-    await expect(column.locator("[data-offer-band]")).toHaveCount(0);
+    await expect(band).toHaveCount(0);
+    await day.getByRole("button", { name: "Previous day" }).click();
+    await expect(day.getByText("No open time on this day")).toBeVisible();
     await dialog.getByRole("button", { name: "Book Appointment" }).click();
     await expect(page.getByText(/^The work order is booked for .*1:00 PM to 3:00 PM\.$/)).toBeVisible();
     await expect(dialog).toHaveCount(0);
@@ -267,12 +287,12 @@ test.describe("Add Work Order", () => {
     const dialog = await openDialog(page, "Add New Work Order", "Add Work Order");
     await chooseCode(dialog);
     await dialog.getByRole("button", { name: "Find Times" }).click();
-    await expect(dialog.locator("[data-offer]")).toHaveCount(2);
+    await expect(dialog.locator("[data-offer]")).toHaveCount(1);
     await dialog.getByLabel("Time Allotted (min)").fill("90");
     await expect(dialog.getByText("The work order changed since these times were found. Find times again.")).toBeVisible();
     await expect.poll(() => calls.map(call => call.path)).toEqual(["refresh", "release"]);
     await dialog.getByRole("button", { name: "Find Times" }).click();
-    await expect(dialog.locator("[data-offer]")).toHaveCount(2);
+    await expect(dialog.locator("[data-offer]")).toHaveCount(1);
     const job = (await jobsOf(MAIN)).at(-1);
     expect(job).toMatchObject({ durationMin: 90, status: "PENDING" });
     expect((await jobsOf(MAIN)).length).toBe(before + 1);
@@ -280,7 +300,7 @@ test.describe("Add Work Order", () => {
     await page.keyboard.press("Escape");
     const asking = page.getByRole("dialog", { name: "Keep this work order?" });
     await asking.getByRole("button", { name: "Go Back" }).click();
-    await expect(dialog.locator("[data-offer]")).toHaveCount(2);
+    await expect(dialog.locator("[data-offer]")).toHaveCount(1);
     await dialog.getByRole("button", { name: "Cancel" }).click();
     await asking.getByRole("button", { name: "Discard Work Order" }).click();
     await expect(page.getByText("The work order was discarded.")).toBeVisible();
@@ -295,7 +315,7 @@ test.describe("Add Work Order", () => {
     let dialog = await openDialog(page, "Add Work Order", "Add Work Order");
     await chooseCode(dialog);
     await dialog.getByRole("button", { name: "Find Times" }).click();
-    await expect(dialog.locator("[data-offer]")).toHaveCount(2);
+    await expect(dialog.locator("[data-offer]")).toHaveCount(1);
     await dialog.getByRole("button", { name: "Cancel" }).click();
     await page.getByRole("dialog", { name: "Keep this work order?" }).getByRole("button", { name: "Keep in Unassigned" }).click();
     await expect(page.getByText("The work order is waiting in Unassigned.")).toBeVisible();
@@ -306,7 +326,7 @@ test.describe("Add Work Order", () => {
     dialog = await openDialog(page, "Add Work Order", "Add Work Order");
     await chooseCode(dialog);
     const opening = page.waitForRequest(request => new URL(request.url()).pathname === "/work-orders/schedule" && request.url().includes("placeJob="));
-    await dialog.getByRole("button", { name: "Place It Myself" }).click();
+    await dialog.getByRole("button", { name: "Place on Schedule" }).click();
     const asked = new URL((await opening).url()).searchParams;
     await page.waitForURL(/\/work-orders\/schedule/);
     const placed = (await jobsOf(MAIN)).at(-1);
@@ -320,7 +340,7 @@ test.describe("Add Work Order", () => {
     const dialog = await openDialog(page, "Add Work Order", "Add Work Order");
     await expect(dialog.getByText("WaterFlex has no location for this account, so it can only be sent to follow-up.")).toBeVisible();
     await expect(dialog.getByRole("button", { name: "Find Times" })).toHaveCount(0);
-    await expect(dialog.getByRole("button", { name: "Place It Myself" })).toHaveCount(0);
+    await expect(dialog.getByRole("button", { name: "Place on Schedule" })).toHaveCount(0);
     await chooseCode(dialog);
     await dialog.getByRole("button", { name: "Request Follow-Up" }).click();
     await expect(page.getByText("The work order was sent to follow-up.")).toBeVisible();
@@ -334,9 +354,115 @@ test.describe("Add Work Order", () => {
     await expect(day).toHaveAttribute("data-day-ready", "true");
     await day.getByRole("button", { name: "Next day" }).click();
     const visit = day.locator(`[data-day-technician="${TECHNICIAN}"] [data-day-visit]`);
-    await expect(visit).toContainText("1:00 PM");
+    await expect(visit).toContainText("1:00 - 2:00 PM");
     await prisma.appointment.updateMany({ where: { technician: { name: TECHNICIAN } }, data: { plannedStart: at(inDays(1), 14), plannedEnd: at(inDays(1), 15) } });
-    await expect(visit).toContainText("2:00 PM", PUSHED);
+    await expect(visit).toContainText("2:00 - 3:00 PM", PUSHED);
+  });
+
+  test("the day's arrows stay where they are from one day to the next", async ({ page }) => {
+    await open(page, MAIN, "work-orders");
+    const dialog = await openDialog(page, "Add Work Order", "Add Work Order");
+    const day = dialog.locator("[data-day]"), title = day.locator("[data-schedule-date]");
+    const buttons = ["Previous day", "Next day", "Today"].map(name => day.getByRole("button", { name, exact: true }));
+    const places = async () => (await Promise.all([title, ...buttons].map(item => item.boundingBox()))).map(box => { if (box === null) throw new Error("The day's controls are not drawn"); return [box.x, box.y, box.width]; });
+    await expect(title).toHaveAttribute("data-schedule-date", today);
+    const first = await places();
+    // Two weeks hold every weekday's name, so the longest one too.
+    for (let count = 1; count <= 14; count += 1) {
+      await day.getByRole("button", { name: "Next day" }).click();
+      await expect(title).toHaveAttribute("data-schedule-date", inDays(count));
+      // No heading runs past the width kept for it.
+      expect(await title.evaluate(element => element.scrollWidth <= element.clientWidth), inDays(count)).toBe(true);
+      expect(await places(), inDays(count)).toEqual(first);
+    }
+    await day.getByRole("button", { name: "Today", exact: true }).click();
+    await expect(day).toHaveAttribute("data-day", today);
+  });
+
+  test("a time is chosen and booked from the keyboard", async ({ page }) => {
+    const calls = await mockBooking(page, { offers: () => held([[1, 9], [1, 14]]) });
+    await open(page, MAIN, "work-orders");
+    const dialog = await openDialog(page, "Add Work Order", "Add Work Order");
+    await chooseCode(dialog);
+    await dialog.getByRole("button", { name: "Find Times" }).click();
+    const times = dialog.getByRole("group", { name: "Open times", exact: true }).getByRole("radio");
+    await expect(times).toHaveCount(2);
+    await expect(dialog.getByRole("group", { name: "Days with open times" }).getByRole("button")).toHaveText([/2 Times$/]);
+    await dialog.getByRole("button", { name: "Today", exact: true }).focus();
+    await page.keyboard.press("Tab");
+    await expect(times.first()).toBeFocused();
+    await expect(times.first()).toHaveAccessibleName(/9:00 AM to 11:00 AM$/);
+    await page.keyboard.press("ArrowDown");
+    await expect(times.last()).toBeChecked();
+    const book = dialog.getByRole("button", { name: "Book Appointment" });
+    for (let count = 0; count < 12 && !await book.evaluate(element => element === document.activeElement); count += 1) await page.keyboard.press("Tab");
+    await expect(book).toBeFocused();
+    await page.keyboard.press("Enter");
+    await expect(page.getByText(/^The work order is booked for .*2:00 PM to 4:00 PM\.$/)).toBeVisible();
+    expect(calls.map(call => call.body)).toContainEqual(expect.objectContaining({ offerId: "offer-2" }));
+  });
+
+  test("a time whose hold runs out says so and is not swapped for another", async ({ page }) => {
+    const calls = await mockBooking(page, { offers: () => [...held([[1, 9]], 2_500), ...held([[1, 14]], 300_000, "later")] });
+    await open(page, MAIN, "work-orders");
+    const dialog = await openDialog(page, "Add Work Order", "Add Work Order");
+    await chooseCode(dialog);
+    await dialog.getByRole("button", { name: "Find Times" }).click();
+    const first = dialog.locator("[data-offer='offer-1']"), later = dialog.locator("[data-offer='later-1']");
+    await expect(first.getByRole("radio")).toBeChecked();
+    await expect(first).toContainText("Expired");
+    await expect(first.getByRole("radio")).toBeDisabled();
+    await expect(later.getByRole("radio")).not.toBeChecked();
+    await expect(dialog.getByRole("button", { name: "Choose a Time" })).toBeDisabled();
+    await expect(dialog.locator("[data-offer-band]")).toHaveCount(0);
+    await later.click();
+    await expect(dialog.getByRole("button", { name: "Book Appointment" })).toBeEnabled();
+    expect(calls.map(call => call.path)).toEqual(["refresh"]);
+  });
+
+  test("once every hold ran out, the window says to search again", async ({ page }) => {
+    await mockBooking(page, { offers: () => held([[1, 9], [2, 13]], 2_000) });
+    await open(page, MAIN, "work-orders");
+    const dialog = await openDialog(page, "Add Work Order", "Add Work Order");
+    await chooseCode(dialog);
+    await dialog.getByRole("button", { name: "Find Times" }).click();
+    const days = dialog.getByRole("group", { name: "Days with open times" });
+    await expect(days).toBeVisible();
+    await expect(dialog.getByRole("status").filter({ hasText: "ran out" })).toHaveText("The held times ran out. Search again to see what is open now.");
+    await expect(days).toHaveCount(0);
+    await expect(dialog.locator("[data-offer]")).toContainText("Expired");
+    await expect(dialog.getByRole("button", { name: "Choose a Time" })).toBeDisabled();
+    await expect(dialog.getByRole("button", { name: "Search Again" })).toBeEnabled();
+  });
+
+  test("a time taken meanwhile is refused with its reason and the times open now", async ({ page }) => {
+    const error = "That time is no longer available. These are the times open now.";
+    const calls = await mockBooking(page, { refuse: { error, offers: () => held([[1, 11], [3, 9]], 300_000, "new") } });
+    await open(page, MAIN, "work-orders");
+    const dialog = await openDialog(page, "Add Work Order", "Add Work Order");
+    await chooseCode(dialog);
+    await dialog.getByRole("button", { name: "Find Times" }).click();
+    await dialog.getByRole("button", { name: "Book Appointment" }).click();
+    await expect(dialog.getByRole("alert")).toHaveText(error);
+    // The new times are offered, and none is chosen for the user.
+    const slot = dialog.locator("[data-offer='new-1']");
+    await expect(slot.getByRole("radio")).not.toBeChecked();
+    await expect(dialog.getByRole("button", { name: "Choose a Time" })).toBeDisabled();
+    await slot.click();
+    await expect(dialog.getByRole("button", { name: "Book Appointment" })).toBeEnabled();
+    expect(calls.map(call => call.path)).toEqual(["refresh", "select"]);
+  });
+
+  test("a search that finds nothing says so and points to the schedule", async ({ page }) => {
+    await page.route("**/api/book/refresh", route => { const body: unknown = route.request().postDataJSON(); const jobId = typeof body === "object" && body !== null && "jobId" in body ? String(body.jobId) : "";
+      return route.fulfill({ json: { jobId, offers: [], search: { outcome: "NO_CANDIDATE_FOUND", prescribedSearchCompleted: true, elapsedMs: 50, retryable: false } } }); });
+    await open(page, MAIN, "work-orders");
+    const dialog = await openDialog(page, "Add Work Order", "Add Work Order");
+    await chooseCode(dialog);
+    await dialog.getByRole("button", { name: "Find Times" }).click();
+    await expect(dialog.getByRole("status").filter({ hasText: "found no time" })).toHaveText("The booking service found no time within the dealer's booking horizon. Choose Place on Schedule to place it yourself.");
+    await expect(dialog.locator("[data-offer]")).toHaveCount(0);
+    await expect(dialog.getByRole("button", { name: "Find Times" })).toBeEnabled();
   });
 
   test("another dealership's work order keeps its own ticket", async ({ request }) => {

@@ -233,7 +233,7 @@ test.describe("the work orders section", () => {
 
     // The visit is drawn in its first reason code's color, and that code's option shows the same color.
     const cardColor = await visit.evaluate(element => element instanceof HTMLElement
-      ? element.style.getPropertyValue("--svc") || element.style.borderLeftColor : "");
+      ? element.style.getPropertyValue("--svc") : "");
     expect(cardColor).not.toBe("");
     await reasonFilter(page).click();
     await expect(list).toBeVisible();

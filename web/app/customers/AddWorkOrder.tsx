@@ -5,6 +5,7 @@ import { useId, useState } from "react";
 import type { AccountContact } from "@/lib/accountName";
 import { errorMessage, newWorkOrderResponse, workOrderDiscarded, workOrderSaved } from "@/lib/contracts";
 import { shortDate } from "@/lib/customerWorkOrdersCore";
+import { formatTimeRange } from "@/lib/date";
 import { minuteOn } from "@/lib/dayColumnsCore";
 import { visitTaken, type VisitStart } from "@/lib/outreachContracts";
 import { formatTenDigitPhone, tenDigitPhone } from "@/lib/phone";
@@ -14,10 +15,10 @@ import { useLiveHold, useLiveRefresh } from "@/app/portal/LiveChanges";
 import { Button } from "@/app/portal/ui";
 import { dayText, heldFor, offerWindow } from "@/app/work-orders/schedule/offerText";
 import type { ReasonCodeOption } from "@/app/work-orders/schedule/ReasonCodePicker";
-import { useJobOffers } from "@/app/work-orders/schedule/useJobOffers";
+import { useJobOffers, type JobOffer } from "@/app/work-orders/schedule/useJobOffers";
 import { allottedTime, RequestNote, WorkOrderColumn, type WorkOrderDraft } from "@/app/work-orders/schedule/WorkOrderColumns";
 import { customerApi, send, staffName } from "./browser";
-import { DayCalendar, useCustomerDay } from "./DayCalendar";
+import { DayCalendar, useCustomerDay, type TimeSlots } from "./DayCalendar";
 import { CheckField, InputField } from "@/app/portal/ui/fields";
 import { Modal, QuitConfirm, WindowFoot } from "./Modal";
 import { useNotice } from "./useNotice";
@@ -47,9 +48,10 @@ interface Saved { jobId: string; timing: string; details: string; showBalance: b
 type Busy = "saving" | "followUp" | "discarding";
 
 /**
- * Takes a work order in for the customer whose page is open. "Find Times" saves it and asks the booking service for
- * its recommended times, as the schedule's own window does with the same pieces; the day calendar beside them is only
- * to look at. "Place It Myself" opens it on the schedule. Closed once saved, it asks whether to keep the job waiting.
+ * Takes a work order in for the customer whose page is open, beside a small version of the Schedule. "Find Times" saves
+ * it and asks the booking service for its recommended times, which stand on the calendar to choose from; only Book
+ * Appointment books one. "Place on Schedule" opens the full Schedule to place it by hand. Closed once saved, it asks
+ * whether to keep the job waiting.
  * With a `visit` it books that due visit of a recurring work order, filled in as its plan has it.
  */
 export function WorkOrderDialog({ accountNumber, who, contact, located, services, today, zone, balance, visit, onClose, onDone }: WorkOrderFor & { visit?: VisitStart["visit"]; onClose: () => void; onDone: (message: string) => void }) {
@@ -64,7 +66,7 @@ export function WorkOrderDialog({ accountNumber, who, contact, located, services
   const [error, setError] = useState<string | null>(null);
   const [closing, setClosing] = useState(false);
   const [picked, setPicked] = useState<string | null>(null);
-  /** The day looked at; null follows the time picked. */
+  /** The day looked at; null follows the time chosen. */
   const [looked, setLooked] = useState<string | null>(null);
   const { offers, now, search, book, release } = useJobOffers();
   const refresh = useLiveRefresh();
@@ -80,18 +82,22 @@ export function WorkOrderDialog({ accountNumber, who, contact, located, services
   const times = saved !== null && !stale && offers !== null && offers.jobId === saved.jobId ? offers : null;
   const held = times?.status === "ready" ? times.offers : [];
   const live = held.filter(item => Date.parse(item.expiresAt) > now);
-  const pickedOffer = held.find(item => item.offerId === picked);
-  // A time picked whose hold ran out is not swapped for another: booking waits for a new choice.
-  const selected = pickedOffer === undefined ? live[0] ?? null : live.includes(pickedOffer) ? pickedOffer : null;
+  // The service's first time is chosen to begin with. Whichever is chosen stays so: one whose hold ran out, or that is
+  // no longer offered, is not swapped for another, so what gets booked is always what was read.
+  const chosenOffer = picked === null ? held[0] : held.find(item => item.offerId === picked), selected = chosenOffer !== undefined && live.includes(chosenOffer) ? chosenOffer : null;
+  const days = [...new Set(held.map(item => item.date))].sort();
   const booking = times?.status === "ready" && times.booking !== null;
   const locked = busy !== null || booking;
   useLiveHold(locked);
 
-  const date = looked ?? selected?.date ?? (visit !== undefined && visit.dueDate > today ? visit.dueDate : today);
+  const date = looked ?? chosenOffer?.date ?? days[0] ?? (visit !== undefined && visit.dueDate > today ? visit.dueDate : today);
   const loaded = useCustomerDay(accountNumber, date);
   const metro = loaded !== null && "day" in loaded ? loaded.day.metro : null;
   const timezone = metro?.timezone ?? zone;
-  const band = selected === null || selected.date !== date ? null : { startMin: minuteOn(new Date(selected.windowStart), date, timezone), endMin: minuteOn(new Date(selected.windowEnd), date, timezone) };
+  const inFull = (item: JobOffer) => `${dayText(item.date)}, ${offerWindow(item, timezone)}`;
+  const slots: TimeSlots | null = held.length === 0 ? null : { picked: selected?.offerId ?? null, locked, onPick: setPicked,
+    slots: held.filter(item => item.date === date).map(item => ({ offerId: item.offerId, startMin: minuteOn(new Date(item.windowStart), date, timezone), endMin: minuteOn(new Date(item.windowEnd), date, timezone),
+      time: formatTimeRange(item.windowStart, item.windowEnd, timezone, "en-US"), name: inFull(item), held: live.includes(item) ? heldFor(item.expiresAt, now) : null })) };
 
   const set = (changed: Partial<Draft>) => {
     const next = { ...draft, ...changed };
@@ -144,7 +150,10 @@ export function WorkOrderDialog({ accountNumber, who, contact, located, services
     search(job.jobId);
   }
   async function bookTime() {
-    if (selected === null || await save() === null) return;
+    if (selected === null) return;
+    // Held to this one, so times found after a refusal never put another in its place.
+    setPicked(selected.offerId);
+    if (await save() === null) return;
     const booked = await book(selected.offerId);
     if (booked !== null) finish(`The work order is booked for ${dayText(booked.offer.date)}, ${offerWindow(booked.offer, timezone)}.`);
   }
@@ -163,15 +172,17 @@ export function WorkOrderDialog({ accountNumber, who, contact, located, services
   }
   const leave = () => { if (locked) return; if (saved === null && sameDraft(draft, first)) onClose(); else { setError(null); setClosing(true); } };
 
-  const timesList = saved === null ? <p className={styles.hint}>{located ? "Find Times asks the booking service for the best times. The schedule below is only to look at." : "WaterFlex has no location for this account, so it can only be sent to follow-up."}</p>
-    : stale ? <p className={styles.hint} role="status">The work order changed since these times were found. Find times again.</p>
-      : times === null ? <p className={styles.hint} role="status">The held times were given back. Find times again.</p>
-        : times.status === "searching" ? <p className={styles.hint} role="status">Searching the booking service...</p>
-          : times.status === "failed" ? <p className={styles.hint} role="status">{times.message}</p>
-            : times.offers.length === 0 ? <p className={styles.hint} role="status">{times.noCandidate ? "The booking service found no time within the dealer's booking horizon. Place it yourself on the schedule." : times.message ?? "The booking service found no time. Place it yourself on the schedule."}</p>
-              : <fieldset className={styles.offers} disabled={locked} aria-label="Recommended times">{times.offers.map(item => { const expired = Date.parse(item.expiresAt) <= now;
-                return <label key={item.offerId} data-offer={item.offerId}><input type="radio" name={`${id}-offer`} checked={selected?.offerId === item.offerId} disabled={expired} onChange={() => { setPicked(item.offerId); setLooked(null); }} />
-                  <span><strong>{dayText(item.date)}</strong>{offerWindow(item, timezone)}<small>{expired ? "Hold expired" : `Held for ${heldFor(item.expiresAt, now)}`}</small></span></label>; })}</fieldset>;
+  const none = "Choose Place on Schedule to place it yourself.";
+  const status = saved === null ? located ? "Find Times shows the booking service's best times on the calendar." : "WaterFlex has no location for this account, so it can only be sent to follow-up."
+    : stale ? "The work order changed since these times were found. Find times again."
+      : times === null ? "The held times were given back. Find times again."
+        : times.status === "searching" ? "Searching the booking service..."
+          : times.status === "failed" ? times.message
+            : times.offers.length === 0 ? times.noCandidate ? `The booking service found no time within the dealer's booking horizon. ${none}` : times.message ?? `The booking service found no time. ${none}`
+              : live.length === 0 ? "The held times ran out. Search again to see what is open now." : null;
+  /** The days that have times, each a way to its calendar; gone once every hold ran out, when none can be booked. */
+  const dayChoices = live.length === 0 ? null : <div className={styles.timeDays} role="group" aria-label="Days with open times">{days.map(item => { const count = held.filter(offer => offer.date === item).length;
+    return <button key={item} type="button" aria-pressed={item === date} onClick={() => setLooked(item)}>{dayText(item)}<span>{count} {count === 1 ? "Time" : "Times"}</span></button>; })}</div>;
 
   const about = visit === undefined ? who : <>{who}. {visit.service}, due {shortDate(visit.dueDate)}.{visit.prefers !== null && ` Prefers ${visit.prefers}.`}</>;
   return <Modal title={visit === undefined ? "Add Work Order" : "Book Visit for Customer"} note={about} onClose={leave} size="full">
@@ -189,16 +200,17 @@ export function WorkOrderDialog({ accountNumber, who, contact, located, services
           note={balance === null ? "No balance has been imported for this customer, so the ticket will say it is not given." : `The balance is ${balance} now. The ticket shows it as of the day it is printed.`} />
       </div>
       <div className={styles.orderTimes}>
-        <h3 className={form.columnTitle}>3. Times</h3>{timesList}
+        <h3 className={form.columnTitle}>3. Time</h3>
+        <div className={styles.timesBar}>{status !== null && <p className={styles.hint} role="status">{status}</p>}{dayChoices}</div>
         {times?.status === "ready" && times.error !== null && <p className={styles.error} role="alert">{times.error}</p>}
-        <DayCalendar date={date} loaded={loaded} today={today} offer={band} onDate={setLooked} />
+        <DayCalendar date={date} loaded={loaded} timezone={timezone} times={slots} onDate={setLooked} />
       </div>
     </div>
     {error !== null && !closing && <p className={styles.error} role="alert">{error}</p>}
-    <WindowFoot>
+    <WindowFoot summary={selected === null ? undefined : <><strong>{inFull(selected)}</strong><br />Held for {heldFor(selected.expiresAt, now)}</>}>
       <Button variant="text" onClick={leave} disabled={locked}>Cancel</Button>
       {!located ? <Button onClick={() => void followUp()} disabled={locked}>{busy === "followUp" ? "Sending..." : "Request Follow-Up"}</Button> : <>
-        <Button variant="outlined" onClick={() => void placeMyself()} disabled={locked}>Place It Myself</Button>
+        <Button variant="outlined" onClick={() => void placeMyself()} disabled={locked}>Place on Schedule</Button>
         {held.length > 0 ? <><Button variant="outlined" onClick={() => void findTimes()} disabled={locked}>Search Again</Button>
           <Button onClick={() => void bookTime()} disabled={locked || selected === null}>{booking ? "Booking..." : selected === null ? "Choose a Time" : "Book Appointment"}</Button></>
           : <Button onClick={() => void findTimes()} disabled={locked || times?.status === "searching"}>{busy === "saving" ? "Saving..." : "Find Times"}</Button>}</>}

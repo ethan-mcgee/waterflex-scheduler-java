@@ -1626,160 +1626,187 @@
   border: 0;
 }
 
+/* Each part of the form stands apart from the one before it. */
+.order .orderForm > fieldset:not(:first-child) {
+  margin-top: var(--space-5);
+}
+
 .order .orderForm textarea {
   font-family: inherit;
 }
 
-.offers {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
-  gap: var(--space-4);
-  margin: 0;
-  padding: 0;
-  border: 0;
+/* What stands over the calendar keeps one height, so the calendar does not move as times are searched and found. */
+.timesBar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-4) var(--space-6);
+  min-height: 29px;
 }
 
-.offers label {
+.timeDays {
   display: flex;
-  align-items: flex-start;
+  flex-wrap: wrap;
   gap: var(--space-4);
-  padding: var(--space-4) var(--space-5);
-  border: 1px solid var(--wo-line-soft);
-  border-radius: var(--wo-radius-field);
+}
+
+.timeDays button {
+  height: 29px;
+  padding: 0 var(--space-6);
+  border: 1px solid var(--wo-line-field);
+  border-radius: var(--wo-radius-pill);
+  background: var(--wo-surface);
+  color: var(--wo-ink);
+  font: inherit;
   font-size: var(--text-md);
+  font-weight: 500;
   cursor: pointer;
 }
 
-.offers label:has(input:checked) {
-  border-color: var(--wo-primary);
+.timeDays button:hover {
   background: var(--wo-primary-wash);
 }
 
-.offers span,
-.offers strong,
-.offers small {
-  display: block;
+.timeDays button[aria-pressed="true"] {
+  border-color: var(--wo-primary);
+  background: var(--wo-primary-tint);
+  color: var(--wo-primary-strong);
 }
 
-.offers small {
-  color: var(--wo-muted);
+.timeDays span {
+  margin-left: var(--space-3);
+  color: var(--wo-ink-soft);
+  font-weight: 400;
 }
 
 .day {
   min-width: 0;
   overflow: hidden;
-  border: 1px solid var(--wo-line-soft);
+  border: 1px solid var(--wo-line);
   border-radius: var(--wo-radius-panel);
 }
 
 .dayHead {
   display: flex;
   align-items: center;
-  gap: var(--space-3);
-  padding: var(--space-3) var(--space-4);
-  border-bottom: 1px solid var(--wo-line-soft);
-}
-
-.dayHead h3 {
-  margin: 0;
-  font-size: var(--text-lg);
-}
-
-.dayHead > .quiet {
-  margin-left: auto;
+  justify-content: space-between;
+  gap: var(--space-5);
+  padding: var(--space-2) var(--space-6) var(--space-2) var(--space-3);
+  border-bottom: 1px solid var(--wo-line);
 }
 
 .dayNote {
   display: grid;
   place-items: center;
-  min-height: 200px;
+  height: 451px;
   margin: 0;
   color: var(--wo-muted);
   font-size: var(--text-md);
 }
 
-.dayGrid {
-  display: grid;
-  grid-template-columns: 48px repeat(var(--columns), minmax(120px, 1fr));
-  max-height: 460px;
-  overflow: auto;
+/* The Schedule's own grid, at the window's size: a day too long to fit, or more technicians than it has room for, scrolls. */
+.day .dayGrid {
+  --column-head-height: 36px;
+  max-height: 480px;
 }
 
-.dayHours {
-  display: grid;
-  grid-template-rows: repeat(var(--hours), 44px);
-  padding-top: 32px;
-  color: var(--wo-muted);
-  font-size: var(--text-xs);
-  text-align: right;
+.day .timesHead {
+  display: flex;
+  justify-content: center;
+  border-top-color: var(--wo-primary);
 }
 
-.dayHours span {
-  padding-right: var(--space-3);
-}
-
-.dayColumn {
+.day .times {
   min-width: 0;
-  border-left: 1px solid var(--wo-line-soft);
-}
-
-.dayColumn h4 {
-  position: sticky;
-  z-index: 2;
-  top: 0;
-  height: 32px;
   margin: 0;
-  padding: var(--space-3) var(--space-4);
-  overflow: hidden;
-  border-top: 3px solid;
+  border: 0;
+  border-right: 1px solid var(--wo-line);
   background: var(--wo-surface);
-  font-size: var(--text-md);
-  font-weight: 600;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
-.dayTrack {
+.times > p {
   position: relative;
-  height: calc(var(--hours) * 44px);
-  background: repeating-linear-gradient(to bottom, var(--wo-line-soft) 0 1px, transparent 1px 44px);
-}
-
-.dayTrack > * {
-  position: absolute;
-  right: 2px;
-  left: 2px;
-  overflow: hidden;
-}
-
-.dayClosed {
-  background: rgba(24, 25, 25, 0.06);
+  z-index: 2;
+  margin: var(--space-6) var(--space-4);
   color: var(--wo-muted);
-  font-size: var(--text-xs);
   text-align: center;
 }
 
-.dayOff {
-  inset: 0;
-  display: grid;
-  place-items: center;
-  margin: 0;
-  background: rgba(24, 25, 25, 0.06);
-  color: var(--wo-muted);
-  font-size: var(--text-md);
+/* An open time: outlined until it is chosen, then filled. */
+.slot {
+  position: absolute;
+  right: 5px;
+  left: 5px;
+  z-index: 3;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  padding: 0 var(--space-4);
+  overflow: hidden;
+  border: 1px solid var(--wo-primary);
+  border-radius: 6px;
+  background: var(--wo-primary-wash);
+  color: var(--wo-primary-strong);
+  font-size: var(--text-sm);
+  line-height: 1.35;
+  cursor: pointer;
 }
 
-.dayOffer {
-  border: 1px dashed var(--wo-primary);
+.slot:hover {
+  background: var(--wo-primary-tint);
+}
+
+.slot input {
+  position: absolute;
+  opacity: 0;
+}
+
+.slot strong {
+  font-weight: 600;
+}
+
+.slot small {
+  font-size: var(--text-xs);
+}
+
+.slot:has(input:checked) {
+  background: var(--wo-primary);
+  color: #ffffff;
+}
+
+.slot:has(input:focus-visible) {
+  outline: 3px solid rgba(12, 89, 179, 0.3);
+  outline-offset: 1px;
+}
+
+.slot[data-expired] {
+  border-color: var(--wo-line);
+  background: var(--wo-surface);
+  color: var(--wo-quiet);
+  cursor: not-allowed;
+}
+
+.chosenTime {
+  position: absolute;
+  inset-inline: 0;
+  z-index: 1;
+  border-block: 1px dashed var(--wo-primary);
   background: rgba(12, 89, 179, 0.08);
 }
 
-.dayVisit {
-  padding: 1px var(--space-3);
-  border-radius: 4px;
-  background: color-mix(in srgb, var(--svc) 32%, var(--wo-surface));
-  font-size: var(--text-xs);
-  line-height: 1.3;
+.day .lookOnly {
+  cursor: default;
+}
+
+.day .lookOnly:hover {
+  box-shadow: none;
+}
+
+/* A card too narrow for the time and a whole ZIP leaves the ZIP out; its title still says who and when. */
+@container (max-width: 126px) {
+  .day .lookOnly [data-card-place] {
+    display: none;
+  }
 }
 
 /* Recurring work orders and their templates */
