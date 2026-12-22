@@ -9,6 +9,7 @@ import { locate, OPTIMIZE_HREF, sectionHome, visibleSections, type SectionKey } 
 import { customerMenu, openAccountNumber } from "@/lib/customerSections";
 import { toReviewLabel } from "@/lib/overnightReviewCore";
 import CustomerSearch from "@/app/customers/CustomerSearch";
+import { CustomerPlaceProvider, useCustomerReturn } from "@/app/customers/CustomerPlace";
 import DealershipMenu from "./DealershipMenu";
 import { LiveChangesProvider, useLiveRefresh, useLiveVersion } from "./LiveChanges";
 import type { LiveTopic } from "@/lib/liveChangesCore";
@@ -55,7 +56,9 @@ function reviewMark(plansToReview: number | null): { text: string; label: string
  * decision (`plansToReview`, null when they could not be read), the Optimize link carries their count, and so does the
  * Work Orders icon when another section is open. The frame keeps the page current as the data it shows changes
  * (app/portal/LiveChanges.tsx); `overnightVersion` is the overnight plans' version it was rendered with. The rail opens
- * to show its names over the page, with the open section's menu beside it, so no page changes width.
+ * to show its names over the page, with the open section's menu beside it, so no page changes width. From another
+ * section the Customers icon leads back to the customer who was open, as their page was left; within Customers it
+ * opens the search.
  */
 export default function PortalShell({ clients, activeClientId, showBookingTests, mapView, plansToReview, overnightVersion, children }: {
   clients: ClientSummary[]; activeClientId: string; showBookingTests: boolean; mapView: MapView; plansToReview: number | null; overnightVersion: string;
@@ -79,13 +82,16 @@ export default function PortalShell({ clients, activeClientId, showBookingTests,
   const { links, current } = openAccount === null || pathname === null ? { links: active.links, current: sectionLink } : customerMenu(openAccount, pathname);
   // The search page and the Help Center stand alone: a menu there would only name the page that is open.
   const alone = openAccount === null && (active.key === "customers" || active.key === "help");
+  const { places, href: lastCustomer } = useCustomerReturn(activeClientId);
   const railItem = (section: (typeof sections)[number]) => {
     const Icon = ICONS[section.key];
     const selected = section.key === active.key;
     // The name comes from text, not aria-label, so a section name never answers a page's label lookup.
     // The open section's menu shows the count on its own link, so the icon carries it only from another section.
     const marked = mark !== null && section.key === "work-orders" && !selected;
-    return <Link key={section.key} href={sectionHome(section)} className={`${styles.railItem} ${selected ? styles.railActive : ""}`}
+    // The page scrolls itself to where it was, so the link must not send it to the top.
+    const back = section.key === "customers" && !selected ? lastCustomer : null;
+    return <Link key={section.key} href={back ?? sectionHome(section)} scroll={back === null} onNavigate={back === null ? undefined : () => places.goBack(back)} className={`${styles.railItem} ${selected ? styles.railActive : ""}`}
       title={open ? undefined : section.label} aria-current={selected ? "true" : undefined} aria-describedby={marked ? markId : undefined} onClick={close}>
       <span className={styles.railIcon}><Icon size={18} aria-hidden /></span>
       <span className={open ? styles.railLabel : "sr-only"}>{section.label}</span>
@@ -137,7 +143,7 @@ export default function PortalShell({ clients, activeClientId, showBookingTests,
       </nav>
       {mark !== null && <span id={markId} hidden>{mark.label}</span>}
 
-      <main className={styles.content}><MapViewProvider value={mapView}>{children}</MapViewProvider></main>
+      <main className={styles.content}><MapViewProvider value={mapView}><CustomerPlaceProvider places={places}>{children}</CustomerPlaceProvider></MapViewProvider></main>
     </div>
     </LiveChangesProvider>
   );

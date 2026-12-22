@@ -211,6 +211,128 @@ test.describe("Board and pages", () => {
   });
 });
 
+test.describe("Coming back to a customer", () => {
+  test.use({ viewport: { width: 1280, height: 600 } });
+  const rail = (page: Page, section: string) => page.getByRole("navigation", { name: "Sections" }).getByRole("link", { name: section, exact: true });
+  const scrollY = (page: Page) => page.evaluate(() => window.scrollY);
+  /** Scrolls the customer's page down once it is there: the gray shapes drawn before it are shorter. */
+  async function scrollDown(page: Page, to: number) {
+    await expect(page.getByRole("main").getByRole("heading", { level: 1 })).toBeVisible();
+    await page.evaluate(top => window.scrollTo(0, top), to);
+    await expect.poll(() => scrollY(page)).toBe(to);
+  }
+  /** Goes to another section and waits for its page, whose own heading replaces the customer's. */
+  async function leave(page: Page, section = "Technicians", address = /\/technicians$/) {
+    await rail(page, section).click();
+    await expect(page).toHaveURL(address);
+    await expect(page.getByRole("heading", { name: new RegExp(MAIN) })).toHaveCount(0);
+  }
+  const boardTitle = (page: Page) => page.getByRole("heading", { name: `Acct ${MAIN} | ${NAME}` });
+
+  test("the Customers icon opens the customer's board where it was left, as it was left", async ({ page }) => {
+    await page.goto("/customers");
+    await find(page, MAIN);
+    await search(page).press("Enter");
+    await expect(boardTitle(page)).toBeVisible();
+    const information = page.getByRole("button", { name: "Customer information" });
+    await information.click();
+    await expect(information).toHaveAttribute("aria-expanded", "false");
+    await scrollDown(page, 260);
+    const card = page.getByRole("region", { name: "Transactions" });
+    const before = await card.boundingBox();
+    await leave(page);
+    // The page left behind may be reloaded: the place is the browser tab's.
+    await page.reload();
+    await rail(page, "Customers").click();
+    await expect(page).toHaveURL(new RegExp(`${customerHref(MAIN)}$`));
+    await expect(boardTitle(page)).toBeAttached();
+    await expect.poll(() => scrollY(page)).toBe(260);
+    await expect(information).toHaveAttribute("aria-expanded", "false");
+    expect((await card.boundingBox())?.y).toBe(before?.y);
+  });
+
+  test("it opens the page they were on, with the view chosen there or the record open there", async ({ page }) => {
+    // Low enough that these short pages scroll too.
+    await page.setViewportSize({ width: 1280, height: 320 });
+    for (const address of [`${customerHref(MAIN, "transactions")}?from=2026-02-01`, `${customerHref(MAIN, "billing")}?view=statements`, customerHref(MAIN, "work-orders", orders[2]), customerHref(ODD, "tasks")]) {
+      await page.goto(address);
+      await scrollDown(page, 40);
+      await leave(page);
+      await rail(page, "Customers").click();
+      await expect.poll(() => { const { pathname, search: query } = new URL(page.url()); return pathname + query; }).toBe(address);
+      await expect.poll(() => scrollY(page), address).toBe(40);
+    }
+  });
+
+  test("finished tasks that were opened are open again, so the page is as long as it was", async ({ page }) => {
+    const accountId = await idOf(BARE);
+    await prisma.accountTask.createMany({ data: Array.from({ length: 12 }, (_, index) => ({ accountId, type: "Reminder", dueDate: day(today, "00:00"), subject: `Finished ${index}`, createdBy: "Tester", completedAt: new Date(), completedBy: "Tester" })) });
+    await open(page, BARE, "tasks");
+    await scrollDown(page, 0);
+    await page.getByText("Finished Tasks (12)").click();
+    await scrollDown(page, 400);
+    await leave(page);
+    await rail(page, "Customers").click();
+    await expect(page.getByText("Finished 11")).toBeAttached();
+    await expect.poll(() => scrollY(page)).toBe(400);
+  });
+
+  test("the search stays a press away, and opening it forgets the customer", async ({ page }) => {
+    await open(page, MAIN);
+    await expect(boardTitle(page)).toBeVisible();
+    await rail(page, "Customers").click();
+    await expect(page).toHaveURL(/\/customers$/);
+    await expect(search(page)).toBeVisible();
+    await leave(page);
+    await rail(page, "Customers").click();
+    await expect(page).toHaveURL(/\/customers$/);
+  });
+
+  test("a customer opened by any other link starts at its top", async ({ page }) => {
+    await open(page, MAIN);
+    await scrollDown(page, 260);
+    await leave(page, "Work Orders", /\/work-orders\/schedule/);
+    await find(page, MAIN);
+    await search(page).press("Enter");
+    await expect(boardTitle(page)).toBeVisible();
+    await expect.poll(() => scrollY(page)).toBe(0);
+  });
+
+  test("the browser's Back returns to the same place", async ({ page }) => {
+    await open(page, MAIN);
+    await scrollDown(page, 260);
+    await leave(page);
+    await page.goBack();
+    await expect(boardTitle(page)).toBeAttached();
+    await expect.poll(() => scrollY(page)).toBe(260);
+  });
+
+  test("each dealership has its own: another one's customer is never come back to", async ({ page }) => {
+    const dealership = async (name: string | RegExp) => {
+      await expect(async () => { await page.locator("[data-dealership-menu]").click(); await expect(page.getByRole("menu")).toBeVisible({ timeout: 1_000 }); }).toPass();
+      await page.getByRole("menuitemradio", { name }).click();
+    };
+    const { name: own } = await prisma.client.findUniqueOrThrow({ where: { id: DEFAULT_CLIENT_ID } });
+    await open(page, MAIN);
+    await expect(boardTitle(page)).toBeVisible();
+    await leave(page);
+    await dealership(`Other dealership ${run}`);
+    await expect(page.locator("[data-dealership-menu]")).toHaveText(`Other dealership ${run}`);
+    await rail(page, "Customers").click();
+    await expect(page).toHaveURL(/\/customers$/);
+    // An account the dealership does not have is not a place to come back to either.
+    await open(page, MAIN);
+    await expect(page.getByRole("heading", { name: "No Such Account for This Dealership" })).toBeVisible();
+    await leave(page);
+    await expect(rail(page, "Customers")).toHaveAttribute("href", "/customers");
+    // The first dealership's customer is still there to come back to.
+    await dealership(own);
+    await expect(page.locator("[data-dealership-menu]")).toHaveText(own);
+    await rail(page, "Customers").click();
+    await expect(boardTitle(page)).toBeVisible();
+  });
+});
+
 test.describe("Work orders", () => {
   test("the list says where each stands, and each opens with the ones before and after it", async ({ page }) => {
     const [completed, cancelled, scheduled, waiting] = orders;
