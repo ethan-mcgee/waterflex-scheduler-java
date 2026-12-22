@@ -51,6 +51,7 @@ async function removeMetro() {
   await prisma.$executeRaw`DELETE FROM dealership WHERE "clientId" LIKE ${like}`;
   await prisma.$executeRaw`DELETE FROM client_solver_settings WHERE "clientId" LIKE ${like}`;
   await prisma.$executeRaw`DELETE FROM service_catalog WHERE id LIKE ${like}`;
+  await prisma.$executeRaw`DELETE FROM reason_code_category WHERE "clientId" LIKE ${like}`;
   await prisma.$executeRaw`DELETE FROM client WHERE id LIKE ${like}`;
   await prisma.$executeRaw`DELETE FROM metro WHERE id = ${METRO}`;
 }
