@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { ClipboardList } from "lucide-react";
 import { customerHref } from "@/lib/customerSections";
+import { todayInTz } from "@/lib/date";
 import { shortDate, visitText, WORK_ORDER_STATES } from "@/lib/customerWorkOrdersCore";
 import { customerWorkOrders } from "@/lib/customers";
 import { customerSeries, seriesChoices } from "@/lib/recurringSeries";
@@ -21,7 +22,7 @@ export default async function CustomerWorkOrdersPage({ params }: { params: Promi
   if (opened.kind !== "open") return <NoCustomer opened={opened} />;
   const { clientId, customer, version, zone } = opened;
   const [orders, adding, rows, choices] = await Promise.all([customerWorkOrders(clientId, customer.id, zone), workOrderFor(clientId, customer, zone), customerSeries(clientId, customer.id), seriesChoices(clientId)]);
-  const recurring = { accountNumber: adding.accountNumber, who: adding.who, today: adding.today, choices };
+  const recurring = { accountNumber: adding.accountNumber, who: adding.who, today: todayInTz(zone), choices };
   return <>
     <CustomerLive topics={CUSTOMER_TOPICS} version={version} />
     <CustomerPageHeader customer={customer} title="Work Orders" actions={<><AddWorkOrderButton {...adding} /><NewRecurringButton {...recurring} /></>} />

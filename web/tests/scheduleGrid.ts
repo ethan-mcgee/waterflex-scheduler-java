@@ -20,3 +20,33 @@ export async function settledBox(page: Page, locator: Locator): Promise<{ x: num
   if (last === null) throw new Error("The element is not on screen");
   return last;
 }
+
+/** The day the test schedules draw starts with their technicians' 8 AM shifts. */
+export const DAY_START_MINUTE = 8 * 60;
+
+/** The hour height the day grid chose to fit its space. */
+export async function hourPx(page: Page): Promise<number> {
+  const value = Number(await page.locator('[data-schedule-view="day"]').getAttribute("data-hour-px"));
+  if (!Number.isFinite(value) || value <= 0) throw new Error("The day grid gives no hour height");
+  return value;
+}
+
+/** Moves the pressed pointer over a technician's timeline (`cell`) at a local minute of the day. */
+export async function pointAt(page: Page, cell: Locator, localMinute: number, steps = 6) {
+  const target = await settledBox(page, cell);
+  await page.mouse.move(target.x + target.width / 2, target.y + ((localMinute - DAY_START_MINUTE) / 60) * await hourPx(page), { steps });
+}
+
+/** Picks something up with the mouse and holds it over a technician's timeline at a local minute of the day. */
+export async function dragOver(page: Page, from: Locator, cell: Locator, localMinute: number) {
+  const source = await settledBox(page, from);
+  await page.mouse.move(source.x + source.width / 2, source.y + source.height / 2);
+  await page.mouse.down();
+  await pointAt(page, cell, localMinute, 12);
+}
+
+/** A real mouse drag onto a technician's timeline at a local minute of the day. */
+export async function dragTo(page: Page, from: Locator, cell: Locator, localMinute: number) {
+  await dragOver(page, from, cell, localMinute);
+  await page.mouse.up();
+}

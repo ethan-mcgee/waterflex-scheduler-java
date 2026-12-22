@@ -113,5 +113,5 @@ export function useAppointmentDrag<T>({ canDrop, onDrop, onStart, onPress, onSet
   /** True when a click right after a drag should be ignored. */
   const clickSuppressed = useCallback(() => suppressClick.current, []);
 
-  return { drag, press, clickSuppressed };
+  return { drag, press, clickSuppressed, /** Lets go of the card in hand without dropping it, as Escape does. */ cancel: end };
 }

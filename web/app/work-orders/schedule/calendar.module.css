@@ -1205,6 +1205,13 @@
   background: rgba(37, 99, 235, 0.18);
 }
 
+/* In a narrow column its minutes still show, and the end of the label is cut instead of its start. */
+.ghostDrive .driveLabel {
+  max-width: calc(100% - 6px);
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 /* Where a drop under the pointer would land, drawn above the cards while dragging. */
 .hoverGhost {
   z-index: 5;
@@ -1263,6 +1270,15 @@
 .visitBlock:hover {
   z-index: 4;
   box-shadow: 0 2px 10px color-mix(in srgb, var(--svc) 30%, transparent);
+}
+/* A visit that is only looked at, where another is being booked around it: nothing happens when it is pointed at. */
+.readOnlyCard {
+  cursor: default;
+}
+.readOnlyCard:hover {
+  z-index: 3;
+  outline: 0;
+  box-shadow: none;
 }
 .visitBlock .cardBody {
   display: flex;

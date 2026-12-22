@@ -124,11 +124,11 @@ for (const [label, catalog] of Object.entries(CATALOGS)) test(`a code has one co
     await tagIn(other.locator(inside).first(), where);
   }
 
-  // The same color in the small calendar beside Add Work Order.
+  // The same color in the calendar beside Add Work Order.
   const third = await context.newPage();
   await third.goto(customerHref("C-1", "work-orders"));
   await expect(async () => { await press(third, "Add Work Order"); await expect(third.getByRole("dialog", { name: "Add Work Order" })).toBeVisible({ timeout: 1_000 }); }).toPass();
-  const small = third.locator(`[data-day-visit="${required(now.appointment?.id, "visit")}"]`);
+  const small = third.getByRole("dialog").locator(`[data-appointment-id="${required(now.appointment?.id, "visit")}"]`);
   await expect(small).toHaveCSS("color", drawnIn(color));
 
   // A new color reaches all three without loading them again.

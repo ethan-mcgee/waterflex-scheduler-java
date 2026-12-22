@@ -910,9 +910,56 @@
   padding: var(--space-10) 0 var(--space-9);
 }
 
+/*
+ * A window that fills the screen, for a form beside the day of the Schedule it books on: the wider it is, the more of a
+ * visit each technician's column says. Its title and customer share one line, so the room goes to the two below it. The
+ * window itself does not scroll: the form does when the screen is short.
+ */
 .windowFull {
   --pad: 26px;
-  width: min(1240px, calc(100vw - 32px));
+  width: min(1640px, calc(100vw - 32px));
+  height: calc(100vh - 32px);
+  max-height: none;
+  overflow: hidden;
+}
+
+.windowFull[open] {
+  display: flex;
+  flex-direction: column;
+}
+
+.windowFull > .windowHead {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: baseline;
+  gap: var(--space-5);
+  margin: 0 calc(-1 * var(--pad));
+  padding: var(--space-5) var(--pad);
+  border-bottom: 1px solid var(--wo-line);
+}
+
+.windowFull > .windowHead > div {
+  flex: 0 0 auto;
+}
+
+.windowFull > .windowHead h2 {
+  font-size: var(--text-2xl);
+  font-weight: 600;
+}
+
+.windowFull > .windowHead > p {
+  min-width: 0;
+  margin: 0;
+  color: var(--wo-muted);
+  font-size: var(--text-md);
+}
+
+/* It keeps its height when a place picked is named in it, so the calendar over it does not move. */
+.windowFull > .windowFoot {
+  flex: 0 0 auto;
+  min-height: 57px;
+  padding: var(--space-4) var(--pad);
+  border-top: 1px solid var(--wo-line);
 }
 
 /* A wide work order window: lines under its title and over its buttons, and a gray panel at its right. */
@@ -1590,17 +1637,31 @@
 .order {
   --gap: var(--space-7);
   display: grid;
+  min-height: 0;
+  flex: 1 1 0;
   grid-template-columns: 400px minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
   gap: var(--space-8);
-  margin-top: var(--space-7);
 }
 
-.orderForm,
-.orderTimes {
+/* The room at its left edge is for a field's focus ring, which the scrolling would cut off. */
+.orderForm {
   display: grid;
   align-content: start;
   gap: var(--space-6);
   min-width: 0;
+  margin-left: calc(-1 * var(--space-2));
+  padding: var(--space-6) var(--space-2) var(--space-6);
+  overflow-y: auto;
+}
+
+.orderTimes {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  min-width: 0;
+  min-height: 0;
+  padding: var(--space-6) 0;
 }
 
 /* The form's parts come from the schedule's own window, where they sit in three columns; here they are stacked. */
@@ -1621,13 +1682,71 @@
   font-family: inherit;
 }
 
-/* What stands over the calendar keeps one height, so the calendar does not move as times are searched and found. */
+.timesHead {
+  display: flex;
+  flex: 0 0 auto;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-1) var(--space-5);
+}
+
+.timesHead p {
+  margin: 0;
+}
+
+/* The work order to place, and the days it could go on. */
 .timesBar {
   display: flex;
+  flex: 0 0 auto;
   flex-wrap: wrap;
   align-items: center;
-  gap: var(--space-4) var(--space-6);
-  min-height: 29px;
+  gap: var(--space-4) var(--space-5);
+}
+
+/* The work order as it is picked up: its category's color, at the tint its visit will have. */
+.placingCard {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  max-width: 100%;
+  padding: var(--space-2) var(--space-5) var(--space-2) var(--space-2);
+  border: 1px solid var(--svc);
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--svc) 32%, var(--surface));
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+}
+
+.placingCard:hover {
+  box-shadow: 0 2px 10px color-mix(in srgb, var(--svc) 30%, transparent);
+}
+
+.placingCard svg {
+  flex: none;
+  opacity: 0.7;
+}
+
+.placingCard span {
+  min-width: 0;
+}
+
+.placingCard strong,
+.placingCard small {
+  display: block;
+  overflow: hidden;
+  line-height: 1.3;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.placingCard strong {
+  font-size: var(--text-sm);
+  font-weight: 700;
+}
+
+.placingCard small {
+  font-size: var(--text-xs);
 }
 
 .timeDays {
@@ -1665,8 +1784,15 @@
   font-weight: 400;
 }
 
+/* A day of the Schedule in a window: the calendar's own sizes (.wrap in the Schedule's calendar.module.css), in the room that is left. */
 .day {
+  --column-head-height: 36px;
+  --dim-opacity: 0.5;
+  display: flex;
   min-width: 0;
+  min-height: 0;
+  flex: 1 1 0;
+  flex-direction: column;
   overflow: hidden;
   border: 1px solid var(--wo-line);
   border-radius: var(--wo-radius-panel);
@@ -1674,124 +1800,98 @@
 
 .dayHead {
   display: flex;
+  flex: 0 0 auto;
   align-items: center;
   justify-content: space-between;
   gap: var(--space-5);
-  padding: var(--space-2) var(--space-6) var(--space-2) var(--space-3);
+  padding: 0 var(--space-6) 0 var(--space-3);
   border-bottom: 1px solid var(--wo-line);
 }
 
 .dayNote {
   display: grid;
+  flex: 1 1 0;
   place-items: center;
-  height: 451px;
   margin: 0;
   color: var(--wo-muted);
   font-size: var(--text-md);
 }
 
-/* The Schedule's own grid, at the window's size: a day too long to fit, or more technicians than it has room for, scrolls. */
-.day .dayGrid {
-  --column-head-height: 36px;
-  max-height: 480px;
+.dayNotes {
+  flex: 0 0 auto;
 }
 
-.day .timesHead {
-  display: flex;
-  justify-content: center;
-  border-top-color: var(--wo-primary);
-}
-
-.day .times {
-  min-width: 0;
+.dayNotes p {
   margin: 0;
-  border: 0;
-  border-right: 1px solid var(--wo-line);
-  background: var(--wo-surface);
-}
-
-.times > p {
-  position: relative;
-  z-index: 2;
-  margin: var(--space-6) var(--space-4);
+  padding: var(--space-3) var(--space-5);
+  border-top: 1px solid var(--wo-line);
   color: var(--wo-muted);
-  text-align: center;
-}
-
-/* An open time: outlined until it is chosen, then filled. */
-.slot {
-  position: absolute;
-  right: 5px;
-  left: 5px;
-  z-index: 3;
-  display: flex;
-  flex-direction: column;
-  justify-content: center;
-  padding: 0 var(--space-4);
-  overflow: hidden;
-  border: 1px solid var(--wo-primary);
-  border-radius: 6px;
-  background: var(--wo-primary-wash);
-  color: var(--wo-primary-strong);
   font-size: var(--text-sm);
-  line-height: 1.35;
-  cursor: pointer;
 }
 
-.slot:hover {
-  background: var(--wo-primary-tint);
-}
-
-.slot input {
-  position: absolute;
-  opacity: 0;
-}
-
-.slot strong {
-  font-weight: 600;
-}
-
-.slot small {
-  font-size: var(--text-xs);
-}
-
-.slot:has(input:checked) {
-  background: var(--wo-primary);
-  color: #ffffff;
-}
-
-.slot:has(input:focus-visible) {
-  outline: 3px solid rgba(12, 89, 179, 0.3);
-  outline-offset: 1px;
-}
-
-.slot[data-expired] {
-  border-color: var(--wo-line);
-  background: var(--wo-surface);
-  color: var(--wo-quiet);
-  cursor: not-allowed;
-}
-
-.chosenTime {
-  position: absolute;
-  inset-inline: 0;
-  z-index: 1;
-  border-block: 1px dashed var(--wo-primary);
-  background: rgba(12, 89, 179, 0.08);
-}
-
-.day .lookOnly {
-  cursor: default;
-}
-
-.day .lookOnly:hover {
-  box-shadow: none;
+/* Places side by side in one column get the little room there is: their time and added drive, with less around them. */
+.day [data-place-window][data-lanes] {
+  padding-inline: 2px;
+  font-size: var(--text-2xs);
 }
 
 /* A card too narrow for the time and a whole ZIP leaves the ZIP out; its title still says who and when. */
 @container (max-width: 126px) {
-  .day .lookOnly [data-card-place] {
+  .day [data-card-place] {
     display: none;
+  }
+}
+
+/* Why the work order cannot be booked where it was dropped. */
+.cannotHold {
+  color: var(--danger);
+}
+
+/* A place on today, whose route is out: its tick stands beside the buttons, as Book Appointment waits for it. */
+.sameDay {
+  color: var(--danger);
+  font-size: var(--text-md);
+  line-height: 1.4;
+}
+
+.sameDay span,
+.sameDay label {
+  display: block;
+}
+
+.sameDay label {
+  color: var(--wo-ink);
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.sameDay input {
+  margin: 0 var(--space-3) 0 0;
+  vertical-align: -2px;
+}
+
+/* Too narrow for the form and the day side by side, or too short for either: they stack, and the window scrolls. */
+@media (max-width: 860px), (max-height: 520px) {
+  .windowFull {
+    overflow-y: auto;
+  }
+
+  .windowFull[open] {
+    display: block;
+  }
+
+  .order {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: none;
+  }
+
+  .orderForm {
+    overflow: visible;
+  }
+
+  .day {
+    height: 560px;
+    flex: none;
   }
 }
 

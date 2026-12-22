@@ -145,7 +145,7 @@ test("work orders and recurring work orders", async ({ page }) => {
   await check(page, "Edit Recurring Work Order", WORK);
   await page.goto(customer("work-orders"));
   await press(page, "Add Work Order");
-  await check(page, "Add Work Order", FORM);
+  await check(page, "Add Work Order", WORK);
   await page.goto("/work-orders/recurring/templates");
   await press(page, "New Template");
   await check(page, "New Template", WORK);
