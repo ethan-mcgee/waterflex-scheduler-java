@@ -19,8 +19,12 @@
   --menu-width: 180px;
 }
 
+.frame[data-section="settings"] {
+  --menu-width: 160px;
+}
+
 .frame:is([data-section="branches"], [data-section="testing"]) {
-  --menu-width: 196px;
+  --menu-width: 212px;
 }
 
 /* A page that stands alone (the customer search, the Help Center) has no menu, and starts beside the rail. */
