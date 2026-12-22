@@ -6,7 +6,7 @@ import { ChevronDown, ChevronUp, Pencil } from "lucide-react";
 import styles from "../customers.module.css";
 
 /** The board's first card: whose board it is, and their contact details and remark, which fold away. */
-export default function CustomerHeader({ title, tag, editHref, children }: { title: string; tag: ReactNode; editHref: string; children: ReactNode }) {
+export default function CustomerHeader({ title, tag, editHref, children }: { title: ReactNode; tag: ReactNode; editHref: string; children: ReactNode }) {
   const id = useId();
   const [open, setOpen] = useState(true);
   const Icon = open ? ChevronUp : ChevronDown;

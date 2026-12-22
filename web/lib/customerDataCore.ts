@@ -12,6 +12,9 @@ export function nothingToShow(kind: CustomerKind, imported: boolean): string {
   return imported ? `${KIND_NAMES[kind]}: this customer has none.` : `${KIND_NAMES[kind]} have not been imported for this dealership yet.`;
 }
 
+/** What is older than 30 days, from the aged parts of a balance in cents. A part nobody gave makes the sum unknown: leaving it out would understate what is late. */
+export const pastDueCents = (aged: readonly (number | null)[]): number | null => aged.length === 0 ? null : aged.reduce<number | null>((sum, cents) => sum === null || cents === null ? null : sum + cents, 0);
+
 /** A date column's day, as it is stored. */
 export const dayOf = (date: Date): string => date.toISOString().slice(0, 10);
 

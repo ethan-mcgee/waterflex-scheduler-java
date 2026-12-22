@@ -2,6 +2,7 @@ import Link from "next/link";
 import { cookies } from "next/headers";
 import type { ReactNode } from "react";
 import { contactOf } from "@/lib/accountLookup";
+import { activeClient } from "@/lib/activeClient";
 import { BOARD_COOKIE, boardCard, boardLayout, rememberedBoard, type BoardCard } from "@/lib/customerBoardCore";
 import { deliveryChoices } from "@/lib/customerDeliveries";
 import { customerHref, type CustomerPage } from "@/lib/customerSections";
@@ -17,7 +18,7 @@ import { AddDeliveryButton } from "../AddDelivery";
 import { AddWorkOrderButton } from "../AddWorkOrder";
 import { openCustomer } from "../openCustomer";
 import { workOrderFor } from "../orderChoices";
-import { boardData, DATA_CARDS, DataCardBody, isDataCard } from "./BoardCards";
+import { boardData, cardCount, DATA_CARDS, DataCardBody, isDataCard } from "./BoardCards";
 import CustomerHeader from "./CustomerHeader";
 import CustomerMap from "./CustomerMap";
 import CustomizeBoard from "./CustomizeBoard";
@@ -58,7 +59,7 @@ export default async function CustomerBoardPage({ params }: { params: Promise<{ 
   const opened = await openCustomer(params);
   if (opened.kind !== "open") return <NoCustomer opened={opened} />;
   const { clientId, customer, version, zone } = opened;
-  const [orders, tasks, activities, store, data, order, choices] = await Promise.all([customerWorkOrders(clientId, customer.id, zone), customerTasks(clientId, customer.id, zone),
+  const [client, orders, tasks, activities, store, data, order, choices] = await Promise.all([activeClient(), customerWorkOrders(clientId, customer.id, zone), customerTasks(clientId, customer.id, zone),
     customerActivities(clientId, customer.id), cookies(), boardData(clientId, customer.id),
     workOrderFor(clientId, customer, zone), deliveryChoices(clientId, customer.id)]);
   const board = rememberedBoard(store.get(BOARD_COOKIE)?.value);
@@ -75,19 +76,20 @@ export default async function CustomerBoardPage({ params }: { params: Promise<{ 
       {customer.location === null ? <p className={styles.nothing}>WaterFlex has no location for this account.</p>
         : <div className={styles.boardMap}><CustomerMap pin={customer.location} label={`Map of ${customerName(customer)}'s address`} /></div>}</Card>;
     if (!isDataCard(key)) throw new Error(`The board has no card ${key}`);
-    return <Card key={key} card={key} wide={wide} href={href(DATA_CARDS[key])}
+    return <Card key={key} card={key} wide={wide} count={cardCount(key, data)} href={href(DATA_CARDS[key])}
       add={key === "deliveries" && <AddDeliveryButton compact accountNumber={customer.accountNumber} who={order.who} today={today} choices={choices} />}><DataCardBody card={key} data={data} accountNumber={customer.accountNumber} today={today} /></Card>;
   };
 
   return <>
     <LiveData topics={CUSTOMER_TOPICS} version={version} />
-    <div className={styles.boardTop}><CustomerCrumbs accountNumber={customer.accountNumber} page={["Customer Board"]} /><CustomizeBoard board={board} /></div>
     <div className={styles.board}>
       <div className={styles.boardMain}>
-        <CustomerHeader title={`Acct ${customer.accountNumber} | ${customerName(customer)}`} tag={customer.demo && <DemoTag />} editHref={href("details")}>
+        <div className={styles.boardTop}><CustomerCrumbs accountNumber={customer.accountNumber} page={["Customer Board"]} /><CustomizeBoard board={board} /></div>
+        <CustomerHeader title={<>Acct {customer.accountNumber} <span className={styles.titleRule}>|</span> {customerName(customer)}</>} tag={customer.demo && <DemoTag />} editHref={href("details")}>
           <dl className={styles.headerFacts}>
             <div><dt>Address</dt><dd>{customer.line1}{customer.line2 !== null && `, ${customer.line2}`}<br />{customer.city}, {customer.state} {customer.postalCode}</dd></div>
             <div><dt>Phone & Email</dt><dd>{phone === null ? "No phone on file" : formatStoredPhone(phone)}<br />{email ?? "No email on file"}</dd></div>
+            <div><dt>Company & Branch</dt><dd>{client.name}<br /><span className={styles.quiet}>Branch not given</span></dd></div>
           </dl>
           {customer.profile.remark !== null && <div className={styles.remark}><h2>Remark</h2><p>{customer.profile.remark}</p></div>}
         </CustomerHeader>

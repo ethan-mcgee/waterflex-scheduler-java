@@ -25,6 +25,11 @@ export async function customerBalances(clientId: string, accountId: string) {
 /** Invoices with the latest first. */
 export const customerInvoices = (clientId: string, accountId: string, limit?: number) =>
   prisma.invoice.findMany({ where: { clientId, accountId }, orderBy: [{ invoiceDate: "desc" }, { externalId: "desc" }], ...(limit === undefined ? {} : { take: limit }) });
+/** How many invoices and transactions an account has, for a card that lists only the latest. */
+export async function historyCounts(clientId: string, accountId: string): Promise<{ invoices: number; transactions: number }> {
+  const [invoices, transactions] = await Promise.all([prisma.invoice.count({ where: { clientId, accountId } }), prisma.accountTransaction.count({ where: { clientId, accountId } })]);
+  return { invoices, transactions };
+}
 export const invoiceLines = (clientId: string, invoiceId: string) => prisma.invoiceLine.findMany({ where: { invoiceId, invoice: { clientId } }, orderBy: { position: "asc" } });
 export const customerDocuments = (clientId: string, accountId: string) => prisma.accountDocument.findMany({ where: { clientId, accountId }, orderBy: [{ documentDate: "desc" }, { name: "asc" }] });
 
