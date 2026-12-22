@@ -85,6 +85,22 @@ async function openDialog(page: Page, button: string, title: string) {
 }
 
 test.describe("Search", () => {
+  test("the search page has no side menu, and an open customer brings theirs", async ({ page }) => {
+    const menu = page.locator("[data-section-menu]"), content = page.getByRole("main");
+    await page.goto("/customers");
+    await expect(search(page)).toBeVisible();
+    await expect(menu).toBeHidden();
+    const [rail, main] = await Promise.all([page.getByRole("navigation", { name: "Sections" }).boundingBox(), content.boundingBox()]);
+    if (rail === null || main === null) throw new Error("The rail or the page is not drawn");
+    expect(main.x).toBe(rail.x + rail.width);
+    await open(page, MAIN);
+    await expect(menu.getByRole("link", { name: "Customer Board" })).toBeVisible();
+    // Going back by the breadcrumb, without a reload, takes the menu away again.
+    await page.getByRole("main").getByRole("link", { name: "Customer Search" }).click();
+    await expect(page).toHaveURL(/\/customers$/);
+    await expect(menu).toBeHidden();
+  });
+
   test("a customer is found by number, name, address or phone, with what matched marked, and opens with Enter", async ({ page }) => {
     await page.goto("/customers");
     await expect(page.locator("[data-portal-frame]")).toHaveAttribute("data-section", "customers");

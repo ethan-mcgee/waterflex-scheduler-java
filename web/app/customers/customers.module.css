@@ -11,6 +11,15 @@
   background: var(--wo-surface);
 }
 
+/* The search stands alone: the section's menu has nothing to choose from until a customer is open. */
+:global([data-portal-frame]):has(.home) {
+  grid-template-columns: 52px 0 minmax(0, 1fr);
+}
+
+:global([data-portal-frame]):has(.home) > :global([data-section-menu]) {
+  display: none;
+}
+
 .homeMark {
   display: flex;
   align-items: center;
