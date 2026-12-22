@@ -1,5 +1,5 @@
 import { formatStoredPhone } from "@/lib/phone";
-import { LiveData } from "@/app/portal/LiveChanges";
+import CustomerLive from "@/app/customers/CustomerLive";
 import { CUSTOMER_TOPICS, customerName, CustomerPageHeader, NoCustomer } from "../../CustomerFrame";
 import { openCustomer } from "../../openCustomer";
 import { Fact } from "../../values";
@@ -15,7 +15,7 @@ export default async function CustomerDetailsPage({ params }: { params: Promise<
   const { clientId, customer, version } = opened;
   const missing = <span className={styles.quiet}>Not given</span>;
   return <>
-    <LiveData topics={CUSTOMER_TOPICS} version={version} />
+    <CustomerLive topics={CUSTOMER_TOPICS} version={version} />
     <CustomerPageHeader customer={customer} title="Customer Details" />
     <div className={styles.details}>
       <section aria-labelledby="from-waterflex">

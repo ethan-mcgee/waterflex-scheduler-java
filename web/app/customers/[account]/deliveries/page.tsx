@@ -5,7 +5,7 @@ import { dayOf, dueText } from "@/lib/customerDataCore";
 import { deliveryChoices } from "@/lib/customerDeliveries";
 import { customerHref } from "@/lib/customerSections";
 import { PORTAL_SOURCE } from "@/lib/deliveryCore";
-import { LiveData } from "@/app/portal/LiveChanges";
+import CustomerLive from "@/app/customers/CustomerLive";
 import { AddDeliveryButton, RemoveDeliveryButton } from "../../AddDelivery";
 import { CUSTOMER_TOPICS, customerName, CustomerPageHeader, NoCustomer } from "../../CustomerFrame";
 import { openCustomer } from "../../openCustomer";
@@ -35,7 +35,7 @@ export default async function CustomerDeliveriesPage({ params }: { params: Promi
   const today = todayInTz(zone), known = new Map(invoices.map(invoice => [invoice.externalId, invoice.status]));
   const future = deliveries.filter(delivery => delivery.status !== DELIVERED), past = deliveries.filter(delivery => delivery.status === DELIVERED).reverse();
   return <>
-    <LiveData topics={CUSTOMER_TOPICS} version={version} />
+    <CustomerLive topics={CUSTOMER_TOPICS} version={version} />
     <CustomerPageHeader customer={customer} title="Deliveries" actions={<AddDeliveryButton accountNumber={customer.accountNumber} who={`${customerName(customer)}, Account ${customer.accountNumber}`} today={today} choices={choices} />} />
     {deliveries.length === 0 ? <NothingPage kind="deliveries" imported={imported} none="No Deliveries" /> : <div className={styles.sections}>
       {billing !== null && billing.deliveryInstructions !== null && <section className={`${styles.panel} ${styles.smallHead}`} aria-labelledby="instructions"><h2 id="instructions">Delivery Instructions</h2><p>{billing.deliveryInstructions}</p></section>}

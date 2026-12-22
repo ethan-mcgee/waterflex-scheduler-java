@@ -7,7 +7,7 @@ import { formatTimeRange } from "@/lib/date";
 import { money } from "@/lib/moneyCore";
 import { finishedReview } from "@/lib/workOrderReviews";
 import { Button, EmptyState } from "@/app/portal/ui";
-import { LiveData } from "@/app/portal/LiveChanges";
+import CustomerLive from "@/app/customers/CustomerLive";
 import { CUSTOMER_TOPICS, CustomerCrumbs, NoCustomer, SheetBar, SheetHead } from "../../../CustomerFrame";
 import { openCustomer } from "../../../openCustomer";
 import { currentBalance } from "../../../orderChoices";
@@ -31,7 +31,7 @@ export default async function CustomerWorkOrderPage({ params }: { params: Promis
   const order = orders.find(item => String(item.orderNumber) === asked);
   const list = customerHref(customer.accountNumber, "work-orders");
   if (order === undefined) return <>
-    <LiveData topics={CUSTOMER_TOPICS} version={version} />
+    <CustomerLive topics={CUSTOMER_TOPICS} version={version} />
     <EmptyState icon={ClipboardX} title="No Such Work Order" actions={<Button href={list}>View Work Orders</Button>}>Account {customer.accountNumber} has no work order {asked}.</EmptyState>
   </>;
 
@@ -40,7 +40,7 @@ export default async function CustomerWorkOrderPage({ params }: { params: Promis
   const { previous, next } = neighbours(orders.map(item => item.orderNumber), order.orderNumber);
   const { visit, workOrder } = order;
   return <div data-print-page>
-    <LiveData topics={CUSTOMER_TOPICS} version={version} />
+    <CustomerLive topics={CUSTOMER_TOPICS} version={version} />
     <CustomerCrumbs accountNumber={customer.accountNumber} page={["Work Orders", `Work Order ${order.orderNumber}`]} />
     <SheetBar list={list} what="work order" number={String(order.orderNumber)} previous={previous === null ? null : String(previous)} next={next === null ? null : String(next)}
       href={number => customerHref(customer.accountNumber, "work-orders", number)} actions={<>

@@ -3,7 +3,7 @@ import { LayoutGrid, Rows3, Wrench } from "lucide-react";
 import { customerEquipment, customerServices, importedKinds } from "@/lib/customerData";
 import { customerHref } from "@/lib/customerSections";
 import { SegmentedToggle } from "@/app/portal/ui";
-import { LiveData } from "@/app/portal/LiveChanges";
+import CustomerLive from "@/app/customers/CustomerLive";
 import { CUSTOMER_TOPICS, CustomerPageHeader, NoCustomer } from "../../CustomerFrame";
 import { openCustomer } from "../../openCustomer";
 import { Day, Fact, Facts, NothingPage, Words } from "../../values";
@@ -20,7 +20,7 @@ export default async function CustomerEquipmentPage({ params, searchParams }: { 
   const service = (number: string | null) => number !== null && services.some(row => row.externalId === number)
     ? <Link href={`${customerHref(customer.accountNumber, "services")}?service=${encodeURIComponent(number)}`}>{number}</Link> : <Words value={number} />;
   return <>
-    <LiveData topics={CUSTOMER_TOPICS} version={version} />
+    <CustomerLive topics={CUSTOMER_TOPICS} version={version} />
     <CustomerPageHeader customer={customer} title="Equipment" actions={equipment.length > 0 && <span className={styles.iconToggle}><SegmentedToggle label="Equipment view" selected={table ? "table" : "cards"}
       items={[{ key: "cards", label: "Cards", icon: LayoutGrid, href: here }, { key: "table", label: "Table", icon: Rows3, href: `${here}?view=table` }]} /></span>} />
     {equipment.length === 0 ? <NothingPage kind="equipment" imported={imported} none="No Equipment" /> : table ? <div className={styles.tablePanel}><table className={styles.table}>

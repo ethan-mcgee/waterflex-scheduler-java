@@ -2,7 +2,7 @@ import { MapPinOff } from "lucide-react";
 import { customersNear, NEIGHBOUR_KINDS } from "@/lib/accountLookup";
 import { importedKinds } from "@/lib/customerData";
 import { EmptyState } from "@/app/portal/ui";
-import { LiveData } from "@/app/portal/LiveChanges";
+import CustomerLive from "@/app/customers/CustomerLive";
 import { CUSTOMER_TOPICS, customerName, CustomerPageHeader, NoCustomer } from "../../CustomerFrame";
 import { openCustomer } from "../../openCustomer";
 import NeighbourMap from "./NeighbourMap";
@@ -20,7 +20,7 @@ export default async function CustomerMapPage({ params }: { params: Promise<{ ac
   const near = customer.location === null ? null : await customersNear(clientId, customer.id, customer.location, NEAR_MILES, NEAR_LIMIT);
   const imported = await importedKinds(clientId);
   return <>
-    <LiveData topics={CUSTOMER_TOPICS} version={version} />
+    <CustomerLive topics={CUSTOMER_TOPICS} version={version} />
     <CustomerPageHeader customer={customer} title="Maps" />
     {customer.location === null || near === null
       ? <EmptyState icon={MapPinOff} title="No Location">WaterFlex has no coordinates for this account, so it cannot be shown on a map.</EmptyState>

@@ -4,7 +4,7 @@ import { customerInvoices, customerTransactions, importedKinds, SHOWN_TRANSACTIO
 import { dayOf, historyFilter, historyQuery } from "@/lib/customerDataCore";
 import { customerHref } from "@/lib/customerSections";
 import { shortDate } from "@/lib/customerWorkOrdersCore";
-import { LiveData } from "@/app/portal/LiveChanges";
+import CustomerLive from "@/app/customers/CustomerLive";
 import { CUSTOMER_TOPICS, CustomerPageHeader, NoCustomer } from "../../CustomerFrame";
 import { openCustomer } from "../../openCustomer";
 import { PanelEmpty } from "../../PanelEmpty";
@@ -25,7 +25,7 @@ export default async function CustomerTransactionsPage({ params, searchParams }:
   const rows = found.slice(0, SHOWN_TRANSACTIONS), known = new Set(invoices.map(invoice => invoice.externalId)), blank = <span className={styles.quiet} aria-label="Not given">-</span>;
   const here = customerHref(customer.accountNumber, "transactions"), any = choices.descriptions.length > 0;
   return <div data-print-page>
-    <LiveData topics={CUSTOMER_TOPICS} version={version} />
+    <CustomerLive topics={CUSTOMER_TOPICS} version={version} />
     <CustomerPageHeader customer={customer} title="Transactions" actions={any && <>
       <a href={`/api/customers/${encodeURIComponent(customer.accountNumber)}/transactions${historyQuery(filter)}`} download>Export</a><PrintButton /><EmailButton>Email PDF</EmailButton></>} />
     {!any ? <NothingPage kind="transactions" imported={imported} none="No Transactions" /> : <div className={styles.panel}>

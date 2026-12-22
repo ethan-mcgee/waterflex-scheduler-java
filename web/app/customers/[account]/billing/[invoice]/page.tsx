@@ -3,7 +3,7 @@ import { accountNumberOf, customerHref } from "@/lib/customerSections";
 import { neighbours } from "@/lib/customerWorkOrdersCore";
 import { customerInvoices, importedKinds, invoiceLines } from "@/lib/customerData";
 import { Button, EmptyState } from "@/app/portal/ui";
-import { LiveData } from "@/app/portal/LiveChanges";
+import CustomerLive from "@/app/customers/CustomerLive";
 import { CUSTOMER_TOPICS, CustomerCrumbs, NoCustomer, SheetBar, SheetHead } from "../../../CustomerFrame";
 import { openCustomer } from "../../../openCustomer";
 import PrintButton from "../../../PrintButton";
@@ -20,13 +20,13 @@ export default async function CustomerInvoicePage({ params }: { params: Promise<
   const invoices = await customerInvoices(clientId, customer.id);
   const invoice = invoices.find(row => row.externalId === asked), list = customerHref(customer.accountNumber, "billing");
   if (invoice === undefined) return <>
-    <LiveData topics={CUSTOMER_TOPICS} version={version} />
+    <CustomerLive topics={CUSTOMER_TOPICS} version={version} />
     <EmptyState icon={FileX2} title="No Such Invoice" actions={<Button href={list}>View Invoices</Button>}>Account {customer.accountNumber} has no invoice {asked ?? segment}.</EmptyState>
   </>;
   const [imported, lines] = await Promise.all([importedKinds(clientId), invoiceLines(clientId, invoice.id)]);
   const { previous, next } = neighbours(invoices.map(row => row.externalId), invoice.externalId);
   return <div data-print-page>
-    <LiveData topics={CUSTOMER_TOPICS} version={version} />
+    <CustomerLive topics={CUSTOMER_TOPICS} version={version} />
     <CustomerCrumbs accountNumber={customer.accountNumber} page={["Billing & Statements", `Invoice ${invoice.externalId}`]} />
     <SheetBar list={list} what="invoice" number={invoice.externalId} previous={previous} next={next} href={number => customerHref(customer.accountNumber, "billing", number)} actions={<><PrintButton /><EmailButton>Email</EmailButton></>} />
     <div className={styles.sheet}>

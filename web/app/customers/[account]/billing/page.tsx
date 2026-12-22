@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { customerHref } from "@/lib/customerSections";
 import { customerBalances, customerBilling, customerDocuments, customerInvoices, importedKinds, PERIOD_LABELS } from "@/lib/customerData";
-import { LiveData } from "@/app/portal/LiveChanges";
+import CustomerLive from "@/app/customers/CustomerLive";
 import { CUSTOMER_TOPICS, CustomerPageHeader, NoCustomer } from "../../CustomerFrame";
 import { openCustomer } from "../../openCustomer";
 import { Cash, Day, Fact, Facts, Nothing, OpenCash, Words, YesNo } from "../../values";
@@ -18,7 +18,7 @@ export default async function CustomerBillingPage({ params, searchParams }: { pa
   const statements = view === "statements", here = customerHref(customer.accountNumber, "billing");
   const noticed = billing !== null && (billing.noticeDate !== null || billing.noticeLetter !== null || billing.delinquentBalance !== null);
   return <>
-    <LiveData topics={CUSTOMER_TOPICS} version={version} />
+    <CustomerLive topics={CUSTOMER_TOPICS} version={version} />
     <CustomerPageHeader customer={customer} title="Billing & Statements" />
     <div className={styles.sections}>
       <section aria-label="Billing">{billing === null ? <Nothing kind="billing" imported={imported} /> : <div className={styles.panel}><Facts>

@@ -12,7 +12,7 @@ import { todayInTz } from "@/lib/date";
 import { formatStoredPhone } from "@/lib/phone";
 import { workOrderLabel } from "@/lib/workOrdersDayCore";
 import { clock } from "@/app/dispatch/format";
-import { LiveData } from "@/app/portal/LiveChanges";
+import CustomerLive from "@/app/customers/CustomerLive";
 import { CUSTOMER_TOPICS, CustomerCrumbs, customerName, DemoTag, NoCustomer } from "../CustomerFrame";
 import { AddDeliveryButton } from "../AddDelivery";
 import { AddWorkOrderButton } from "../AddWorkOrder";
@@ -81,7 +81,7 @@ export default async function CustomerBoardPage({ params }: { params: Promise<{ 
   };
 
   return <>
-    <LiveData topics={CUSTOMER_TOPICS} version={version} />
+    <CustomerLive topics={CUSTOMER_TOPICS} version={version} />
     <div className={styles.board}>
       <div className={styles.boardMain}>
         <div className={styles.boardTop}><CustomerCrumbs accountNumber={customer.accountNumber} page={["Customer Board"]} /><CustomizeBoard board={board} /></div>

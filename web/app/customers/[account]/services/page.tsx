@@ -2,7 +2,7 @@ import Link from "next/link";
 import { customerDeliveries, customerServices, DELIVERED, importedKinds } from "@/lib/customerData";
 import { customerHref } from "@/lib/customerSections";
 import { SERVICE_TYPES, serviceType } from "@/lib/customerServicesCore";
-import { LiveData } from "@/app/portal/LiveChanges";
+import CustomerLive from "@/app/customers/CustomerLive";
 import { CUSTOMER_TOPICS, CustomerPageHeader, NoCustomer } from "../../CustomerFrame";
 import { contactOf } from "@/lib/accountLookup";
 import { openCustomer } from "../../openCustomer";
@@ -26,7 +26,7 @@ export default async function CustomerServicesPage({ params, searchParams }: { p
   const delivers = type === "DELIVERY" || type === "DELIVERY_RENTAL", rents = type === "RENTAL" || type === "DELIVERY_RENTAL";
   const upcoming = deliveries.filter(row => row.status !== DELIVERED).slice(0, UPCOMING), recent = deliveries.filter(row => row.status === DELIVERED).slice(-RECENT).reverse();
   return <>
-    <LiveData topics={CUSTOMER_TOPICS} version={version} />
+    <CustomerLive topics={CUSTOMER_TOPICS} version={version} />
     <CustomerPageHeader customer={customer} title="Services" />
     {service === undefined || type === null ? <NothingPage kind="services" imported={imported} none="No Services" /> : <div className={styles.panel}>
       <nav className={styles.tabs} aria-label="Services">{services.map(row => { const kind = serviceType(row.type), Icon = SERVICE_ICONS[kind];
