@@ -582,6 +582,24 @@
   cursor: pointer;
 }
 
+/* A category's codes stand under its name and color. */
+.comboGroup {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-4) var(--space-5) var(--space-1);
+  color: var(--ink-soft);
+  font-size: var(--text-xs);
+  font-weight: 600;
+}
+
+.comboGroup span {
+  width: 9px;
+  height: 9px;
+  flex: 0 0 auto;
+  border-radius: 50%;
+}
+
 .comboOption[aria-selected="true"] {
   background: var(--brand-highlight);
 }

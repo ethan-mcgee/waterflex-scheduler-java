@@ -88,6 +88,7 @@ model Client {
   accounts            Account[]
   recurringSeries     RecurringSeries[]
   reasonCodes         ServiceCatalog[]
+  codeCategories      ReasonCodeCategory[]
   liveVersion         PortalLiveVersion?
   customerDataImports CustomerDataImport[]
   products            Product[]
@@ -301,9 +302,12 @@ model ServiceCatalog {
   sortOrder      Int      @default(0)
   // How often the code appears in the client's imported work order history; null when no history was imported.
   historyCount   Int?
+  // Null while the code is in no category: it is drawn in gray and qualified on its own.
+  categoryId     String?
   createdAt      DateTime @default(now())
   updatedAt      DateTime @updatedAt
 
+  category               ReasonCodeCategory?       @relation(fields: [clientId, categoryId], references: [clientId, id], onDelete: Restrict, onUpdate: Restrict)
   jobs                   Job[]
   qualifications         TechnicianQualification[]
   jobReasonCodes         JobReasonCode[]
@@ -314,7 +318,26 @@ model ServiceCatalog {
   messageTemplate        MessageTemplate?
 
   @@unique([clientId, code])
+  @@index([clientId, categoryId])
   @@map("service_catalog")
+}
+
+/// What a client sorts its reason codes into (Settings, Reason Codes). A category gives its codes their color everywhere in
+/// the portal and is the unit a technician is qualified for. Names are unique for a client whatever their capitals, by an
+/// index on lower(name), and the color is one of the ten in lib/categoryColors.ts (a CHECK constraint).
+model ReasonCodeCategory {
+  id        String           @id @default(cuid())
+  clientId  String
+  client    Client           @relation(fields: [clientId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  name      String
+  color     String
+  sortOrder Int
+  createdAt DateTime         @default(now())
+  updatedAt DateTime         @updatedAt
+  codes     ServiceCatalog[]
+
+  @@unique([clientId, id])
+  @@map("reason_code_category")
 }
 
 // ---------------------------------------------------------------------------

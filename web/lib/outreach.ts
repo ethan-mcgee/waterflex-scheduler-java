@@ -12,7 +12,8 @@ import { demandBranches } from "./recurringDemand";
 import { nearestDepot } from "./recurringDemandCore";
 import { repeatText } from "./recurringPlanCore";
 import { customerSeriesOf, prefersText, SERIES_INCLUDE } from "./recurringSeries";
-import { placeLine, type ReasonCodeRef } from "./workOrdersDayCore";
+import type { ReasonCodeRef } from "./reasonCodeCategories";
+import { placeLine } from "./workOrdersDayCore";
 
 /**
  * What the outreach page shows: each running series' next due date, and the due dates before it that have a visit

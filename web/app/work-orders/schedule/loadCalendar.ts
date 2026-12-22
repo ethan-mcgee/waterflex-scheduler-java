@@ -3,7 +3,9 @@ import { photoUrl } from "@/lib/technicianPhotoCore";
 import { scheduleVersion } from "@/lib/scheduleVersion";
 import { addCalendarDays, mondayOfWeek, weekDates } from "@/lib/date";
 import { resolveWeeklyDay, validateVersions } from "@/lib/technicianAvailability";
-import { colorOf, serviceColors } from "@/lib/serviceColors";
+import { serviceColor } from "@/lib/categoryColors";
+import { leadCategory } from "@/lib/reasonCodeCategories";
+import { reasonCodeOptions } from "@/lib/reasonCodeOptions";
 import { placeLine, workOrderStatus } from "@/lib/workOrdersDayCore";
 import { WORK_ORDER_INCLUDE, workOrderFields } from "@/lib/workOrderFields";
 import type { ScheduleAbsence, ScheduleAppointment, ScheduleJob, ScheduleService, ScheduleTechnician } from "./types";
@@ -62,18 +64,16 @@ export async function loadCalendar(clientId: string, metro: CalendarMetro, date:
   }));
 
   // Jobs waiting to be placed, newest first, and the services a new job can be for.
-  // Every service, retired ones too, is given its color from the client's whole catalog, so a service's color never shifts.
-  const [pendingJobs, services, catalog, accountCount] = await Promise.all([
+  const [pendingJobs, services, accountCount] = await Promise.all([
     prisma.job.findMany({ where: { status: "PENDING", appointment: null, customer: { clientId } }, orderBy: { createdAt: "desc" }, take: 50,
       include: { customer: { select: { firstName: true, lastName: true } }, ...WORK_ORDER_INCLUDE,
         address: { select: { line1: true, city: true, state: true, postalCode: true, lat: true, lng: true } } } }),
-    prisma.serviceCatalog.findMany({ where: { clientId, active: true }, orderBy: [{ sortOrder: "asc" }, { name: "asc" }], select: { code: true, name: true, estDurationMin: true, bufferPct: true } }),
-    prisma.serviceCatalog.findMany({ where: { clientId }, select: { code: true } }),
+    reasonCodeOptions(clientId),
     prisma.account.count({ where: { clientId } }),
   ]);
-  const colors = serviceColors(catalog.map(item => item.code));
+  const colorOf = (job: Parameters<typeof workOrderFields>[0]) => serviceColor(leadCategory(workOrderFields(job).reasonCodes));
   const jobs: ScheduleJob[] = pendingJobs.map(job => ({ id: job.id, customerName: `${job.customer.firstName} ${job.customer.lastName}`,
-    serviceCode: job.service.code, serviceName: job.service.name, serviceColor: colorOf(colors, job.service.code), durationMin: job.durationMin,
+    serviceCode: job.service.code, serviceName: job.service.name, serviceColor: colorOf(job), durationMin: job.durationMin,
     workOrder: workOrderFields(job),
     addressLine: `${job.address.line1}, ${job.address.city}, ${job.address.state}`, place: placeLine(job.address.city, job.address.state, job.address.postalCode),
     located: job.address.lat !== null && job.address.lng !== null, followUp: job.manualFollowUpStatus }));
@@ -92,7 +92,7 @@ export async function loadCalendar(clientId: string, metro: CalendarMetro, date:
       accountNumber: appointment.job.customer.account?.accountNumber ?? null,
       serviceCode: appointment.job.service.code,
       serviceName: appointment.job.service.name,
-      serviceColor: colorOf(colors, appointment.job.service.code),
+      serviceColor: colorOf(appointment.job),
       status: workOrderStatus(appointment.job.status),
       workOrder: workOrderFields(appointment.job),
       addressLine: [address.line1, address.line2, address.city, address.state, address.postalCode].filter(Boolean).join(", "),

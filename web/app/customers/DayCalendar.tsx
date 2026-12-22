@@ -11,7 +11,7 @@ import { dayHeading } from "@/app/work-orders/schedule/DayStepper";
 import { customerApi } from "./browser";
 import styles from "./customers.module.css";
 
-const TOPICS = ["schedule", "roster", "time_off", "branches"] as const;
+const TOPICS = ["schedule", "roster", "time_off", "branches", "reason_codes"] as const;
 export type LoadedDay = { date: string; day: CustomerDay } | { date: string; error: string };
 
 /** The day of the schedule nearest the customer, read again whenever that schedule changes. Null until the first answer. */
@@ -28,6 +28,9 @@ export function useCustomerDay(accountNumber: string, date: string): LoadedDay |
   }, [accountNumber, date, asked]);
   return loaded;
 }
+
+/** A visit's place in its column, in its category's color, as the Schedule draws it. */
+const visitStyle = (visit: CustomerDay["visits"][number], hours: ReturnType<typeof hoursOf>): CSSProperties & Record<"--svc", string> => ({ ...placeSpan(visit, hours), "--svc": visit.color, color: visit.text });
 
 /** The day's technicians in columns with their visits, only to look at, and the window of the time picked across them. */
 export function DayCalendar({ date, loaded, today, offer, onDate }: { date: string; loaded: LoadedDay | null; today: string; offer: Span | null; onDate: (date: string) => void }) {
@@ -58,7 +61,7 @@ export function DayCalendar({ date, loaded, today, offer, onDate }: { date: stri
                 style={placeSpan({ startMin: Math.max(absence.startMin, hours.from * 60), endMin: Math.min(absence.endMin, hours.to * 60) }, hours)}>Time Off</span>)}
               {offer !== null && <span className={styles.dayOffer} style={placeSpan(offer, hours)} data-offer-band />}
               {day.visits.filter(visit => visit.technicianId === technician.id).map(visit => <div key={visit.id} className={styles.dayVisit} data-day-visit={visit.id} title={`${minuteText(visit.startMin)} to ${minuteText(visit.endMin)}, ${visit.customerName}, ${visit.reason}, ${visit.place}`}
-                style={{ ...placeSpan(visit, hours), background: visit.tint, borderColor: visit.border, color: visit.text }}><strong>{minuteText(visit.startMin)}</strong> {visit.place}<br />{visit.reason}</div>)}
+                style={visitStyle(visit, hours)}><strong>{minuteText(visit.startMin)}</strong> {visit.place}<br />{visit.reason}</div>)}
             </div>
           </div>)}
         </div>}

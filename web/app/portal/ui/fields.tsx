@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
+import { Fragment, useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
 import styles from "./ui.module.css";
 
 export interface FieldOption { value: string; label: string }
@@ -23,8 +23,8 @@ export function SelectField({ label, value, options, onChange, disabled = false,
   );
 }
 
-/** An option that may carry a color swatch. Null means the option colors nothing on the page, so it draws none. */
-export interface SwatchOption extends FieldOption { swatch: string | null }
+/** An option that may carry a color swatch, or null for none. Options with a `group` stand under its name, which the first of them opens. */
+export interface SwatchOption extends FieldOption { swatch: string | null; group?: string }
 
 /**
  * The outlined select for a filter whose values color the page, as the schedule's reason codes color its visits: each
@@ -70,8 +70,7 @@ export function SwatchSelectField({ label, value, options, onChange, emptyLabel 
   // Keeps the active option in sight when the keys move it past the list's edge.
   useEffect(() => {
     if (!open) return;
-    const item = list.current?.children[active];
-    if (item instanceof HTMLElement) item.scrollIntoView({ block: "nearest" });
+    list.current?.querySelector("[data-active]")?.scrollIntoView({ block: "nearest" });
   }, [open, active]);
 
   const onKeyDown = (event: KeyboardEvent<HTMLButtonElement>) => {
@@ -100,11 +99,13 @@ export function SwatchSelectField({ label, value, options, onChange, emptyLabel 
       </button>
       <ul ref={list} id={listId} role="listbox" aria-labelledby={`${id}-label`} className={styles.swatchList} hidden={!open}>
         {all.map((option, index) => (
-          <li key={option.value} id={optionId(index)} role="option" aria-selected={index === selectedIndex} data-active={index === active ? "true" : undefined}
+          <Fragment key={option.value}>
+          {option.group !== undefined && option.group !== all[index - 1]?.group && <li className={styles.swatchGroup} role="presentation">{option.group}</li>}
+          <li id={optionId(index)} role="option" aria-selected={index === selectedIndex} data-active={index === active ? "true" : undefined}
             onMouseDown={event => event.preventDefault()} onMouseMove={() => setActive(index)} onClick={() => choose(index)}>
             <span className={option.swatch === null ? styles.swatchNone : styles.swatch} style={option.swatch === null ? undefined : { background: option.swatch }} aria-hidden />
             {option.label}
-          </li>
+          </li></Fragment>
         ))}
       </ul>
     </div>

@@ -10,9 +10,11 @@ import { shortDate, WORK_ORDER_STATES } from "@/lib/customerWorkOrdersCore";
 import { customerActivities, customerTasks, customerWorkOrders, type CustomerWorkOrder } from "@/lib/customers";
 import { todayInTz } from "@/lib/date";
 import { formatStoredPhone } from "@/lib/phone";
+import { leadCategory } from "@/lib/reasonCodeCategories";
 import { workOrderLabel } from "@/lib/workOrdersDayCore";
 import { clock } from "@/app/dispatch/format";
 import CustomerLive from "@/app/customers/CustomerLive";
+import { CategoryTag } from "@/app/portal/ui";
 import { CUSTOMER_TOPICS, CustomerCrumbs, customerName, DemoTag, NoCustomer } from "../CustomerFrame";
 import { AddDeliveryButton } from "../AddDelivery";
 import { AddWorkOrderButton } from "../AddWorkOrder";
@@ -49,7 +51,7 @@ function OpenWorkOrders({ orders, accountNumber, zone }: { orders: CustomerWorkO
         <td><Link href={customerHref(accountNumber, "work-orders", order.orderNumber)}>
           {order.visit === null ? WORK_ORDER_STATES[order.state] : `${shortDate(order.visit.serviceDate)} ${clock(order.visit.plannedStart, zone)}`}</Link></td>
         <td>{order.visit?.technicianName ?? "Not assigned"}</td>
-        <td>{workOrderLabel(order.workOrder)}</td>
+        <td>{workOrderLabel(order.workOrder)}<small><CategoryTag category={leadCategory(order.workOrder.reasonCodes)} /></small></td>
       </tr>)}</tbody>
     </table></div>
   );

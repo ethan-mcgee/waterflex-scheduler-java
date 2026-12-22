@@ -135,6 +135,18 @@
   gap: var(--space-3);
 }
 
+.chipRow small {
+  color: var(--muted);
+  font-weight: 400;
+}
+
+.categoryDot {
+  width: 9px;
+  height: 9px;
+  flex: 0 0 auto;
+  border-radius: 50%;
+}
+
 .profileQualifications {
   margin-bottom: var(--space-8);
 }

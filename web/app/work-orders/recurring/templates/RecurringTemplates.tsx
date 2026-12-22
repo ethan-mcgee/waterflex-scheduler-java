@@ -9,7 +9,7 @@ import { repeatText } from "@/lib/recurringPlanCore";
 import type { TemplateRow } from "@/lib/recurringTemplates";
 import { sameDraft } from "@/lib/syncedDraftCore";
 import { NEW_VISIT, readVisit, suggestedTime, visitDraftOf, type VisitDraft } from "@/lib/visitDraftCore";
-import { durationLabel, pastelOf, typePastels } from "@/lib/workOrdersDayCore";
+import { durationLabel } from "@/lib/workOrdersDayCore";
 import { send } from "@/app/customers/browser";
 import { InputField } from "@/app/customers/fields";
 import { Confirm, Modal, ModalForm, QuitConfirm } from "@/app/customers/Modal";
@@ -18,7 +18,7 @@ import { useNotice } from "@/app/customers/useNotice";
 import { RepeatFields, VisitFields } from "@/app/customers/VisitFields";
 import { useLiveHold, useLiveRefresh } from "@/app/portal/LiveChanges";
 import { useSyncedDraft } from "@/app/portal/useSyncedDraft";
-import { Button, ChangedElsewhere, PageHeader, Panel, TypeTag } from "@/app/portal/ui";
+import { Button, ChangedElsewhere, PageHeader, Panel, OrderKind } from "@/app/portal/ui";
 import { TextField } from "@/app/portal/ui/fields";
 import type { ReasonCodeOption } from "@/app/work-orders/schedule/ReasonCodePicker";
 import { CodeLines } from "@/app/work-orders/WorkOrderList";
@@ -87,9 +87,8 @@ export default function RecurringTemplates({ templates, codes, types }: { templa
   const { tell, note } = useNotice();
   const refresh = useLiveRefresh();
   useLiveHold(busy);
-  const pastels = typePastels([...new Set(templates.flatMap(item => item.workOrderType === null ? [] : [item.workOrderType]))]);
   const words = query.toLowerCase().split(/\s+/).filter(word => word !== "");
-  const found = templates.filter(item => { const text = [item.name, item.customerRequest, item.workOrderType, ...item.codes.flatMap(code => [code.code, code.name])].join(" ").toLowerCase(); return words.every(word => text.includes(word)); });
+  const found = templates.filter(item => { const text = [item.name, item.customerRequest, item.workOrderType, ...item.codes.flatMap(code => [code.code, code.name, code.category?.name])].join(" ").toLowerCase(); return words.every(word => text.includes(word)); });
   const chosen = open === null ? undefined : templates.find(item => item.id === open.id);
   const show = (id: string | null, what: "edit" | "delete") => { setError(null); setOpen({ id, what }); };
 
@@ -118,7 +117,7 @@ export default function RecurringTemplates({ templates, codes, types }: { templa
           <thead><tr><th>Template</th><th>Work Order Type</th><th>Reason Codes</th><th>Repeats</th><th>Time Allotted</th><th>Options</th><th>In Use</th><th><span className="sr-only">Actions</span></th></tr></thead>
           <tbody>{found.map(item => <tr key={item.id} data-template={item.name} data-ended={item.active ? undefined : true}>
             <td><strong>{item.name}</strong>{item.customerRequest !== null && <small>{item.customerRequest}</small>}</td>
-            <td>{item.workOrderType !== null && <TypeTag label={item.workOrderType} background={pastelOf(pastels, item.workOrderType)} />}</td>
+            <td><OrderKind codes={item.codes} type={item.workOrderType} /></td>
             <td><CodeLines codes={item.codes} none="None" /></td>
             <td className={styles.short}>{repeatText(item.intervalUnit, item.intervalCount)}</td>
             <td>{item.minutes === null ? <span className={forms.quiet}>Not known</span> : durationLabel(item.minutes)}</td>

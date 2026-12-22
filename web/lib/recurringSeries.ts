@@ -6,7 +6,7 @@ import { nextDue, type Recurrence } from "./recurringDemandCore";
 import { NEVER, ownFields, planEnded, PREFERRED_TIMES, visitText, type PlanEnd, type PreferredTime, type VisitDetails } from "./recurringPlanCore";
 import { suggestedMinutes } from "./reasonCodesCore";
 import { Refused, written, type Failure } from "./refusedWrite";
-import type { ReasonCodeRef } from "./workOrdersDayCore";
+import { CATEGORY_SELECT, REASON_CODE_SELECT, reasonCodeRef, type ReasonCodeRef } from "./reasonCodeCategories";
 
 /**
  * A customer's recurring work orders: the series of the recurring demand page, as the customer's own pages show, add,
@@ -19,7 +19,10 @@ const utcDay = (value: string) => new Date(`${value}T00:00:00.000Z`);
 /** What a save of the client's templates holds alone, and a save of a series shares. */
 export const templateLock = (clientId: string) => `recurring-template:${clientId}`;
 
-export const SERIES_INCLUDE = { service: true, reasonCodes: { include: { reasonCode: true }, orderBy: { position: "asc" } }, template: { select: { id: true, name: true, active: true } },
+/** A recurring visit's reason codes, each with its category. */
+const withCategory = { include: { category: { select: CATEGORY_SELECT } } } as const;
+export const CODES_INCLUDE = { service: withCategory, reasonCodes: { include: { reasonCode: withCategory }, orderBy: { position: "asc" } } } as const satisfies Prisma.RecurringSeriesInclude;
+export const SERIES_INCLUDE = { ...CODES_INCLUDE, template: { select: { id: true, name: true, active: true } },
   preferredTechnician: { select: { id: true, name: true, active: true } } } satisfies Prisma.RecurringSeriesInclude;
 export type StoredSeries = Prisma.RecurringSeriesGetPayload<{ include: typeof SERIES_INCLUDE }>;
 
@@ -63,7 +66,7 @@ export interface CustomerSeries extends VisitDetails, PlanEnd {
 
 export function customerSeriesOf(row: StoredSeries): CustomerSeries {
   const codes = [row.service, ...row.reasonCodes.map(item => item.reasonCode)], details = visitDetailsOf(row), end = endOf(row), recurrence = recurrenceOf(row), time = preferredTime(row.preferredTime);
-  return { id: row.id, ...details, ...end, template: row.template === null ? null : { id: row.template.id, name: row.template.name }, codes: codes.map(({ code, name }) => ({ code, name })),
+  return { id: row.id, ...details, ...end, template: row.template === null ? null : { id: row.template.id, name: row.template.name }, codes: codes.map(reasonCodeRef),
     minutes: row.durationMin ?? suggestedMinutes(codes), purchaseOrder: row.purchaseOrder, firstVisitDate: recurrence.startDate, lastVisitDate: recurrence.lastVisitDate, skippedDue: recurrence.skippedDue ?? null, dueDate: nextDue(recurrence), running: isRunning(row),
     preferredTechnician: row.preferredTechnician === null ? null : { id: row.preferredTechnician.id, name: row.preferredTechnician.name }, preferredTime: time,
     revision: JSON.stringify([row.active, row.templateId, visitText(details), row.purchaseOrder, recurrence.startDate, end.endDate, end.endAfterVisits, row.preferredTechnicianId, time]) };
@@ -82,8 +85,8 @@ export async function customerSeries(clientId: string, accountId: string): Promi
 /** The reason codes to choose from: the active ones, and any retired one that a recurring visit still has, named as such. */
 export async function recurringCodes(clientId: string) {
   const rows = await prisma.serviceCatalog.findMany({ where: { clientId, OR: [{ active: true }, { recurringSeries: { some: {} } }, { recurringReasonCodes: { some: {} } }, { recurringTemplates: { some: {} } }, { recurringTemplateCodes: { some: {} } }] },
-    orderBy: [{ active: "desc" }, { sortOrder: "asc" }, { name: "asc" }], select: { code: true, name: true, estDurationMin: true, bufferPct: true, active: true } });
-  return rows.map(({ active, name, ...code }) => ({ ...code, name: active ? name : `${name}, retired` }));
+    orderBy: [{ active: "desc" }, { sortOrder: "asc" }, { name: "asc" }], select: { ...REASON_CODE_SELECT, estDurationMin: true, bufferPct: true, active: true } });
+  return rows.map(({ active, estDurationMin, bufferPct, ...row }) => ({ ...reasonCodeRef({ ...row, name: active ? row.name : `${row.name}, retired` }), estDurationMin, bufferPct }));
 }
 
 /** What the recurring window offers: the templates, technicians, reason codes and work order types to choose from. */

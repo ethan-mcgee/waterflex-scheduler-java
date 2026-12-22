@@ -5,7 +5,7 @@ import { shortDate, visitText, WORK_ORDER_STATES } from "@/lib/customerWorkOrder
 import { customerWorkOrders } from "@/lib/customers";
 import { customerSeries, seriesChoices } from "@/lib/recurringSeries";
 import { CodeLines } from "@/app/work-orders/WorkOrderList";
-import { EmptyState } from "@/app/portal/ui";
+import { EmptyState, OrderKind } from "@/app/portal/ui";
 import CustomerLive from "@/app/customers/CustomerLive";
 import { CUSTOMER_TOPICS, CustomerPageHeader, NoCustomer } from "../../CustomerFrame";
 import { AddWorkOrderButton } from "../../AddWorkOrder";
@@ -30,7 +30,7 @@ export default async function CustomerWorkOrdersPage({ params }: { params: Promi
         <thead><tr><th>Order</th><th>Type</th><th>Requested</th><th>Status</th><th>Date</th><th>Technician</th><th>Reason Codes</th><th>Result Codes</th></tr></thead>
         <tbody>{orders.map(order => <tr key={order.jobId} data-order={order.orderNumber}>
           <td><Link href={customerHref(customer.accountNumber, "work-orders", order.orderNumber)}>{order.orderNumber}</Link></td>
-          <td>{order.workOrder.workOrderType ?? <span className={styles.quiet}>Not given</span>}</td>
+          <td><OrderKind codes={order.workOrder.reasonCodes} type={order.workOrder.workOrderType} none="Not given" /></td>
           <td>{shortDate(order.requestedOn)}</td>
           <td><span className={styles.state} data-state={order.state}>{WORK_ORDER_STATES[order.state]}</span></td>
           <td className={styles.short}>{visitText(order.state, order.visit?.serviceDate ?? null)}</td>

@@ -5,7 +5,8 @@ import { calendarDateInTz } from "./date";
 import { localMinute } from "./zonedTime";
 import { requireClientTimeZone } from "./clientTimeZone";
 import { WORK_ORDER_INCLUDE, workOrderFields } from "./workOrderFields";
-import type { ReasonCodeRef, WorkOrderFields } from "./workOrdersDayCore";
+import type { CodeRef } from "./reasonCodeCategories";
+import type { WorkOrderFields } from "./workOrdersDayCore";
 import { workOrderState, type WorkOrderState } from "./customerWorkOrdersCore";
 import { nextTaskDue, type TaskRepeat } from "./customerTasksCore";
 import type { activityCreate, profileSave, taskDetails } from "./customerContracts";
@@ -28,7 +29,7 @@ export interface CustomerWorkOrder {
   requestedOn: string;
   workOrder: WorkOrderFields;
   /** What the visit ended in, as its review says; none until it is reviewed. */
-  resultCodes: ReasonCodeRef[];
+  resultCodes: CodeRef[];
   /** Whether its ticket shows what the customer owes. */
   showBalance: boolean;
   /** Its visit; null until it is placed on the calendar. A cancelled visit keeps the day it had. */

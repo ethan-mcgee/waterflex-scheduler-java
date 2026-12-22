@@ -1689,8 +1689,8 @@
 
 .dayVisit {
   padding: 1px var(--space-3);
-  border: 1px solid;
   border-radius: 4px;
+  background: color-mix(in srgb, var(--svc) 32%, var(--wo-surface));
   font-size: var(--text-xs);
   line-height: 1.3;
 }

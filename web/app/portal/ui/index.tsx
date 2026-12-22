@@ -4,9 +4,11 @@
  */
 
 import Link from "next/link";
-import type { ReactNode } from "react";
+import type { CSSProperties, ReactNode } from "react";
 import { CircleCheck, CircleX, Clock3, ListFilter, X } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
+import { serviceColor } from "@/lib/categoryColors";
+import { leadCategory, UNCATEGORIZED, type CategoryRef, type ReasonCodeRef } from "@/lib/reasonCodeCategories";
 import styles from "./ui.module.css";
 
 type ButtonVariant = "filled" | "outlined" | "text";
@@ -41,9 +43,16 @@ export function Chip({ children, onRemove, removeLabel }: { children: ReactNode;
   );
 }
 
-/** A work order type pill in the type's pastel. */
-export function TypeTag({ label, background }: { label: string; background: string }) {
-  return <span className={styles.typeTag} style={{ background }}>{label}</span>;
+/** A reason code category as a pill in its color, the one its visits have on the Schedule; gray for codes in none. */
+export function CategoryTag({ category }: { category: CategoryRef | null }) {
+  const { color, text } = serviceColor(category), name = category?.name ?? UNCATEGORIZED;
+  const style: CSSProperties & Record<"--svc", string> = { "--svc": color, color: text };
+  return <span className={styles.categoryTag} style={style} title={name} data-category-tag>{name}</span>;
+}
+
+/** What kind of work an order is: its first reason code's category, and the work order type beside it. */
+export function OrderKind({ codes, type, none }: { codes: readonly ReasonCodeRef[]; type: string | null; none?: string }) {
+  return <span className={styles.orderKind}><CategoryTag category={leadCategory(codes)} />{type ?? (none === undefined ? null : <span className={styles.orderKindNone}>{none}</span>)}</span>;
 }
 
 /**

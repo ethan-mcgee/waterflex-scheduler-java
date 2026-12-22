@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { accountBookingRequest, date, text } from "./contracts";
+import { accountBookingRequest, codeCategoryRef, date, text } from "./contracts";
 import { MAX_NOTE, MAX_STAFF_NAME } from "./customerTasksCore";
 import { MAX_EMAIL, MAX_EMAIL_SUBJECT, MAX_TEXT, messageProblem, SKIP_REASONS } from "./outreachCore";
 
@@ -30,7 +30,7 @@ export const visitTaken = z.object({ jobId: text }).strict();
 const typed = z.string();
 export const visitStart = z.object({
   order: z.object({ accountNumber: text, who: text, contact: z.object({ firstName: typed, lastName: typed, phone: typed, email: typed }).strict(), located: z.boolean(),
-    services: z.array(z.object({ code: text, name: text, estDurationMin: z.number(), bufferPct: z.number() }).strict()), today: date, zone: text, balance: text.nullable() }).strict(),
+    services: z.array(z.object({ code: text, name: text, category: codeCategoryRef.nullable(), estDurationMin: z.number(), bufferPct: z.number() }).strict()), today: date, zone: text, balance: text.nullable() }).strict(),
   visit: z.object({ ...cycle, service: text, prefers: text.nullable(), draft: z.object({ reasonCodes: z.array(typed).min(1), allotted: typed.nullable(), workOrderType: typed, purchaseOrder: typed, customerRequest: typed,
     callFirst: z.boolean(), showBalance: z.boolean() }).strict() }).strict(),
 }).strict();

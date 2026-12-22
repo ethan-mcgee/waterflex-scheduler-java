@@ -1,5 +1,6 @@
 import { prisma } from "@/lib/prisma";
 import { activeClient } from "@/lib/activeClient";
+import { REASON_CODE_SELECT, reasonCodeRef } from "@/lib/reasonCodeCategories";
 import { todayInTz } from "@/lib/date";
 import { clientTimeZone } from "@/lib/clientTimeZone";
 import Link from "next/link";
@@ -30,7 +31,7 @@ export default async function TechniciansPage() {
     prisma.technician.findMany({ where: { clientId }, include: { photo: { select: { updatedAt: true } }, qualifications: true, depotAssignments: { include: { depot: true }, orderBy: { effectiveDate: "asc" } }, availabilityVersions: { include: { days: true }, orderBy: { effectiveDate: "asc" } }, shiftOverrides: {
       where: { serviceDate: { gte: new Date(`${today}T00:00:00Z`) } }, orderBy: { serviceDate: "asc" }, take: 101,
     } }, orderBy: { name: "asc" } }),
-    prisma.serviceCatalog.findMany({ where: { clientId, active: true }, orderBy: { sortOrder: "asc" } }),
+    prisma.serviceCatalog.findMany({ where: { clientId, active: true }, orderBy: [{ sortOrder: "asc" }, { code: "asc" }], select: { id: true, ...REASON_CODE_SELECT } }),
     prisma.metro.findMany({ where: { depots: { none: { dealership: { clientId: { not: clientId } } } } }, select: { id: true, name: true }, orderBy: { name: "asc" } }),
     prisma.dealership.findMany({ where: { clientId }, select: { id: true, name: true }, orderBy: { name: "asc" } }),
     prisma.depot.findMany({ where: { dealership: { clientId } }, select: { id: true, name: true, dealershipId: true, metroId: true }, orderBy: { name: "asc" } }),
@@ -59,7 +60,7 @@ export default async function TechniciansPage() {
       overridesTruncated: tech.shiftOverrides.length > 100,
       overrides: tech.shiftOverrides.slice(0, 100).map((item) => ({ date: item.serviceDate.toISOString().slice(0, 10), available: item.available,
         shiftStartMin: item.shiftStartMin, shiftEndMin: item.shiftEndMin })),
-    }); })} services={services.map((service) => ({ id: service.id, code: service.code, name: service.name }))} metros={metros} dealerships={dealerships} depots={depots} today={today} timeZone={zone} /></>;
+    }); })} services={services.map(service => ({ id: service.id, ...reasonCodeRef(service) }))} metros={metros} dealerships={dealerships} depots={depots} today={today} timeZone={zone} /></>;
 }
 
 function validInterval(start: number, end: number): boolean {

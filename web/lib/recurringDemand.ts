@@ -4,7 +4,8 @@ import { addCalendarDays, todayInTz } from "./date";
 import { shiftOn, SnapshotError } from "./clientSnapshot";
 import { validateVersions } from "./technicianAvailability";
 import { customerSeriesOf, prefersText, SERIES_INCLUDE } from "./recurringSeries";
-import { minuteOfDay, placeLine, type ReasonCodeRef } from "./workOrdersDayCore";
+import type { ReasonCodeRef } from "./reasonCodeCategories";
+import { minuteOfDay, placeLine } from "./workOrdersDayCore";
 import {
   bookableMinutes, demandWeeks, freeIntervals, nearestDepot, totalMinutes, weekOfDue, type Interval, type RecurrenceUnit,
 } from "./recurringDemandCore";

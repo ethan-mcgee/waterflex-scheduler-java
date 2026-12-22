@@ -224,7 +224,7 @@ test.describe("the work orders section", () => {
     await expect(unassigned(page)).toContainText("Unassigned 1");
   });
 
-  test("the Reason Code filter shows the colors the calendar draws, answers a select's keys, and shows none on the map", async ({ page }) => {
+  test("the Reason Code filter shows the colors the calendar and the map's routes draw, and answers a select's keys", async ({ page }) => {
     await page.goto(`/work-orders/schedule?metroId=${fixture.metroId}&date=${DATE}`);
     const visit = calendar(page).locator(`[data-appointment-id="${fixture.visit}"]`);
     await expect(visit).toBeVisible();
@@ -260,11 +260,11 @@ test.describe("the work orders section", () => {
     await expect(list).toBeHidden();
     await expect(reasonFilter(page)).toHaveText("Wo repair call");
 
-    // The map is not colored by reason code, so there the options carry no swatch.
+    // Beside the map each stop's time stands on the same color, so there the options show it too.
     await page.goto(`/work-orders/schedule?metroId=${fixture.metroId}&date=${DATE}&view=map`);
     await reasonFilter(page).click();
-    await expect(list.getByRole("option", { name: "Wo softener service", exact: true })).toBeVisible();
-    await expect(swatchOf("Wo softener service")).toBeHidden();
+    await expect(swatchOf("Wo softener service")).toBeVisible();
+    expect(await swatchOf("Wo softener service").evaluate(element => getComputedStyle(element).backgroundColor)).toBe(await computedColor(page, cardColor));
   });
 
   test("in Dual View the calendar runs as far down as the map, with no legend under it", async ({ page }) => {

@@ -177,6 +177,15 @@
   display: none;
 }
 
+/* A category's options stand under its name. */
+.swatchList .swatchGroup {
+  padding: var(--space-4) var(--space-6) var(--space-1);
+  color: var(--wo-ink-soft);
+  font-size: var(--text-xs);
+  font-weight: 600;
+  cursor: default;
+}
+
 .swatchList li {
   display: flex;
   align-items: center;
@@ -255,14 +264,29 @@
   fill: #8f9a9d;
 }
 
-.typeTag {
-  display: inline-flex;
-  align-items: center;
+/* Filled as the Schedule fills a visit's card (calendar.module.css), so a category is one color on every page. */
+.categoryTag {
+  display: inline-block;
+  overflow: hidden;
+  max-width: 176px;
   padding: var(--space-1) var(--space-4);
   border-radius: var(--wo-radius-pill);
-  color: #2f3b40;
+  background: color-mix(in srgb, var(--svc) 32%, var(--wo-surface));
   font-size: var(--text-xs);
+  text-overflow: ellipsis;
+  vertical-align: middle;
   white-space: nowrap;
+}
+
+.orderKind {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-4);
+}
+
+.orderKindNone {
+  color: var(--wo-muted);
 }
 
 .status {

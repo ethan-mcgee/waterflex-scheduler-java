@@ -1,5 +1,7 @@
 import { randomUUID } from "node:crypto";
-import { reasonCodeGroup } from "./reasonCodeGroups";
+import type { z } from "zod";
+import type { qualificationRequest } from "./contracts";
+import { lockQualifications } from "./reasonCodeQualifications";
 import type { Prisma } from "@prisma/client";
 import { prisma } from "./prisma";
 import { buildClientSnapshot, SnapshotError } from "./clientSnapshot";
@@ -341,18 +343,21 @@ export async function deleteApiAvailability(clientId: string, input: { technicia
 }
 
 /**
- * Qualifies a technician for a whole reason code group, or takes the group away: every code of the group, retired ones
- * included, so a technician never holds part of a group. A group is taken away only when none of its codes is on the
- * technician's schedule.
+ * Qualifies a technician for a whole reason code category, or takes the category away: every code in it, retired ones
+ * included, so a technician never holds part of a category. A code in no category is held on its own. Neither is taken
+ * away while one of its codes is on the technician's schedule.
  */
-export async function setApiQualification(clientId: string, input: { technicianId: string; group: string; qualified: boolean }): Promise<{ success: true }> {
+export async function setApiQualification(clientId: string, input: z.infer<typeof qualificationRequest>): Promise<{ success: true }> {
   await prisma.$transaction(async tx => {
+    await lockQualifications(tx, clientId);
     const technician = await tx.$queryRaw<Array<{ id: string }>>`SELECT id FROM technician WHERE id = ${input.technicianId} AND "clientId" = ${clientId} FOR UPDATE`;
     if (technician.length === 0) throw new TimeOffRefused(404, "Technician not found");
-    // Only the technician's own client's codes form the group; another client's codes are not found here.
-    const catalog = await tx.serviceCatalog.findMany({ where: { clientId }, select: { id: true, code: true } });
-    const serviceIds = catalog.filter(item => reasonCodeGroup(item.code) === input.group.toUpperCase()).map(item => item.id);
-    if (serviceIds.length === 0) throw new TimeOffRefused(404, "Reason code group not found");
+    // Only the technician's own client's codes are read; another client's code or category is not found here.
+    const asked = "categoryId" in input.for ? { categoryId: input.for.categoryId } : { id: input.for.serviceId };
+    const codes = await tx.serviceCatalog.findMany({ where: { clientId, ...asked }, select: { id: true, categoryId: true } });
+    if ("serviceId" in input.for && codes.some(item => item.categoryId !== null)) throw new TimeOffRefused(409, "This reason code was put in a category elsewhere. Choose the category.");
+    const serviceIds = codes.map(item => item.id);
+    if (serviceIds.length === 0) throw new TimeOffRefused(404, "Reason code category not found");
     if (!input.qualified) {
       if (await tx.appointment.count({ where: { technicianId: input.technicianId, cancelledAt: null, job: { serviceId: { in: serviceIds } } } }) > 0)
         throw new TimeOffRefused(409, "Existing schedule requires qualification repair");

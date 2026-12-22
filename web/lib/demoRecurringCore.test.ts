@@ -5,7 +5,7 @@ import { planDemoRecurring } from "./demoRecurringCore";
 import { MAX_INTERVAL } from "./recurringPlanCore";
 
 const accounts = Array.from({ length: DEMO_CUSTOMERS }, (_, index) => ({ id: `demo-${1001 + index}` }));
-const codes = new Set(["FILTER_SWAP", "SYSTEM_INSPECTION", "REPAIR_DIAGNOSTIC", "SOFTENER_INSTALL"]);
+const codes = new Set(["FILTER_SWAP", "SYSTEM_INSPECTION", "REPAIR_DIAGNOSTIC", "SOFTENER_INSTALL", "RO_FILTERS"]);
 const input = { accounts, codes, technicians: ["t1", "t2"], today: "2026-12-21" };
 const { templates, series } = planDemoRecurring(input);
 

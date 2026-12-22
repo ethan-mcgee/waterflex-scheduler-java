@@ -6,7 +6,7 @@ import { customerWorkOrders } from "@/lib/customers";
 import { formatTimeRange } from "@/lib/date";
 import { money } from "@/lib/moneyCore";
 import { finishedReview } from "@/lib/workOrderReviews";
-import { Button, EmptyState } from "@/app/portal/ui";
+import { Button, EmptyState, OrderKind } from "@/app/portal/ui";
 import CustomerLive from "@/app/customers/CustomerLive";
 import { CUSTOMER_TOPICS, CustomerCrumbs, NoCustomer, SheetBar, SheetHead } from "../../../CustomerFrame";
 import { openCustomer } from "../../../openCustomer";
@@ -52,7 +52,7 @@ export default async function CustomerWorkOrderPage({ params }: { params: Promis
     <div className={styles.sheet}>
       <SheetHead customer={customer} title={`Work Order ${order.orderNumber}`} status={<span className={styles.state} data-state={order.state}>{WORK_ORDER_STATES[order.state]}</span>} date={<>Requested <strong>{shortDate(order.requestedOn)}</strong></>} />
       <dl className={styles.sheetFacts}>
-        <Row label="Type">{workOrder.workOrderType}</Row>
+        <Row label="Type"><OrderKind codes={workOrder.reasonCodes} type={workOrder.workOrderType} none="Not given" /></Row>
         <Row label={order.state === "CANCELLED" ? "Was Scheduled For" : "Scheduled"}>{visit === null ? "Not scheduled" : shortDate(visit.serviceDate)}</Row>
         <Row label="Planned Time">{visit === null ? "Not scheduled" : formatTimeRange(visit.plannedStart, visit.plannedEnd, zone, "en-US")}</Row>
         <Row label="Promised Window">{visit === null ? "Not scheduled" : formatTimeRange(visit.windowStart, visit.windowEnd, zone, "en-US")}</Row>

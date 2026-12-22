@@ -1,6 +1,7 @@
 import styles from "@/app/dispatch/dispatch.module.css";
 import type { BoardAppointment } from "@/app/dispatch/types";
 import { clock, clockRange } from "@/app/dispatch/format";
+import { CategoryTag } from "@/app/portal/ui";
 
 /** Where a visit sits in the plan the map shows: its route, place and planned times. */
 export type StopPlacement = { technicianName: string; technicianColor: string; stopNumber: number; stopCount: number; plannedStart: string; plannedEnd: string;
@@ -45,6 +46,7 @@ export default function StopDetail({ appointment, placement, timezone, onClose }
         <span className={styles.eyebrow}>Stop {placement.stopNumber} of {placement.stopCount} · {placement.technicianName}{placement.plan === "proposal" ? " · Optimized Plan" : ""}</span>
         <h2 id="stop-detail-heading" className={styles.stopDetailTitle}>{appointment.customerName}</h2>
         <span className={styles.inkSoft}>{appointment.serviceName} · {appointment.durationMin} min</span>
+        <span><CategoryTag category={appointment.category} /></span>
       </div>
       <button type="button" aria-label="Close stop details" className={styles.iconButton} onClick={onClose}>
         <svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M18 6 6 18M6 6l12 12" /></svg>

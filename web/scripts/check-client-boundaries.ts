@@ -68,6 +68,14 @@ async function main() {
       }
       await rejects("service_catalog_clientId_code_key", "INSERT INTO service_catalog (id,\"clientId\",code,name,\"estDurationMin\",\"updatedAt\") VALUES (?,?,'SHARED','Again',60,CURRENT_TIMESTAMP)", `${acme}-again`, acme);
       await rejects("clientId cannot change", "UPDATE service_catalog SET \"clientId\"=? WHERE id=?", brook, acme);
+      // A category belongs to one client, its name is that client's alone, and it is not deleted from under its codes.
+      const category = "INSERT INTO reason_code_category (id,\"clientId\",name,color,\"sortOrder\",\"updatedAt\") VALUES (?,?,?,?,0,CURRENT_TIMESTAMP)";
+      for (const client of [acme, brook]) await run(category, client, client, "Filters", "teal");
+      await rejects("reason_code_category_client_name", category, `${acme}-again`, acme, "filters", "blue");
+      await rejects("reason_code_category_color", category, `${acme}-odd`, acme, "Odd", "#123456");
+      await rejects("service_catalog_clientId_categoryId_fkey", "UPDATE service_catalog SET \"categoryId\"=? WHERE id=?", brook, acme);
+      assert.equal(await run("UPDATE service_catalog SET \"categoryId\"=? WHERE id=?", acme, acme), 1);
+      await rejects("service_catalog_clientId_categoryId_fkey", "DELETE FROM reason_code_category WHERE id=?", acme);
       await rejects("qualified for a reason code of its own client", "INSERT INTO technician_qualification (\"technicianId\",\"serviceId\") VALUES (?,?)", acme, brook);
       await run("INSERT INTO technician_qualification (\"technicianId\",\"serviceId\") VALUES (?,?)", acme, acme);
       await rejects("qualified for a reason code of its own client", "UPDATE technician_qualification SET \"serviceId\"=? WHERE \"technicianId\"=?", brook, acme);
