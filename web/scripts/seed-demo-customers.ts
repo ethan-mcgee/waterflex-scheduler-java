@@ -1,5 +1,6 @@
 // Fills the default client (Omaha) with fictional customers for the Customers section: accounts numbered DEMO-1001
-// onward, the visits they had, and their tasks and activity log. Run by hand only; no other client ever gets any.
+// onward, the visits they had, their tasks and activity log, and their billing, deliveries, services, transactions and
+// equipment. Run by hand only; no other client ever gets any.
 //   npx tsx scripts/seed-demo-customers.ts --client default
 //   npx tsx scripts/seed-demo-customers.ts --client default --remove
 // A second run adds only what is missing, so it changes nothing. --remove deletes the demo's own rows; a demo customer
@@ -12,11 +13,21 @@ import { todayInTz } from "../lib/date";
 import { localMinute } from "../lib/zonedTime";
 import { DEMO_ID_PREFIX, DEMO_STAFF, planDemoCustomers } from "../lib/demoCustomersCore";
 import { required } from "../lib/contracts";
+import { storeCustomerData } from "../lib/customerDataStore";
+import { IMPORT_KINDS, type CustomerKind } from "../lib/customerImportCore";
+import { planDemoCustomerData, type DemoData } from "../lib/demoCustomerDataCore";
 import { prisma as shared } from "../lib/prisma";
 
 const prisma = createPrismaClient();
 const utcDay = (date: string) => new Date(`${date}T00:00:00.000Z`);
 const TIMEOUT = { timeout: 60_000 };
+
+/** One kind of the demo's customer data, through the same store an import uses. */
+async function store<K extends CustomerKind>(clientId: string, kind: K, rows: DemoData[K]) {
+  const { stored, problems } = await storeCustomerData(prisma, { clientId, source: DEMO_SOURCE, importedAt: new Date() }, kind, rows.map((row, index) => ({ line: index + 1, row })));
+  if (problems.length > 0) throw new Error(`The demo's ${kind} do not fit its customers: ${problems.map(problem => problem.message).join("; ")}`);
+  return stored;
+}
 
 async function seed(clientId: string) {
   const zone = await requireClientTimeZone(clientId, prisma);
@@ -56,6 +67,12 @@ async function seed(clientId: string) {
       dueDate: utcDay(dueDate), subject, description, assignee, repeatUnit: repeatMonths === null ? null : "MONTH" as const, repeatCount: repeatMonths, createdBy: DEMO_STAFF }))) });
   }, TIMEOUT);
   console.log(`Added ${missing.length} demo customers with ${visits.length} past work orders to ${clientId}; ${known.length} were already there.`);
+  // A kind the client already has, from an earlier run or a real import, is left as it is.
+  const present = new Set((await prisma.customerDataImport.findMany({ where: { clientId }, select: { kind: true } })).map(row => row.kind));
+  const data = planDemoCustomerData(plan.map(customer => customer.accountNumber), today);
+  const added: string[] = [];
+  for (const kind of IMPORT_KINDS) if (!present.has(kind)) added.push(`${await store(clientId, kind, data[kind])} ${kind}`);
+  console.log(added.length === 0 ? "Their customer data was already there." : `Added ${added.join(", ")}.`);
 }
 
 async function remove(clientId: string) {
@@ -75,6 +92,11 @@ async function remove(clientId: string) {
     await tx.address.deleteMany({ where: { customerId: { in: customerIds } } });
     await tx.customer.deleteMany({ where: { id: { in: customerIds } } });
     await tx.account.deleteMany({ where: { id: { in: accountIds } } });
+    // An account takes its customer data with it. What is the client's goes only with the last demo customer.
+    if (kept.length === 0) {
+      await tx.product.deleteMany({ where: { clientId, source: DEMO_SOURCE } });
+      await tx.customerDataImport.deleteMany({ where: { clientId, source: DEMO_SOURCE } });
+    }
   }, TIMEOUT);
   console.log(`Removed ${gone.length} demo customers from ${clientId}.`);
   if (kept.length > 0) console.log(`Kept ${kept.length}, as these were added to them by hand:\n${kept.map(item => `  ${item.text}`).join("\n")}`);

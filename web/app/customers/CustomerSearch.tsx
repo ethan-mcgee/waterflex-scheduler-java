@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
 import { useRouter } from "next/navigation";
 import type { z } from "zod";
-import { CircleX, Hash, House, Phone, Search, UserRound } from "lucide-react";
+import { CircleX, FileText, Hash, House, Phone, Search, UserRound } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import { errorMessage, readResponse } from "@/lib/contracts";
 import { customerSearchResponse, type customerMatch } from "@/lib/customerContracts";
@@ -20,7 +20,7 @@ interface Found { term: string; customers: Match[]; more: boolean }
 
 const SEARCH_DELAY_MS = 250;
 const TOPICS: readonly LiveTopic[] = ["accounts", "customers"];
-const KIND_ICON: Readonly<Record<MatchKind, LucideIcon>> = { ACCOUNT: Hash, NAME: UserRound, ADDRESS: House, PHONE: Phone };
+const KIND_ICON: Readonly<Record<MatchKind, LucideIcon>> = { ACCOUNT: Hash, NAME: UserRound, ADDRESS: House, PHONE: Phone, INVOICE: FileText };
 
 function MarkedText({ parts }: { parts: readonly Marked[] }) {
   return <>{parts.map((part, index) => part.hit ? <mark key={index}>{part.text}</mark> : <span key={index}>{part.text}</span>)}</>;
@@ -36,12 +36,13 @@ function MatchLine({ match, term }: { match: Match; term: string }) {
       {match.name === null ? <span className={styles.quiet}>Name not given</span> : <MarkedText parts={marked("NAME", match.name)} />}
       {match.demo && <span className={styles.demo}>Demo Data</span>}</span>
     <span className={styles.where}><MarkedText parts={marked("ADDRESS", match.address)} />
-      {phone !== null && <> · <MarkedText parts={digits === null ? [{ text: phone, hit: false }] : markPhone(phone, digits)} /></>}</span>
+      {phone !== null && <> · <MarkedText parts={digits === null ? [{ text: phone, hit: false }] : markPhone(phone, digits)} /></>}
+      {match.invoice !== null && <> · Invoice <MarkedText parts={markText(match.invoice, term)} /></>}</span>
   </span>;
 }
 
 /**
- * Finds a customer by account number, name, address or phone and opens their board. It is the whole Customers page, and
+ * Finds a customer by account number, name, address, phone or invoice number and opens their board, or that invoice. It is the whole Customers page, and
  * sits in the top bar while a customer is open. The first match is ready to open with Enter; a change to the client's
  * accounts while the list is open runs the search again.
  */
@@ -91,7 +92,7 @@ export default function CustomerSearch({ placement }: { placement: "page" | "bar
   const selected = customers[Math.min(active, customers.length - 1)] ?? null;
   const listed = open && term.length >= MIN_CUSTOMER_QUERY && (shown !== null || failure !== null);
 
-  const choose = (match: Match) => { setOpen(false); router.push(customerHref(match.accountNumber)); };
+  const choose = (match: Match) => { setOpen(false); router.push(match.invoice === null ? customerHref(match.accountNumber) : customerHref(match.accountNumber, "billing", match.invoice)); };
   const onKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
     if (event.key === "Escape") { setOpen(false); return; }
     if (event.key === "Enter") { if (listed && selected !== null) { event.preventDefault(); choose(selected); } return; }
@@ -106,7 +107,7 @@ export default function CustomerSearch({ placement }: { placement: "page" | "bar
       <div className={styles.box}>
         <input ref={input} type="text" role="combobox" aria-label="Search customers" aria-expanded={listed} aria-controls={listId} aria-autocomplete="list"
           aria-activedescendant={listed && selected !== null ? optionId(customers.indexOf(selected)) : undefined} autoComplete="off" autoFocus={placement === "page"}
-          placeholder="Search customer by account number, name, address or phone number" value={query}
+          placeholder="Search customer by account number, name, address, phone number or invoice" value={query}
           onChange={event => { setQuery(event.target.value); setActive(0); setOpen(true); }} onFocus={() => setOpen(true)} onKeyDown={onKeyDown} />
         {query === "" ? <Search size={16} aria-hidden />
           : <button type="button" aria-label="Clear the search" onClick={() => { setQuery(""); setOpen(false); input.current?.focus(); }}><CircleX size={16} aria-hidden /></button>}

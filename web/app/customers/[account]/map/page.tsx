@@ -1,5 +1,6 @@
 import { MapPinOff } from "lucide-react";
-import { customersNear } from "@/lib/accountLookup";
+import { customersNear, NEIGHBOUR_KINDS } from "@/lib/accountLookup";
+import { importedKinds } from "@/lib/customerData";
 import { EmptyState } from "@/app/portal/ui";
 import { LiveData } from "@/app/portal/LiveChanges";
 import { CUSTOMER_TOPICS, customerName, CustomerPageHeader, NoCustomer } from "../../CustomerFrame";
@@ -17,12 +18,13 @@ export default async function CustomerMapPage({ params }: { params: Promise<{ ac
   if (opened.kind !== "open") return <NoCustomer opened={opened} />;
   const { clientId, customer, version } = opened;
   const near = customer.location === null ? null : await customersNear(clientId, customer.id, customer.location, NEAR_MILES, NEAR_LIMIT);
+  const imported = await importedKinds(clientId);
   return <>
     <LiveData topics={CUSTOMER_TOPICS} version={version} />
     <CustomerPageHeader customer={customer} title="Maps" />
     {customer.location === null || near === null
       ? <EmptyState icon={MapPinOff} title="No Location">WaterFlex has no coordinates for this account, so it cannot be shown on a map.</EmptyState>
-      : <NeighbourMap pin={customer.location} label={`Map of ${customerName(customer)}'s address`} customers={near.customers} more={near.more} miles={NEAR_MILES}
+      : <NeighbourMap pin={customer.location} label={`Map of ${customerName(customer)}'s address`} customers={near.customers} more={near.more} miles={NEAR_MILES} kinds={NEIGHBOUR_KINDS.filter(kind => imported.has(kind === "EQUIPMENT" ? "equipment" : "services"))}
           address={<div className={styles.panel}><h2>Customer Address</h2><p>{customer.line1}{customer.line2 !== null && `, ${customer.line2}`}<br />{customer.city}, {customer.state} {customer.postalCode}</p></div>} />}
   </>;
 }

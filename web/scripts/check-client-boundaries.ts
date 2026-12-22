@@ -92,6 +92,23 @@ async function main() {
       await run(task, acme, acme, "WEEK", "2", null, null);
       await rejects("account_activity_accountId_fkey", "INSERT INTO account_activity (id,\"accountId\",type,\"occurredAt\",description,\"createdBy\") VALUES (?,?,'Email',CURRENT_TIMESTAMP,'Note','Tester')", `${acme}-activity`, `${acme}-nobody`);
       await rejects("account_profile_accountId_fkey", "INSERT INTO account_profile (\"accountId\",remark) VALUES (?,'Note')", `${acme}-nobody`);
+
+      // What is imported about an account names its client and its account together, so the two can never disagree.
+      const invoice = "INSERT INTO invoice (id,\"clientId\",\"accountId\",source,\"externalId\",status,\"invoiceDate\",total) VALUES (?,?,?,'WATERFLEX_IMPORT',?,'Open','2026-01-05',10)";
+      await rejects("invoice_clientId_accountId_fkey", invoice, `${acme}-crossed`, acme, brook, "1");
+      await run(invoice, acme, acme, acme, "1");
+      await run(invoice, brook, brook, brook, "1");
+      await rejects("invoice_clientId_source_externalId_key", invoice, `${acme}-again`, acme, acme, "1");
+      await rejects("invoice_clientId_accountId_fkey", "UPDATE invoice SET \"accountId\"=? WHERE id=?", brook, acme);
+      await rejects("invoice_line_invoiceId_fkey", "INSERT INTO invoice_line (\"invoiceId\",position,description) VALUES (?,1,'Water')", `${acme}-nothing`);
+      await run("INSERT INTO invoice_line (\"invoiceId\",position,description) VALUES (?,1,'Water')", acme);
+      for (const [table, columns, values] of [["delivery", "id,\"externalId\",status,\"deliveryDate\"", "'x','1','Scheduled','2026-01-05'"], ["account_service", "id,\"externalId\",type", "'x','1','RENTAL'"],
+        ["account_transaction", "id,\"externalId\",\"transactionDate\",description,total", "'x','1','2026-01-05','Water',1"], ["equipment", "id,\"externalId\",description", "'x','1','Softener'"],
+        ["account_document", "id,\"externalId\",type,name,\"documentDate\"", "'x','1','STATEMENT','January','2026-01-05'"], ["account_price", "id,\"externalId\",description", "'x','1','Water'"],
+        ["account_deposit", "id,\"externalId\",description", "'x','1','Bottle'"], ["account_custom_field", "id,\"externalId\"", "'x','Gate'"], ["account_balance", "period,amount", "'LAST_STATEMENT',1"], ["account_billing", "status", "'Active'"]] as const)
+        await rejects(`${table}_clientId_accountId_fkey`, `INSERT INTO ${table} ("clientId","accountId",source,${columns}) VALUES (?,?,'WATERFLEX_IMPORT',${values})`, acme, brook);
+      await rejects("account_billing_tax_id", "INSERT INTO account_billing (\"clientId\",\"accountId\",source,\"taxIdLastFour\") VALUES (?,?,'WATERFLEX_IMPORT','123456789')", acme, acme);
+      await rejects("customer_data_import_kind", "INSERT INTO customer_data_import (\"clientId\",kind,source,\"rowCount\",\"importedAt\") VALUES (?,'secrets','WATERFLEX_IMPORT',1,CURRENT_TIMESTAMP)", acme);
       throw new RolledBack();
     }, { timeout: 60_000 });
   } catch (error) {

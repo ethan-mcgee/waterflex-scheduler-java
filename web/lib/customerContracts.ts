@@ -10,7 +10,7 @@ import { ACTIVITY_TYPES, MAX_NOTE, MAX_REPEAT, MAX_STAFF_NAME, MAX_SUBJECT, TASK
 const optionalText = (max: number) => z.string().trim().max(max).nullable().transform(value => value === "" ? null : value);
 
 export const customerMatch = z.object({ accountNumber: text, name: text.nullable(), address: text, phone: text.nullable(), demo: z.boolean(),
-  kind: z.enum(MATCH_KINDS) }).strict();
+  kind: z.enum(MATCH_KINDS), invoice: text.nullable() }).strict();
 export const customerSearchResponse = z.object({ customers: z.array(customerMatch), more: z.boolean() }).strict();
 
 /** A customer's remark and corrected contact details, with the version they were read at (0 before the first save). */

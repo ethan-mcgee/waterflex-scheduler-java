@@ -10,8 +10,13 @@ export const CUSTOMERS_HREF = "/customers";
 /** Each page's place under the customer's own address; the board is the address itself. */
 export const CUSTOMER_PAGES = [
   { page: "", label: "Customer Board" },
+  { page: "billing", label: "Billing & Statements" },
+  { page: "deliveries", label: "Deliveries" },
   { page: "work-orders", label: "Work Orders" },
   { page: "map", label: "Maps" },
+  { page: "services", label: "Services" },
+  { page: "transactions", label: "Transactions" },
+  { page: "equipment", label: "Equipment" },
   { page: "details", label: "Customer Details" },
   { page: "tasks", label: "Tasks & Activities" },
 ] as const;

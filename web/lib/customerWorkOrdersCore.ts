@@ -26,7 +26,7 @@ export function visitText(state: WorkOrderState, serviceDate: string | null): st
 }
 
 /** The orders before and after one in the list the customer's page shows; null at an end, or when it is not in the list. */
-export function neighbours(orderNumbers: readonly number[], current: number): { previous: number | null; next: number | null } {
+export function neighbours<T extends string | number>(orderNumbers: readonly T[], current: T): { previous: T | null; next: T | null } {
   const at = orderNumbers.indexOf(current);
   return at < 0 ? { previous: null, next: null } : { previous: orderNumbers[at - 1] ?? null, next: orderNumbers[at + 1] ?? null };
 }

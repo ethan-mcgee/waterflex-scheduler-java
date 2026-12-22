@@ -130,7 +130,7 @@ test.describe("Search", () => {
 
 test.describe("Board and pages", () => {
   test("an account number that an address must escape opens every page", async ({ page }) => {
-    for (const [path, title] of [["", `Acct ${ODD} | Odd Number ${run}`], ["work-orders", "Work Orders"], ["map", "Maps"], ["details", "Customer Details"], ["tasks", "Tasks & Activities"]] as const) {
+    for (const [path, title] of [["", `Acct ${ODD} | Odd Number ${run}`], ["billing", "Billing & Statements"], ["deliveries", "Deliveries"], ["work-orders", "Work Orders"], ["map", "Maps"], ["services", "Services"], ["transactions", "Transactions"], ["equipment", "Equipment"], ["details", "Customer Details"], ["tasks", "Tasks & Activities"]] as const) {
       await open(page, ODD, path);
       if (path !== "map") await expect(page.getByRole("heading", { name: title, level: 1 })).toBeVisible();
       await expect(page.getByRole("navigation", { name: "Pages", exact: true }).locator("[aria-current=page]")).toHaveCount(1);
@@ -144,7 +144,7 @@ test.describe("Board and pages", () => {
     await open(page, BARE);
     await expect(page.getByRole("heading", { name: `Acct ${BARE} | Name not given` })).toBeVisible();
     await expect(page.getByText("No phone on file")).toBeVisible();
-    await expect(page.getByRole("region", { name: "Balances" })).toContainText("Not available from WaterFlex yet.");
+    await expect(page.getByRole("region", { name: "Balances" })).toContainText("Balances have not been imported for this dealership yet.");
     await expect(page.getByRole("region", { name: "Map", exact: true })).toContainText("WaterFlex has no location for this account.");
     await expect(page.getByRole("main")).not.toContainText("$");
     await open(page, BARE, "map");
@@ -170,7 +170,7 @@ test.describe("Board and pages", () => {
 
   test("the map page shows the customers near by and opens one", async ({ page }) => {
     await open(page, MAIN, "map");
-    await expect(async () => { await page.getByLabel("Show Neighboring Customers").check(); await expect(page.locator(`[data-neighbour="${NEAR}"]`)).toBeVisible({ timeout: 2_000 }); }).toPass();
+    await expect(async () => { await page.getByLabel("View All").check(); await expect(page.locator(`[data-neighbour="${NEAR}"]`)).toBeVisible({ timeout: 2_000 }); }).toPass();
     await page.locator(`[data-neighbour="${NEAR}"]`).click();
     await expect(page.locator("[data-chosen-neighbour]")).toContainText(`Account ${NEAR}`);
     await page.getByRole("link", { name: "Open Customer" }).click();

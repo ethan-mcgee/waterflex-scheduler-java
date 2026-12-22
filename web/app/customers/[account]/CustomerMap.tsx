@@ -10,11 +10,11 @@ import MapCredit from "@/app/dispatch/MapCredit";
 import { limitMap, releaseMap } from "@/app/dispatch/map/mapLimits";
 import { isSatelliteError, satelliteForNewMap, watchSatellite } from "@/app/dispatch/map/satelliteFallback";
 import { useMapView } from "@/app/portal/MapViewContext";
-import type { NearbyCustomer } from "@/lib/accountLookup";
+import type { NearbyCustomer, NeighbourKind } from "@/lib/accountLookup";
 import styles from "../customers.module.css";
 
 interface Point { lat: number; lng: number }
-const NO_NEIGHBOURS: readonly NearbyCustomer[] = [];
+const NO_NEIGHBOURS: readonly (NearbyCustomer & { shownAs?: NeighbourKind })[] = [];
 const PIN_COLOR = "#0c59b3";
 const ZOOM = 14;
 
@@ -23,7 +23,7 @@ const ZOOM = 14;
  * them; pressing a neighbour's pin calls `onSelect`. A region this portal serves no map for says so.
  */
 export default function CustomerMap({ pin, label, neighbours = NO_NEIGHBOURS, selected = null, onSelect }: {
-  pin: Point; label: string; neighbours?: readonly NearbyCustomer[]; selected?: string | null; onSelect?: (accountNumber: string) => void;
+  pin: Point; label: string; neighbours?: readonly (NearbyCustomer & { shownAs?: NeighbourKind })[]; selected?: string | null; onSelect?: (accountNumber: string) => void;
 }) {
   const element = useRef<HTMLDivElement>(null);
   const view = useMapView();
@@ -64,6 +64,7 @@ export default function CustomerMap({ pin, label, neighbours = NO_NEIGHBOURS, se
       button.className = styles.neighbour ?? "";
       button.setAttribute("aria-label", `${customer.name ?? "Name not given"}, account ${customer.accountNumber}`);
       button.dataset.neighbour = customer.accountNumber;
+      if (customer.shownAs !== undefined) button.dataset.kind = customer.shownAs;
       if (customer.accountNumber === selected) button.dataset.selected = "";
       button.addEventListener("click", event => { event.stopPropagation(); select.current?.(customer.accountNumber); });
       return new maplibregl.Marker({ element: button }).setLngLat([customer.location.lng, customer.location.lat]).addTo(map);
