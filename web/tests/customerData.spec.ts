@@ -148,7 +148,8 @@ test("each service shows what its type has", async ({ page }) => {
     `${MAIN},${LOAN},CONTRACT,CS01,Softener,,,45.10,9.9,Paid off,${inDays(-1)}`, `${NEAR},${RENTED},RENTAL,RN01,Cooler Rental,,Monthly,,,,`);
   await importRows("service-stops", "service_number,route,truck,stop", `${WATER},3,7,27`);
   await open(page, MAIN, "services", `?service=${WATER}`);
-  await expect(fact(page, "Route, Truck and Stop")).toHaveText("Route 3, Truck 7, Stop 27");
+  await expect(fact(page, "Route & Truck")).toHaveText("Route 3, Truck 7");
+  await expect(fact(page, "Stop")).toHaveText("27");
   await expect(page.getByText("Loan Number")).toHaveCount(0);
   await expect(page.getByRole("region", { name: "Service Termination" })).toHaveCount(0);
   await expect(page.getByRole("region", { name: "Deliveries" })).toContainText(shortDate(inDays(-30)));
