@@ -4,13 +4,14 @@
 //   npx tsx scripts/seed-demo-customers.ts --client default
 //   npx tsx scripts/seed-demo-customers.ts --client default --remove
 // A second run adds only what is missing, so it changes nothing. --remove deletes the demo's own rows; a demo customer
-// someone has added a work order, recurring series, task or activity to is kept and listed.
+// someone has added a work order, recurring series, delivery, task or activity to is kept and listed.
 import { createPrismaClient } from "../lib/portalDatabase";
 import { DEFAULT_CLIENT_ID } from "../lib/clients";
 import { requireClientTimeZone } from "../lib/clientTimeZone";
 import { DEMO_SOURCE } from "../lib/accountLookup";
 import { todayInTz } from "../lib/date";
 import { localMinute } from "../lib/zonedTime";
+import { PORTAL_SOURCE } from "../lib/deliveryCore";
 import { DEMO_ID_PREFIX, DEMO_STAFF, planDemoCustomers } from "../lib/demoCustomersCore";
 import { required } from "../lib/contracts";
 import { storeCustomerData } from "../lib/customerDataStore";
@@ -67,8 +68,10 @@ async function seed(clientId: string) {
       dueDate: utcDay(dueDate), subject, description, assignee, repeatUnit: repeatMonths === null ? null : "MONTH" as const, repeatCount: repeatMonths, createdBy: DEMO_STAFF }))) });
   }, TIMEOUT);
   console.log(`Added ${missing.length} demo customers with ${visits.length} past work orders to ${clientId}; ${known.length} were already there.`);
-  // A kind the client already has, from an earlier run or a real import, is left as it is.
-  const present = new Set((await prisma.customerDataImport.findMany({ where: { clientId }, select: { kind: true } })).map(row => row.kind));
+  // A kind from a real import is left as it is, and so is the demo's own, unless customers were just added who lack it:
+  // a customer that was kept by --remove keeps the record of the demo's import too.
+  const imports = await prisma.customerDataImport.findMany({ where: { clientId }, select: { kind: true, source: true } });
+  const present = new Set(imports.filter(row => missing.length === 0 || row.source !== DEMO_SOURCE).map(row => row.kind));
   const data = planDemoCustomerData(plan.map(customer => customer.accountNumber), today);
   const added: string[] = [];
   for (const kind of IMPORT_KINDS) if (!present.has(kind)) added.push(`${await store(clientId, kind, data[kind])} ${kind}`);
@@ -77,11 +80,11 @@ async function seed(clientId: string) {
 
 async function remove(clientId: string) {
   const accounts = await prisma.account.findMany({ where: { clientId, source: DEMO_SOURCE }, orderBy: { accountNumber: "asc" },
-    include: { recurringSeries: { select: { id: true } }, tasks: { select: { id: true } }, activities: { select: { id: true } }, customer: { select: { id: true, jobs: { select: { id: true } } } } } });
+    include: { recurringSeries: { select: { id: true } }, tasks: { select: { id: true } }, activities: { select: { id: true } }, deliveries: { where: { source: PORTAL_SOURCE }, select: { id: true } }, customer: { select: { id: true, jobs: { select: { id: true } } } } } });
   const added = (rows: readonly { id: string }[]) => rows.filter(row => !row.id.startsWith(DEMO_ID_PREFIX)).length;
   const kept = accounts.flatMap(account => {
     const found = ([["work orders", added(account.customer?.jobs ?? [])], ["recurring series", added(account.recurringSeries)], ["tasks", added(account.tasks)],
-      ["activities", added(account.activities)]] as const).filter(([, count]) => count > 0);
+      ["activities", added(account.activities)], ["deliveries", account.deliveries.length]] as const).filter(([, count]) => count > 0);
     return found.length === 0 ? [] : [{ id: account.id, text: `${account.accountNumber}: ${found.map(([what, count]) => `${count} ${what}`).join(", ")}` }];
   });
   const gone = accounts.filter(account => !kept.some(item => item.id === account.id));
