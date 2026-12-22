@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useState } from "react";
-import { Plus, RefreshCw, SearchX } from "lucide-react";
+import { Info, Plus, RefreshCw, SearchX } from "lucide-react";
 import { errorMessage } from "@/lib/contracts";
 import { MAX_TEMPLATE_NAME, templateDeleted, templateSaved, type TemplateInput } from "@/lib/recurringContracts";
 import { repeatText } from "@/lib/recurringPlanCore";
@@ -11,7 +11,6 @@ import { sameDraft } from "@/lib/syncedDraftCore";
 import { NEW_VISIT, readVisit, suggestedTime, visitDraftOf, type VisitDraft } from "@/lib/visitDraftCore";
 import { durationLabel } from "@/lib/workOrdersDayCore";
 import { send } from "@/app/customers/browser";
-import { InputField } from "@/app/customers/fields";
 import { Confirm, Modal, ModalForm, QuitConfirm } from "@/app/customers/Modal";
 import { PanelEmpty } from "@/app/customers/PanelEmpty";
 import { useNotice } from "@/app/customers/useNotice";
@@ -19,7 +18,7 @@ import { RepeatFields, VisitFields } from "@/app/customers/VisitFields";
 import { useLiveHold, useLiveRefresh } from "@/app/portal/LiveChanges";
 import { useSyncedDraft } from "@/app/portal/useSyncedDraft";
 import { Button, ChangedElsewhere, PageHeader, Panel, OrderKind } from "@/app/portal/ui";
-import { TextField } from "@/app/portal/ui/fields";
+import { InputField, SearchField } from "@/app/portal/ui/fields";
 import type { ReasonCodeOption } from "@/app/work-orders/schedule/ReasonCodePicker";
 import { CodeLines } from "@/app/work-orders/WorkOrderList";
 import RecurringTabs from "../RecurringTabs";
@@ -56,15 +55,15 @@ function TemplateDialog({ template, codes, types, onClose, onDone }: { template:
       onDone(template === null ? `The template ${name} was added.` : followed === 0 ? `The template ${name} was saved.` : `The template ${name} was saved, and so were the recurring work orders of ${customersText(followed)}.`);
     } catch (cause) { setError(errorMessage(cause, "The template could not be saved. Try again.")); setBusy(false); }
   }
-  return <Modal title={template === null ? "New Template" : "Edit Template"} onClose={leave}
+  return <Modal title={template === null ? "New Template" : "Edit Template"} onClose={leave} layout="work"
     note={template === null ? "Set what the visit is and how often it repeats. Use it for any customer." : `${template.name}, used by ${template.customers === 0 ? "no customer" : customersText(template.customers)}`}>
     <ModalForm action={template === null ? "Save Template" : "Save Changes"} ready={problem === null} summary={"problem" in read ? problem : problem ?? visitSummary(draft, read.visit.durationMin ?? suggested)} busy={busy} error={error} onCancel={leave} onSubmit={() => void save()}>
       {changedElsewhere && <ChangedElsewhere message="This template was changed elsewhere while you were editing." onLoad={loadLatest} />}
-      {template !== null && template.customers > 0 && <p className={styles.notice}>Changes apply to visits that are not booked yet. Booked and completed visits keep their details, and so does anything that was changed for one customer.</p>}
-      <InputField label="Template Name" value={draft.name} maxLength={MAX_TEMPLATE_NAME} required hint="For example, Filter Replacement" onChange={value => set({ name: value })} />
-      <section className={forms.formSection}><h3>Work Order Details</h3><VisitFields draft={draft} codes={codes} types={types} suggested={suggested} onChange={set} /></section>
+      {template !== null && template.customers > 0 && <p className={styles.notice} role="note"><Info size={16} aria-hidden /><span>Changes apply to visits that are not booked yet. Booked and completed visits keep their details, and so does anything that was changed for one customer.</span></p>}
+      <InputField label="Template Name" value={draft.name} maxLength={MAX_TEMPLATE_NAME} required prompt="Name the template, such as Filter Replacement" onChange={value => set({ name: value })} />
+      <section className={forms.formSection}><h3>Work Order Details</h3><VisitFields draft={draft} codes={codes} types={types} suggested={suggested} requestHint="Optional. Printed on every work order made from this template." onChange={set} /></section>
       <section className={forms.formSection}><h3>Repeat</h3><div className={forms.fieldPair}><RepeatFields draft={draft} onChange={set} /></div>
-        <p className={forms.hint}>The first visit&apos;s date is set for each customer, when their recurring work order is created.</p></section>
+        <p className={forms.hint}>The first visit&apos;s date is set for each customer, when their recurring work order is created. Each visit is listed in Not Notified 30 days before it is due.</p></section>
     </ModalForm>
     {quitting && <QuitConfirm what={template === null ? "adding this template" : "editing this template"} stay="Continue Editing" onStay={() => setQuitting(false)} onQuit={onClose} />}
   </Modal>;
@@ -109,7 +108,7 @@ export default function RecurringTemplates({ templates, codes, types }: { templa
     {error !== null && open === null && <p className={forms.error} role="alert">{error}</p>}
     <Panel className={lists.list} label="Templates">
       <div className={lists.head}><div><h2>Templates<span>{found.length}</span></h2><p>Editing one changes the visits of its customers that are not booked yet.</p></div>
-        {templates.length > 0 && <div className={styles.search}><TextField label="Search Templates" value={query} onChange={setQuery} /></div>}</div>
+        {templates.length > 0 && <div className={styles.search}><SearchField label="Search Templates" prompt="Search templates" value={query} onChange={setQuery} /></div>}</div>
       <p className="sr-only" role="status">{query.trim() === "" ? "" : `${found.length} of ${templates.length} templates`}</p>
       {templates.length === 0 ? <PanelEmpty icon={RefreshCw} title="No Templates Yet" actions={add}>A template holds the work order type, reason codes, time allotted and how often a visit repeats. Create one for each service you repeat, such as a filter replacement every 6 months.</PanelEmpty>
         : found.length === 0 ? <PanelEmpty icon={SearchX} title="No Templates Match" actions={<Button variant="outlined" onClick={() => setQuery("")}>Clear Search</Button>}>No template has these words in its name, request, type or reason codes.</PanelEmpty>

@@ -9,7 +9,8 @@ import { Button, ChangedElsewhere } from "@/app/portal/ui";
 import { useLiveHold, useLiveRefresh } from "@/app/portal/LiveChanges";
 import { useSyncedDraft } from "@/app/portal/useSyncedDraft";
 import { customerApi, send } from "../../browser";
-import { CheckField, InputField, NoteField } from "../../fields";
+import { CheckField, InputField, NoteField } from "@/app/portal/ui/fields";
+import { WindowFoot } from "../../Modal";
 import { useNotice } from "../../useNotice";
 import styles from "../../customers.module.css";
 
@@ -28,7 +29,7 @@ export default function ProfileForm({ accountNumber, profile, onClose }: { accou
   useLiveHold(busy);
   const set = (changed: Partial<typeof draft>) => setDraft(current => ({ ...current, ...changed }));
 
-  async function save() {
+  async function saveProfile() {
     setBusy(true);
     setError(null);
     try {
@@ -41,8 +42,9 @@ export default function ProfileForm({ accountNumber, profile, onClose }: { accou
     finally { setBusy(false); }
   }
 
+  const save = <Button type="submit" disabled={busy || !edited || changedElsewhere}>{busy ? "Saving..." : "Save"}</Button>;
   return (
-    <form className={styles.profileForm} noValidate onSubmit={event => { event.preventDefault(); if (!busy && edited && !changedElsewhere) void save(); }}>
+    <form className={styles.profileForm} noValidate onSubmit={event => { event.preventDefault(); if (!busy && edited && !changedElsewhere) void saveProfile(); }}>
       {changedElsewhere && <ChangedElsewhere message="This customer's details were changed elsewhere." onLoad={() => { loadLatest(); setError(null); }} />}
       <NoteField label="Remark" value={draft.remark} maxLength={MAX_NOTE} onChange={remark => set({ remark })} />
       <div className={styles.fieldPair}>
@@ -53,7 +55,7 @@ export default function ProfileForm({ accountNumber, profile, onClose }: { accou
       <CheckField label="Do Not Send Text Messages" checked={draft.textOptOut} onChange={textOptOut => set({ textOptOut })} />
       <CheckField label="Do Not Send Emails" checked={draft.emailOptOut} onChange={emailOptOut => set({ emailOptOut })} />
       {error !== null && <p className={styles.error} role="alert">{error}</p>}
-      <div className={styles.formActions}>{onClose !== undefined && <Button variant="text" onClick={onClose} disabled={busy}>Close</Button>}<Button type="submit" disabled={busy || !edited || changedElsewhere}>{busy ? "Saving..." : "Save"}</Button></div>
+      {onClose === undefined ? <div className={styles.formActions}>{save}</div> : <WindowFoot><Button variant="text" onClick={onClose} disabled={busy}>Close</Button>{save}</WindowFoot>}
       {note}
     </form>
   );

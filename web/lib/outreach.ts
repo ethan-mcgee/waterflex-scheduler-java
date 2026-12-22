@@ -10,7 +10,7 @@ import { eventEntry, MAX_DONE_DAYS, MAX_DUE_DAYS, messageEntry, MESSAGE_STATUSES
 import { prisma } from "./prisma";
 import { demandBranches } from "./recurringDemand";
 import { nearestDepot } from "./recurringDemandCore";
-import { repeatText } from "./recurringPlanCore";
+import { repeatText, visitPlan } from "./recurringPlanCore";
 import { customerSeriesOf, prefersText, SERIES_INCLUDE } from "./recurringSeries";
 import type { ReasonCodeRef } from "./reasonCodeCategories";
 import { placeLine } from "./workOrdersDayCore";
@@ -46,6 +46,8 @@ export interface OutreachRow extends Grouped, CycleStanding {
   codes: ReasonCodeRef[];
   serviceId: string;
   repeats: string;
+  /** When the plan's next visit is due once this one is done with: skipped, for one still open. Null when this was its last. */
+  nextDue: string | null;
   prefers: string | null;
   /** The visit's technician; while the visit is still to be booked, the technician the customer prefers. */
   technician: { id: string; name: string } | null;
@@ -119,6 +121,7 @@ export async function loadOutreach(clientId: string, zone: string, tab: Outreach
       return { ...stands, key: `${row.id}:${dueDate}`, seriesId: row.id, dueDate, accountNumber: customer.accountNumber, customer: customer.name ?? `Account ${customer.accountNumber}`, demo: row.account.source === DEMO_SOURCE,
         address: [customer.line1, customer.line2].filter(Boolean).join(", "), city: placeLine(customer.city, customer.state, customer.postalCode), postalCode: customer.postalCode, branch: branches.find(item => item.id === branchId)?.name ?? null,
         workOrderType: series.workOrderType, codes: series.codes, serviceId: row.serviceId, repeats: repeatText(series.intervalUnit, series.intervalCount),
+        nextDue: !series.running ? null : current ? visitPlan({ intervalUnit: series.intervalUnit, intervalCount: series.intervalCount, startDate: series.firstVisitDate, lastVisitDate: series.lastVisitDate, skippedDue: dueDate }, series, 1).dates[0] ?? null : series.dueDate,
         prefers: prefersText(series),
         technician: appointment?.technician ?? (["booked", "completed"].includes(tabOf(stands.status)) ? null : series.preferredTechnician), reach: reachOf({ phone, email, textOptOut: profile.textOptOut, emailOptOut: profile.emailOptOut }), contact: { phone: customer.phone, email: customer.email, profile }, reminders,
         sendsAt: sendsAt === null ? null : timeText(sendsAt, zone), problem: stands.status === "PROBLEM" ? messages.findLast(item => item.status === "FAILED")?.problem ?? null : null,

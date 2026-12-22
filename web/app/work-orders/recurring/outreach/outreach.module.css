@@ -445,13 +445,6 @@
   color: var(--wo-muted);
 }
 
-.later label {
-  display: flex;
-  align-items: center;
-  gap: var(--space-4);
-  cursor: default;
-}
-
 .panelActions {
   display: flex;
   align-items: center;
@@ -485,39 +478,25 @@
   background: var(--danger-wash);
 }
 
-.next h3,
-.next p {
-  margin: 0;
-}
-
-.next h3 {
-  margin-bottom: var(--space-2);
-  font-size: var(--text-lg);
-  font-weight: 600;
-}
-
-.next p {
-  color: var(--wo-ink-soft);
-}
-
+/* Labels and values in two columns, as the drawer lists a contact and its reminders. */
 .pairs {
   display: grid;
-  gap: var(--space-3);
+  gap: var(--space-4);
   margin: 0;
 }
 
 .pairs > div {
   display: grid;
-  grid-template-columns: 110px minmax(0, 1fr);
+  grid-template-columns: 102px minmax(0, 1fr);
 }
 
 .pairs dt {
-  font-weight: 500;
+  color: var(--wo-muted);
 }
 
 .pairs dd {
   margin: 0;
-  color: var(--wo-ink-soft);
+  overflow-wrap: anywhere;
 }
 
 /* Windows */
@@ -529,34 +508,26 @@
 
 .choices {
   display: grid;
-  gap: var(--space-5);
+  gap: var(--space-6);
   margin: 0;
   padding: 0;
   border: 0;
 }
 
-.choices label {
-  display: flex;
-  align-items: flex-start;
-  gap: var(--space-4);
-  cursor: pointer;
-}
-
-.choices small {
-  display: block;
-  color: var(--wo-ink-soft);
-}
-
-.message {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-  gap: var(--space-9);
+.choices legend {
+  margin-bottom: var(--space-5);
+  padding: 0;
+  font-weight: 600;
 }
 
 .message h3 {
-  margin: var(--space-8) 0 var(--space-3);
+  margin: 0 0 var(--space-4);
   font-size: var(--text-lg);
   font-weight: 600;
+}
+
+.message :not(h3) + h3 {
+  margin-top: var(--space-8);
 }
 
 .bubble {
@@ -581,27 +552,44 @@
 
 .history {
   display: grid;
-  gap: var(--space-8);
-  margin-top: var(--space-7);
+  gap: var(--space-9);
+  padding: var(--space-7) 0 var(--space-9);
 }
 
 .history h3 {
   display: flex;
   justify-content: space-between;
-  margin-bottom: var(--space-3);
+  margin-bottom: var(--space-5);
   font-size: var(--text-lg);
   font-weight: 600;
 }
 
+.history time,
 .history small {
-  color: var(--wo-ink-soft);
+  color: var(--wo-muted);
+  font-size: var(--text-md);
+}
+
+.history li strong {
+  font-weight: 500;
 }
 
 .problem {
+  display: flex;
+  gap: var(--space-5);
   padding: var(--space-5) var(--space-6);
-  border-radius: 6px;
-  background: var(--wo-warning-wash);
-  color: var(--warning);
+  border-radius: 4px;
+  background: var(--danger-wash);
+  color: var(--wo-danger);
+}
+
+.problem svg {
+  flex: 0 0 auto;
+  margin-top: 2px;
+}
+
+.problem strong {
+  display: block;
 }
 
 .history ol {

@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { errorMessage, readResponse } from "@/lib/contracts";
 import { resultCodeSaved } from "@/lib/reviewContracts";
 import { Button, ChangedElsewhere, Panel } from "@/app/portal/ui";
+import { InputField } from "@/app/portal/ui/fields";
 import { useLiveHold } from "@/app/portal/LiveChanges";
 import { useSyncedDraft } from "@/app/portal/useSyncedDraft";
 import styles from "../settingsTable.module.css";
@@ -42,8 +43,8 @@ export default function ResultCodesEditor({ codes }: { codes: readonly ResultCod
 
   return <>
     <form className={`${styles.addForm} ${own.addForm}`} onSubmit={add} aria-label="Add a result code">
-      <label>Code<input className={styles.input} required maxLength={40} value={draft.code} onChange={event => setDraft({ ...draft, code: event.target.value })} /></label>
-      <label>Label<input className={styles.input} required maxLength={120} value={draft.name} onChange={event => setDraft({ ...draft, name: event.target.value })} /></label>
+      <InputField label="Code" enforce maxLength={40} value={draft.code} onChange={code => setDraft({ ...draft, code })} />
+      <InputField label="Label" enforce maxLength={120} value={draft.name} onChange={name => setDraft({ ...draft, name })} />
       <Button type="submit" disabled={busy}>Add Result Code</Button>
     </form>
     {error !== null && <p className={styles.error} role="alert">{error}</p>}
@@ -75,7 +76,7 @@ function EditRow({ row, busy, onSave, onCancel }: { row: ResultCodeRow; busy: bo
   return <>
     <tr className={row.active ? undefined : styles.retired} data-result-code={row.code}>
       <td>{row.code}</td>
-      <td><input className={styles.input} aria-label={`Label for ${row.code}`} maxLength={120} value={draft.name} onChange={event => { const name = event.target.value; setDraft(() => ({ name })); }} /></td>
+      <td><InputField hideLabel label={`Label for ${row.code}`} maxLength={120} value={draft.name} onChange={name => setDraft(() => ({ name }))} /></td>
       <td className={styles.numeric}>{row.workOrders}</td>
       <td><span className={styles.status} data-active={row.active}>{row.active ? "Active" : "Retired"}</span></td>
       <td><div className={styles.actions}>

@@ -17,10 +17,16 @@
 }
 
 .notice {
+  display: flex;
+  gap: var(--space-5);
   margin: 0;
   padding: var(--space-5) var(--space-6);
   border-radius: var(--wo-radius-field);
-  background: var(--wo-canvas);
-  color: var(--wo-ink-soft);
+  background: color-mix(in srgb, var(--wo-rail-active) 12%, var(--wo-surface));
+  color: var(--wo-primary-strong);
   font-size: var(--text-md);
+}
+
+.notice svg {
+  flex: 0 0 auto;
 }

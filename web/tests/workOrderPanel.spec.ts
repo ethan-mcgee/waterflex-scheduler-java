@@ -127,7 +127,7 @@ test.describe("the work order panel", () => {
     // A job taken in before reason codes offers its code's suggestion, not its old time; call first was never said.
     await expect(popup.getByLabel("Reason Code", { exact: true })).toHaveValue("Panel salt bridge (UI_PANEL_SALT), 30 min");
     await expect(popup.getByLabel("Time Allotted (min)")).toHaveValue("30");
-    await expect(popup.getByLabel("Call the customer before arriving")).not.toBeChecked();
+    await expect(popup.getByLabel("Call First")).not.toBeChecked();
     await expect(popup.getByRole("button", { name: "Save Changes" })).toBeDisabled();
     await popup.getByRole("button", { name: "Add Another Reason Code" }).click();
     await chooseReasonCode(popup, "UI_PANEL_LEAK", "Second Reason Code");

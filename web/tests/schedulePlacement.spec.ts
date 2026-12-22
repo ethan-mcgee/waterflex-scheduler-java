@@ -169,7 +169,7 @@ async function startNewWorkOrder(page: Page, metroId: string, load = true, then:
   await form.getByRole("button", { name: "Typed Address" }).click();
   for (const [label, value] of [["First Name", "Fresh"], ["Last Name", "Customer"], ["Email", "fresh@example.invalid"], ["Phone", "4025550111"],
     ["City", "Omaha"], ["State", "NE"], ["ZIP", "68102"]] as const) await form.getByLabel(label, { exact: true }).fill(value);
-  await form.getByPlaceholder("Street address").fill("2 Elm St");
+  await form.getByLabel("Street Address").fill("2 Elm St");
   await chooseReasonCode(form, "UI_PLACE_TEST");
   await form.getByLabel("Customer Request").fill("Gate code 1234, dog in the yard");
   await expect(form.getByRole("button", { name: then })).toBeEnabled();
@@ -1451,7 +1451,7 @@ test.describe("placing and moving on the schedule", () => {
     const sent = await mockPlacement(page, jobPreview(fixture), { status: 200, body: { saved: true } }, offersFound(fixture.job));
     const form = await startNewWorkOrder(page, fixture.metroId);
     await expect(form.locator('[data-offer="offer-1"]')).toBeVisible();
-    await form.getByPlaceholder("Street address").fill("4 Oak St");
+    await form.getByLabel("Street Address").fill("4 Oak St");
     // The held times are given back, and the third column is the map again, looking up the new address.
     expect(sent.releases).toEqual([{ jobId: fixture.job, offerId: "offer-1" }]);
     await expect(form.getByRole("group", { name: "Service Location" }).getByLabel("Service location map")).toBeVisible();

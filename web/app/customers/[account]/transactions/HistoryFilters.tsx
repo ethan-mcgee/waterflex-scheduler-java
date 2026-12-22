@@ -1,7 +1,7 @@
 "use client";
 
 import { historyQuery, type HistoryFilter } from "@/lib/customerDataCore";
-import { ChoiceField, InputField } from "../../fields";
+import { ChoiceField, InputField } from "@/app/portal/ui/fields";
 import { useAddressFilters } from "../../useAddressFilters";
 import styles from "../../customers.module.css";
 

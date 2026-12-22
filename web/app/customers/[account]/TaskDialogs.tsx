@@ -8,36 +8,36 @@ import { shortDate } from "@/lib/customerWorkOrdersCore";
 import { sameDraft } from "@/lib/syncedDraftCore";
 import type { CustomerTask } from "@/lib/customers";
 import { useLiveHold, useLiveRefresh } from "@/app/portal/LiveChanges";
+import { CheckField, ChoiceField, InputField, NoteField } from "@/app/portal/ui/fields";
 import { customerApi, rememberStaffName, send, staffName } from "../browser";
-import { CheckField, ChoiceField, InputField, NoteField } from "../fields";
 import { Modal, ModalForm, QuitConfirm } from "../Modal";
 import styles from "../customers.module.css";
 
 const asOptions = <T extends string>(values: readonly T[]) => values.map(value => ({ value, label: value }));
 const UNITS = [{ value: "WEEK", label: "Week(s)" }, { value: "MONTH", label: "Month(s)" }] as const;
-const NEW_TASK: TaskDraft = { type: "Reminder", assignee: "", dueDate: "", subject: "", description: "", repeats: false, count: "1", unit: "MONTH" };
+const NEW_TASK: TaskDraft = { type: "", assignee: "", dueDate: "", subject: "", description: "", repeats: false, count: "1", unit: "MONTH" };
 
 /** The task as the portal takes it; only for a draft `taskProblem` passes. */
 function taskBody(draft: TaskDraft) {
   const repeat = draftRepeat(draft);
-  if (repeat === "invalid") throw new Error("The task's repeat was not checked before it was sent");
+  if (repeat === "invalid" || draft.type === "") throw new Error("The task was not checked before it was sent");
   return { type: draft.type, assignee: draft.assignee, dueDate: draft.dueDate, subject: draft.subject, description: draft.description, repeat };
 }
 
 /** Whether a task has all it must have; what is wrong with a value is said when it is saved. */
-const taskFilled = (draft: TaskDraft) => draft.dueDate !== "" && draft.subject.trim() !== "" && (!draft.repeats || draft.count.trim() !== "");
+const taskFilled = (draft: TaskDraft) => draft.type !== "" && draft.dueDate !== "" && draft.subject.trim() !== "" && (!draft.repeats || draft.count.trim() !== "");
 
 /** The day a new task is dated, at the foot of its form. */
-const CreatedOn = ({ today }: { today: string }) => <p className={styles.createdOn}>Created Date <strong>{shortDate(today)}</strong></p>;
+const CreatedOn = ({ today }: { today: string }) => <p className={styles.createdOn}><strong>Created Date</strong>{shortDate(today)}</p>;
 
 function TaskFields({ draft, onChange }: { draft: TaskDraft; onChange: (draft: TaskDraft) => void }) {
   const set = (changed: Partial<TaskDraft>) => onChange({ ...draft, ...changed });
   return <>
-    <ChoiceField label="Task Type" value={draft.type} options={asOptions(TASK_TYPES)} onChange={type => set({ type })} />
-    <InputField label="Employee to Assign Task (Optional)" value={draft.assignee} maxLength={MAX_STAFF_NAME} onChange={assignee => set({ assignee })} />
-    <InputField label="Due Date" type="date" value={draft.dueDate} required onChange={dueDate => set({ dueDate })} />
+    <ChoiceField label="Task Type" prompt="Select task type" required value={draft.type} options={asOptions(TASK_TYPES)} onChange={type => set({ type })} />
+    <InputField label="Employee to Assign Task (Optional)" prompt="Enter employee to assign task" value={draft.assignee} maxLength={MAX_STAFF_NAME} onChange={assignee => set({ assignee })} />
+    <InputField label={draft.repeats ? "First Due Date" : "Due Date"} type="date" value={draft.dueDate} required onChange={dueDate => set({ dueDate })} />
     <InputField label="Subject" value={draft.subject} maxLength={MAX_SUBJECT} required onChange={subject => set({ subject })} />
-    <NoteField label="Task Description (Optional)" value={draft.description} maxLength={MAX_NOTE} onChange={description => set({ description })} />
+    <NoteField label="Task Description (Optional)" prompt="Describe task" value={draft.description} maxLength={MAX_NOTE} onChange={description => set({ description })} />
     <CheckField label="Make This Task Recurring" checked={draft.repeats} onChange={repeats => set({ repeats })} />
     {draft.repeats && <div className={styles.fieldPair}>
       <InputField label="Repeat Every" value={draft.count} inputMode="numeric" maxLength={2} required onChange={count => set({ count })} />
@@ -93,11 +93,11 @@ export function AddTaskDialog({ accountNumber, who, today, onClose, onSaved }: D
   );
 }
 
-interface ActivityDraft { occurredAt: string; type: (typeof ACTIVITY_TYPES)[number]; callerName: string; description: string }
+interface ActivityDraft { occurredAt: string; type: (typeof ACTIVITY_TYPES)[number] | ""; callerName: string; description: string }
 
 /** Logs what happened and, when asked, adds a task to follow it up as a second step. `now` is this moment on the client's clock, "2026-12-21T18:00", which the time starts at. */
 export function AddActivityDialog({ accountNumber, who, now, onClose, onSaved }: DialogProps & { now: string }) {
-  const [first] = useState<ActivityDraft>({ occurredAt: now, type: "Phone Call", callerName: "", description: "" });
+  const [first] = useState<ActivityDraft>({ occurredAt: now, type: "", callerName: "", description: "" });
   const [draft, setDraft] = useState(first);
   const [task, setTask] = useState<TaskDraft | null>(null);
   const [author, setAuthor] = useState(staffName);
@@ -107,24 +107,25 @@ export function AddActivityDialog({ accountNumber, who, now, onClose, onSaved }:
   const go = (to: 1 | 2) => { clear(); setStep(to); };
   const set = (changed: Partial<ActivityDraft>) => setDraft(current => ({ ...current, ...changed }));
   const leave = () => { if (busy) return; if (sameDraft(draft, first) && task === null) onClose(); else setQuitting(true); };
-  const problem = draft.occurredAt === "" ? "Enter the date and time of the activity." : draft.description.trim() === "" ? "Describe the activity." : task === null ? null : taskProblem(task);
-  const filled = draft.occurredAt !== "" && draft.description.trim() !== "" && author.trim() !== "";
+  const problem = draft.occurredAt === "" ? "Enter the date and time of the activity." : draft.type === "" ? "Choose the activity's type." : draft.description.trim() === "" ? "Describe the activity." : task === null ? null : taskProblem(task);
+  const filled = draft.occurredAt !== "" && draft.type !== "" && draft.description.trim() !== "" && author.trim() !== "";
   const add = () => save(author, problem, async () => {
     await send(customerApi(accountNumber, "activities"), "POST", { ...draft, occurredAt: draft.occurredAt.slice(0, 16), createdBy: author, task: task === null ? null : taskBody(task) }, recordAdded);
     onSaved(task === null ? "The activity was logged." : "The activity was logged and its task was added.");
   });
+  const second = step === 2 && task !== null;
   return (
-    <Modal title="Add Activity Log" note={who} onClose={leave}>
-      {step === 2 && task !== null
-        ? <ModalForm key="task" action="Save" ready={taskFilled(task)} summary="Step 2 of 2: the task" cancel="Back" busy={busy} error={error} onCancel={() => go(1)} onSubmit={() => void add()}>
+    <Modal title={second ? "Add Task" : "Add Activity Log"} note={who} onClose={leave} step={task === null ? undefined : second ? "2/2" : "1/2"} onBack={second && !busy ? () => go(1) : undefined}>
+      {second
+        ? <ModalForm key="task" action="Save" ready={taskFilled(task)} busy={busy} error={error} onCancel={leave} onSubmit={() => void add()}>
             <TaskFields draft={task} onChange={setTask} />
             <CreatedOn today={now.slice(0, 10)} />
           </ModalForm>
-        : <ModalForm key="activity" action={task === null ? "Save" : "Continue to Add Task"} ready={filled} summary={task === null ? undefined : "Step 1 of 2"} busy={busy} error={error} onCancel={leave} onSubmit={() => { if (task === null) void add(); else go(2); }}>
+        : <ModalForm key="activity" action={task === null ? "Save" : "Continue to Add Task"} ready={filled} busy={busy} error={error} onCancel={leave} onSubmit={() => { if (task === null) void add(); else go(2); }}>
             <InputField label="Activity Date and Time" type="datetime-local" value={draft.occurredAt} required onChange={occurredAt => set({ occurredAt })} />
-            <ChoiceField label="Activity Type" value={draft.type} options={asOptions(ACTIVITY_TYPES)} onChange={type => set({ type })} />
-            <InputField label="Caller Name (Optional)" value={draft.callerName} maxLength={MAX_STAFF_NAME} onChange={callerName => set({ callerName })} />
-            <NoteField label="Activity Description" value={draft.description} maxLength={MAX_NOTE} required onChange={description => set({ description })} />
+            <ChoiceField label="Activity Type" prompt="Select activity type" required value={draft.type} options={asOptions(ACTIVITY_TYPES)} onChange={type => set({ type })} />
+            <InputField label="Caller Name (Optional)" prompt="Enter caller name" value={draft.callerName} maxLength={MAX_STAFF_NAME} onChange={callerName => set({ callerName })} />
+            <NoteField label="Activity Description" prompt="Describe activity" value={draft.description} maxLength={MAX_NOTE} required onChange={description => set({ description })} />
             <InputField label={YOUR_NAME} value={author} maxLength={MAX_STAFF_NAME} autoComplete="name" required onChange={setAuthor} />
             <CheckField label="Add Task" checked={task !== null} onChange={checked => setTask(checked ? NEW_TASK : null)} />
           </ModalForm>}
@@ -140,7 +141,7 @@ export function FinishTaskDialog({ accountNumber, task, onClose, onSaved }: Omit
   const leave = () => { if (!busy) onClose(); };
   const next = task.repeat === null ? "" : ` It repeats ${repeatText(task.repeat).toLowerCase()}, so the next one will be due ${shortDate(nextTaskDue(task.dueDate, task.repeat))}.`;
   return (
-    <Modal title="Mark Task Done" note={`“${task.subject}”, due ${shortDate(task.dueDate)}.${next}`} onClose={leave} size="narrow">
+    <Modal title="Mark Task Done" note={`“${task.subject}”, due ${shortDate(task.dueDate)}.${next}`} onClose={leave} layout="work" size="small">
       <ModalForm action="Mark Done" ready={author.trim() !== ""} busy={busy} error={error} onCancel={leave} onSubmit={() => void save(author, null, async () => {
         const { nextDueDate } = await send(customerApi(accountNumber, `tasks/${encodeURIComponent(task.id)}/done`), "POST", { completedBy: author }, taskFinished);
         onSaved(nextDueDate === null ? "The task is done." : `The task is done. The next one is due ${shortDate(nextDueDate)}.`);

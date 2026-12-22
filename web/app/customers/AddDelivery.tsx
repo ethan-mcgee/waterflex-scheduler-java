@@ -11,8 +11,8 @@ import { money } from "@/lib/moneyCore";
 import { sameDraft } from "@/lib/syncedDraftCore";
 import { useLiveHold, useLiveRefresh } from "@/app/portal/LiveChanges";
 import { Button } from "@/app/portal/ui";
+import { CheckField, ChoiceField, InputField, SelectField } from "@/app/portal/ui/fields";
 import { customerApi, send } from "./browser";
-import { CheckField, ChoiceField, InputField } from "./fields";
 import { Confirm, Modal, ModalForm, QuitConfirm } from "./Modal";
 import { useNotice } from "./useNotice";
 import styles from "./customers.module.css";
@@ -48,7 +48,7 @@ function DeliveryDialog({ accountNumber, who, today, choices, onClose, onAdded }
   });
   const filled = rows.filter(row => !untouched(row.item));
   const totals = ticketTotals(filled.flatMap(row => row.amounts === null ? [] : [row.amounts]));
-  // A sum is shown once every item has its amount; before that it would be short, or $0.00 for nothing.
+  // A sum is shown once every item has its amount; before that it would be short.
   const priced = filled.length > 0 && filled.every(row => row.amounts !== null);
   const problem = draft.date === "" ? "Choose the delivery date." : draft.date < today ? "Choose today or a later day." : filled.length === 0 ? "Add at least one product."
     : filled.some(row => row.item.description.trim() === "") ? "Choose a product for each item." : filled.some(row => parseQuantity(row.item.quantity) === null) ? "Enter a quantity above zero for each item."
@@ -74,34 +74,33 @@ function DeliveryDialog({ accountNumber, who, today, choices, onClose, onAdded }
   return <Modal title="Add Delivery" note={who} onClose={leave} size="wide">
     <ModalForm action="Save" ready={ready} busy={busy} error={error} onCancel={leave} onSubmit={() => void save()}>
       <div className={styles.fieldTrio}>
-        <ChoiceField label="Service" value={draft.serviceNumber} onChange={serviceNumber => set({ serviceNumber, skipNext: false })}
-          options={[{ value: "", label: "Not for a service" }, ...choices.services.map(item => ({ value: item.number, label: item.description === null ? item.number : `${item.number} ${item.description}` }))]} />
+        <SelectField label="Service (Optional)" prompt="Select service" emptyLabel="Not for a service" value={draft.serviceNumber} onChange={serviceNumber => set({ serviceNumber, skipNext: false })}
+          options={choices.services.map(item => ({ value: item.number, label: item.description === null ? item.number : `${item.number} ${item.description}` }))} />
         <InputField label="Date" type="date" value={draft.date} min={today} required hint="Required" onChange={date => set({ date })} />
         <InputField label="Message (Optional)" value={draft.message} maxLength={MAX_DELIVERY_MESSAGE} onChange={message => set({ message })} />
         <InputField label="Truck (Optional)" value={draft.truck} maxLength={20} onChange={truck => set({ truck })} />
-        {nextDate === null ? <p className={styles.hint}>{choices.services.length === 0 ? "No delivery service is on file, so there is no regular date to skip." : service === undefined ? "Choose a service to skip its next regular delivery." : "This service has no next regular delivery."}</p>
-          : <CheckField label={`Skip Next Regular Delivery Date, ${shortDate(nextDate)}`} checked={draft.skipNext} onChange={skipNext => set({ skipNext })} />}
+        <CheckField label={nextDate === null ? "Skip Next Regular Delivery Date" : `Skip Next Regular Delivery Date, ${shortDate(nextDate)}`} checked={draft.skipNext && nextDate !== null} disabled={nextDate === null} onChange={skipNext => set({ skipNext })}
+          note={nextDate !== null ? undefined : choices.services.length === 0 ? "This customer has no delivery service." : service === undefined ? "Select a service first." : "This service has no next regular delivery."} />
         <InputField label="Purchase Order (Optional)" value={draft.poNumber} maxLength={80} onChange={poNumber => set({ poNumber })} />
       </div>
       <section className={styles.items} aria-labelledby="delivery-items"><h3 id="delivery-items">Items</h3>
         <table className={styles.table}>
-          <thead><tr><th>Quantity</th><th>Product</th><th>Unit Price</th><th className={styles.number}>Extended Total</th><th className={styles.number}>Line Tax</th><th><span className="sr-only">Remove</span></th></tr></thead>
+          <thead><tr><th>Quantity</th><th>Product</th><th className={styles.number}>Unit Price</th><th className={styles.number}>Extended Total</th><th className={styles.number}>Line Tax</th><th><span className="sr-only">Remove</span></th></tr></thead>
           <tbody>{rows.map(({ item, product, amounts }, index) => <tr key={item.key} data-item={index + 1}>
-            <td><input aria-label={`Quantity of item ${index + 1}`} inputMode="decimal" maxLength={8} value={item.quantity} onChange={event => setItem(item.key, { quantity: event.target.value })} /></td>
+            <td><InputField hideLabel label={`Quantity of item ${index + 1}`} inputMode="decimal" maxLength={8} value={item.quantity} onChange={quantity => setItem(item.key, { quantity })} /></td>
             <td>{choices.products.length === 0
-              ? <input aria-label={`Product of item ${index + 1}`} maxLength={MAX_ITEM_NAME} value={item.description} onChange={event => setItem(item.key, { description: event.target.value })} />
-              : <select aria-label={`Product of item ${index + 1}`} value={item.productId} onChange={event => { const chosen = choices.products.find(entry => entry.id === event.target.value);
-                setItem(item.key, { productId: chosen?.id ?? "", description: chosen?.name ?? "", unitPrice: chosen?.unitPrice ?? "" }); }}>
-                <option value="">Select a product</option>{choices.products.map(entry => <option key={entry.id} value={entry.id}>{entry.name}</option>)}</select>}
-              {product?.byQuantity === true && <p className={styles.hint}>This customer&apos;s price depends on the quantity. See Price Overrides in Customer Details.</p>}</td>
-            <td><input aria-label={`Unit price of item ${index + 1}`} inputMode="decimal" maxLength={12} value={item.unitPrice} onChange={event => setItem(item.key, { unitPrice: event.target.value })} /></td>
+              ? <InputField hideLabel label={`Product of item ${index + 1}`} prompt="Enter product" maxLength={MAX_ITEM_NAME} value={item.description} onChange={description => setItem(item.key, { description })} />
+              : <ChoiceField hideLabel label={`Product of item ${index + 1}`} prompt="Select product" value={item.productId} options={choices.products.map(entry => ({ value: entry.id, label: entry.name }))}
+                hint={product?.byQuantity === true ? "This customer's price depends on the quantity. See Price Overrides in Customer Details." : undefined}
+                onChange={id => { const chosen = choices.products.find(entry => entry.id === id); setItem(item.key, { productId: id, description: chosen?.name ?? "", unitPrice: chosen?.unitPrice ?? "" }); }} />}</td>
+            <td><InputField hideLabel money label={`Unit price of item ${index + 1}`} inputMode="decimal" maxLength={12} value={item.unitPrice} onChange={unitPrice => setItem(item.key, { unitPrice })} /></td>
             <td className={styles.number}>{amounts !== null && money(amounts.extended)}</td>
             <td className={styles.number}>{amounts !== null && (amounts.tax === null ? <span className={styles.quiet}>Not Known</span> : money(amounts.tax))}</td>
             <td><button type="button" className={styles.iconButton} aria-label={`Remove item ${index + 1}`} disabled={rows.length === 1 && untouched(item)} onClick={() => { if (untouched(item)) remove(item.key); else setAsking({ remove: item.key }); }}><Trash2 size={15} aria-hidden /></button></td>
           </tr>)}</tbody>
         </table>
         {draft.items.length < MAX_ITEMS && <div className={styles.addRow}><button type="button" className={styles.addLine} onClick={() => setDraft({ ...draft, items: [...draft.items, emptyItem(Math.max(...draft.items.map(item => item.key)) + 1)] })}>Add Another Product</button></div>}
-        {priced && <p className={`${styles.sum} ${styles.grandSum}`}>{totals.total === null ? "Total Before Tax" : "Ticket Total"} <strong data-ticket-total>{money(totals.beforeTax)}</strong></p>}
+        <p className={styles.ticketTotal}><strong>{priced && totals.total === null ? "Total Before Tax" : "Ticket Total"}</strong><span data-ticket-total>{priced || filled.length === 0 ? money(totals.beforeTax) : "Not known until every item has a quantity and a price"}</span></p>
         {priced && totals.total === null && <p className={styles.hint}>The portal has no tax rates, so the tax on taxed products is not known here.</p>}
       </section>
       <p className={styles.hint}>This delivery is kept in the portal only. WaterFlex is not told about it, or about a skipped date.</p>

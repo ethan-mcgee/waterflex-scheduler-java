@@ -5,6 +5,7 @@ import type { z } from "zod";
 import { errorMessage, readResponse, workOrderContact, workOrderSaved } from "@/lib/contracts";
 import { formatStoredPhone } from "@/lib/phone";
 import { suggestedMinutes } from "@/lib/reasonCodesCore";
+import { InputField } from "@/app/portal/ui/fields";
 import { useAbortOnUnmount } from "@/app/portal/useAbortOnUnmount";
 import AddressPinMap, { type MapFocus, type MapStatus } from "./AddressPinMap";
 import type { ReasonCodeOption } from "./ReasonCodePicker";
@@ -103,21 +104,18 @@ export default function EditWorkOrderDialog({ job, services, onClose, onSaved }:
     } finally { if (!controller.signal.aborted) setSaving(false); }
   }
 
-  const shown = (label: string, value: string, key: string, className = styles.field) => <div className={className}>
-    <label className={styles.label} htmlFor={`${fieldId}-${key}`}>{label}</label>
-    <input id={`${fieldId}-${key}`} className={styles.input} value={value} readOnly disabled />
-  </div>;
+  const shown = (label: string, value: string) => <InputField label={label} value={value} disabled />;
   const known = contact !== null && !("error" in contact) ? contact : null;
   const address = known?.address ?? null;
   const customer = <fieldset className={styles.column} aria-label="Customer" aria-busy={contact === null}>
     <p className={styles.columnTitle}>1. Customer</p>
     <div className={styles.street}>
-      {shown("Street Address", address?.line1 ?? "", "line1")}
-      {shown("Apt, Suite", address?.line2 ?? "", "line2")}
+      {shown("Street Address", address?.line1 ?? "")}
+      {shown("Apt, Suite", address?.line2 ?? "")}
     </div>
-    <div className={styles.row3}>{shown("City", address?.city ?? "", "city")}{shown("State", address?.state ?? "", "state")}{shown("ZIP", address?.postalCode ?? "", "zip")}</div>
-    <div className={styles.row}>{shown("First Name", known?.firstName ?? "", "first")}{shown("Last Name", known?.lastName ?? "", "last")}</div>
-    <div className={styles.contactRow}>{shown("Email", known?.email ?? "", "email")}{shown("Phone", known === null ? "" : formatStoredPhone(known.phone), "phone")}</div>
+    <div className={styles.row3}>{shown("City", address?.city ?? "")}{shown("State", address?.state ?? "")}{shown("ZIP", address?.postalCode ?? "")}</div>
+    <div className={styles.row}>{shown("First Name", known?.firstName ?? "")}{shown("Last Name", known?.lastName ?? "")}</div>
+    <div className={styles.contactRow}>{shown("Email", known?.email ?? "")}{shown("Phone", known === null ? "" : formatStoredPhone(known.phone))}</div>
   </fieldset>;
 
   const pin = address?.pin ?? null;
@@ -147,7 +145,7 @@ export default function EditWorkOrderDialog({ job, services, onClose, onSaved }:
             {customer}
             <WorkOrderColumn fieldId={fieldId} services={services} draft={draft} suggested={suggested} allotted={allotted} locked={saving} onChange={change} />
             {location}
-            <RequestNote fieldId={fieldId} value={draft.customerRequest} locked={saving} onChange={change} />
+            <RequestNote value={draft.customerRequest} locked={saving} onChange={change} />
           </div>
           <div className={styles.dialogFoot}>
             {error !== null || loadError !== null ? <p role="alert" className={styles.footError}>{error ?? loadError}</p>

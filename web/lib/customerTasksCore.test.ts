@@ -15,8 +15,9 @@ test("a repeat reads as a person would say it", () => {
 
 const draft: TaskDraft = { type: "Reminder", assignee: "", dueDate: "2026-12-28", subject: "Call back", description: "", repeats: false, count: "1", unit: "MONTH" };
 
-test("a task needs a due date and a subject, and nothing else", () => {
+test("a task needs a type, a due date and a subject, and nothing else", () => {
   assert.equal(taskProblem(draft), null);
+  assert.match(taskProblem({ ...draft, type: "" }) ?? "", /type/);
   assert.match(taskProblem({ ...draft, dueDate: "" }) ?? "", /due date/);
   assert.match(taskProblem({ ...draft, subject: "  " }) ?? "", /subject/);
 });

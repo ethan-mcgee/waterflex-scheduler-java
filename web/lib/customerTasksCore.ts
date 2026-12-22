@@ -27,9 +27,9 @@ export function repeatText({ unit, count }: TaskRepeat): string {
   return count === 1 ? `Every ${name}` : `Every ${count} ${name}s`;
 }
 
-/** A task as its form holds it: the repeat count stays text until it is checked. */
+/** A task as its form holds it: no type until one is chosen, and the repeat count stays text until it is checked. */
 export interface TaskDraft {
-  type: (typeof TASK_TYPES)[number]; assignee: string; dueDate: string; subject: string; description: string;
+  type: (typeof TASK_TYPES)[number] | ""; assignee: string; dueDate: string; subject: string; description: string;
   repeats: boolean; count: string; unit: RecurrenceUnit;
 }
 
@@ -42,6 +42,7 @@ export function draftRepeat(draft: Pick<TaskDraft, "repeats" | "count" | "unit">
 
 /** What still has to be filled in before a task can be saved, or null when nothing does. */
 export function taskProblem(draft: TaskDraft): string | null {
+  if (draft.type === "") return "Choose the task's type.";
   if (draft.dueDate === "") return "Choose the task's due date.";
   if (draft.subject.trim() === "") return "Enter the task's subject.";
   if (draftRepeat(draft) === "invalid") return `A task repeats every 1 to ${MAX_REPEAT[draft.unit]} ${draft.unit === "WEEK" ? "weeks" : "months"}.`;

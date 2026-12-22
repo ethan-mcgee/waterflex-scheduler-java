@@ -1,6 +1,7 @@
 "use client";
 
 import { MAX_DURATION_MIN, MIN_DURATION_MIN } from "@/lib/reasonCodesCore";
+import { CheckField, InputField, NoteField } from "@/app/portal/ui/fields";
 import ReasonCodePicker, { type ReasonCodeOption } from "./ReasonCodePicker";
 import styles from "./workOrderForm.module.css";
 
@@ -42,23 +43,9 @@ export function WorkOrderColumn({ fieldId, services, draft, suggested, allotted,
   return <fieldset className={styles.column} aria-label="Work Order" disabled={locked}>
     <p className={styles.columnTitle}>2. Work Order</p>
     <ReasonCodePicker options={services} value={draft.reasonCodes} disabled={locked} onChange={codes => onChange("reasonCodes", codes)} />
-    <div className={styles.timingRow}>
-      <div className={styles.field}>
-        <label className={styles.label} htmlFor={`${fieldId}-allotted`}>Time Allotted (min)</label>
-        <input id={`${fieldId}-allotted`} className={styles.input} inputMode="numeric"
-          value={draft.allotted ?? (suggested === null ? "" : String(suggested))}
-          onChange={event => onChange("allotted", event.target.value)} aria-describedby={`${fieldId}-allotted-hint`} />
-      </div>
-      <div className={styles.field}>
-        <label className={styles.label} htmlFor={`${fieldId}-type`}>Work Order Type</label>
-        <input id={`${fieldId}-type`} className={styles.input} maxLength={80} value={draft.workOrderType}
-          onChange={event => onChange("workOrderType", event.target.value)} />
-      </div>
-      <div className={styles.field}>
-        <label className={styles.label} htmlFor={`${fieldId}-po`}>Purchase Order</label>
-        <input id={`${fieldId}-po`} className={styles.input} maxLength={80} placeholder="Optional" value={draft.purchaseOrder}
-          onChange={event => onChange("purchaseOrder", event.target.value)} />
-      </div>
+    <div className={styles.row}>
+      <InputField label="Time Allotted (min)" inputMode="numeric" value={draft.allotted ?? (suggested === null ? "" : String(suggested))} describedBy={`${fieldId}-allotted-hint`} onChange={value => onChange("allotted", value)} />
+      <InputField label="Work Order Type" maxLength={80} value={draft.workOrderType} onChange={value => onChange("workOrderType", value)} />
     </div>
     <div id={`${fieldId}-allotted-hint`} className={styles.fieldHint}>
       {suggested === null ? "Choose a reason code to see the suggested time." : `Suggested from the reason codes: ${suggested} min.`}
@@ -66,19 +53,16 @@ export function WorkOrderColumn({ fieldId, services, draft, suggested, allotted,
         onClick={() => onChange("allotted", null)}>Use the Suggested Time</button></>}
     </div>
     {allotted !== null && "problem" in allotted && <div role="alert" className={styles.error}>{allotted.problem}</div>}
-    <label className={styles.checkField} style={{ marginTop: "var(--gap)" }}>
-      <input type="checkbox" checked={draft.callFirst === true} onChange={event => onChange("callFirst", event.target.checked)} />
-      Call the customer before arriving
-    </label>
+    <div className={styles.row}>
+      <InputField label="Purchase Order" maxLength={80} value={draft.purchaseOrder} onChange={value => onChange("purchaseOrder", value)} />
+      <CheckField label="Call First" checked={draft.callFirst === true} disabled={locked} onChange={value => onChange("callFirst", value)} />
+    </div>
   </fieldset>;
 }
 
 /** The customer request, along the bottom of the first two columns. */
-export function RequestNote({ fieldId, value, locked, onChange }: { fieldId: string; value: string; locked: boolean; onChange: Change }) {
+export function RequestNote({ value, locked, onChange }: { value: string; locked: boolean; onChange: Change }) {
   return <fieldset className={`${styles.column} ${styles.notes}`} aria-label="Notes" disabled={locked}>
-    <label className={styles.label} htmlFor={`${fieldId}-request`}>Customer Request</label>
-    <textarea id={`${fieldId}-request`} className={styles.input} rows={2} maxLength={1000} value={value}
-      placeholder="What the customer asked for, and anything the technician should know"
-      onChange={event => onChange("customerRequest", event.target.value)} />
+    <NoteField label="Customer Request" prompt="What the customer asked for, and anything the technician should know" rows={2} maxLength={1000} value={value} onChange={text => onChange("customerRequest", text)} />
   </fieldset>;
 }

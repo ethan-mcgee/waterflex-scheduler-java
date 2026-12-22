@@ -4,6 +4,7 @@ import { Fragment, useId, useState, type KeyboardEvent } from "react";
 import { serviceColor } from "@/lib/categoryColors";
 import { groupByCategory, UNCATEGORIZED, type ReasonCodeRef } from "@/lib/reasonCodeCategories";
 import { MAX_REASON_CODES } from "@/lib/reasonCodesCore";
+import { FieldFrame } from "@/app/portal/ui/fields";
 import styles from "./workOrderForm.module.css";
 
 export interface ReasonCodeOption extends ReasonCodeRef {
@@ -62,11 +63,10 @@ function ReasonCodeField({ id, label, options, value, onChoose, disabled }: {
     }
   };
   const activeOption = found[active];
-  return <div className={styles.combo}>
-    <label className={styles.label} htmlFor={id}>{label}</label>
-    <input id={id} className={styles.input} role="combobox" aria-expanded={open} aria-controls={listId} aria-autocomplete="list"
+  return <FieldFrame id={id} label={label} empty={chosen === null && !open} prompt arrow>
+    <input id={id} type="text" role="combobox" aria-expanded={open} aria-controls={listId} aria-autocomplete="list"
       aria-activedescendant={open && activeOption !== undefined ? `${id}-${activeOption.code}` : undefined} autoComplete="off"
-      placeholder="Type to search reason codes" disabled={disabled}
+      placeholder={open ? "Type to search reason codes" : "Select reason code"} disabled={disabled}
       value={query ?? (chosen === null ? "" : reasonCodeText(chosen))}
       onFocus={event => { setQuery(""); setActive(0); event.currentTarget.select(); }}
       onChange={event => { setQuery(event.target.value); setActive(0); }}
@@ -83,7 +83,7 @@ function ReasonCodeField({ id, label, options, value, onChoose, disabled }: {
           {option.name} <small>({option.code}), {option.estDurationMin} min</small>
         </li></Fragment>)}
     </ul>}
-  </div>;
+  </FieldFrame>;
 }
 
 /**
@@ -100,9 +100,9 @@ export default function ReasonCodePicker({ options, value, onChange, disabled }:
   const id = useId();
   const set = (index: number, code: string) => onChange(value.map((item, at) => at === index ? code : item));
   const canAdd = value.length < MAX_REASON_CODES && value.every(code => code !== "");
-  return <div className={styles.serviceFieldset}>
+  return <div className={styles.codes}>
     {options.length === 0 && <div className={styles.error}>No reason codes are active. Add them under Settings, Reason Codes.</div>}
-    {value.map((code, index) => <div key={index} className={styles.reasonRow}>
+    {value.map((code, index) => <div key={index}>
       <ReasonCodeField id={`${id}-${index}`} label={LABELS[index] ?? `Reason Code ${index + 1}`} value={code} disabled={disabled}
         options={options.filter(option => option.code === code || !value.includes(option.code))} onChoose={next => set(index, next)} />
       {index > 0 && <button type="button" className={styles.linkButton} disabled={disabled}
