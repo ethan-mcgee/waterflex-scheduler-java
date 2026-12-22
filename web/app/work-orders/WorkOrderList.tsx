@@ -31,13 +31,13 @@ export default function WorkOrderList({ orders, status, noResult, action }: {
         <td>{href === null ? order.orderNumber : <Link href={href}>{order.orderNumber}</Link>}</td>
         <td>{order.customer}</td>
         <td>{order.workOrder.workOrderType ?? <span className={styles.quiet}>Not given</span>}</td>
-        <td>{shortDate(order.requestedOn)}</td>
+        <td className={styles.short}>{shortDate(order.requestedOn)}</td>
         <td>{status(order)}</td>
-        <td>{visitText(order.state, order.visit?.serviceDate ?? null)}</td>
-        <td>{order.visit?.technicianName ?? <span className={styles.quiet}>Not assigned</span>}</td>
+        <td className={styles.short}>{visitText(order.state, order.visit?.serviceDate ?? null)}</td>
+        <td className={styles.short}>{order.visit?.technicianName ?? <span className={styles.quiet}>Not assigned</span>}</td>
         <td><CodeLines codes={order.workOrder.reasonCodes} none="Not given" /></td>
         <td><CodeLines codes={order.resultCodes} none="None yet" /></td>
-        {action !== undefined && <td>{action(order)}</td>}
+        {action !== undefined && <td><span className={styles.cardActions}>{action(order)}</span></td>}
       </tr>;
     })}</tbody>
   </table>{orders.length === 0 && <p className={styles.quiet} role="status">{noResult}</p>}</div>;

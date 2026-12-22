@@ -158,7 +158,7 @@ export default function ReviewDialog({ review, onClose, onDone }: { review: Open
   const submit = (event: FormEvent) => { event.preventDefault(); if (busy || changedElsewhere) return; if (last) void finalize(); else void save().then(saved => { if (saved) setAt(at + 1); }); };
 
   const parts = { review, draft, set };
-  return <Modal title={STEP_TITLES[step]} note={`Work order ${review.orderNumber}, ${review.customer}. ${review.technician} on ${shortDate(review.visitDate)}.`} onClose={leave} size="wide">
+  return <Modal title={STEP_TITLES[step]} note={`Work order ${review.orderNumber}, ${review.customer}. ${review.technician} on ${shortDate(review.visitDate)}.`} onClose={leave} {...(last ? { size: "wide" as const } : {})}>
     <form className={styles.form} onSubmit={submit} noValidate>
       {changedElsewhere && <ChangedElsewhere message="This review changed elsewhere." onLoad={() => { loadLatest(); setError(null); }} />}
       {step === "repair" ? <RepairStep {...parts} /> : step === "equipment" ? <EquipmentStep {...parts} /> : <ChargesStep {...parts} />}
@@ -176,6 +176,6 @@ export default function ReviewDialog({ review, onClose, onDone }: { review: Open
         <Button type="submit" disabled={busy || changedElsewhere}>{busy ? "Saving..." : last ? "Finalize" : "Continue"}</Button>
       </div>
     </form>
-    {asking && <Confirm title="Quit this review?" note={version > 0 ? "What you entered since it was last saved will be lost." : "Everything you entered will be lost."} stay="Continue Reviewing" go="Quit" onStay={() => setAsking(false)} onGo={onClose} />}
+    {asking && <Confirm title="Are you sure you want to quit this review?" note={version > 0 ? "What you entered since it was last saved will be lost." : "Everything you entered will be lost."} stay="Continue Reviewing" go="Quit" onStay={() => setAsking(false)} onGo={onClose} />}
   </Modal>;
 }
