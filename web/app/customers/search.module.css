@@ -52,6 +52,7 @@
 
 .page {
   width: 100%;
+  flex: 0 0 auto;
   margin: 0 auto;
 }
 
@@ -112,15 +113,25 @@
 }
 
 .line {
-  display: grid;
+  display: flex;
   min-width: 0;
-  gap: var(--space-1);
+  align-items: baseline;
+  gap: var(--space-2);
 }
 
 .name {
+  flex: 0 0 auto;
   color: var(--wo-ink);
   font-size: var(--text-lg);
   font-weight: 500;
+}
+
+/* Only the address gives way in a narrow row: a phone or invoice number may be what matched. */
+.contact {
+  flex: 0 0 auto;
+  color: var(--wo-ink-soft);
+  font-size: var(--text-md);
+  white-space: pre;
 }
 
 .where {
@@ -150,4 +161,31 @@
   color: var(--warning);
   font-size: var(--text-2xs);
   font-weight: 600;
+}
+
+/* Lines where the matches will be, until the search has answered. */
+.searching {
+  display: grid;
+  gap: var(--space-6);
+  padding: var(--space-6) var(--space-7);
+}
+
+.searching i {
+  height: 12px;
+  border-radius: 4px;
+  background: var(--wo-line-soft);
+}
+
+.searching i:nth-of-type(2) {
+  width: 80%;
+}
+
+.searching i:nth-of-type(3) {
+  width: 60%;
+}
+
+@media (max-width: 760px) {
+  .line {
+    display: grid;
+  }
 }

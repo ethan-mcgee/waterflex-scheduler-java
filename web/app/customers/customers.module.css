@@ -2170,7 +2170,8 @@
 
 /* An action in a row stands on the row's own line. */
 .table td > .cardActions {
-  display: inline;
+  display: inline-flex;
+  vertical-align: baseline;
 }
 
 /* The foot of a long window stays in sight while its form scrolls. */
