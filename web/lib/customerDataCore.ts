@@ -28,21 +28,28 @@ export function dueText(day: string, today: string): { text: string; late: boole
 /** What a history is narrowed to; null leaves that part open. */
 export interface HistoryFilter { statement: string | null; description: string | null; from: string | null; to: string | null }
 
-/** Reads the filter from a page's address. A date that is not one is ignored, never guessed at. */
-export function historyFilter(read: (name: string) => string | undefined): HistoryFilter {
-  const day = (name: string) => {
-    const written = read(name) ?? "", date = new Date(`${written}T00:00:00.000Z`);
-    return /^\d{4}-\d{2}-\d{2}$/.test(written) && !Number.isNaN(date.getTime()) && dayOf(date) === written ? written : null;
-  };
-  const description = read("description")?.trim() ?? "";
-  return { statement: day("statement"), description: description === "" ? null : description, from: day("from"), to: day("to") };
+/** A part of a page's address; undefined when the address does not have it. */
+export type ReadAddress = (name: string) => string | undefined;
+/** Text in an address, null when blank or not there. */
+export function addressText(read: ReadAddress, name: string): string | null {
+  const written = read(name)?.trim() ?? "";
+  return written === "" ? null : written;
 }
-
-/** The filter as an address holds it, without the parts left open. */
-export function historyQuery(filter: HistoryFilter): string {
-  const query = new URLSearchParams(Object.entries(filter).flatMap(([name, value]) => value === null ? [] : [[name, String(value)]]));
+/** A date in an address. One that is not a date is ignored, never guessed at. */
+export function addressDay(read: ReadAddress, name: string): string | null {
+  const written = read(name) ?? "", date = new Date(`${written}T00:00:00.000Z`);
+  return /^\d{4}-\d{2}-\d{2}$/.test(written) && !Number.isNaN(date.getTime()) && dayOf(date) === written ? written : null;
+}
+/** Parts as an address holds them, without those left open. */
+export function addressQuery(parts: Readonly<Record<string, string | null>>): string {
+  const query = new URLSearchParams(Object.entries(parts).flatMap(([name, value]) => value === null ? [] : [[name, value]]));
   return query.size === 0 ? "" : `?${query.toString()}`;
 }
+
+/** Reads the filter from a page's address. */
+export const historyFilter = (read: ReadAddress): HistoryFilter =>
+  ({ statement: addressDay(read, "statement"), description: addressText(read, "description"), from: addressDay(read, "from"), to: addressDay(read, "to") });
+export const historyQuery = (filter: HistoryFilter): string => addressQuery({ ...filter });
 
 /** One cell of a CSV. Text a spreadsheet would run as a formula is kept as text; a number keeps its sign. */
 export function csvCell(value: string | null): string {

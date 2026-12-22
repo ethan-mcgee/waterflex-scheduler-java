@@ -996,7 +996,8 @@
   font-weight: 600;
 }
 
-.panel .sum {
+.panel .sum,
+.sheet .sum {
   margin-top: var(--space-5);
   padding-right: var(--space-6);
   text-align: right;

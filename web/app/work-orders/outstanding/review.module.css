@@ -1,0 +1,80 @@
+/* The review window's own parts; the rest is the customer windows' (app/customers/customers.module.css). */
+
+.steps {
+  display: flex;
+  justify-content: center;
+  gap: var(--space-4);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.steps li {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--wo-line-field);
+}
+
+.steps li[aria-current="step"] {
+  background: var(--wo-primary);
+}
+
+.back {
+  margin-right: auto;
+}
+
+.add {
+  justify-self: start;
+}
+
+.withRemove {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--space-4);
+}
+
+.item {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: center;
+  gap: var(--space-7) var(--space-6);
+  margin: 0;
+  padding: var(--space-7);
+  border: 1px solid var(--wo-line-soft);
+  border-radius: var(--wo-radius-field);
+}
+
+.item legend {
+  padding: 0 var(--space-3);
+  font-size: var(--text-md);
+  font-weight: 600;
+}
+
+.item p {
+  margin: 0;
+}
+
+.inline,
+.remove {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--wo-primary);
+  font: inherit;
+  font-weight: 600;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.remove {
+  justify-self: end;
+  grid-column: 2;
+  font-size: var(--text-md);
+}
+
+.inline:hover,
+.remove:hover {
+  text-decoration: underline;
+}

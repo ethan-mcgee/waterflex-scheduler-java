@@ -28,7 +28,7 @@ export default async function CustomerTransactionsPage({ params, searchParams }:
     <CustomerPageHeader customer={customer} title="Transactions" actions={any && <>
       <a className={styles.outlinedLink} href={`/api/customers/${encodeURIComponent(customer.accountNumber)}/transactions${historyQuery(filter)}`} download><Download size={14} aria-hidden />Export</a><PrintButton /><EmailButton>Email PDF</EmailButton></>} />
     {!any ? <NothingPage kind="transactions" imported={imported} none="No Transactions" /> : <div className={styles.panel}>
-      <HistoryFilters key={historyQuery(filter)} here={here} filter={filter} statements={choices.statements.map(day => ({ value: dayOf(day), label: shortDate(dayOf(day)) }))} descriptions={choices.descriptions} />
+      <HistoryFilters here={here} filter={filter} statements={choices.statements.map(day => ({ value: dayOf(day), label: shortDate(dayOf(day)) }))} descriptions={choices.descriptions} />
       {rows.length === 0 ? <p className={styles.quiet} role="status">No transaction matches these filters.</p> : <table className={styles.table}>
         <thead><tr><th>Date</th><th>Invoice</th><th>Billed</th><th>Description</th><th>Reference</th>{["Quantity", "Returned", "Unit Price", "Tax", "Total"].map(name => <th key={name} className={styles.number}>{name}</th>)}</tr></thead>
         <tbody>{rows.map(row => <tr key={row.id} data-transaction={row.externalId}><td><Day value={row.transactionDate} /></td>

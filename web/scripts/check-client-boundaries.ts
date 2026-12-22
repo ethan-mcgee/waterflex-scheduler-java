@@ -109,6 +109,41 @@ async function main() {
         await rejects(`${table}_clientId_accountId_fkey`, `INSERT INTO ${table} ("clientId","accountId",source,${columns}) VALUES (?,?,'WATERFLEX_IMPORT',${values})`, acme, brook);
       await rejects("account_billing_tax_id", "INSERT INTO account_billing (\"clientId\",\"accountId\",source,\"taxIdLastFour\") VALUES (?,?,'WATERFLEX_IMPORT','123456789')", acme, acme);
       await rejects("customer_data_import_kind", "INSERT INTO customer_data_import (\"clientId\",kind,source,\"rowCount\",\"importedAt\") VALUES (?,'secrets','WATERFLEX_IMPORT',1,CURRENT_TIMESTAMP)", acme);
+
+      // A review says what was done on its own client's job: only that client's result codes and products, and only
+      // the job's own customer's equipment. Half a time, half a signature and a fourth code are refused.
+      for (const client of [acme, brook]) {
+        await run("INSERT INTO result_code (id,\"clientId\",code,name) VALUES (?,?,'DONE','Done')", client, client);
+        await run("INSERT INTO product (id,\"clientId\",source,\"externalId\",name) VALUES (?,?,'WATERFLEX_IMPORT','1','Water')", client, client);
+        await run("INSERT INTO equipment (id,\"clientId\",\"accountId\",source,\"externalId\",description) VALUES (?,?,?,'WATERFLEX_IMPORT','1','Softener')", client, client, client);
+      }
+      await run("UPDATE customer SET \"accountId\"=? WHERE id=?", acme, acme);
+      await rejects("result_code_clientId_code_key", "INSERT INTO result_code (id,\"clientId\",code,name) VALUES (?,?,'DONE','Again')", `${acme}-again`, acme);
+      await rejects("clientId cannot change", "UPDATE result_code SET \"clientId\"=? WHERE id=?", brook, acme);
+      const review = "INSERT INTO work_order_review (\"jobId\",\"startMin\",\"endMin\",\"finalizedBy\") VALUES (?,?::int,?::int,?)";
+      await rejects("work_order_review_times", review, acme, "540", null, null);
+      await rejects("work_order_review_times", review, acme, "600", "540", null);
+      await rejects("work_order_review_finalized", review, acme, null, null, "Tester");
+      await run(review, acme, "540", "600", null);
+      const result = "INSERT INTO work_order_result (\"jobId\",position,\"resultCodeId\") VALUES (?,?::int,?)";
+      await rejects("use a result code of its own client", result, acme, "1", brook);
+      await rejects("work_order_result_position", result, acme, "4", acme);
+      await run(result, acme, "1", acme);
+      await rejects("work_order_result_jobId_resultCodeId_key", result, acme, "2", acme);
+      await rejects("work_order_result_resultCodeId_fkey", "DELETE FROM result_code WHERE id=?", acme);
+      const serviced = "INSERT INTO work_order_equipment (\"jobId\",position,\"equipmentId\",description) VALUES (?,1,?,'Softener')";
+      await rejects("name equipment of its own customer", serviced, acme, brook);
+      await run(serviced, acme, acme);
+      const charge = "INSERT INTO work_order_charge (\"jobId\",position,\"productId\",description,quantity,\"unitPrice\",\"extendedPrice\") VALUES (?,1,?,'Water',1,1,1)";
+      await rejects("charge for a product of its own client", charge, acme, brook);
+      await run(charge, acme, acme);
+      // A record an import removes leaves what the review says about it; a removed job takes its review along.
+      await run("DELETE FROM equipment WHERE id=?", acme);
+      await run("DELETE FROM product WHERE id=?", acme);
+      assert.equal(await run("UPDATE work_order_equipment SET condition='Good' WHERE \"jobId\"=? AND \"equipmentId\" IS NULL", acme), 1);
+      assert.equal(await run("UPDATE work_order_charge SET quantity=2 WHERE \"jobId\"=? AND \"productId\" IS NULL", acme), 1);
+      await run("DELETE FROM job WHERE id=?", acme);
+      assert.equal(await run("DELETE FROM result_code WHERE id=?", acme), 1);
       throw new RolledBack();
     }, { timeout: 60_000 });
   } catch (error) {

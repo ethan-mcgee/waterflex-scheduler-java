@@ -176,10 +176,13 @@ Every page opens in one frame drawn after the WaterFlex developers' design: an i
 - `/technicians`: create technicians at a depot and schedule same-dealership depot moves by service date. Home lookup searches the full address, then retries without the state filter. Only candidates whose country, ZIP, city or town, street, and house number and state when present agree are used; the best house result is selected, with a street-only result as fallback. An unchanged house pin can be used directly; a moved house pin needs map confirmation within 250 meters of its geocoder result, and a street-only candidate within 100 meters of its street bounds. Every home pin must be inside the depot metro's service area, and the server repeats these checks on create.
 - `/dispatch/testing`: local Compose sequential booking runs that book through the current booking search and show each booked day's road routes. Compose enables it; set `LOCAL_BOOKING_TESTS=false` to opt out. Other environments stay disabled unless they set `LOCAL_BOOKING_TESTS=true`. See [sequential booking tests](docs/sequential-booking-tests.md).
 - `/dispatch/availability`: reason code qualifications and date-specific shifts, which the portal saves itself.
+- `/work-orders/outstanding`: scheduled visits whose planned time has passed, waiting for their review. See [reviewing work orders](#reviewing-work-orders).
+- `/work-orders/archive`: completed work orders by technician, type and date, 50 to a page, with a CSV of every one that matches and a printed page.
 - `/work-orders/follow-up`: pending and contacted requests without a promised window.
 - `/technicians/time-off`: local demo technician selector, request history and staff approval queue. The selector does not authenticate a technician.
 - `/settings/solver`: Solver Settings for the active client.
 - `/settings/reason-codes`: the active client's reason code catalog: add a code, change its label, minutes and buffer, retire or restore it.
+- `/settings/result-codes`: the active client's result codes, what a visit ended in: add a code, change its label, retire or restore it. A client starts with none, and a work order cannot be finalized without one.
 - `/settings/accounts`: the active client's WaterFlex accounts, how many lack coordinates, the last import, and a search.
 
 ### Customers
@@ -191,12 +194,25 @@ Work orders and deliveries can be added from a customer's page:
 - **Add Work Order:** opens with the account's contact filled in and takes the job in as the schedule's own form does. Find Times asks the booking service for held times beside a read-only calendar of the nearest branch's day, and Place It Myself opens the job on the schedule. Closing the window after the job was saved asks whether to keep it in Unassigned or discard it. An account without coordinates can only be sent to follow-up. The work order's sheet can show the customer's current balance (`job.showBalance`), as of the day it is printed.
 - **Add Delivery:** is kept in the portal only, and WaterFlex is not told. It has the source `PORTAL` and a number of its own (`P1001` and up), so an import never changes it, and it can be removed from the Deliveries page. Products and prices come from the imported products and the customer's own prices; a client with no imported products types them. The portal has no tax rates, so the tax on a taxed product reads Not Known and the ticket shows its total before tax.
 
-The default client (Omaha) can be given 40 fictional customers, numbered `DEMO-1001` onward and marked Demo Data, with past work orders, tasks, activity and every kind of customer data below. The script runs by hand only and refuses every other client. A second run changes nothing, and `--remove` deletes them again, keeping any that someone has added to. No demo visit is today or later, so scheduling and optimization never see one.
+The default client (Omaha) can be given 40 fictional customers, numbered `DEMO-1001` onward and marked Demo Data, with past work orders and their reviews, result codes, tasks, activity and every kind of customer data below. Its latest six visits are left outstanding. The script runs by hand only, needs `DATABASE_URL` set to the portal database, and refuses every other client. A second run changes nothing, and `--remove` deletes them again, keeping any that someone has added to. No demo visit is today or later, so scheduling and optimization never see one.
 
 ```powershell
+$env:DATABASE_URL = 'postgresql://waterflex:waterflex@127.0.0.1:5433/waterflex'
 npx tsx scripts/seed-demo-customers.ts --client default
 npx tsx scripts/seed-demo-customers.ts --client default --remove
 ```
+
+On macOS or Linux, set it with `export DATABASE_URL='postgresql://waterflex:waterflex@127.0.0.1:5433/waterflex'` instead.
+
+### Reviewing work orders
+
+A scheduled visit becomes outstanding when its planned end passes. Review & Finalize records what was done in three steps, and each Continue saves the whole review as a draft:
+
+- **Repair Update:** the actual start and end (never filled in from the plan unless Use Planned Times is pressed), one to three result codes and the technician's notes.
+- **Equipment Update:** what was serviced, from the customer's equipment or typed, with its condition, purchase date, price, warranty period and vendor invoice number.
+- **Transaction Update:** parts and charges at the customer's prices. The tax on a taxed product reads Not Known, as on a delivery.
+
+Finalizing moves the job from `SCHEDULED` to `COMPLETED`, which puts it in the archive, and makes the visit the last one of each recurring series it is counted for, so the next is due from that day. A series is offered when one of the work order's reason codes is the series' first code, or when the visit was reserved for it. Finalizing does not mark the technician's day as changed, so a plan already made for it stays valid. There is no way to reopen a finalized work order in the portal. The review is kept in `work_order_review` and its tables; WaterFlex is not told of it, its equipment records do not change and it is not asked to bill the charges.
 
 ### Customer data import
 

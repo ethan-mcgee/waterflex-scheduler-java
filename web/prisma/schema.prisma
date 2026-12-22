@@ -91,6 +91,7 @@ model Client {
   liveVersion         PortalLiveVersion?
   customerDataImports CustomerDataImport[]
   products            Product[]
+  resultCodes         ResultCode[]
 
   @@map("client")
 }
@@ -396,6 +397,7 @@ model Job {
   manualFollowUpStatus String?
   manualFollowUpReason String?
   reservation          Reservation?
+  review               WorkOrderReview?
 
   @@map("job")
 }
@@ -411,6 +413,84 @@ model JobReasonCode {
   @@id([jobId, position])
   @@unique([jobId, reasonCodeId])
   @@map("job_reason_code")
+}
+
+// What a visit ended in. Each client has its own codes.
+model ResultCode {
+  id        String            @id @default(cuid())
+  clientId  String
+  client    Client            @relation(fields: [clientId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  code      String
+  name      String
+  active    Boolean           @default(true)
+  createdAt DateTime          @default(now()) @db.Timestamptz(6)
+  results   WorkOrderResult[]
+
+  @@unique([clientId, code])
+  @@map("result_code")
+}
+
+// What was done on a visit, recorded after its time has passed: a draft until it is finalized, which completes the job.
+model WorkOrderReview {
+  jobId       String               @id
+  job         Job                  @relation(fields: [jobId], references: [id], onDelete: Cascade)
+  startMin    Int? // the actual times, in minutes of the visit's day; null when nobody gave them
+  endMin      Int?
+  notes       String?
+  version     Int                  @default(1)
+  updatedAt   DateTime             @default(now()) @db.Timestamptz(6)
+  finalizedAt DateTime?            @db.Timestamptz(6)
+  finalizedBy String?
+  results     WorkOrderResult[]
+  equipment   WorkOrderEquipment[]
+  charges     WorkOrderCharge[]
+
+  @@map("work_order_review")
+}
+
+model WorkOrderResult {
+  jobId        String
+  review       WorkOrderReview @relation(fields: [jobId], references: [jobId], onDelete: Cascade)
+  position     Int // 1 to 3
+  resultCodeId String
+  resultCode   ResultCode      @relation(fields: [resultCodeId], references: [id], onDelete: Restrict)
+
+  @@id([jobId, position])
+  @@unique([jobId, resultCodeId])
+  @@map("work_order_result")
+}
+
+model WorkOrderEquipment {
+  jobId               String
+  review              WorkOrderReview @relation(fields: [jobId], references: [jobId], onDelete: Cascade)
+  position            Int
+  equipmentId         String? // the customer's record it was picked from; null when typed, or since removed by an import
+  equipment           Equipment?      @relation(fields: [equipmentId], references: [id], onDelete: SetNull)
+  description         String
+  condition           String?
+  purchaseDate        DateTime?       @db.Date
+  price               Decimal?        @db.Decimal(12, 2)
+  warranty            String?
+  vendorInvoiceNumber String?
+
+  @@id([jobId, position])
+  @@map("work_order_equipment")
+}
+
+model WorkOrderCharge {
+  jobId         String
+  review        WorkOrderReview @relation(fields: [jobId], references: [jobId], onDelete: Cascade)
+  position      Int
+  productId     String?
+  product       Product?        @relation(fields: [productId], references: [id], onDelete: SetNull)
+  description   String
+  quantity      Decimal         @db.Decimal(12, 2)
+  unitPrice     Decimal         @db.Decimal(12, 4)
+  extendedPrice Decimal         @db.Decimal(12, 2)
+  tax           Decimal?        @db.Decimal(12, 2) // null: not known, never zero
+
+  @@id([jobId, position])
+  @@map("work_order_charge")
 }
 
 // A WaterFlex customer account: its service address and the coordinates WaterFlex geocoded it to. Filled from
@@ -528,15 +608,16 @@ model CustomerDataImport {
 
 /// Something the dealership sells; externalId is its code.
 model Product {
-  id         String   @id @default(cuid())
+  id         String            @id @default(cuid())
   clientId   String
-  client     Client   @relation(fields: [clientId], references: [id], onDelete: Cascade, onUpdate: Restrict)
+  client     Client            @relation(fields: [clientId], references: [id], onDelete: Cascade, onUpdate: Restrict)
   source     String
   externalId String
   name       String
-  unitPrice  Decimal? @db.Decimal(12, 4)
+  unitPrice  Decimal?          @db.Decimal(12, 4)
   taxable    Boolean?
-  active     Boolean  @default(true)
+  active     Boolean           @default(true)
+  charges    WorkOrderCharge[]
 
   @@unique([clientId, source, externalId])
   @@map("product")
@@ -764,10 +845,10 @@ model AccountTransaction {
 
 /// Equipment at the account's address.
 model Equipment {
-  id                   String    @id @default(cuid())
+  id                   String               @id @default(cuid())
   clientId             String
   accountId            String
-  account              Account   @relation(fields: [clientId, accountId], references: [clientId, id], onDelete: Cascade, onUpdate: Restrict)
+  account              Account              @relation(fields: [clientId, accountId], references: [clientId, id], onDelete: Cascade, onUpdate: Restrict)
   source               String
   externalId           String
   description          String
@@ -777,9 +858,10 @@ model Equipment {
   condition            String?
   location             String?
   vendorInvoiceNumber  String?
-  installedDate        DateTime? @db.Date
-  warrantyDate         DateTime? @db.Date
-  extendedWarrantyDate DateTime? @db.Date
+  installedDate        DateTime?            @db.Date
+  warrantyDate         DateTime?            @db.Date
+  extendedWarrantyDate DateTime?            @db.Date
+  reviews              WorkOrderEquipment[]
 
   @@unique([clientId, source, externalId])
   @@index([accountId], map: "equipment_account")

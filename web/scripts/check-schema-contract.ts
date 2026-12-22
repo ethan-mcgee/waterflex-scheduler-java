@@ -16,14 +16,14 @@ try {
   `);
   const timestampWithZone = new Set(["client.createdAt", "client_solver_settings.updatedAt", "technician.factsChangedAt", "technician_day_change.changedAt", "portal_api_offer_set.expiresAt", "portal_api_offer_set.endedAt", "portal_api_offer_set.createdAt", "portal_api_offer.windowStart", "portal_api_offer.windowEnd", "portal_api_daily_proposal.committedAt", "portal_api_daily_proposal.deniedAt", "portal_api_daily_proposal.createdAt", "portal_overnight_run.scheduledFor", "portal_overnight_run.createdAt", "portal_overnight_run.startedAt", "portal_overnight_run.heartbeatAt", "portal_overnight_run.finishedAt", "portal_overnight_worker.startedAt", "portal_overnight_worker.seenAt", "portal_overnight_day.finishedAt", "placement_undo.createdAt", "placement_undo.usedAt", "account.importedAt", "recurring_series.createdAt", "reservation.createdAt",
     "account_profile.updatedAt", "account_activity.occurredAt", "account_activity.createdAt", "account_task.createdAt", "account_task.completedAt",
-    "customer_data_import.importedAt"]);
+    "customer_data_import.importedAt", "result_code.createdAt", "work_order_review.updatedAt", "work_order_review.finalizedAt"]);
   const uuidColumns = new Set(["portal_api_offer_set.requestId", "portal_api_daily_proposal.requestId", "portal_api_daily_proposal.commitRequestId", "portal_overnight_run.id", "portal_overnight_run.currentRequestId", "portal_overnight_worker.id", "portal_overnight_day.runId"]);
   const dateColumns = new Set(["portal_api_offer.serviceDate", "portal_api_daily_proposal.serviceDate", "portal_overnight_day.serviceDate",
     "recurring_series.startDate", "recurring_series.lastVisitDate", "reservation.dueDate", "reservation.serviceDate", "account_task.dueDate",
     "account_billing.lastPaymentDate", "account_billing.startDate", "account_billing.reinstateDate", "account_billing.terminationDate", "account_billing.noticeDate", "invoice.invoiceDate",
     "invoice.shipDate", "account_document.documentDate", "delivery.deliveryDate", "delivery.skipsDate", "account_service.startDate", "account_service.terminationDate", "account_service.reinstateDate",
     "account_service.nextDate", "account_service.nextAnnualDate", "account_service.rateChangeDate", "account_service.loanDate", "account_service.firstPaymentDate", "account_service.nextPaymentDate",
-    "account_transaction.transactionDate", "account_transaction.statementDate", "equipment.installedDate", "equipment.warrantyDate", "equipment.extendedWarrantyDate"]);
+    "account_transaction.transactionDate", "account_transaction.statementDate", "equipment.installedDate", "equipment.warrantyDate", "equipment.extendedWarrantyDate", "work_order_equipment.purchaseDate"]);
   const sqlTypes: Record<string, string> = { String: "text", Int: "integer", BigInt: "bigint", Float: "double precision", Decimal: "numeric", Boolean: "boolean", DateTime: "timestamp without time zone", Json: "jsonb", Bytes: "bytea" };
   // Prisma 7's generated client keeps only a slim model description (no nullability or column names), so the full
   // description is read from the schema file itself.

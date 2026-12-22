@@ -1,6 +1,6 @@
 // Fills the default client (Omaha) with fictional customers for the Customers section: accounts numbered DEMO-1001
-// onward, the visits they had, their tasks and activity log, and their billing, deliveries, services, transactions and
-// equipment. Run by hand only; no other client ever gets any.
+// onward, the visits they had and what was done on them, their tasks and activity log, and their billing, deliveries,
+// services, transactions and equipment. Run by hand only; no other client ever gets any.
 //   npx tsx scripts/seed-demo-customers.ts --client default
 //   npx tsx scripts/seed-demo-customers.ts --client default --remove
 // A second run adds only what is missing, so it changes nothing. --remove deletes the demo's own rows; a demo customer
@@ -13,6 +13,8 @@ import { todayInTz } from "../lib/date";
 import { localMinute } from "../lib/zonedTime";
 import { PORTAL_SOURCE } from "../lib/deliveryCore";
 import { DEMO_ID_PREFIX, DEMO_STAFF, planDemoCustomers } from "../lib/demoCustomersCore";
+import { DEMO_RESULT_CODES, DEMO_RESULT_PREFIX, demoWorkOrderType, planDemoReviews } from "../lib/demoReviewsCore";
+import { minuteOfDay } from "../lib/workOrdersDayCore";
 import { required } from "../lib/contracts";
 import { storeCustomerData } from "../lib/customerDataStore";
 import { IMPORT_KINDS, type CustomerKind } from "../lib/customerImportCore";
@@ -28,6 +30,32 @@ async function store<K extends CustomerKind>(clientId: string, kind: K, rows: De
   const { stored, problems } = await storeCustomerData(prisma, { clientId, source: DEMO_SOURCE, importedAt: new Date() }, kind, rows.map((row, index) => ({ line: index + 1, row })));
   if (problems.length > 0) throw new Error(`The demo's ${kind} do not fit its customers: ${problems.map(problem => problem.message).join("; ")}`);
   return stored;
+}
+
+/** What was done on the demo's finished visits, for those that do not say yet, and a type for those without one. */
+async function review(clientId: string, zone: string) {
+  const mine = { id: { startsWith: DEMO_ID_PREFIX }, customer: { clientId, account: { source: DEMO_SOURCE } } };
+  const untyped = await prisma.job.findMany({ where: { ...mine, workOrderType: null }, select: { id: true } });
+  const jobs = await prisma.job.findMany({ where: { ...mine, status: "COMPLETED", review: null }, orderBy: { orderNumber: "asc" }, select: { id: true, durationMin: true, appointment: { select: { plannedStart: true, plannedEnd: true } },
+    customer: { select: { account: { select: { equipment: { where: { source: DEMO_SOURCE }, orderBy: { externalId: "asc" }, take: 1, select: { id: true, description: true } } } } } } } });
+  const products = await prisma.product.findMany({ where: { clientId, source: DEMO_SOURCE, active: true, unitPrice: { not: null } }, orderBy: { externalId: "asc" } });
+  const visits = jobs.map(job => ({ ...job, visit: required(job.appointment, `${job.id} visit`) }));
+  const plan = planDemoReviews(visits.map(({ id, durationMin, visit, customer }) => ({ jobId: id, startMin: minuteOfDay(visit.plannedStart.toISOString(), zone), durationMin, equipment: customer.account?.equipment[0] ?? null })),
+    products.map(product => ({ id: product.id, name: product.name, unitPrice: required(product.unitPrice, `${product.id} price`).toFixed(4), taxable: product.taxable !== false })));
+  await prisma.$transaction(async tx => {
+    // A code of the same name that someone made is used as it is.
+    if (plan.length > 0) await tx.resultCode.createMany({ data: DEMO_RESULT_CODES.map(({ code, name }) => ({ id: `${DEMO_RESULT_PREFIX}${code}`, clientId, code, name })), skipDuplicates: true });
+    const codes = await tx.resultCode.findMany({ where: { clientId, code: { in: DEMO_RESULT_CODES.map(item => item.code) } }, select: { id: true, code: true } });
+    for (const { id } of untyped) await tx.job.update({ where: { id }, data: { workOrderType: demoWorkOrderType(id) } });
+    await tx.workOrderReview.createMany({ data: plan.map(({ jobId, startMin, endMin, notes, finalizedBy }) => {
+      const finalizedAt = new Date(required(visits.find(item => item.id === jobId), jobId).visit.plannedEnd.getTime() + 7_200_000);
+      return { jobId, startMin, endMin, notes, finalizedBy, finalizedAt, updatedAt: finalizedAt };
+    }) });
+    await tx.workOrderResult.createMany({ data: plan.flatMap(({ jobId, resultCodes }) => resultCodes.map((code, index) => ({ jobId, position: index + 1, resultCodeId: required(codes.find(item => item.code === code)?.id, `Result code ${code}`) }))) });
+    await tx.workOrderEquipment.createMany({ data: plan.flatMap(({ jobId, equipment }) => equipment === null ? [] : [{ jobId, position: 1, ...equipment }]) });
+    await tx.workOrderCharge.createMany({ data: plan.flatMap(({ jobId, charge }) => charge === null ? [] : [{ jobId, position: 1, ...charge }]) });
+  }, TIMEOUT);
+  console.log(plan.length === 0 ? "What was done on their visits was already there." : `Added what was done on ${plan.length} finished visits.`);
 }
 
 async function seed(clientId: string) {
@@ -76,6 +104,7 @@ async function seed(clientId: string) {
   const added: string[] = [];
   for (const kind of IMPORT_KINDS) if (!present.has(kind)) added.push(`${await store(clientId, kind, data[kind])} ${kind}`);
   console.log(added.length === 0 ? "Their customer data was already there." : `Added ${added.join(", ")}.`);
+  await review(clientId, zone);
 }
 
 async function remove(clientId: string) {
@@ -95,6 +124,8 @@ async function remove(clientId: string) {
     await tx.address.deleteMany({ where: { customerId: { in: customerIds } } });
     await tx.customer.deleteMany({ where: { id: { in: customerIds } } });
     await tx.account.deleteMany({ where: { id: { in: accountIds } } });
+    // A job takes its review with it; a demo result code goes once no work order has it.
+    await tx.resultCode.deleteMany({ where: { clientId, id: { startsWith: DEMO_RESULT_PREFIX }, results: { none: {} } } });
     // An account takes its customer data with it. What is the client's goes only with the last demo customer.
     if (kept.length === 0) {
       await tx.product.deleteMany({ where: { clientId, source: DEMO_SOURCE } });

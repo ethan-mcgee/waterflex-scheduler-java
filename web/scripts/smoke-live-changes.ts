@@ -125,6 +125,18 @@ async function main() {
     await expect("a time off report started", () => prisma.timeOffReport.create({ data: { requestId: request.id, status: "QUEUED" } }), ["time_off"]);
     await expect("a time off report's progress", () => prisma.timeOffReport.update({ where: { requestId: request.id }, data: { status: "ANALYZING", progress: 40 } }), ["time_off"]);
 
+    // A visit's review tells the customer pages and the lists of work orders; only finalizing, which changes the job, tells the schedule.
+    const resultCode = { id: `live-result-${run}`, clientId: one, code: "DONE", name: "Done" };
+    await expect("a result code added", () => prisma.resultCode.create({ data: resultCode }), ["reason_codes"]);
+    const customer = await prisma.customer.create({ data: { clientId: one, firstName: "Live", lastName: "Review", phone: "0000000000", email: "live@example.invalid",
+      addresses: { create: { line1: "1 Main", city: "Omaha", state: "NE", postalCode: "68102" } } }, include: { addresses: true } });
+    const job = await prisma.job.create({ data: { customerId: customer.id, addressId: customer.addresses[0]?.id ?? "", serviceId: service.id, durationMin: 60, status: "SCHEDULED" } });
+    const jobId = job.id;
+    await expect("a review saved", () => prisma.workOrderReview.create({ data: { jobId, results: { create: { position: 1, resultCodeId: resultCode.id } } } }), ["customers"]);
+    await expect("equipment serviced", () => prisma.workOrderEquipment.create({ data: { jobId, position: 1, description: "Softener" } }), ["customers"]);
+    await expect("a charge added", () => prisma.workOrderCharge.create({ data: { jobId, position: 1, description: "Water", quantity: "1", unitPrice: "1", extendedPrice: "1" } }), ["customers"]);
+    await expect("a work order completed", () => prisma.job.update({ where: { id: jobId }, data: { status: "COMPLETED" } }), ["schedule"]);
+
     // The overnight run's heartbeat is silent; its status is not.
     const runId = randomUUID();
     await expect("an overnight run queued", () => prisma.portalOvernightRun.create({ data: { id: runId, clientId: one, trigger: "MANUAL", status: "QUEUED" } }), ["overnight"]);
@@ -178,6 +190,10 @@ async function main() {
       () => prisma.technicianDayChange.deleteMany({ where: { technician: { clientId: one } } }),
       () => prisma.technician.deleteMany({ where: { clientId: one } }),
       () => prisma.recurringSeries.deleteMany({ where: { clientId: one } }),
+      () => prisma.job.deleteMany({ where: { customer: { clientId: one } } }),
+      () => prisma.address.deleteMany({ where: { customer: { clientId: one } } }),
+      () => prisma.customer.deleteMany({ where: { clientId: one } }),
+      () => prisma.resultCode.deleteMany({ where: { clientId: one } }),
       () => prisma.account.deleteMany({ where: { clientId: one } }),
       () => prisma.depotEndpointPolicy.deleteMany({ where: { depot: { dealership: { clientId: one } } } }),
       () => prisma.depot.deleteMany({ where: { dealership: { clientId: one } } }),
