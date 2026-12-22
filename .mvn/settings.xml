@@ -1,0 +1,62 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Where every build of this repository downloads from, on a workstation, in CI and in the service images: .mvn/maven.config
+  passes this file as Maven's global settings, so a personal ~/.m2/settings.xml still applies over it.
+
+  Maven Central limits requests per IP address and answers 429 past the limit. GitHub's runners share theirs, and the image
+  builds start with no downloads saved, so builds failed at random. Google's copy of Maven Central
+  (https://storage-download.googleapis.com/maven-central/index.html) is asked first; Central stays for what it lacks.
+-->
+<settings xmlns="http://maven.apache.org/SETTINGS/1.2.0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+          xsi:schemaLocation="http://maven.apache.org/SETTINGS/1.2.0 https://maven.apache.org/xsd/settings-1.2.0.xsd">
+  <mirrors>
+    <!-- From Maven's own global settings, which this file replaces: no repository is read over plain HTTP. -->
+    <mirror>
+      <id>maven-default-http-blocker</id>
+      <mirrorOf>external:http:*</mirrorOf>
+      <name>Pseudo repository to mirror external repositories initially using HTTP.</name>
+      <url>http://0.0.0.0/</url>
+      <blocked>true</blocked>
+    </mirror>
+  </mirrors>
+  <profiles>
+    <profile>
+      <id>maven-central-copy-first</id>
+      <repositories>
+        <repository>
+          <id>google-maven-central</id>
+          <name>Google's copy of Maven Central</name>
+          <url>https://maven-central.storage-download.googleapis.com/maven2</url>
+          <releases><checksumPolicy>fail</checksumPolicy></releases>
+          <snapshots><enabled>false</enabled></snapshots>
+        </repository>
+        <repository>
+          <id>central</id>
+          <name>Maven Central</name>
+          <url>https://repo.maven.apache.org/maven2</url>
+          <releases><checksumPolicy>fail</checksumPolicy></releases>
+          <snapshots><enabled>false</enabled></snapshots>
+        </repository>
+      </repositories>
+      <pluginRepositories>
+        <pluginRepository>
+          <id>google-maven-central</id>
+          <name>Google's copy of Maven Central</name>
+          <url>https://maven-central.storage-download.googleapis.com/maven2</url>
+          <releases><checksumPolicy>fail</checksumPolicy></releases>
+          <snapshots><enabled>false</enabled></snapshots>
+        </pluginRepository>
+        <pluginRepository>
+          <id>central</id>
+          <name>Maven Central</name>
+          <url>https://repo.maven.apache.org/maven2</url>
+          <releases><checksumPolicy>fail</checksumPolicy></releases>
+          <snapshots><enabled>false</enabled></snapshots>
+        </pluginRepository>
+      </pluginRepositories>
+    </profile>
+  </profiles>
+  <activeProfiles>
+    <activeProfile>maven-central-copy-first</activeProfile>
+  </activeProfiles>
+</settings>

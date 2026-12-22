@@ -1,11 +1,19 @@
 """Guard the parallel CI gates and coverage that are easy to lose when moving jobs."""
 import json
 import re
+import sys
 import unittest
 from pathlib import Path
 
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import ci_scope  # noqa: E402
+
 WORKFLOW = Path(__file__).resolve().parents[1] / ".github/workflows/ci.yml"
+# The jobs a pull request may leave out, by the output of `changes` that chooses each (infra/ci_scope.py).
+CHOSEN = {"java-javac": "java", "java-nullability": "java", "portal-checks": "portal", "portal-image": "image",
+          "integration-core": "integration", "vm-stack": "vm", "browser-regressions": "browser"}
+ALWAYS = ["infrastructure-evidence", "api-compatibility"]
 
 
 class ParallelCiContractTest(unittest.TestCase):
@@ -16,6 +24,45 @@ class ParallelCiContractTest(unittest.TestCase):
             r"^  ([\w-]+):\n(.*?)(?=^  [\w-]+:\n|\Z)",
             cls.text.split("jobs:\n", 1)[1], re.M | re.S))
 
+    def test_every_job_is_chosen_by_what_changed_or_always_runs(self):
+        aggregates = {"build-and-unit", "booking-and-optimizer-integration"}
+        self.assertEqual(set(self.jobs), {"changes", *CHOSEN, *ALWAYS, *aggregates})
+        self.assertEqual(set(CHOSEN.values()), set(ci_scope.JOBS))
+        changes = self.jobs["changes"]
+        for name in ci_scope.JOBS:
+            with self.subTest(output=name):
+                self.assertIn(f"      {name}: ${{{{ steps.scope.outputs.{name} }}}}\n", changes)
+        # The merge commit and its parents are all the script compares.
+        self.assertIn("fetch-depth: 2", changes)
+        self.assertIn("EVENT: ${{ github.event_name }}", changes)
+        self.assertIn('run: python3 infra/ci_scope.py --event "$EVENT"', changes)
+        for key, name in CHOSEN.items():
+            with self.subTest(job=key):
+                self.assertTrue(self.jobs[key].startswith(f"    needs: changes\n    if: needs.changes.outputs.{name} == 'true'\n"))
+        for key in ALWAYS:
+            with self.subTest(job=key):
+                self.assertNotRegex(self.jobs[key], r"(?m)^    (needs|if):")
+
+    def test_a_change_to_a_script_a_job_runs_runs_that_job(self):
+        for key, name in CHOSEN.items():
+            for path in sorted(set(re.findall(r"\binfra/[\w./-]*\w", self.jobs[key])) - {"infra/test_ci_workflow_contract.py"}):
+                target = WORKFLOW.parents[2] / path
+                with self.subTest(job=key, path=path):
+                    self.assertTrue(target.exists())
+                    self.assertIn(name, ci_scope.jobs_for([f"{path}/package.json" if target.is_dir() else path]))
+
+    def test_the_whole_suite_can_be_run_on_a_branch_without_publishing_images(self):
+        self.assertRegex(self.text.split("jobs:\n", 1)[0], r"(?m)^  workflow_dispatch:$")
+        images = (WORKFLOW.parent / "images.yml").read_text(encoding="utf-8")
+        self.assertIn("github.event.workflow_run.event == 'push'", images)
+
+    def test_downloads_from_github_are_retried(self):
+        downloads = re.findall(r"(?m)^ +curl .*https://github\.com/.*$", self.text)
+        self.assertEqual(len(downloads), 2)
+        for line in downloads:
+            with self.subTest(download=line.strip()):
+                self.assertRegex(line, r"--connect-timeout \d+ --max-time \d+ --retry \d+ --retry-all-errors")
+
     def test_aggregates_require_success_from_every_dependency(self):
         groups = {
             "build-and-unit": ["java-javac", "java-nullability", "portal-checks", "portal-image", "infrastructure-evidence", "api-compatibility"],
@@ -25,14 +72,15 @@ class ParallelCiContractTest(unittest.TestCase):
             with self.subTest(gate=gate):
                 job = self.jobs[gate]
                 self.assertIn("    if: always()\n", job)
-                self.assertIn(f"needs: [{', '.join(dependencies)}]", job)
+                self.assertIn(f"needs: [{', '.join(['changes', *dependencies])}]", job)
                 expression = re.search(r"ALL_SUCCEEDED: \$\{\{ (.*?) \}\}", job).group(1)
-                self.assertEqual(expression, " && ".join(
-                    f"needs.{key}.result == 'success'" for key in dependencies))
+                # Skipped is fine only for a job `changes` left out: one skipped for any other reason was never checked.
+                self.assertEqual(expression, " && ".join(["needs.changes.result == 'success'", *(
+                    f"(needs.{key}.result == 'success' || (needs.{key}.result == 'skipped' && needs.changes.outputs.{CHOSEN[key]} == 'false'))"
+                    if key in CHOSEN else f"needs.{key}.result == 'success'" for key in dependencies)]))
                 self.assertIn('run: test "$ALL_SUCCEEDED" = true', job)
                 for key in dependencies:
                     self.assertIn(key, self.jobs)
-                    self.assertNotIn("    needs:", self.jobs[key])
                     self.assertNotIn("continue-on-error:", self.jobs[key])
 
     @staticmethod
@@ -73,9 +121,9 @@ class ParallelCiContractTest(unittest.TestCase):
         job = self.jobs["api-compatibility"]
         self.assertRegex(job, r"oasdiff/releases/download/v\d+\.\d+\.\d+/oasdiff_\d+\.\d+\.\d+_linux_amd64\.tar\.gz")
         self.assertRegex(job, r'echo "[0-9a-f]{64}  \$RUNNER_TEMP/oasdiff\.tar\.gz" \| sha256sum --check')
-        self.assertIn("github.event.pull_request.base.sha || github.event.before", job)
+        self.assertIn("github.event.pull_request.base.sha || github.event.before || 'refs/heads/main'", job)
         self.assertIn('git fetch --no-tags --depth=1 origin "$BASE_SHA"', job)
-        self.assertIn('python3 infra/openapi_compat.py --against "$BASE_SHA" --oasdiff "$RUNNER_TEMP/oasdiff"', job)
+        self.assertIn('python3 infra/openapi_compat.py --against FETCH_HEAD --oasdiff "$RUNNER_TEMP/oasdiff"', job)
 
     def test_the_vm_stack_is_built_and_checked_through_the_proxy(self):
         job = self.jobs["vm-stack"]
@@ -90,6 +138,9 @@ class ParallelCiContractTest(unittest.TestCase):
                       "--token-env SCHEDULER_STUDY_TOKEN", "--command=revoke-token", "stop scheduler-booking scheduler-daily",
                       "protocols+=(--http2)"):
             self.assertIn(check, script)
+        # Run as dependencies, the token commands would replace the database under the schedulers they are for.
+        self.assertEqual(script.count("run --rm --no-deps -T scheduler-admin"), 2)
+        self.assertNotIn("run --rm -T", script)
         # Each part of the matrix is a part of the script, and the two together are all of it.
         parts = self.matrix("vm-stack", "part")
         self.assertEqual(re.findall(r"(?m)^if runs ([\w-]+); then$", script), parts)
