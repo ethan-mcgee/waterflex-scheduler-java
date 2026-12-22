@@ -104,4 +104,4 @@ npm run typecheck
 npm test
 ```
 
-CI runs both in "Portal checks", and runs the kit and a 15 second mixed load against the CI scheduler and fixture router in "Database and core workflows".
+CI runs both in "Portal checks", and runs the kit and a 15 second mixed load against the CI scheduler and fixture router in "Database and core workflows (contracts)".
