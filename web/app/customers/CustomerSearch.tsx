@@ -32,7 +32,7 @@ function MatchLine({ match, term }: { match: Match; term: string }) {
   const digits = match.kind === "PHONE" ? phoneTerm(term) : null;
   const phone = match.phone === null ? null : formatStoredPhone(match.phone);
   return <span className={styles.line}>
-    <span className={styles.name}><MarkedText parts={marked("ACCOUNT", match.accountNumber)} />{" "}
+    <span className={styles.name}><MarkedText parts={marked("ACCOUNT", match.accountNumber)} />,{" "}
       {match.name === null ? <span className={styles.quiet}>Name not given</span> : <MarkedText parts={marked("NAME", match.name)} />}
       {match.demo && <span className={styles.demo}>Demo Data</span>}</span>
     <span className={styles.where}><span aria-hidden>- </span><MarkedText parts={marked("ADDRESS", match.address)} /></span>
@@ -43,7 +43,7 @@ function MatchLine({ match, term }: { match: Match; term: string }) {
 
 /**
  * Finds a customer by account number, name, address, phone or invoice number and opens their board, or that invoice. It is the whole Customers page, and
- * sits in the top bar while a customer is open. The first match is ready to open with Enter; a change to the client's
+ * sits in the top bar beside an open customer, on every Work Orders page and in the Help Center. The first match is ready to open with Enter; a change to the client's
  * accounts while the list is open runs the search again.
  */
 export default function CustomerSearch({ placement }: { placement: "page" | "bar" }) {

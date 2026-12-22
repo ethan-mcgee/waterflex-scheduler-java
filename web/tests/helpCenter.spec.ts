@@ -27,6 +27,11 @@ test("feedback is sent from the Help Center and listed there, for this client on
   await rail(page).getByRole("link", { name: "Help Center" }).click();
   await expect(page.getByRole("heading", { name: "Help Center", level: 1 })).toBeVisible();
   await expect(page.getByText("No feedback was sent yet.")).toBeVisible();
+  // It has no other pages, so no menu: the page starts beside the rail.
+  await expect(page.locator("[data-section-menu]")).toBeHidden();
+  const [bar, main] = await Promise.all([rail(page).boundingBox(), page.getByRole("main").boundingBox()]);
+  if (bar === null || main === null) throw new Error("The rail or the page is not drawn");
+  expect(main.x).toBe(bar.x + bar.width);
 
   const send = page.getByRole("button", { name: "Send Feedback" }), problem = page.locator("form").getByRole("alert");
   await send.click();

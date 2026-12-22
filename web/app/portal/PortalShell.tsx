@@ -3,8 +3,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useId, useState, type ReactNode } from "react";
-import { Bell, Building2, ChevronLeft, ChevronRight, CircleQuestionMark, ContactRound, Droplets, FlaskConical, Search, SlidersHorizontal, UserRound, Users, Wrench } from "lucide-react";
-import type { LucideIcon } from "lucide-react";
+import { Bell, Building2, ChevronLeft, ChevronRight, CircleQuestionMark, FlaskConical, SlidersHorizontal, UserRound, Users } from "lucide-react";
 import type { ClientSummary } from "@/lib/clients";
 import { locate, OPTIMIZE_HREF, sectionHome, visibleSections, type SectionKey } from "@/lib/portalSections";
 import { customerMenu, openAccountNumber } from "@/lib/customerSections";
@@ -13,14 +12,16 @@ import CustomerSearch from "@/app/customers/CustomerSearch";
 import DealershipMenu from "./DealershipMenu";
 import { LiveChangesProvider, useLiveRefresh, useLiveVersion } from "./LiveChanges";
 import type { LiveTopic } from "@/lib/liveChangesCore";
+import { CustomersIcon, WorkOrdersIcon, type PortalIcon } from "./icons/icons";
+import { DropLogo, FullLogo } from "./icons/Logos";
 import { MapViewProvider } from "./MapViewContext";
 import type { MapView } from "@/lib/mapView";
 import theme from "./theme.module.css";
 import styles from "./portal.module.css";
 
-const ICONS: Readonly<Record<SectionKey, LucideIcon>> = {
-  customers: ContactRound,
-  "work-orders": Wrench,
+const ICONS: Readonly<Record<SectionKey, PortalIcon>> = {
+  customers: CustomersIcon,
+  "work-orders": WorkOrdersIcon,
   technicians: Users,
   branches: Building2,
   settings: SlidersHorizontal,
@@ -73,6 +74,8 @@ export default function PortalShell({ clients, activeClientId, showBookingTests,
   // An open customer's pages take the place of the section's menu, and the search moves to the top bar.
   const openAccount = openAccountNumber(pathname);
   const { links, current } = openAccount === null || pathname === null ? { links: active.links, current: sectionLink } : customerMenu(openAccount, pathname);
+  // The search page and the Help Center stand alone: a menu there would only name the page that is open.
+  const alone = openAccount === null && (active.key === "customers" || active.key === "help");
   const railItem = (section: (typeof sections)[number]) => {
     const Icon = ICONS[section.key];
     const selected = section.key === active.key;
@@ -89,12 +92,11 @@ export default function PortalShell({ clients, activeClientId, showBookingTests,
   return (
     <LiveChangesProvider clientId={activeClientId}>
     <OvernightWatch version={overnightVersion} />
-    <div className={`${theme.theme} ${styles.frame}`} data-portal-frame data-section={active.key} data-rail-open={open ? "" : undefined}>
+    <div className={`${theme.theme} ${styles.frame}`} data-portal-frame data-section={active.key} data-alone={alone ? "" : undefined} data-rail-open={open ? "" : undefined}>
       {open && <div className={styles.railBackdrop} data-rail-backdrop onClick={close} />}
       <nav className={styles.rail} aria-label="Sections" onKeyDown={event => { if (open && event.key === "Escape") { event.stopPropagation(); close(); } }}>
         <Link className={styles.logo} href="/work-orders/schedule" aria-label="WaterFlex home" onClick={close}>
-          <span className={styles.railIcon}><Droplets size={24} aria-hidden /></span>
-          {open && <span className={styles.wordmark} aria-hidden>WaterFlex</span>}
+          {open ? <FullLogo height={28} /> : <DropLogo height={32} />}
         </Link>
         <div className={styles.railItems}>
           {sections.filter(section => section.key !== "help").map(railItem)}
@@ -110,13 +112,7 @@ export default function PortalShell({ clients, activeClientId, showBookingTests,
 
       <header className={styles.topbar}>
         <span className={styles.product}>{active.label}</span>
-        {active.key === "work-orders" && <label className={styles.search}>
-          <span className="sr-only">Search work orders</span>
-          <input type="search" placeholder="Search work orders by date, type or assigned technician" readOnly aria-disabled="true"
-            title="Search is not available yet" />
-          <Search size={16} aria-hidden />
-        </label>}
-        {(openAccount !== null || active.key === "help") && <CustomerSearch key={pathname} placement="bar" />}
+        {(openAccount !== null || active.key === "work-orders" || active.key === "help") && <CustomerSearch key={pathname} placement="bar" />}
         <div className={styles.topActions}>
           <DealershipMenu clients={clients} activeClientId={activeClientId} />
           <span className={styles.topIcon} role="img" aria-label="Notifications (not available yet)" title="Notifications are not available yet">

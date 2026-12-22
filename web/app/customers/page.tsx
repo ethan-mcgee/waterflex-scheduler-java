@@ -1,4 +1,4 @@
-import { Droplets } from "lucide-react";
+import { ColoredLogo } from "@/app/portal/icons/Logos";
 import CustomerSearch from "./CustomerSearch";
 import styles from "./customers.module.css";
 
@@ -6,7 +6,7 @@ import styles from "./customers.module.css";
 export default function CustomersPage() {
   return (
     <div className={styles.home}>
-      <p className={styles.homeMark}><Droplets size={40} aria-hidden /><span>WaterFlex</span></p>
+      <ColoredLogo height={41} />
       <h1 className="sr-only">Customer Search</h1>
       <CustomerSearch placement="page" />
     </div>

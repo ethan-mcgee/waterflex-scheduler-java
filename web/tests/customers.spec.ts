@@ -125,6 +125,19 @@ test.describe("Search", () => {
     await expect(page.getByRole("heading", { name: `Acct ${NEAR} | Neighbor ${run}` })).toBeVisible();
   });
 
+  test("the Work Orders header finds a customer by number or name, and an invoice, and opens it", async ({ page }) => {
+    const invoice = `INV-${run}`;
+    await prisma.invoice.create({ data: { clientId: DEFAULT_CLIENT_ID, accountId: await idOf(MAIN), source: "browser-test", externalId: invoice, status: "Paid", invoiceDate: day(today, "00:00"), total: "12.50" } });
+    for (const [path, typed, heading] of [["/work-orders/schedule", MAIN, `Acct ${MAIN} | ${NAME}`], ["/work-orders/follow-up", `Neighbor ${run}`, `Acct ${NEAR} | Neighbor ${run}`], ["/work-orders/archive", invoice, `Invoice ${invoice}`]] as const) {
+      await page.goto(path);
+      await expect(search(page)).toHaveCount(1);
+      await find(page, typed);
+      await expect(page.getByRole("listbox", { name: "Matching customers" }).getByRole("option")).toHaveCount(1);
+      await search(page).press("Enter");
+      await expect(page.getByRole("heading", { name: heading, level: 1 })).toBeVisible();
+    }
+  });
+
   test("another dealership's customers are never found or opened", async ({ page }) => {
     await page.goto("/customers");
     await find(page, `Quill Elsewhere ${run}`);

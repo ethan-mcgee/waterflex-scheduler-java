@@ -5,29 +5,10 @@
   min-height: calc(100vh - 50px);
   flex-direction: column;
   align-items: center;
-  gap: var(--space-8);
+  gap: 32px;
   margin: calc(-1 * var(--space-7)) calc(-1 * var(--space-9)) calc(-1 * var(--space-9));
   padding: 28vh var(--space-9) var(--space-9);
   background: var(--wo-surface);
-}
-
-/* The search stands alone: the section's menu has nothing to choose from until a customer is open. */
-:global([data-portal-frame]):has(.home) {
-  grid-template-columns: 52px 0 minmax(0, 1fr);
-}
-
-:global([data-portal-frame]):has(.home) > :global([data-section-menu]) {
-  display: none;
-}
-
-.homeMark {
-  display: flex;
-  align-items: center;
-  gap: var(--space-4);
-  margin: 0;
-  color: var(--wo-primary);
-  font-size: 34px;
-  font-weight: 700;
 }
 
 .demo {
