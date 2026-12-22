@@ -287,8 +287,7 @@ These match what CI runs ([docs/ci-runtime.md](docs/ci-runtime.md)). On Windows,
 ./mvnw -Pcampaign-benchmark,nullability clean verify
 
 # Timefold FULL_ASSERT campaign (solver-assertions.yml; NON_INTRUSIVE_FULL_ASSERT and PHASE_ASSERT are the other modes)
-./mvnw -pl calculation-engine -DskipTests install
-./mvnw -pl scheduler-service -Psolver-assertions test -Dassertions.mode=FULL_ASSERT -Dassertions.budgetMs=250 `
+./mvnw -pl scheduler-service -am -Psolver-assertions test -Dassertions.mode=FULL_ASSERT -Dassertions.budgetMs=250 `
   -Dassertions.revision=$(git rev-parse HEAD) -Dassertions.output=artifacts/assertions/full-assert.jsonl
 
 # Portal
