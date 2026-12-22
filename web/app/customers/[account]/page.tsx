@@ -3,7 +3,7 @@ import { cookies } from "next/headers";
 import type { ReactNode } from "react";
 import { contactOf } from "@/lib/accountLookup";
 import { BOARD_COOKIE, boardCard, boardLayout, rememberedBoard, type BoardCard } from "@/lib/customerBoardCore";
-import { customerHref } from "@/lib/customerSections";
+import { customerHref, type CustomerPage } from "@/lib/customerSections";
 import { shortDate, WORK_ORDER_STATES } from "@/lib/customerWorkOrdersCore";
 import { customerActivities, customerTasks, customerWorkOrders, type CustomerWorkOrder } from "@/lib/customers";
 import { todayInTz } from "@/lib/date";
@@ -13,6 +13,7 @@ import { clock } from "@/app/dispatch/format";
 import { LiveData } from "@/app/portal/LiveChanges";
 import { CUSTOMER_TOPICS, CustomerCrumbs, customerName, DemoTag, NoCustomer } from "../CustomerFrame";
 import { openCustomer } from "../openCustomer";
+import { boardData, DATA_CARDS, DataCardBody, isDataCard } from "./BoardCards";
 import CustomerHeader from "./CustomerHeader";
 import CustomerMap from "./CustomerMap";
 import CustomizeBoard from "./CustomizeBoard";
@@ -53,12 +54,13 @@ export default async function CustomerBoardPage({ params }: { params: Promise<{ 
   const opened = await openCustomer(params);
   if (opened.kind !== "open") return <NoCustomer opened={opened} />;
   const { clientId, customer, version, zone } = opened;
-  const [orders, tasks, activities, store] = await Promise.all([customerWorkOrders(clientId, customer.id, zone), customerTasks(clientId, customer.id, zone),
-    customerActivities(clientId, customer.id), cookies()]);
+  const [orders, tasks, activities, store, data] = await Promise.all([customerWorkOrders(clientId, customer.id, zone), customerTasks(clientId, customer.id, zone),
+    customerActivities(clientId, customer.id), cookies(), boardData(clientId, customer.id)]);
   const board = rememberedBoard(store.get(BOARD_COOKIE)?.value);
   const open = orders.filter(order => order.state !== "COMPLETED" && order.state !== "CANCELLED");
   const { phone, email } = contactOf(customer);
-  const href = (page: "work-orders" | "map" | "details") => customerHref(customer.accountNumber, page);
+  const today = todayInTz(zone);
+  const href = (page: CustomerPage) => customerHref(customer.accountNumber, page);
 
   const card = (key: BoardCard, wide: boolean) => {
     if (key === "work-orders") return <Card key={key} card={key} wide={wide} count={open.length} href={href("work-orders")}>
@@ -67,7 +69,8 @@ export default async function CustomerBoardPage({ params }: { params: Promise<{ 
     if (key === "map") return <Card key={key} card={key} wide={wide} href={href("map")}>
       {customer.location === null ? <p className={styles.nothing}>WaterFlex has no location for this account.</p>
         : <div className={styles.boardMap}><CustomerMap pin={customer.location} label={`Map of ${customerName(customer)}'s address`} /></div>}</Card>;
-    return <Card key={key} card={key} wide={wide}><p className={styles.nothing}>Not available from WaterFlex yet.</p></Card>;
+    if (!isDataCard(key)) throw new Error(`The board has no card ${key}`);
+    return <Card key={key} card={key} wide={wide} href={href(DATA_CARDS[key])}><DataCardBody card={key} data={data} accountNumber={customer.accountNumber} today={today} /></Card>;
   };
 
   return <>
@@ -85,7 +88,7 @@ export default async function CustomerBoardPage({ params }: { params: Promise<{ 
         <div className={styles.boardGrid}>{boardLayout(board).map(({ key, wide }) => card(key, wide))}</div>
       </div>
       <TasksAndActivities accountNumber={customer.accountNumber} who={`${customerName(customer)}, Account ${customer.accountNumber}`} tasks={tasks} activities={activities}
-        today={todayInTz(zone)} zone={zone} placement="column" />
+        today={today} zone={zone} placement="column" />
     </div>
   </>;
 }

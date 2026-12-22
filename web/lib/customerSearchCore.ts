@@ -1,10 +1,10 @@
 /**
- * Finding a customer by anything they may give on the phone: account number, name, address or phone. The database
+ * Finding a customer by anything they may give on the phone: account number, name, address, phone or invoice number. The database
  * search is in accountLookup.ts; these are the rules it shares with the page, which marks what matched.
  */
 
 /** What about the customer matched, in the order the results list them. */
-export const MATCH_KINDS = ["ACCOUNT", "NAME", "ADDRESS", "PHONE"] as const;
+export const MATCH_KINDS = ["ACCOUNT", "NAME", "ADDRESS", "PHONE", "INVOICE"] as const;
 export type MatchKind = (typeof MATCH_KINDS)[number];
 
 /** The shortest search worth running, and how many customers the list shows. */

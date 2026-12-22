@@ -1,24 +1,18 @@
-import type { ReactNode } from "react";
 import { formatStoredPhone } from "@/lib/phone";
 import { LiveData } from "@/app/portal/LiveChanges";
 import { CUSTOMER_TOPICS, customerName, CustomerPageHeader, NoCustomer } from "../../CustomerFrame";
 import { openCustomer } from "../../openCustomer";
+import { Fact } from "../../values";
+import BillingDetails from "./BillingDetails";
 import ProfileForm from "./ProfileForm";
 import styles from "../../customers.module.css";
 
 export const dynamic = "force-dynamic";
 
-/** The design's sections whose data the portal does not have yet. */
-const NOT_YET = ["Payment", "Billing", "Statement Delivery", "Account Status", "Fees & Discounts", "Price Overrides", "Deposits", "Tax Details", "Custom Fields"] as const;
-
-function Fact({ label, children }: { label: string; children: ReactNode }) {
-  return <div><dt>{label}</dt><dd>{children}</dd></div>;
-}
-
 export default async function CustomerDetailsPage({ params }: { params: Promise<{ account: string }> }) {
   const opened = await openCustomer(params);
   if (opened.kind !== "open") return <NoCustomer opened={opened} />;
-  const { customer, version } = opened;
+  const { clientId, customer, version } = opened;
   const missing = <span className={styles.quiet}>Not given</span>;
   return <>
     <LiveData topics={CUSTOMER_TOPICS} version={version} />
@@ -39,11 +33,7 @@ export default async function CustomerDetailsPage({ params }: { params: Promise<
         <h2 id="kept-here">Remark and Communication Preferences</h2>
         <ProfileForm key={customer.id} accountNumber={customer.accountNumber} profile={customer.profile} />
       </section>
-      <section className={styles.panel} aria-labelledby="not-yet">
-        <h2 id="not-yet">Not Available Yet</h2>
-        <p className={styles.hint}>The portal does not receive these from WaterFlex yet.</p>
-        <ul className={styles.notYet}>{NOT_YET.map(name => <li key={name}>{name}</li>)}</ul>
-      </section>
+      <BillingDetails clientId={clientId} accountId={customer.id} />
     </div>
   </>;
 }

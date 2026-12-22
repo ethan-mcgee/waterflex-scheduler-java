@@ -1,0 +1,44 @@
+import type { ReactNode } from "react";
+import { FileClock, FileX2 } from "lucide-react";
+import { dayOf, nothingToShow } from "@/lib/customerDataCore";
+import type { CustomerKind } from "@/lib/customerImportCore";
+import { shortDate } from "@/lib/customerWorkOrdersCore";
+import { money, plainDecimal, storedCents, unitPrice, type StoredDecimal } from "@/lib/moneyCore";
+import { Button, EmptyState } from "@/app/portal/ui";
+import styles from "./customers.module.css";
+
+/* How the customer pages write imported values. A value WaterFlex did not give reads "Not given", never $0.00 or No. */
+
+const Missing = () => <span className={styles.quiet}>Not given</span>;
+
+export function Cash({ value }: { value: StoredDecimal | null }) {
+  const cents = storedCents(value);
+  return cents === null ? <Missing /> : <>{money(cents)}</>;
+}
+export const UnitPrice = ({ value }: { value: StoredDecimal | null }) => value === null ? <Missing /> : <>{unitPrice(value)}</>;
+export const Quantity = ({ value }: { value: StoredDecimal | null }) => value === null ? <Missing /> : <>{plainDecimal(value)}</>;
+export const Percent = ({ value }: { value: StoredDecimal | null }) => value === null ? <Missing /> : <>{plainDecimal(value, 3)}%</>;
+export const Day = ({ value }: { value: Date | null }) => value === null ? <Missing /> : <>{shortDate(dayOf(value))}</>;
+export const YesNo = ({ value }: { value: boolean | null }) => value === null ? <Missing /> : <>{value ? "Yes" : "No"}</>;
+export const Words = ({ value }: { value: string | number | null }) => value === null ? <Missing /> : <>{value}</>;
+
+/** Labeled values in columns. */
+export function Facts({ children }: { children: ReactNode }) { return <dl className={styles.facts}>{children}</dl>; }
+export function Fact({ label, wide, children }: { label: string; wide?: boolean; children: ReactNode }) {
+  return <div className={wide === true ? styles.valueWide : undefined}><dt>{label}</dt><dd>{children}</dd></div>;
+}
+
+/** A card or section with nothing in it: never imported, or this customer has none. */
+export function Nothing({ kind, imported }: { kind: CustomerKind; imported: ReadonlySet<CustomerKind> }) {
+  return <p className={styles.nothing}>{nothingToShow(kind, imported.has(kind))}</p>;
+}
+/** The same for a whole page. */
+export function NothingPage({ kind, imported, none }: { kind: CustomerKind; imported: ReadonlySet<CustomerKind>; none: string }) {
+  return imported.has(kind) ? <EmptyState icon={FileX2} title={none}>{nothingToShow(kind, true)}</EmptyState>
+    : <EmptyState icon={FileClock} title="Not Imported Yet">{nothingToShow(kind, false)}</EmptyState>;
+}
+
+/** Drawn as designed, and off: the portal has no email provider. */
+export function EmailButton({ children }: { children: ReactNode }) {
+  return <Button variant="outlined" disabled title="Email is not set up yet.">{children}</Button>;
+}
