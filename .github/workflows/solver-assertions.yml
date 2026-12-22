@@ -1,6 +1,8 @@
 name: Solver assertion campaigns
 
 on:
+  # Every night, but the campaigns run only when their code changed since the last night that passed (`changed`): their
+  # seeds are fixed, so the same code gets the same campaign.
   schedule:
     - cron: '0 9 * * *'
   workflow_dispatch:
@@ -16,7 +18,40 @@ permissions:
   contents: read
 
 jobs:
+  changed:
+    name: Solver changed since the last passing night
+    if: github.event_name == 'schedule'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      solver: ${{ steps.compare.outputs.solver }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      # A night that was skipped counts as passed: it had the code of the night before it. A night that failed does not,
+      # so the campaigns run again every night until they pass.
+      - name: Compare with the last night that passed
+        id: compare
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          last=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/solver-assertions.yml/runs?event=schedule&branch=main&status=success&per_page=1" --jq '.workflow_runs[0].head_sha // empty')
+          solver=true
+          # The paths of `pull_request` above.
+          if [ -n "$last" ] && git diff --quiet "$last" HEAD -- scheduler-service calculation-engine pom.xml .github/workflows/solver-assertions.yml; then
+            solver=false
+          fi
+          echo "solver=$solver" >> "$GITHUB_OUTPUT"
+          echo "Solver changed since ${last:-the first night}: $solver" >> "$GITHUB_STEP_SUMMARY"
+
   assertions:
+    needs: changed
+    # Left out only when `changed` says so: on a pull request or by hand it does not run, and if it fails nobody knows.
+    if: ${{ !cancelled() && needs.changed.outputs.solver != 'false' }}
     name: ${{ matrix.mode }} correctness campaign
     runs-on: ubuntu-latest
     timeout-minutes: 15

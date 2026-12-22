@@ -10,10 +10,10 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import ci_scope  # noqa: E402
 
 WORKFLOW = Path(__file__).resolve().parents[1] / ".github/workflows/ci.yml"
-# The jobs a pull request may leave out, by the output of `changes` that chooses each (infra/ci_scope.py).
-CHOSEN = {"java-javac": "java", "java-nullability": "java", "portal-checks": "portal", "portal-image": "image",
+SOLVER_WORKFLOW = WORKFLOW.parent / "solver-assertions.yml"
+# The jobs a run may leave out, by the output of `changes` that chooses each (infra/ci_scope.py).
+CHOSEN = {"infrastructure-evidence": "evidence", "api-compatibility": "api", "java-javac": "java", "java-nullability": "java", "portal-checks": "portal", "portal-image": "image",
           "integration-core": "integration", "vm-stack": "vm", "browser-regressions": "browser"}
-ALWAYS = ["infrastructure-evidence", "api-compatibility"]
 
 
 class ParallelCiContractTest(unittest.TestCase):
@@ -24,27 +24,31 @@ class ParallelCiContractTest(unittest.TestCase):
             r"^  ([\w-]+):\n(.*?)(?=^  [\w-]+:\n|\Z)",
             cls.text.split("jobs:\n", 1)[1], re.M | re.S))
 
-    def test_every_job_is_chosen_by_what_changed_or_always_runs(self):
+    def test_every_job_is_chosen_by_the_first(self):
         aggregates = {"build-and-unit", "booking-and-optimizer-integration"}
-        self.assertEqual(set(self.jobs), {"changes", *CHOSEN, *ALWAYS, *aggregates})
-        self.assertEqual(set(CHOSEN.values()), set(ci_scope.JOBS))
+        self.assertEqual(set(self.jobs), {"changes", *CHOSEN, *aggregates})
+        self.assertEqual(set(CHOSEN.values()), set(ci_scope.LABELS))
         changes = self.jobs["changes"]
-        for name in ci_scope.JOBS:
+        for name in ci_scope.LABELS:
             with self.subTest(output=name):
                 self.assertIn(f"      {name}: ${{{{ steps.scope.outputs.{name} }}}}\n", changes)
-        # The merge commit and its parents are all the script compares.
-        self.assertIn("fetch-depth: 2", changes)
+        # Whether a merged branch held all of main is read from the history, and what passed there from its run.
+        self.assertIn("fetch-depth: 0", changes)
+        self.assertIn("    permissions:\n      contents: read\n", changes)
+        self.assertIn("      actions: read\n", changes)
+        self.assertIn("GH_TOKEN: ${{ github.token }}", changes)
         self.assertIn("EVENT: ${{ github.event_name }}", changes)
         self.assertIn('run: python3 infra/ci_scope.py --event "$EVENT"', changes)
         for key, name in CHOSEN.items():
             with self.subTest(job=key):
                 self.assertTrue(self.jobs[key].startswith(f"    needs: changes\n    if: needs.changes.outputs.{name} == 'true'\n"))
-        for key in ALWAYS:
-            with self.subTest(job=key):
-                self.assertNotRegex(self.jobs[key], r"(?m)^    (needs|if):")
+                # What passed in a pull request is found by the jobs' names, so a renamed job must be renamed in the script.
+                self.assertRegex(self.jobs[key], rf"(?m)^    name: {re.escape(ci_scope.LABELS[name])}( \(.+\))?$")
 
     def test_a_change_to_a_script_a_job_runs_runs_that_job(self):
         for key, name in CHOSEN.items():
+            if name in ci_scope.ALWAYS:
+                continue
             for path in sorted(set(re.findall(r"\binfra/[\w./-]*\w", self.jobs[key])) - {"infra/test_ci_workflow_contract.py"}):
                 target = WORKFLOW.parents[2] / path
                 with self.subTest(job=key, path=path):
@@ -77,7 +81,7 @@ class ParallelCiContractTest(unittest.TestCase):
                 # Skipped is fine only for a job `changes` left out: one skipped for any other reason was never checked.
                 self.assertEqual(expression, " && ".join(["needs.changes.result == 'success'", *(
                     f"(needs.{key}.result == 'success' || (needs.{key}.result == 'skipped' && needs.changes.outputs.{CHOSEN[key]} == 'false'))"
-                    if key in CHOSEN else f"needs.{key}.result == 'success'" for key in dependencies)]))
+                    for key in dependencies)]))
                 self.assertIn('run: test "$ALL_SUCCEEDED" = true', job)
                 for key in dependencies:
                     self.assertIn(key, self.jobs)
@@ -231,6 +235,24 @@ class ParallelCiContractTest(unittest.TestCase):
                              ("java-nullability", "campaign-benchmark,nullability")]:
             self.assertIn(f"./mvnw -P{profile} clean verify", self.jobs[key])
             self.assertNotIn("-DskipTests", self.jobs[key])
+
+
+class SolverCampaignContractTest(unittest.TestCase):
+    def test_a_night_is_left_out_only_when_the_solver_did_not_change(self):
+        text = SOLVER_WORKFLOW.read_text(encoding="utf-8")
+        triggers, jobs = text.split("jobs:\n", 1)
+        self.assertRegex(triggers, r"(?m)^    - cron: ")
+        # Both look at the same code: what a pull request triggers on, a night compares.
+        paths = [path.removesuffix("/**") for path in re.findall(r"(?m)^      - '(.+)'$", triggers)]
+        self.assertGreaterEqual(len(paths), 4)
+        self.assertEqual(re.search(r'git diff --quiet "\$last" HEAD -- (.+); then', jobs).group(1).split(), paths)
+        changed, campaigns = jobs.split("  assertions:\n", 1)
+        self.assertIn("    if: github.event_name == 'schedule'\n", changed)
+        self.assertIn("fetch-depth: 0", changed)
+        self.assertIn("event=schedule&branch=main&status=success&per_page=1", changed)
+        # A pull request, a run by hand and a comparison that failed give no answer, and run the campaigns.
+        self.assertTrue(campaigns.startswith("    needs: changed\n"))
+        self.assertIn("    if: ${{ !cancelled() && needs.changed.outputs.solver != 'false' }}\n", campaigns)
 
 
 if __name__ == "__main__":

@@ -1,4 +1,4 @@
-"""Check which CI jobs a change runs: too few hides a break until main, and too many wastes the runners."""
+"""Check which CI jobs a run gets: a pull request too few hides a break until main, and main too few hides it for good."""
 import contextlib
 import io
 import os
@@ -14,6 +14,34 @@ import ci_scope
 ROOT = Path(__file__).resolve().parents[1]
 ALL = set(ci_scope.JOBS)
 PORTAL = {"portal", "browser"}
+PROJECT = "owner/project"
+# The jobs of a run by the names GitHub lists them under, one entry for each part.
+NAMES = {
+    "evidence": ["Infrastructure and evidence"],
+    "api": ["Public API compatibility"],
+    "java": ["Java build and tests (javac)", "Java build and tests (nullability)"],
+    "portal": ["Portal checks"],
+    "image": ["Portal image"],
+    "integration": ["Database and core workflows (contracts)", "Database and core workflows (public-api)", "Database and core workflows (portal)"],
+    "vm": ["VM stack over HTTPS (proxy)", "VM stack over HTTPS (failover)"],
+    "browser": ["Browser regressions (schedule)", "Browser regressions (other)"],
+}
+
+
+def answers(head, passed, run_conclusion="success", **conclusions):
+    """GitHub's answers about a pull request's run on this commit; a job that is not named as passed was left out."""
+    jobs = [{"name": "Changed parts", "conclusion": "success"}, {"name": "Build and unit", "conclusion": "success"}]
+    for name, listed in NAMES.items():
+        jobs += [{"name": job, "conclusion": conclusions.get(name, ["success"] * 9)[part] if name in passed else "skipped"}
+                 for part, job in enumerate(listed)]
+
+    def github(path):
+        if path == f"repos/{PROJECT}/actions/workflows/ci.yml/runs?event=pull_request&head_sha={head}&per_page=1":
+            return {"workflow_runs": [{"id": 7, "head_sha": head, "conclusion": run_conclusion}]}
+        if path == f"repos/{PROJECT}/actions/runs/7/jobs?per_page=100":
+            return {"jobs": jobs}
+        raise AssertionError(f"unexpected request: {path}")
+    return github
 
 
 class RulesTest(unittest.TestCase):
@@ -93,8 +121,43 @@ class RulesTest(unittest.TestCase):
                 self.assertIn(pattern, used, "a rule for a file that is gone, or that an earlier rule already decides")
 
 
-class ChangedPathsTest(unittest.TestCase):
-    """The files are read from a merge commit, as GitHub checks a pull request out."""
+class PassedBeforeMergingTest(unittest.TestCase):
+    def passed(self, github):
+        with mock.patch.object(ci_scope, "github", github):
+            return ci_scope.passed_before_merging("abc", PROJECT)
+
+    def test_a_job_counts_when_all_its_parts_passed(self):
+        self.assertEqual(self.passed(answers("abc", NAMES)), (set(ci_scope.LABELS), 7))
+
+    def test_a_job_the_pull_request_left_out_did_not_pass(self):
+        self.assertEqual(self.passed(answers("abc", ["evidence", "api", "portal", "browser"])), ({"evidence", "api", "portal", "browser"}, 7))
+
+    def test_one_part_without_a_pass_is_enough_to_run_the_job_again(self):
+        for conclusion in ["failure", "cancelled", "skipped", None]:
+            with self.subTest(conclusion=conclusion):
+                passed, _ = self.passed(answers("abc", NAMES, vm=["success", conclusion]))
+                self.assertEqual(passed, set(ci_scope.LABELS) - {"vm"})
+
+    def test_a_job_the_run_does_not_list_did_not_pass(self):
+        # A job added or renamed on main has no result under its name in an older run.
+        with mock.patch.dict(NAMES, {"vm": []}):
+            passed, _ = self.passed(answers("abc", NAMES))
+        self.assertEqual(passed, set(ci_scope.LABELS) - {"vm"})
+
+    def test_a_run_that_did_not_pass_as_a_whole_counts_for_nothing(self):
+        # None is a run still going, when a pull request is merged before its checks end.
+        for conclusion in ["failure", "cancelled", None]:
+            with self.subTest(conclusion=conclusion):
+                self.assertEqual(self.passed(answers("abc", NAMES, run_conclusion=conclusion)), (set(), None))
+
+    def test_no_run_or_one_of_another_commit_counts_for_nothing(self):
+        for runs in [[], [{"id": 7, "head_sha": "other", "conclusion": "success"}]]:
+            with self.subTest(runs=runs):
+                self.assertEqual(self.passed(lambda path, runs=runs: {"workflow_runs": runs}), (set(), None))
+
+
+class RepositoryTest(unittest.TestCase):
+    """The files are read from a merge commit, as GitHub checks a pull request out and as main gets it."""
 
     def setUp(self):
         folder = tempfile.TemporaryDirectory()
@@ -125,17 +188,37 @@ class ChangedPathsTest(unittest.TestCase):
         self.commit("main moved on")
         self.git("merge", "--quiet", "--no-ff", "--message", "merge", "feature")
 
-    def run_main(self, event):
+    def merge_a_branch_that_holds_main(self, *options):
+        """The pull request's branch had all of main when it was checked and merged. Returns its last commit."""
+        self.git("switch", "--quiet", "--create", "feature")
+        self.write("web/app/page.tsx", "changed\n")
+        self.commit("feature")
+        self.git("switch", "--quiet", "main")
+        self.git("merge", "--quiet", "--no-ff", *options, "--message", "merge", "feature")
+        return self.head("feature")
+
+    def head(self, name):
+        return subprocess.run(["git", "-C", str(self.repository), "rev-parse", name], check=True, capture_output=True, text=True).stdout.strip()
+
+    def run_main(self, event, github=None):
+        """The outputs and the summary of a run. GitHub is asked nothing unless its answers are given."""
         output, summary = self.repository / "output", self.repository / "summary"
+        for file in (output, summary):
+            file.unlink(missing_ok=True)
+        github = github or mock.Mock(side_effect=AssertionError("GitHub was asked"))
         here = os.getcwd()
         os.chdir(self.repository)
         try:
-            with mock.patch.dict(os.environ, {"GITHUB_OUTPUT": str(output), "GITHUB_STEP_SUMMARY": str(summary)}), \
-                    contextlib.redirect_stdout(io.StringIO()):
+            with mock.patch.dict(os.environ, {"GITHUB_OUTPUT": str(output), "GITHUB_STEP_SUMMARY": str(summary), "GITHUB_REPOSITORY": PROJECT}), \
+                    mock.patch.object(ci_scope, "github", github), contextlib.redirect_stdout(io.StringIO()):
                 self.assertEqual(ci_scope.main(["--event", event]), 0)
         finally:
             os.chdir(here)
         return dict(line.split("=") for line in output.read_text(encoding="utf-8").splitlines()), summary.read_text(encoding="utf-8")
+
+    def assert_everything_runs(self, outputs, summary):
+        self.assertEqual(outputs, dict.fromkeys(ci_scope.LABELS, "true"))
+        self.assertNotIn("skipped", summary)
 
     def test_only_what_the_pull_request_changes_counts(self):
         self.git("switch", "--quiet", "--create", "feature")
@@ -154,25 +237,75 @@ class ChangedPathsTest(unittest.TestCase):
         self.commit("feature")
         self.merge()
         outputs, summary = self.run_main("pull_request")
-        self.assertEqual(outputs, {name: "true" if name in PORTAL else "false" for name in ci_scope.JOBS})
+        self.assertEqual(outputs, {name: "true" if name in PORTAL | set(ci_scope.ALWAYS) else "false" for name in ci_scope.LABELS})
         self.assertIn("- **Portal checks:** runs.", summary)
         self.assertIn("- **VM stack over HTTPS:** skipped, nothing it checks changed.", summary)
 
-    def test_every_other_run_checks_everything(self):
-        self.git("switch", "--quiet", "--create", "feature")
-        self.write("README.md", "changed\n")
-        self.commit("feature")
-        self.merge()
-        for event in ["push", "workflow_dispatch"]:
-            with self.subTest(event=event):
-                outputs, summary = self.run_main(event)
-                self.assertEqual(set(outputs.values()), {"true"})
-                self.assertNotIn("skipped", summary)
-                (self.repository / "output").unlink()
+    def test_a_run_started_by_hand_checks_everything(self):
+        self.merge_a_branch_that_holds_main()
+        self.assert_everything_runs(*self.run_main("workflow_dispatch"))
 
     def test_a_commit_that_is_no_merge_checks_everything(self):
         self.assertIsNone(ci_scope.changed_paths(self.repository))
-        self.assertEqual(set(self.run_main("pull_request")[0].values()), {"true"})
+        for event in ["pull_request", "push"]:
+            with self.subTest(event=event):
+                self.assert_everything_runs(*self.run_main(event))
+
+    def test_main_runs_only_what_the_pull_request_left_out(self):
+        head = self.merge_a_branch_that_holds_main()
+        passed = PORTAL | set(ci_scope.ALWAYS)
+        outputs, summary = self.run_main("push", answers(head, passed))
+        self.assertEqual(outputs, {name: "false" if name in passed else "true" for name in ci_scope.LABELS})
+        self.assertIn("- **Portal checks:** skipped, passed in the pull request.", summary)
+        self.assertIn("- **VM stack over HTTPS:** runs.", summary)
+
+    def test_main_runs_nothing_again_after_a_pull_request_that_ran_everything(self):
+        outputs, _ = self.run_main("push", answers(self.merge_a_branch_that_holds_main(), NAMES))
+        self.assertEqual(set(outputs.values()), {"false"})
+
+    def test_main_checks_everything_when_it_had_moved_on(self):
+        # The pull request's checks saw an older main, so nobody has checked these files together.
+        self.git("switch", "--quiet", "--create", "feature")
+        self.write("web/app/page.tsx", "changed\n")
+        self.commit("feature")
+        self.merge()
+        self.assert_everything_runs(*self.run_main("push"))
+
+    def test_main_checks_everything_when_it_had_moved_on_to_the_same_files(self):
+        # Main took the same change another way. The merge has the branch's files, but the pull request's checks may have
+        # seen it with an older main.
+        self.git("switch", "--quiet", "--create", "feature")
+        self.write("web/app/page.tsx", "changed\n")
+        self.commit("feature")
+        self.git("switch", "--quiet", "main")
+        self.write("web/app/page.tsx", "changed\n")
+        self.commit("the same change")
+        self.git("merge", "--quiet", "--no-ff", "--message", "merge", "feature")
+        self.assertEqual(self.head("HEAD^{tree}"), self.head("feature^{tree}"))
+        self.assert_everything_runs(*self.run_main("push"))
+
+    def test_main_checks_everything_when_the_merge_was_changed_by_hand(self):
+        self.merge_a_branch_that_holds_main("--no-commit")
+        self.write("web/app/page.tsx", "changed while merging\n")
+        self.commit("merge")
+        self.assertEqual(len(ci_scope._parents(self.repository)), 2)
+        self.assert_everything_runs(*self.run_main("push"))
+
+    def test_main_checks_everything_when_the_pull_request_had_not_passed(self):
+        head = self.merge_a_branch_that_holds_main()
+        self.assert_everything_runs(*self.run_main("push", answers(head, NAMES, run_conclusion="failure")))
+
+    def test_main_checks_everything_when_github_gives_no_usable_answer(self):
+        self.merge_a_branch_that_holds_main()
+        refused = subprocess.CalledProcessError(1, "gh")
+        cases = {"no gh": FileNotFoundError("gh"), "refused": refused, "no answer": subprocess.TimeoutExpired("gh", 60), "not JSON": ValueError("bad JSON")}
+        for name, problem in cases.items():
+            with self.subTest(problem=name):
+                self.assert_everything_runs(*self.run_main("push", mock.Mock(side_effect=problem)))
+        for answer in [{}, {"workflow_runs": None}, {"workflow_runs": [{}]}, []]:
+            with self.subTest(answer=answer):
+                outputs, summary = self.run_main("push", mock.Mock(return_value=answer))
+                self.assert_everything_runs(outputs, summary)
 
 
 if __name__ == "__main__":

@@ -4,7 +4,7 @@ Version 1 of the scheduler's contract ([docs/api/openapi-v1.yaml](../../docs/api
 
 ## What it checks
 
-The CI job "Public API compatibility" runs [openapi_compat.py](../openapi_compat.py) on every pull request and every push to `main`. It compares the spec with the one it replaces (the pull request's base, or the commit before the push) using [oasdiff](https://github.com/oasdiff/oasdiff) 1.35.0, and fails when:
+The CI job "Public API compatibility" runs [openapi_compat.py](../openapi_compat.py) on every pull request, and on a push to `main` that no pull request's run already checked. It compares the spec with the one it replaces (the pull request's base, or the commit before the push) using [oasdiff](https://github.com/oasdiff/oasdiff) 1.35.0, and fails when:
 
 - **A change can break a v1 client:** oasdiff reports it at warning level or above, and [accepted-breaking-changes.txt](accepted-breaking-changes.txt) does not list it. Warnings count, because a changed `pattern` is how a narrowed value shows up.
 - **The API changed without a new version:** oasdiff's changelog lists a change, but `info.version` did not rise. A description-only edit lists no change and needs no new version.
