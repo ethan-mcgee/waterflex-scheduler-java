@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { fillMessage, groupRows, messageEntry, messageProblem, OUTREACH_STATUSES, reachOf, reminderText, STANDARD_MESSAGE, standing, weekSpan, type CycleFacts, type CycleMessage, type Grouped } from "./outreachCore";
+import { fillMessage, groupByDue, groupRows, messageEntry, messageProblem, OUTREACH_STATUSES, reachOf, reminderText, STANDARD_MESSAGE, standing, weekSpan, type CycleFacts, type CycleMessage, type Grouped } from "./outreachCore";
 
 const TODAY = "2026-12-23";
 const nothing: CycleFacts = { outcome: null, visit: null, messages: [], calls: [], reminders: null };
@@ -82,4 +82,11 @@ test("the history says plainly when nobody was contacted", () => {
   assert.equal(reminderText({ noticesSent: 0, nextReminder: null }, null), null);
   assert.equal(reminderText({ noticesSent: 2, nextReminder: "2026-12-24" }, { everyDays: 3, most: 3, stopped: false }), "2 of 3 sent, next 12/24/26");
   assert.equal(reminderText({ noticesSent: 2, nextReminder: null }, { everyDays: 3, most: 3, stopped: true }), "2 of 3 sent, reminders stopped");
+});
+
+test("anything with a due date is grouped as Outreach groups it: overdue first, then by week, each earliest first", () => {
+  const rows = ["2027-03-01", "2026-12-20", "2026-12-28", "2026-12-23", "2026-11-02", "2026-12-21"].map(dueDate => ({ dueDate }));
+  assert.deepEqual(groupByDue(rows, "2026-12-21").map(item => [item.key, item.tone, item.rows.map(row => row.dueDate)]), [
+    ["overdue", "late", ["2026-11-02", "2026-12-20"]], ["this-week", null, ["2026-12-21", "2026-12-23"]], ["next-week", null, ["2026-12-28"]], ["later", null, ["2027-03-01"]]]);
+  assert.deepEqual(groupByDue([], "2026-12-21"), []);
 });

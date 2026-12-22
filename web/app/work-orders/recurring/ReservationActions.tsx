@@ -17,7 +17,7 @@ async function post(url: string, body: unknown) {
 }
 
 /**
- * A due customer's reservation: none yet, reserved (book it or give it back), or booked (its work order, to place on
+ * A due customer's reservation: nothing for none yet, reserved (book it or give it back), or booked (its work order, to place on
  * the calendar). Booking asks for the contact the dispatcher confirmed, since WaterFlex's export has one name field.
  */
 export default function ReservationActions({ series, metroId, onDone }: { series: DemandSeries; metroId: string; onDone: () => void }) {
@@ -29,7 +29,7 @@ export default function ReservationActions({ series, metroId, onDone }: { series
   if (outreachVisit !== null) return <p className={styles.reservationLine}>
     Booked from Outreach, work order {outreachVisit.orderNumber}. {outreachVisit.placed ? "On the calendar." : "Not on the calendar yet."}
   </p>;
-  if (reservation === null) return <p className={styles.reservationLine}>Not Reserved</p>;
+  if (reservation === null) return null;
   const when = `${dayLabel(reservation.date)}, ${clockLabel(reservation.startMin)} - ${clockLabel(reservation.endMin)} with ${reservation.technicianName}`;
 
   if (reservation.status === "BOOKED") {
