@@ -27,6 +27,15 @@
   --menu-width: 212px;
 }
 
+/* A page that stands alone (the customer search, the Help Center) has no menu, and starts beside the rail. */
+.frame[data-alone] {
+  grid-template-columns: 52px 0 minmax(0, 1fr);
+}
+
+.frame[data-alone] .sections {
+  display: none;
+}
+
 /* Icon rail */
 
 .rail {
@@ -147,14 +156,7 @@ button.railItem:hover {
   display: flex;
   width: auto;
   align-items: center;
-  gap: var(--space-3);
   padding-left: 14px;
-  text-decoration: none;
-}
-
-.wordmark {
-  font-size: var(--text-2xl);
-  font-weight: 700;
 }
 
 .frame[data-rail-open] .railItems {
@@ -221,33 +223,6 @@ button.railItem:hover {
 /* Beside a customer the search starts where the page does: the menu and the page's margin, less the bar's own. */
 .frame[data-section="customers"] .product {
   flex-basis: calc(var(--menu-width) + var(--space-9) - var(--space-6) - var(--space-8));
-}
-
-.search {
-  display: flex;
-  flex: 1 1 auto;
-  max-width: 608px;
-  height: 32px;
-  align-items: center;
-  gap: var(--space-3);
-  padding: 0 var(--space-6) 0 var(--space-7);
-  border: 1px solid var(--wo-line-soft);
-  border-radius: var(--wo-radius-pill);
-  color: var(--wo-ink-soft);
-}
-
-.search input {
-  flex: 1 1 auto;
-  min-width: 0;
-  border: 0;
-  outline: 0;
-  background: transparent;
-  color: var(--wo-ink);
-  font-size: var(--text-md);
-}
-
-.search input::placeholder {
-  color: var(--wo-ink-soft);
 }
 
 .topActions {

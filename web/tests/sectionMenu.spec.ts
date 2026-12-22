@@ -7,7 +7,7 @@ const prisma = createPrismaClient();
 
 /** A page of every section, and of an open customer, whose menu has the longest names. */
 const ACCOUNT = `MENU-${Date.now()}`;
-const PAGES = [`/customers/${ACCOUNT}`, "/work-orders/schedule", "/technicians", "/branches", "/settings/solver", "/dispatch/testing", "/help"];
+const PAGES = [`/customers/${ACCOUNT}`, "/work-orders/schedule", "/technicians", "/branches", "/settings/solver", "/dispatch/testing"];
 const menu = (page: Page) => page.locator("[data-section-menu]");
 
 test.beforeAll(async () => { await prisma.account.create({ data: { clientId: DEFAULT_CLIENT_ID, accountNumber: ACCOUNT, name: "Menu Test", line1: "1 Test St", city: "Omaha", state: "NE", postalCode: "68102", source: "browser-test", importedAt: new Date() } }); });
