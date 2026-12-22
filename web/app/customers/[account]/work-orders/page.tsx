@@ -24,7 +24,7 @@ export default async function CustomerWorkOrdersPage({ params }: { params: Promi
   const recurring = { accountNumber: adding.accountNumber, who: adding.who, today: adding.today, choices };
   return <>
     <LiveData topics={CUSTOMER_TOPICS} version={version} />
-    <CustomerPageHeader customer={customer} title="Work Orders" actions={<><NewRecurringButton {...recurring} /><AddWorkOrderButton {...adding} /></>} />
+    <CustomerPageHeader customer={customer} title="Work Orders" actions={<><AddWorkOrderButton {...adding} /><NewRecurringButton {...recurring} /></>} />
     {orders.length === 0 ? <EmptyState icon={ClipboardList} title="No Work Orders">This customer has had no work order in the portal.</EmptyState>
       : <div className={styles.tablePanel}><table className={styles.table}>
         <thead><tr><th>Order</th><th>Type</th><th>Requested</th><th>Status</th><th>Date</th><th>Technician</th><th>Reason Codes</th><th>Result Codes</th></tr></thead>
@@ -33,8 +33,8 @@ export default async function CustomerWorkOrdersPage({ params }: { params: Promi
           <td>{order.workOrder.workOrderType ?? <span className={styles.quiet}>Not given</span>}</td>
           <td>{shortDate(order.requestedOn)}</td>
           <td><span className={styles.state} data-state={order.state}>{WORK_ORDER_STATES[order.state]}</span></td>
-          <td>{visitText(order.state, order.visit?.serviceDate ?? null)}</td>
-          <td>{order.visit?.technicianName ?? <span className={styles.quiet}>Not assigned</span>}</td>
+          <td className={styles.short}>{visitText(order.state, order.visit?.serviceDate ?? null)}</td>
+          <td className={styles.short}>{order.visit?.technicianName ?? <span className={styles.quiet}>Not assigned</span>}</td>
           <td>{order.workOrder.reasonCodes.map(code => <span key={code.code} className={styles.codeLine}>{code.code} {code.name}</span>)}</td>
           <td><CodeLines codes={order.resultCodes} none="None yet" /></td>
         </tr>)}</tbody>
