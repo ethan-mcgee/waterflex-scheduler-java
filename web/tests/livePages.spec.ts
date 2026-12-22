@@ -1,6 +1,7 @@
 import { test, expect, type Page } from "@playwright/test";
 import { createPrismaClient } from "../lib/portalDatabase";
 import { DEFAULT_CLIENT_ID } from "../lib/clients";
+import { addCalendarDays, todayInTz } from "../lib/date";
 import { initialAvailability } from "../lib/technicianAvailability";
 
 // Every portal page follows changes made elsewhere while it is open (AGENTS.md, live updates). Each test changes the
@@ -306,7 +307,7 @@ test.describe("Follow-Up", () => {
 });
 
 test.describe("Recurring", () => {
-  test("a series imported elsewhere appears in the list", async ({ page }) => {
+  test("a series imported elsewhere appears among the due visits", async ({ page }) => {
     const metro = await prisma.metro.create({ data: { name: `Live recurring metro ${run}`, timezone: "America/Chicago", serviceRadiusMi: 30 } });
     const dealership = await prisma.dealership.create({ data: { clientId: DEFAULT_CLIENT_ID, name: `Live recurring dealership ${run}` } });
     const depot = await prisma.depot.create({ data: { metroId: metro.id, dealershipId: dealership.id, name: `Live recurring branch ${run}`, lat: 35.5, lng: -106.2 } });
@@ -314,12 +315,13 @@ test.describe("Recurring", () => {
     const account = await prisma.account.create({ data: { clientId: DEFAULT_CLIENT_ID, accountNumber: `LIVE-RC-${run}`, name: "Live Recurring", line1: "1 Live Way",
       city: "Albuquerque", state: "NM", postalCode: "87102", lat: 35.51, lng: -106.2, source: "WATERFLEX_IMPORT", importedAt: new Date() } });
     try {
-      await page.goto("/work-orders/recurring?tab=list");
+      await page.goto("/work-orders/recurring");
       await expect(page.getByRole("heading", { name: "Recurring Work Orders", level: 1 })).toBeVisible();
       await markDocument(page);
+      const dueDate = addCalendarDays(todayInTz("America/Chicago"), 5);
       const series = await prisma.recurringSeries.create({ data: { clientId: DEFAULT_CLIENT_ID, accountId: account.id, serviceId: service.id,
-        intervalUnit: "MONTH", intervalCount: 3, startDate: new Date("2099-01-05T00:00:00Z") } });
-      await expect(page.locator(`[data-series-row="${series.id}"]`)).toContainText(`LIVE-RC-${run}`, PUSHED);
+        intervalUnit: "MONTH", intervalCount: 3, startDate: new Date(`${dueDate}T00:00:00Z`) } });
+      await expect(page.locator(`[data-cycle="${series.id}:${dueDate}"]`)).toContainText(`LIVE-RC-${run}`, PUSHED);
       expect(await documentKept(page)).toBe(true);
     } finally {
       await prisma.recurringSeries.deleteMany({ where: { accountId: account.id } });

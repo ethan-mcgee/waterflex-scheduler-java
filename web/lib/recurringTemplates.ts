@@ -3,7 +3,8 @@ import { prisma } from "./prisma";
 import { PORTAL_SOURCE } from "./deliveryCore";
 import type { TemplateInput } from "./recurringContracts";
 import { visitText, type TemplateField, type VisitDetails } from "./recurringPlanCore";
-import { CODES_INCLUDE, isRunning, reasonCodeIds, releaseOutdated, templateLock, visitDetailsOf } from "./recurringSeries";
+import { nextDue } from "./recurrenceCore";
+import { CODES_INCLUDE, isRunning, reasonCodeIds, recurrenceOf, releaseOutdated, templateLock, visitDetailsOf } from "./recurringSeries";
 import { suggestedMinutes } from "./reasonCodesCore";
 import { Refused, written, type Failure } from "./refusedWrite";
 import { reasonCodeRef, type ReasonCodeRef } from "./reasonCodeCategories";
@@ -21,8 +22,8 @@ export interface TemplateRow extends VisitDetails {
   codes: ReasonCodeRef[];
   /** What a visit is planned to take; null when the codes give no usable time and none was allotted. */
   minutes: number | null;
-  /** The customers whose running recurring work order uses it. */
-  customers: number;
+  /** The customers whose running recurring work order uses it, by name, with when each is next due. */
+  customers: { seriesId: string; accountNumber: string; name: string; dueDate: string }[];
   /** Whether any series, ended ones too, was made from it: only an unused template can be deleted. */
   used: boolean;
   revision: string;
@@ -33,11 +34,12 @@ const revisionOf = (row: { name: string; active: boolean }, details: VisitDetail
 /** Every template of the client, the ones offered first. */
 export async function recurringTemplates(clientId: string): Promise<TemplateRow[]> {
   const rows = await prisma.recurringTemplate.findMany({ where: { clientId }, orderBy: [{ active: "desc" }, { name: "asc" }], include: { ...CODES_INCLUDE,
-    series: { select: { active: true, intervalUnit: true, intervalCount: true, startDate: true, lastVisitDate: true, skippedDue: true, endDate: true, endAfterVisits: true, visitsDone: true } } } });
+    series: { select: { id: true, account: { select: { accountNumber: true, name: true } }, active: true, intervalUnit: true, intervalCount: true, startDate: true, lastVisitDate: true, skippedDue: true, endDate: true, endAfterVisits: true, visitsDone: true } } } });
   return rows.map(row => {
     const codes = [row.service, ...row.reasonCodes.map(item => item.reasonCode)], details = visitDetailsOf(row);
     return { id: row.id, name: row.name, active: row.active, ...details, codes: codes.map(reasonCodeRef), minutes: row.durationMin ?? suggestedMinutes(codes),
-      customers: row.series.filter(isRunning).length, used: row.series.length > 0, revision: revisionOf(row, details) };
+      customers: row.series.filter(isRunning).map(item => ({ seriesId: item.id, accountNumber: item.account.accountNumber, name: item.account.name ?? `Account ${item.account.accountNumber}`, dueDate: nextDue(recurrenceOf(item)) })).sort((a, b) => a.name.localeCompare(b.name) || a.dueDate.localeCompare(b.dueDate)),
+      used: row.series.length > 0, revision: revisionOf(row, details) };
   });
 }
 

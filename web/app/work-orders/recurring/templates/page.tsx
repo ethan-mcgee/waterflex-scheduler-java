@@ -13,7 +13,7 @@ export default async function RecurringTemplatesPage() {
   const version = await liveVersion(clientId);
   const [templates, codes, types] = await Promise.all([recurringTemplates(clientId), recurringCodes(clientId), workOrderTypes(clientId)]);
   return <>
-    <LiveData topics={["outreach", "schedule", "reason_codes"]} version={version} />
+    <LiveData topics={["outreach", "schedule", "accounts", "reason_codes"]} version={version} />
     <RecurringTemplates templates={templates} codes={codes} types={types} />
   </>;
 }

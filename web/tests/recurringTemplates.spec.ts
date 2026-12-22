@@ -5,7 +5,7 @@ import { CLIENT_COOKIE } from "../lib/clients";
 import { customerHref } from "../lib/customerSections";
 import { shortDate } from "../lib/customerWorkOrdersCore";
 import { addCalendarDays, todayInTz } from "../lib/date";
-import { nextDue } from "../lib/recurringDemandCore";
+import { nextDue } from "../lib/recurrenceCore";
 import { initialAvailability } from "../lib/technicianAvailability";
 import { zoneOffsetMs } from "../lib/zonedTime";
 
@@ -41,6 +41,7 @@ const stored = (id: string) => prisma.recurringSeries.findUniqueOrThrow({ where:
 const row = (page: Page, name: string) => page.locator(`[data-template="${name}"]`);
 const plan = (page: Page, id: string) => page.locator(`[data-recurring="${id}"]`);
 const press = (inside: Page | Locator, name: string) => inside.getByRole("button", { name, exact: true }).click();
+async function fromMenu(page: Page, name: string, action: string) { await press(row(page, name), `More for ${name}`); await press(page.getByRole("group", { name: `More for ${name}` }), action); }
 async function chooseCode(dialog: Locator, label: string, name: string) {
   await dialog.getByRole("combobox", { name: label, exact: true }).fill(name);
   await dialog.getByRole("option", { name: new RegExp(name) }).first().click();
@@ -96,7 +97,8 @@ test.afterAll(async () => {
 
 test("a template is added, found, changed, retired, restored and deleted", async ({ page }) => {
   await page.goto("/work-orders/recurring");
-  await page.getByRole("navigation", { name: "Recurring views" }).getByRole("link", { name: "Templates" }).click();
+  await page.getByRole("link", { name: "View Templates" }).click();
+  await expect(page.getByRole("link", { name: "Back" })).toHaveAttribute("href", "/work-orders/recurring");
   await expect(page.getByRole("heading", { name: "No Templates Yet" })).toBeVisible();
   await press(page, "New Template");
   const dialog = page.getByRole("dialog", { name: "New Template" });
@@ -135,21 +137,21 @@ test("a template is added, found, changed, retired, restored and deleted", async
   await expect(page.getByRole("heading", { name: "No Templates Match" })).toBeVisible();
   await press(page, "Clear Search");
 
-  await press(row(page, "Filter Service"), "Edit");
+  await fromMenu(page, "Filter Service", "Edit");
   const editing = page.getByRole("dialog", { name: "Edit Template" });
   await editing.getByLabel("Time Allotted").selectOption({ label: "1h 15m" });
   await press(editing, "Save Changes");
   await expect(row(page, "Filter Service")).toContainText("1h 15m");
 
-  await press(row(page, "Filter Service"), "Retire");
+  await fromMenu(page, "Filter Service", "Retire");
   await expect(row(page, "Filter Service")).toContainText("Retired");
   await page.goto(customerHref("T-1", "work-orders"));
   await press(page, "Create Recurring Work Order");
   await expect(page.getByRole("dialog").getByLabel("Template", { exact: true }).locator("option")).toHaveText(["No template", "Salt Visit"]);
   await page.goto(templatesPage);
-  await press(row(page, "Filter Service"), "Restore");
+  await fromMenu(page, "Filter Service", "Restore");
   await expect(row(page, "Filter Service")).not.toContainText("Retired");
-  await press(row(page, "Filter Service"), "Delete");
+  await fromMenu(page, "Filter Service", "Delete");
   await press(page.getByRole("dialog"), "Delete");
   await expect(row(page, "Filter Service")).toHaveCount(0);
 });
@@ -196,13 +198,12 @@ test("a customer's recurring work order is made from a template, changed for the
   await press(dialog, "Cancel");
   await press(page.getByRole("dialog", { name: "Are you sure you want to quit adding this recurring work order?" }), "Quit");
 
-  // The list finds it by its template.
+  // The template names who has it, each a way to their own recurring work order.
   await page.goto(templatesPage);
-  await row(page, "Filter Service").getByRole("link", { name: "1 customer" }).click();
-  await expect(page.locator(`[data-series-row="${series.id}"]`)).toContainText("Template: Filter Service");
-  await expect(page.locator(`[data-series-row="${series.id}"]`)).toContainText(`Prefers Tess Template ${run}, Morning`);
-
-  await page.goto(customerHref("T-1", "work-orders"));
+  await press(row(page, "Filter Service"), "1 customer");
+  const users = page.getByRole("dialog", { name: "Filter Service" });
+  await expect(users.getByRole("listitem")).toHaveText([`Tara T-1Acct T-1Next due ${shortDate(first)}`]);
+  await users.getByRole("link", { name: "Tara T-1" }).click();
   await press(plan(page, series.id), "Edit");
   const editing = page.getByRole("dialog", { name: "Edit Recurring Work Order" });
   await editing.getByLabel("Never").check();
@@ -215,8 +216,8 @@ test("a customer's recurring work order is made from a template, changed for the
   await press(page.getByRole("dialog", { name: "End this recurring work order?" }), "End Recurring Work Order");
   await expect(plan(page, series.id)).toContainText("Ended");
   await expect(plan(page, series.id).getByRole("button")).toHaveCount(0);
-  await page.goto("/work-orders/recurring?tab=list");
-  await expect(page.locator(`[data-series-row="${series.id}"]`)).toHaveCount(0);
+  await page.goto(templatesPage);
+  await expect(row(page, "Filter Service")).toContainText("Not used now");
 });
 
 test("a change to a template reaches the customers who follow it, but for what is their own", async ({ page, context }) => {
@@ -225,8 +226,10 @@ test("a change to a template reaches the customers who follow it, but for what i
   expect((await context.request.delete(`/api/customers/T-3/recurring/${ended}`)).status()).toBe(200);
   await page.goto(templatesPage);
   await expect(row(page, "Filter Service")).toContainText("2 customers");
-  await expect(row(page, "Filter Service").getByRole("button", { name: "Delete" })).toHaveCount(0);
-  await press(row(page, "Filter Service"), "Edit");
+  await press(row(page, "Filter Service"), "More for Filter Service");
+  await expect(page.getByRole("group", { name: "More for Filter Service" }).getByRole("button")).toHaveText([/^Edit/, /^Retire/]);
+  await page.keyboard.press("Escape");
+  await fromMenu(page, "Filter Service", "Edit");
   const dialog = page.getByRole("dialog", { name: "Edit Template" });
   await expect(dialog).toContainText("used by 2 customers");
   await dialog.getByLabel("Time Allotted").selectOption({ label: "45m" });
@@ -255,7 +258,7 @@ test("a change to a template reaches the customers who follow it, but for what i
 async function opened(page: Page, name: string): Promise<string> {
   await page.goto(templatesPage);
   await page.route("**/api/recurring/templates/*", route => route.fulfill({ status: 503, json: { error: "Stopped by the test." } }));
-  await press(row(page, name), "Edit");
+  await fromMenu(page, name, "Edit");
   const [request] = await Promise.all([page.waitForRequest("**/api/recurring/templates/*"), press(page.getByRole("dialog"), "Save Changes")]);
   await expect(page.getByRole("dialog").getByRole("alert")).toHaveText("Stopped by the test.");
   await page.unroute("**/api/recurring/templates/*");
@@ -318,7 +321,7 @@ test("open windows follow changes made elsewhere, keep what was typed, and never
   const made = await template(mine, "Filter Service");
   const id = await addSeries(context.request, "T-1", { templateId: made.id });
   await page.goto(templatesPage);
-  await press(row(page, "Filter Service"), "Edit");
+  await fromMenu(page, "Filter Service", "Edit");
   const dialog = page.getByRole("dialog");
   await prisma.recurringTemplate.update({ where: { id: made.id }, data: { customerRequest: "Changed elsewhere" } });
   await expect(dialog.getByLabel("Customer Request (Optional)")).toHaveValue("Changed elsewhere", PUSHED);

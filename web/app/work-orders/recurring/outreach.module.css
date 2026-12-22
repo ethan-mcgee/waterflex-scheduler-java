@@ -1,33 +1,39 @@
-/* Recurring outreach, after the developers' design: status tabs with counts, a grouped list, and a panel or drawer at the right. */
+/* The Recurring page, after the developers' design: underlined states with their counts, a grouped table to the panel's edges, and a panel or drawer at the right. */
 
 .tabs {
   display: flex;
   flex-wrap: wrap;
-  gap: var(--space-3);
-  margin-bottom: var(--space-6);
+  margin-bottom: var(--space-7);
+  border-bottom: 1px solid var(--wo-line);
 }
 
 .tabs a {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-3);
-  padding: var(--space-3) var(--space-6);
-  border-radius: var(--wo-radius-pill);
+  margin-bottom: -1px;
+  padding: var(--space-4) 13px var(--space-5);
+  border-bottom: 2px solid transparent;
   color: var(--wo-ink-soft);
-  font-weight: 500;
+  font-size: var(--text-md);
+  font-weight: 600;
   text-decoration: none;
 }
 
 .tabs a:hover {
-  background: var(--wo-primary-wash);
+  color: var(--wo-primary);
 }
 
 .tabs a[aria-current="page"] {
-  background: var(--wo-primary-tint);
-  color: var(--wo-primary-strong);
+  border-bottom-color: var(--wo-primary);
+  color: var(--wo-primary);
 }
 
-.tabs span,
+/* The table reaches the panel's edges, inside its border. */
+.list {
+  min-width: 0;
+  padding: 0;
+  overflow: hidden;
+  border: 1px solid var(--wo-line);
+}
+
 .head h2 span {
   padding: 0 var(--space-3);
   border-radius: var(--wo-radius-pill);
@@ -88,8 +94,20 @@
   flex-wrap: wrap;
   align-items: center;
   gap: var(--space-5);
+  min-height: 50px;
   padding: var(--space-4) var(--space-7);
+  color: var(--wo-ink-soft);
+}
+
+.bulk strong {
+  color: var(--wo-ink);
+  font-weight: 600;
+}
+
+.bulk[data-picked],
+.layout[data-panel] .bulk {
   border-top: 1px solid var(--wo-line-soft);
+  background: var(--wo-canvas);
 }
 
 .bulk > div {
@@ -111,6 +129,8 @@
 .bulk button:not([class]),
 .showMore button,
 .standing button,
+.links button,
+.group button,
 .unreachable button,
 .history button:not([class]),
 .phone button {
@@ -135,9 +155,9 @@
 
 .table thead th {
   padding: var(--space-4) var(--space-5);
-  border-top: 1px solid var(--wo-line-soft);
-  background: var(--wo-surface-muted);
+  border-top: 1px solid var(--wo-line);
   color: var(--wo-ink-soft);
+  font-size: var(--text-xs);
   font-weight: 500;
   text-align: left;
   white-space: nowrap;
@@ -145,14 +165,35 @@
 
 .table td {
   padding: var(--space-5);
-  border-top: 1px solid var(--wo-line-soft);
+  border-top: 1px solid var(--wo-line);
   vertical-align: top;
 }
 
-.table td:first-child:has(input),
-.table thead th:first-child:has(span) {
-  width: 15px;
+.table tr > :first-child {
   padding-left: var(--space-7);
+}
+
+.table .check {
+  width: 15px;
+  padding-right: var(--space-4);
+}
+
+.table .menuCell {
+  width: 28px;
+  padding: var(--space-3) var(--space-5) 0 0;
+}
+
+.table .order {
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.short {
+  white-space: nowrap;
+}
+
+.attention {
+  color: var(--wo-warning);
 }
 
 .table a,
@@ -168,7 +209,7 @@
 
 .table small {
   display: block;
-  color: var(--wo-ink-soft);
+  color: var(--wo-muted);
   font-size: var(--text-xs);
 }
 
@@ -187,16 +228,26 @@
 }
 
 .group th {
-  padding: var(--space-4) var(--space-5);
-  border-top: 1px solid var(--wo-line-soft);
+  padding: var(--space-5);
+  border-top: 1px solid var(--wo-line);
   font-weight: 600;
   text-align: left;
 }
 
+.group th > div {
+  display: flex;
+  align-items: baseline;
+}
+
 .group th span {
-  margin-left: var(--space-4);
-  color: var(--wo-ink-soft);
+  margin-left: var(--space-3);
+  color: var(--wo-muted);
   font-weight: 400;
+}
+
+.group th button {
+  margin-left: auto;
+  padding-right: var(--space-4);
 }
 
 .group th[data-tone="late"] {
@@ -208,7 +259,7 @@
 }
 
 .showMore td {
-  padding-left: calc(var(--space-7) + 15px + var(--space-5) * 2);
+  padding-block: var(--space-4);
 }
 
 .service {
@@ -226,7 +277,7 @@
 
 .demo {
   display: inline-block;
-  margin-left: var(--space-3);
+  margin-left: var(--space-1);
   padding: 0 var(--space-3);
   border-radius: var(--wo-radius-pill);
   background: var(--wo-warning-wash);
@@ -236,12 +287,18 @@
   white-space: nowrap;
 }
 
-.outreachCell {
+.reserved {
+  display: grid;
+  justify-items: start;
+}
+
+.standing + .reserved {
+  margin-top: var(--space-4);
+}
+
+.links {
   display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: var(--space-4);
-  min-width: 190px;
+  gap: var(--space-5);
 }
 
 .standing {
@@ -289,8 +346,7 @@
   color: var(--wo-primary-strong);
 }
 
-.pill[data-status="BOOKED"],
-.pill[data-status="DONE"] {
+.pill[data-status="BOOKED"] {
   border-color: var(--wo-success);
   background: var(--success-wash);
   color: var(--success);
@@ -304,60 +360,6 @@
   border-color: var(--wo-warning);
   background: var(--wo-warning-wash);
   color: var(--warning);
-}
-
-.more {
-  display: grid;
-  flex: 0 0 auto;
-  place-items: center;
-  width: 28px;
-  height: 28px;
-  padding: 0;
-  border: 0;
-  border-radius: 50%;
-  background: none;
-  color: var(--wo-ink-soft);
-  cursor: pointer;
-}
-
-.more:hover {
-  background: var(--wo-line-soft);
-}
-
-.menu {
-  position: fixed;
-  inset: auto;
-  min-width: 210px;
-  margin: 0;
-  padding: var(--space-3) 0;
-  border: 0;
-  border-radius: 6px;
-  background: var(--wo-surface);
-  box-shadow: var(--wo-shadow-popover);
-  color: var(--wo-ink);
-}
-
-.menu button {
-  display: block;
-  width: 100%;
-  padding: var(--space-4) var(--space-7);
-  border: 0;
-  background: none;
-  color: inherit;
-  font: inherit;
-  text-align: left;
-  cursor: pointer;
-}
-
-.menu button:hover,
-.menu button:focus-visible {
-  background: var(--wo-primary-wash);
-}
-
-.menu hr {
-  margin: var(--space-3) 0;
-  border: 0;
-  border-top: 1px solid var(--wo-line-soft);
 }
 
 /* Notify panel */
@@ -466,16 +468,96 @@
   border-top: 1px solid var(--wo-line-soft);
 }
 
-.panel .error,
-.failed,
-.panel .failed p {
+.panel .error {
   color: var(--wo-danger);
 }
 
-.failed {
+/* What the panel says once it is done. */
+.sent {
+  color: var(--wo-success);
+}
+
+.unsent {
+  color: var(--wo-warning);
+}
+
+.recorded {
+  color: var(--wo-primary);
+}
+
+.panel p a {
+  display: block;
+  margin-top: var(--space-3);
+  color: var(--wo-primary);
+  font-weight: 500;
+  text-decoration: none;
+}
+
+.info {
+  display: flex;
+  gap: var(--space-5);
   padding: var(--space-5) var(--space-6);
-  border-radius: 6px;
-  background: var(--danger-wash);
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--wo-rail-active) 12%, var(--wo-surface));
+}
+
+.info svg {
+  flex: 0 0 auto;
+  margin-top: 1px;
+  color: var(--wo-rail-active);
+}
+
+.panel .info p {
+  color: var(--wo-primary-strong);
+}
+
+.info strong {
+  display: block;
+  font-size: var(--text-lg);
+  font-weight: 500;
+}
+
+/* What could not be done, over the page at its top right, where the design has it. */
+.failed {
+  position: fixed;
+  top: 62px;
+  right: var(--space-9);
+  z-index: 70;
+  display: flex;
+  align-items: center;
+  gap: var(--space-5);
+  max-width: min(520px, calc(100vw - 2 * var(--space-9)));
+  padding: var(--space-5) var(--space-6);
+  border-radius: 4px;
+  background: #d32f2f;
+  box-shadow: var(--wo-shadow-popover);
+  color: #ffffff;
+  font-size: var(--text-md);
+}
+
+.failed p {
+  margin: 0;
+}
+
+.failed strong {
+  display: block;
+  font-size: var(--text-lg);
+  font-weight: 500;
+}
+
+.failed svg {
+  flex: 0 0 auto;
+}
+
+.failed button {
+  flex: 0 0 auto;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
 }
 
 /* Labels and values in two columns, as the drawer lists a contact and its reminders. */

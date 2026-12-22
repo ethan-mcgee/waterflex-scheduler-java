@@ -119,7 +119,7 @@ for (const [label, catalog] of Object.entries(CATALOGS)) test(`a code has one co
   const other = await context.newPage();
   for (const [where, address, inside] of [["Outstanding", "/work-orders/outstanding", `[data-order="${outstanding.orderNumber}"]`], ["Archive", "/work-orders/archive", `[data-order="${done.orderNumber}"]`],
     ["Templates", "/work-orders/recurring/templates", "[data-template='Half Yearly']"], ["the customer's board", customerHref("C-1"), "[data-board-card='work-orders']"],
-    ["the customer's recurring work orders", customerHref("C-1", "work-orders"), "[data-recurring]"], ["the customer's work orders", customerHref("C-1", "work-orders"), "main"], ["Outreach", "/work-orders/recurring/outreach", "[data-cycle]"]] as const) {
+    ["the customer's recurring work orders", customerHref("C-1", "work-orders"), "[data-recurring]"], ["the customer's work orders", customerHref("C-1", "work-orders"), "main"], ["Recurring", "/work-orders/recurring", "[data-cycle]"]] as const) {
     if (new URL(other.url(), "http://none").pathname !== address) await other.goto(address);
     await tagIn(other.locator(inside).first(), where);
   }

@@ -27,11 +27,31 @@ export const OUTREACH_STATUSES = {
 export type OutreachStatus = keyof typeof OUTREACH_STATUSES;
 export const tabOf = (status: OutreachStatus): OutreachTab => OUTREACH_STATUSES[status].tab;
 
-/** How many days ahead a due visit is listed, and how far back a completed one is. */
-export const DUE_WINDOWS = [30, 60, 90] as const;
-export const DONE_WINDOWS = [30, 90, 365] as const;
-export const MAX_DUE_DAYS = 90;
-export const MAX_DONE_DAYS = 365;
+/**
+ * What each tab can be narrowed to, in days: how far ahead a visit is due or booked, or how far back it was closed. Null
+ * is any date. Customers who were contacted or booked start with every date, so none of them is missed.
+ */
+export interface TabWindow { label: string; days: readonly (number | null)[]; first: number | null }
+export const TAB_WINDOWS: Readonly<Record<OutreachTab, TabWindow>> = {
+  "not-notified": { label: "Due Window", days: [30, 60, 90], first: 30 }, waiting: { label: "Due Window", days: [30, 60, 90, null], first: null },
+  "no-response": { label: "Due Window", days: [30, 60, 90, null], first: null }, booked: { label: "Visit Date", days: [30, 60, 90, null], first: null },
+  completed: { label: "Completed", days: [30, 90, 365], first: 90 },
+};
+/** A window as an address names it: its days, or "any". */
+export const windowKey = (days: number | null): string => days === null ? "any" : String(days);
+export function windowOf(tab: OutreachTab, key: string | null): number | null {
+  const { days, first } = TAB_WINDOWS[tab], found = days.find(item => windowKey(item) === key);
+  return found === undefined ? first : found;
+}
+export const windowText = (tab: OutreachTab, days: number | null): string => days === null ? "Any Date" : `${tab === "completed" ? "Last" : "Next"} ${days} Days`;
+
+/** Whether a tab lists a row in its window. A time already reserved is always listed, and so is a visit without a day. */
+export function inWindow(tab: OutreachTab, row: Pick<Grouped, "dueDate" | "visitDate" | "closedOn"> & { reserved: unknown }, days: number | null, today: string): boolean {
+  if (days === null) return true;
+  if (tab === "completed") return row.closedOn !== null && row.closedOn >= addCalendarDays(today, -days);
+  const until = addCalendarDays(today, days);
+  return tab === "booked" ? row.visitDate === null || row.visitDate <= until : row.reserved !== null || row.dueDate <= until;
+}
 /** A customer who was contacted and has not booked after this many days counts as No Response. */
 export const REPLY_DAYS = 3;
 
@@ -76,8 +96,8 @@ export function standing({ outcome, visit, messages, calls, reminders }: CycleFa
   return is((nextReminder !== null && nextReminder >= today) || today < addCalendarDays(lastContact, REPLY_DAYS) ? "WAITING" : "NO_RESPONSE");
 }
 
-/** What a row is grouped by. `visitDate` is null until its visit is placed; `closedOn` is null while it is open. */
-export interface Grouped { status: OutreachStatus; dueDate: string; visitDate: string | null; closedOn: string | null }
+/** What a row is grouped by. `visitDate` is null until its visit is placed, `closedOn` while it is open, and `sendsAt` unless a send is to come. */
+export interface Grouped { status: OutreachStatus; dueDate: string; visitDate: string | null; closedOn: string | null; sendsAt: { at: string; text: string } | null }
 export interface RowGroup<T> { key: string; label: string; tone: "late" | "attention" | null; rows: T[] }
 
 /** "Dec 21 - 27", or "Dec 28 - Jan 3" across a month: a week from its Monday to its Sunday. */
@@ -94,22 +114,28 @@ const filled = <T>(groups: readonly RowGroup<T>[], order: (a: T, b: T) => number
 function weeksAhead<T>(rows: readonly T[], today: string, date: (row: T) => string | null, open: (row: T) => boolean): RowGroup<T>[] {
   const week = mondayOfWeek(today), next = addCalendarDays(week, 7), later = addCalendarDays(week, 14);
   const between = (from: string | null, to: string | null) => (row: T) => { const day = date(row); return open(row) && day !== null && (from === null || day >= from) && (to === null || day < to); };
-  return [group("this-week", `This Week, ${weekSpan(week)}`, rows, between(null, next)), group("next-week", `Next Week, ${weekSpan(next)}`, rows, between(next, later)), group("later", "Later", rows, between(later, null))];
+  return [group("this-week", `This Week · ${weekSpan(week)}`, rows, between(null, next)), group("next-week", `Next Week · ${weekSpan(next)}`, rows, between(next, later)), group("later", "Later", rows, between(later, null))];
 }
 
 /** Rows by when they are due, the earliest first and the empty groups left out: overdue, this week, next week and later. */
-export function groupByDue<T extends { dueDate: string }>(rows: readonly T[], today: string): RowGroup<T>[] {
+function groupByDue<T extends { dueDate: string }>(rows: readonly T[], today: string): RowGroup<T>[] {
   return filled([group("overdue", "Overdue", rows, row => row.dueDate < today, "late"), ...weeksAhead(rows, today, row => row.dueDate, row => row.dueDate >= today)], by(row => row.dueDate));
+}
+
+/** Sends still to come, one group for each time they go out at, the soonest first: what was scheduled together is cancelled together. */
+function bySend<T extends Grouped>(rows: readonly T[]): RowGroup<T>[] {
+  const times = new Map(rows.flatMap(row => row.status === "SCHEDULED" ? [[row.sendsAt?.at ?? "", row.sendsAt?.text ?? null] as const] : []));
+  return [...times].sort(([a], [b]) => a.localeCompare(b)).map(([at, text]) => group(`scheduled${at === "" ? "" : `-${at}`}`, text === null ? "Scheduled" : `Scheduled · Sends ${text}`, rows, row => row.status === "SCHEDULED" && (row.sendsAt?.at ?? "") === at));
 }
 
 /** A tab's rows in its groups, the empty ones left out: by due date, by what they wait for, by visit date or by when they closed. */
 export function groupRows<T extends Grouped>(tab: OutreachTab, rows: readonly T[], today: string): RowGroup<T>[] {
   const week = mondayOfWeek(today), last = addCalendarDays(week, -7);
-  if (tab === "waiting") return filled([group("scheduled", "Send Scheduled", rows, row => row.status === "SCHEDULED"), group("problem", "Delivery Problem", rows, row => row.status === "PROBLEM", "attention"),
+  if (tab === "waiting") return filled([...bySend(rows), group("problem", "Delivery Problem", rows, row => row.status === "PROBLEM", "attention"),
     group("waiting", "Waiting for the Customer", rows, row => row.status === "WAITING")], by(row => row.dueDate));
   if (tab === "booked") return filled([group("attention", "Needs Attention", rows, row => row.status !== "BOOKED", "attention"), ...weeksAhead(rows, today, row => row.visitDate, row => row.status === "BOOKED")], by(row => row.visitDate ?? row.dueDate));
-  if (tab === "completed") return filled([group("this-week", `This Week, ${weekSpan(week)}`, rows, row => row.closedOn !== null && row.closedOn >= week),
-    group("last-week", `Last Week, ${weekSpan(last)}`, rows, row => row.closedOn !== null && row.closedOn >= last && row.closedOn < week), group("earlier", "Earlier", rows, row => row.closedOn === null || row.closedOn < last)],
+  if (tab === "completed") return filled([group("this-week", `This Week · ${weekSpan(week)}`, rows, row => row.closedOn !== null && row.closedOn >= week),
+    group("last-week", `Last Week · ${weekSpan(last)}`, rows, row => row.closedOn !== null && row.closedOn >= last && row.closedOn < week), group("earlier", "Earlier", rows, row => row.closedOn === null || row.closedOn < last)],
   (a, b) => (b.closedOn ?? "").localeCompare(a.closedOn ?? ""));
   return groupByDue(rows, today);
 }
@@ -156,17 +182,20 @@ export function messageEntry(message: { id: string; number: number; channel: Cha
   switch (message.status) {
     case "NOT_SENT": return { id, at, title: `${kind} Not Sent`, detail: `Sending was off, so ${recipient} got nothing. ${by}`, tone: "quiet" };
     case "SCHEDULED": return { id, at, title: `${kind} Scheduled`, detail: `To ${recipient}. ${by}`, tone: null };
-    case "CANCELLED": return { id, at, title: `Scheduled ${kind} Cancelled`, detail: `To ${recipient}. ${by}`, tone: "quiet" };
+    case "CANCELLED": return { id, at, title: `Scheduled ${kind} Cancelled`, detail: `To ${recipient}. It was scheduled by ${message.by}`, tone: "quiet" };
     case "FAILED": return { id, at, title: `${kind} Failed`, detail: `${message.problem ?? "No reason was given."} (${recipient})`, tone: "problem" };
     case "SENT": case "DELIVERED": return { id, at, title: `Notice ${message.number} ${message.status === "SENT" ? "Sent" : "Delivered"} by ${kind}`, detail: `To ${recipient}. ${by}`, tone: null };
   }
 }
 
+/** What staff can do for a due visit that its history keeps. */
+export const EVENT_KINDS = ["CALL", "BOOKED", "REMINDERS_STOPPED", "SEND_CANCELLED"] as const;
+export type EventKind = (typeof EVENT_KINDS)[number];
 /** What staff did, as the history tells it. */
-export function eventEntry(event: { id: string; kind: "CALL" | "BOOKED" | "REMINDERS_STOPPED"; outcome: CallOutcome | null; note: string | null; orderNumber: number | null; at: string; by: string | null }): HistoryEntry {
+export function eventEntry(event: { id: string; kind: EventKind; outcome: CallOutcome | null; note: string | null; orderNumber: number | null; at: string; by: string | null }): HistoryEntry {
   const by = event.by === null ? null : `By ${event.by}`, { id, at } = event;
   if (event.kind === "CALL") return { id, at, title: `Call: ${event.outcome === null ? "Outcome Not Recorded" : CALL_OUTCOMES[event.outcome]}`, detail: [event.note, by].filter(Boolean).join(". ") || null, tone: event.outcome === "NO_ANSWER" ? "quiet" : null };
-  return { id, at, title: event.kind === "BOOKED" ? `Work Order ${event.orderNumber ?? "Not Recorded"} Added` : "Reminders Stopped", detail: by, tone: null };
+  return { id, at, title: event.kind === "BOOKED" ? `Work Order ${event.orderNumber ?? "Not Recorded"} Added` : event.kind === "SEND_CANCELLED" ? "Scheduled Send Cancelled" : "Reminders Stopped", detail: by, tone: null };
 }
 
 /** How far a cycle's reminders are: "2 of 3 sent, next 12/24/26". */

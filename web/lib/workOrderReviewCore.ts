@@ -1,7 +1,7 @@
 import { addressDay, addressQuery, addressText, type ReadAddress } from "./customerDataCore";
 import { itemAmounts, parseItemPrice, parseQuantity, type ItemAmounts } from "./deliveryCore";
 import { centsToDecimal, parseCents } from "./moneyCore";
-import { nextDue, type Recurrence } from "./recurringDemandCore";
+import { nextDue, type Recurrence } from "./recurrenceCore";
 
 /**
  * Reviewing a visit once its time has passed: what the form holds, what each of its three steps needs before the next,

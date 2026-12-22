@@ -1,6 +1,8 @@
 "use client";
 
+import Link from "next/link";
 import { useState } from "react";
+import { CircleCheck, ClipboardCheck, Info, TriangleAlert } from "lucide-react";
 import { errorMessage } from "@/lib/contracts";
 import { MAX_STAFF_NAME } from "@/lib/customerTasksCore";
 import { shortDate } from "@/lib/customerWorkOrdersCore";
@@ -15,43 +17,51 @@ import { MessageWindow } from "./OutreachWindows";
 import styles from "./outreach.module.css";
 
 const customers = (count: number) => `${count} ${count === 1 ? "Customer" : "Customers"}`;
+const notices = (count: number) => `${count} ${count === 1 ? "Notice" : "Notices"}`;
+/** How many of these customers are written to each way, "Text and Email" and so on. */
+const waysOf = (rows: readonly OutreachRow[]) => [...new Set(rows.map(row => row.reach.label))].sort().map(label => ({ label, count: rows.filter(row => row.reach.label === label).length }));
 
 /** What notifying the selected customers does, and then what it did. While sending is off it only records the notices, and says so. */
-export default function NotifyPanel({ data, rows, onContact, onClose, onNotified }: { data: OutreachData; rows: readonly OutreachRow[]; onContact: (row: OutreachRow) => void; onClose: () => void; onNotified: () => void }) {
+export default function NotifyPanel({ data, rows, onContact, onClose, onNotified, onFailed }: { data: OutreachData; rows: readonly OutreachRow[]; onContact: (row: OutreachRow) => void; onClose: () => void; onNotified: () => void; onFailed: (error: { title: string; text: string; retry: () => void }) => void }) {
   const { sending } = data;
   const [by, setBy] = useState(staffName);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [failed, setFailed] = useState(false);
   const [previewed, setPreviewed] = useState<string | null>(null);
-  const [result, setResult] = useState<{ text: string; skipped: number } | null>(null);
+  const [result, setResult] = useState<{ at: string; sent: number; failed: number; notSent: number; skipped: number; ways: { label: string; count: number }[] } | null>(null);
   useLiveHold(busy);
 
   const unreachable = rows.filter(row => row.reach.text === null && row.reach.email === null), reachable = rows.length - unreachable.length;
-  const ways = [...new Set(rows.map(row => row.reach.label))].sort().map(label => ({ label, count: rows.filter(row => row.reach.label === label).length }));
+  const ways = waysOf(rows);
   const services = data.messages.flatMap(message => { const count = rows.filter(row => row.serviceId === message.serviceId).length; return count === 0 ? [] : [{ message, count }]; });
   const dates = rows.map(row => row.dueDate).sort(), first = dates[0], last = dates.at(-1), shown = services.find(item => item.message.serviceId === previewed)?.message, sample = rows.find(row => row.serviceId === previewed);
 
   async function notify() {
     if (by.trim() === "") { setError("Enter your name."); return; }
-    setBusy(true); setError(null); setFailed(false);
+    setBusy(true); setError(null);
+    const reached = waysOf(rows.filter(row => row.reach.text !== null || row.reach.email !== null));
     try {
       const sent = await send("/api/recurring/outreach/notify", "POST", { items: rows.map(({ seriesId, dueDate }) => ({ seriesId, dueDate })), by }, notifyResult);
       rememberStaffName(by);
-      setResult({ skipped: sent.skipped, text: [sent.sent > 0 ? `${customers(sent.sent)} notified.` : "", sent.failed > 0 ? `${customers(sent.failed)} could not be reached. See Delivery Problem under Waiting for Reply.` : "",
-        sent.notSent > 0 ? `${sent.notSent} ${sent.notSent === 1 ? "notice was" : "notices were"} recorded as Not Sent. Nobody was contacted.` : ""].filter(Boolean).join(" ") || "Nobody could be notified." });
+      setResult({ ...sent, ways: reached, at: new Date().toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" }) });
       onNotified();
-    } catch (cause) { setFailed(true); setError(errorMessage(cause, "Something went wrong.")); }
+    } catch (cause) { onFailed({ title: sending ? "The customers were not notified" : "The notices were not recorded", text: `${errorMessage(cause, "The portal did not answer.")} Your selection and settings are kept.`, retry: () => void notify() }); }
     finally { setBusy(false); }
   }
 
-  if (result !== null) return <Panel className={styles.panel} label="Notify customers">
-    <h2>{sending ? "Customers Notified" : "Notices Recorded"}</h2>
-    <p role="status">{result.text}</p>
-    {result.skipped > 0 && <p className={styles.skipped}>{customers(result.skipped)} skipped, with no phone or email to write to. They stay in Not Notified.</p>}
-    {!sending && <p>They stay in Not Notified, so you can still call them.</p>}
+  if (result !== null) { const wrote = result.sent + result.failed; return <Panel className={styles.panel} label="Notify customers">
+    <header>{result.sent > 0 ? <CircleCheck className={styles.sent} size={28} aria-hidden /> : wrote > 0 ? <TriangleAlert className={styles.unsent} size={28} aria-hidden /> : <ClipboardCheck className={styles.recorded} size={28} aria-hidden />}
+      <h2 role="status">{result.sent > 0 ? `${customers(result.sent)} Notified` : wrote > 0 ? "No Customer Was Reached" : `${notices(result.notSent)} Recorded`}</h2><p>Today at {result.at}</p></header>
+    <h3>{wrote > 0 ? "Sent To" : "Recorded For"}</h3>
+    <dl className={styles.ways}>{result.ways.map(({ label, count }) => <div key={label}><dt>{label}</dt><dd>{count}</dd></div>)}</dl>
+    {wrote > 0 && result.notSent > 0 && <p>{notices(result.notSent)} for demo customers {result.notSent === 1 ? "was" : "were"} only recorded.</p>}
+    {result.failed > 0 && <p className={styles.skipped}>{customers(result.failed)} could not be reached. Find them under Delivery Problem in Waiting for Reply.</p>}
+    <h3>Where to Find Them</h3>
+    {wrote > 0 ? <p>They moved to Waiting for Reply. Booked visits appear on the Schedule.<Link href="/work-orders/recurring?tab=waiting">View in Waiting for Reply</Link></p>
+      : <p>Sending is off, so nobody was contacted. They stay in Not Notified, where you can still call them and log it.</p>}
+    {result.skipped > 0 && <div className={styles.info} role="note"><Info size={17} aria-hidden /><p><strong>{customers(result.skipped)} Skipped</strong>There is no phone or email to write to, so they were not notified. They stay in Not Notified.</p></div>}
     <div className={styles.panelActions}><Button onClick={onClose}>Done</Button></div>
-  </Panel>;
+  </Panel>; }
 
   return <Panel className={styles.panel} label="Notify customers">
     <header><h2>Notify {customers(rows.length)}</h2>
@@ -70,10 +80,9 @@ export default function NotifyPanel({ data, rows, onContact, onClose, onNotified
     <fieldset disabled className={styles.later}><RadioField name="when" label="Now" checked onChoose={() => undefined} /><RadioField name="when" label="At a Later Time" checked={false} onChoose={() => undefined} /></fieldset>
     <p>Reminders and later sends start once a provider is set up.</p>
     <InputField label="Your Name" value={by} maxLength={MAX_STAFF_NAME} required autoComplete="name" onChange={setBy} />
-    {error !== null && !failed && <p className={styles.error} role="alert">{error}</p>}
-    {error !== null && failed && <div className={styles.failed} role="alert"><strong>{sending ? "The customers were not notified" : "The notices were not recorded"}</strong><p>{error} Your selection and settings are kept.</p></div>}
+    {error !== null && <p className={styles.error} role="alert">{error}</p>}
     <div className={styles.panelActions}><Button variant="text" onClick={onClose} disabled={busy}>Cancel</Button>
-      <Button onClick={() => void notify()} disabled={busy || reachable === 0}>{busy ? "Saving..." : failed ? "Try Again" : sending ? `Notify ${customers(reachable)}` : `Record ${reachable} ${reachable === 1 ? "Notice" : "Notices"}`}</Button></div>
+      <Button onClick={() => void notify()} disabled={busy || reachable === 0}>{busy ? "Saving..." : sending ? `Notify ${customers(reachable)}` : `Record ${notices(reachable)}`}</Button></div>
     {shown !== undefined && sample !== undefined && <MessageWindow message={shown} values={messageValues(data.company, { customer: sample.customer, service: shown.name, dueDate: sample.dueDate, address: sample.address })} onClose={() => setPreviewed(null)} />}
   </Panel>;
 }

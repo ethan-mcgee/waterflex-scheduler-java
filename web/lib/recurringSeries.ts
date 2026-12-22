@@ -2,14 +2,14 @@ import { Prisma } from "@prisma/client";
 import type { SeriesInput } from "./recurringContracts";
 import { prisma } from "./prisma";
 import { dayOf } from "./customerDataCore";
-import { nextDue, type Recurrence } from "./recurringDemandCore";
+import { nextDue, type Recurrence } from "./recurrenceCore";
 import { NEVER, ownFields, planEnded, PREFERRED_TIMES, visitText, type PlanEnd, type PreferredTime, type VisitDetails } from "./recurringPlanCore";
 import { suggestedMinutes } from "./reasonCodesCore";
 import { Refused, written, type Failure } from "./refusedWrite";
 import { CATEGORY_SELECT, REASON_CODE_SELECT, reasonCodeRef, type ReasonCodeRef } from "./reasonCodeCategories";
 
 /**
- * A customer's recurring work orders: the series of the recurring demand page, as the customer's own pages show, add,
+ * A customer's recurring work orders: the series behind the Recurring page, as the customer's own pages show, add,
  * change and end them. A customer has at most one series for each first reason code, so an ended one is started again
  * in its place.
  */

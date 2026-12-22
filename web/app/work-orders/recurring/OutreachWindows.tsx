@@ -21,7 +21,7 @@ import { rememberStaffName, send, staffName } from "@/app/customers/browser";
 import { Modal, ModalForm, WindowFoot } from "@/app/customers/Modal";
 import styles from "./outreach.module.css";
 
-const about = (row: OutreachRow) => `${row.customer}, Account ${row.accountNumber}. ${row.codes[0]?.name ?? "Visit"}, due ${shortDate(row.dueDate)}.`;
+export const aboutVisit = (row: OutreachRow) => `${row.customer}, Account ${row.accountNumber}. ${row.codes[0]?.name ?? "Visit"}, due ${shortDate(row.dueDate)}.`;
 const cycleOf = ({ seriesId, dueDate }: OutreachRow) => ({ seriesId, dueDate });
 
 /** The name asked for and the one write behind each of these windows. */
@@ -44,7 +44,7 @@ const CALL_CHOICES: { value: CallOutcome; label: string }[] = [{ value: "SPOKE",
 export function CallWindow({ row, onClose, onDone }: { row: OutreachRow; onClose: () => void; onDone: (message: string) => void }) {
   const [outcome, setOutcome] = useState<CallOutcome>("SPOKE"), [note, setNote] = useState("");
   const { busy, error, run, name } = useAction("The call could not be logged. Try again.", onDone), phone = row.contact.profile.phone ?? row.contact.phone;
-  return <Modal title="Log a Call" note={about(row)} onClose={() => { if (!busy) onClose(); }} layout="work" size="small">
+  return <Modal title="Log a Call" note={aboutVisit(row)} onClose={() => { if (!busy) onClose(); }} layout="work" size="small">
     <ModalForm busy={busy} error={error} action="Log Call" onCancel={onClose} onSubmit={() => void run("/api/recurring/outreach/calls", { ...cycleOf(row), outcome, note: note.trim() === "" ? null : note }, "The call was logged.")}>
       <p className={styles.phone}>{phone === null ? "No phone on file." : formatStoredPhone(phone)}</p>
       <ChoiceField label="Outcome" value={outcome} options={CALL_CHOICES} onChange={setOutcome} />
@@ -62,12 +62,39 @@ export function ContactWindow({ row, onClose }: { row: OutreachRow; onClose: () 
   </Modal>;
 }
 
-export function StopWindow({ row, onClose, onDone }: { row: OutreachRow; onClose: () => void; onDone: (message: string) => void }) {
-  const { busy, error, run, name } = useAction("The reminders could not be stopped. Try again.", onDone);
-  return <Modal title="Stop Reminders" note={about(row)} onClose={() => { if (!busy) onClose(); }} layout="work" size="small">
-    <ModalForm busy={busy} error={error} action="Stop Reminders" onCancel={onClose} onSubmit={() => void run("/api/recurring/outreach/stop", { items: [cycleOf(row)] }, "The reminders were stopped.")}>
-      <p className={styles.phone}>No more reminders go out for this visit. It stays in Waiting for Reply, and the customer can still book.</p>
+/** Stops the reminders of one or more customers. */
+export function StopWindow({ rows, onClose, onDone }: { rows: readonly OutreachRow[]; onClose: () => void; onDone: (message: string) => void }) {
+  const { busy, error, run, name } = useAction("The reminders could not be stopped. Try again.", onDone), many = rows.length > 1;
+  return <Modal title="Stop Reminders" note={many ? `For ${namesOf(rows)}.` : rows.map(aboutVisit)} onClose={() => { if (!busy) onClose(); }} layout="work" size="small">
+    <ModalForm busy={busy} error={error} action="Stop Reminders" onCancel={onClose} onSubmit={() => void run("/api/recurring/outreach/stop", { items: rows.map(cycleOf) }, "The reminders were stopped.")}>
+      <p className={styles.phone}>{many ? "No more reminders go out for these visits. They stay in Waiting for Reply, and the customers can still book." : "No more reminders go out for this visit. It stays in Waiting for Reply, and the customer can still book."}</p>
       {name}
+    </ModalForm>
+  </Modal>;
+}
+
+/** Calls off notices that have not gone out yet. Someone else may have been first, or some may have gone out, so it says how many it stopped. */
+export function CancelSendWindow({ rows, onClose, onDone }: { rows: readonly OutreachRow[]; onClose: () => void; onDone: (message: string) => void }) {
+  const [by, setBy] = useState(staffName);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  useLiveHold(busy);
+  const many = rows.length > 1, times = [...new Set(rows.flatMap(row => row.sendsAt === null ? [] : [row.sendsAt.text]))], [time] = times;
+  const when = times.length !== 1 || time === undefined ? "" : ` for ${time}`, notices = (count: number) => count === 1 ? "1 scheduled notice was cancelled." : `${count} scheduled notices were cancelled.`;
+  async function cancel() {
+    if (by.trim() === "") { setError("Enter your name."); return; }
+    setBusy(true); setError(null);
+    try {
+      const { changed } = await send("/api/recurring/outreach/cancel-send", "POST", { items: rows.map(cycleOf), by }, cyclesChanged), rest = rows.length - changed;
+      rememberStaffName(by);
+      onDone(`${notices(changed)}${rest > 0 ? ` ${rest} had already gone out or ${rest === 1 ? "was" : "were"} cancelled before.` : ""}`);
+    } catch (cause) { setError(errorMessage(cause, "The notices could not be cancelled. Try again.")); setBusy(false); }
+  }
+  return <Modal title="Cancel the Scheduled Send?" onClose={() => { if (!busy) onClose(); }} layout="work" size="small"
+    note={many ? `The notices to ${rows.length} customers set${when} won't go out.` : <>{rows.map(aboutVisit)} The notice set{when} won&apos;t go out.</>}>
+    <ModalForm busy={busy} error={error} action="Cancel Send" stay="Keep Scheduled" danger onCancel={onClose} onSubmit={() => void cancel()}>
+      <p className={styles.phone}>{many ? "Customers who were not contacted before move back to Not Notified, so you can include them in another batch later." : "A customer who was not contacted before moves back to Not Notified, so you can notify them later."} Notices that already went out are not affected.</p>
+      <InputField label="Your Name" value={by} maxLength={MAX_STAFF_NAME} required autoComplete="name" onChange={setBy} />
     </ModalForm>
   </Modal>;
 }
@@ -90,7 +117,7 @@ export function SkipWindow({ rows, onClose, onDone }: { rows: readonly OutreachR
   const after = next === undefined || next.nextDue === null ? many ? "These are the last visits of their plans, so nothing comes due after them." : "This is the plan's last visit, so nothing comes due after it."
     : many ? `Each plan goes on. ${next.customer}'s next visit, for example, is due ${shortDate(next.nextDue)}.${over > 0 ? ` For ${over} of them this was the last visit.` : ""}` : `The plan goes on. The next visit is due ${shortDate(next.nextDue)}.`;
   return <Modal title={many ? `Skip This Visit for ${rows.length} Customers?` : "Skip This Visit?"} onClose={() => { if (!busy) onClose(); }} layout="work" size="small"
-    note={many ? `Reminders stop for ${namesOf(rows)}, and their due visits move to Completed.` : <>{rows.map(about)} Its reminders stop, and it moves to Completed.</>}>
+    note={many ? `Reminders stop for ${namesOf(rows)}, and their due visits move to Completed.` : <>{rows.map(aboutVisit)} Its reminders stop, and it moves to Completed.</>}>
     <ModalForm busy={busy} error={error} action={plan ? many ? `End ${rows.length} Plans` : "End Plan" : many ? `Skip ${rows.length} Visits` : "Skip Visit"} onCancel={onClose} onSubmit={() => void run("/api/recurring/outreach/skip", { items: rows.map(cycleOf), what, reason, note: note.trim() === "" ? null : note }, message)}>
       <fieldset className={styles.choices}><legend>What Happens Next</legend>
         <RadioField name={`${id}-what`} label="Skip This Visit Only" checked={!plan} onChoose={() => setWhat("VISIT")} note={after} />
@@ -119,7 +146,11 @@ export function HistoryDrawer({ row, today, open, onClose, onContact, onStop, on
         <dl className={styles.pairs}><div><dt>Plan</dt><dd>{reminders === null ? <span className={styles.quiet}>No reminders were set</span> : `Every ${reminders.everyDays} days, up to ${reminders.most} notices`}</dd></div>
           <div><dt>Progress</dt><dd>{row.noticesSent === 0 ? "No notice sent yet" : reminders === null ? `${row.noticesSent} sent` : `${row.noticesSent} of ${reminders.most} sent`}</dd></div>
           {reminders !== null && <div><dt>Next</dt><dd>{reminders.stopped ? "Stopped" : row.nextReminder === null ? "None" : shortDate(row.nextReminder)}</dd></div>}
+          {row.sendsAt !== null && <div><dt>Scheduled</dt><dd>{row.sendsAt.text}</dd></div>}
           <div><dt>Status</dt><dd>{OUTREACH_STATUSES[row.status].label}</dd></div></dl></section>
+      <section><h3>Recurring Plan</h3>
+        <dl className={styles.pairs}><div><dt>Repeats</dt><dd>{row.repeats}</dd></div>
+          <div><dt>Prefers</dt><dd>{row.prefers ?? <span className={styles.quiet}>No preference</span>}</dd></div></dl></section>
       <section><h3>Outreach History</h3>{row.history.length === 0 ? <p className={styles.quiet}>Nothing has happened for this visit yet.</p>
         : <ol>{row.history.map(entry => <li key={entry.id} data-tone={entry.tone ?? undefined}><time>{entry.at}</time><strong>{entry.title}</strong>{entry.detail !== null && <small>{entry.detail}</small>}</li>)}</ol>}</section>
     </div>

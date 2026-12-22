@@ -3,7 +3,7 @@
 import ReasonCodePicker, { type ReasonCodeOption } from "@/app/work-orders/schedule/ReasonCodePicker";
 import { CheckField, ChoiceField, InputField, NoteField } from "@/app/portal/ui/fields";
 import { MAX_DURATION_MIN } from "@/lib/reasonCodesCore";
-import type { RecurrenceUnit } from "@/lib/recurringDemandCore";
+import type { RecurrenceUnit } from "@/lib/recurrenceCore";
 import { intervalText, MAX_INTERVAL, REPEATS } from "@/lib/recurringPlanCore";
 import type { VisitDraft } from "@/lib/visitDraftCore";
 import { durationLabel } from "@/lib/workOrdersDayCore";

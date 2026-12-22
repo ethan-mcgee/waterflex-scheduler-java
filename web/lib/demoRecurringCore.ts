@@ -5,7 +5,7 @@ import type { PreferredTime, VisitDetails } from "./recurringPlanCore";
 /**
  * The demo's recurring templates and the recurring work orders of its customers (scripts/seed-demo-customers.ts). They
  * use the client's own reason codes, and only templates whose codes it has are made. The due dates run from overdue to
- * two months ahead, so the demand page and the outreach page have something in every group.
+ * two months ahead, so the Recurring page has something in every group.
  */
 
 export const DEMO_TEMPLATE_PREFIX = `${DEMO_ID_PREFIX}template-`;

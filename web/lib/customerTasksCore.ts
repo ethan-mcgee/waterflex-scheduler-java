@@ -1,4 +1,4 @@
-import { nextDue, type RecurrenceUnit } from "./recurringDemandCore";
+import { nextDue, type RecurrenceUnit } from "./recurrenceCore";
 
 /**
  * Tasks and the activity log of a customer: the kinds offered, their limits, and how a repeating task moves on. The

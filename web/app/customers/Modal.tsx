@@ -54,8 +54,8 @@ export function WindowFoot({ summary, children }: { summary?: ReactNode; childre
  * A form in a window: its fields, what went wrong, and Cancel beside its one action. The action waits until `ready`, when
  * every required field is filled. `aside` is a gray panel at the fields' right, for what the form works out.
  */
-export function ModalForm({ onSubmit, onCancel, busy, error, action, ready = true, summary, aside, children }: {
-  onSubmit: () => void; onCancel: () => void; busy: boolean; error: string | null; action: string; ready?: boolean; summary?: ReactNode;
+export function ModalForm({ onSubmit, onCancel, busy, error, action, stay = "Cancel", danger = false, ready = true, summary, aside, children }: {
+  onSubmit: () => void; onCancel: () => void; busy: boolean; error: string | null; action: string; /** What leaving it is called, where "Cancel" would be unclear. */ stay?: string; danger?: boolean; ready?: boolean; summary?: ReactNode;
   aside?: { label: string; content: ReactNode; wide?: boolean }; children: ReactNode;
 }) {
   const submit = (event: FormEvent) => { event.preventDefault(); if (!busy && ready) onSubmit(); };
@@ -64,8 +64,8 @@ export function ModalForm({ onSubmit, onCancel, busy, error, action, ready = tru
     <form onSubmit={submit} noValidate>
       {aside === undefined ? fields : <div className={styles.windowColumns} data-wide-aside={aside.wide || undefined}>{fields}<aside aria-label={aside.label}>{aside.content}</aside></div>}
       <WindowFoot summary={summary}>
-        <Button variant="text" onClick={onCancel} disabled={busy}>Cancel</Button>
-        <Button type="submit" disabled={busy || !ready}>{busy ? "Saving..." : action}</Button>
+        <Button variant="text" onClick={onCancel} disabled={busy}>{stay}</Button>
+        <Button type="submit" variant={danger ? "danger" : "filled"} disabled={busy || !ready}>{busy ? "Saving..." : action}</Button>
       </WindowFoot>
     </form>
   );

@@ -5,7 +5,7 @@ import { intakeJob } from "./apiJobIntake";
 import { dayOf } from "./customerDataCore";
 import { messageSender, type MessageSender } from "./messageSender";
 import { companyName, messageOf, messageRevision } from "./outreach";
-import type { callRequest, CycleRef, messageSave, notifyRequest, skipRequest, stopRequest, visitRequest } from "./outreachContracts";
+import type { callRequest, cancelSendRequest, CycleRef, messageSave, notifyRequest, skipRequest, stopRequest, visitRequest } from "./outreachContracts";
 import { fillMessage, messageValues, reachOf, STANDARD_MESSAGE, type Channel } from "./outreachCore";
 import { prisma } from "./prisma";
 import { customerSeriesOf, releaseOutdated, SERIES_INCLUDE } from "./recurringSeries";
@@ -20,10 +20,13 @@ type Db = Prisma.TransactionClient;
 const utcDay = (value: string) => new Date(`${value}T00:00:00.000Z`);
 const LIVE_JOB = { status: { in: ["PENDING", "SCHEDULED"] } } satisfies Prisma.JobWhereInput;
 
+/** Holds these series until the write is over, so what someone else did to them a moment before is seen. */
+const holdSeries = (tx: Db, clientId: string, ids: readonly string[]) => tx.$queryRaw`SELECT 1 FROM recurring_series WHERE "clientId" = ${clientId} AND id = ANY(${ids}) ORDER BY id FOR UPDATE`;
+
 /** The series an action is for, each still due on the date it was read with and without a visit. `jobId` is the visit being booked. */
 async function openCycles(tx: Db, clientId: string, items: readonly CycleRef[], jobId?: string) {
   const ids = items.map(item => item.seriesId);
-  await tx.$queryRaw`SELECT 1 FROM recurring_series WHERE "clientId" = ${clientId} AND id = ANY(${ids}) ORDER BY id FOR UPDATE`;
+  await holdSeries(tx, clientId, ids);
   const rows = await tx.recurringSeries.findMany({ where: { clientId, id: { in: ids } }, include: { ...SERIES_INCLUDE, account: { include: { profile: true } },
     outreachCycles: { where: { dueDate: { in: items.map(item => utcDay(item.dueDate)) } }, include: { job: { select: { id: true, orderNumber: true, status: true } }, messages: { select: { number: true } } } },
     reservations: { where: { status: "BOOKED", job: LIVE_JOB }, select: { dueDate: true, job: { select: { id: true, orderNumber: true } } } } } });
@@ -90,9 +93,24 @@ export const logCall = (clientId: string, { seriesId, dueDate, outcome, note, by
 
 /** Stops the reminders still to come. One without any, or stopped by someone else first, is left as it is. */
 export const stopReminders = (clientId: string, { items, by }: z.infer<typeof stopRequest>): Promise<{ changed: number } | Failure> => written(async tx => {
+  await holdSeries(tx, clientId, items.map(item => item.seriesId));
   const stopped = await tx.outreachCycle.updateManyAndReturn({ where: { series: { clientId }, OR: items.map(item => ({ seriesId: item.seriesId, dueDate: utcDay(item.dueDate) })), remindEveryDays: { not: null }, remindersStoppedAt: null }, data: { remindersStoppedAt: new Date() }, select: { id: true } });
   await tx.outreachEvent.createMany({ data: stopped.map(({ id }) => ({ cycleId: id, kind: "REMINDERS_STOPPED", createdBy: by })) });
   return { changed: stopped.length };
+});
+
+/**
+ * Calls off notices that are still to go out, so their customers can be notified again later. One that went out, or was
+ * called off by someone else first, is left as it is; when that is all of them, the request is refused.
+ */
+export const cancelSends = (clientId: string, { items, by }: z.infer<typeof cancelSendRequest>): Promise<{ changed: number } | Failure> => written(async tx => {
+  await holdSeries(tx, clientId, items.map(item => item.seriesId));
+  const cancelled = await tx.outreachMessage.updateManyAndReturn({ where: { status: "SCHEDULED", cycle: { series: { clientId }, OR: items.map(item => ({ seriesId: item.seriesId, dueDate: utcDay(item.dueDate) })) } },
+    data: { status: "CANCELLED" }, select: { cycleId: true } });
+  const cycles = [...new Set(cancelled.map(item => item.cycleId))];
+  if (cycles.length === 0) throw new Refused(409, `${items.length === 1 ? "This notice" : "These notices"} already went out or ${items.length === 1 ? "was" : "were"} cancelled. Check the list.`);
+  await tx.outreachEvent.createMany({ data: cycles.map(cycleId => ({ cycleId, kind: "SEND_CANCELLED", createdBy: by })) });
+  return { changed: cycles.length };
 });
 
 /** Skips the due visit, so the next comes an interval later, or ends the recurring plan. A time reserved for it is given back. */

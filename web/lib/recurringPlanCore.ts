@@ -4,7 +4,7 @@
  * in recurringTemplates.ts and recurringSeries.ts.
  */
 
-import { nextDue, type Recurrence, type RecurrenceUnit } from "./recurringDemandCore";
+import { nextDue, type Recurrence, type RecurrenceUnit } from "./recurrenceCore";
 
 export const MAX_INTERVAL: Readonly<Record<RecurrenceUnit, number>> = { WEEK: 52, MONTH: 24 };
 export const REPEATS: readonly { value: RecurrenceUnit; label: string }[] = [{ value: "WEEK", label: "Weekly" }, { value: "MONTH", label: "Monthly" }];

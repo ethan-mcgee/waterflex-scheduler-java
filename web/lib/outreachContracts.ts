@@ -20,6 +20,8 @@ export const notifyResult = z.object({ notSent: z.int().nonnegative(), sent: z.i
 export const callRequest = z.object({ ...cycle, outcome: z.enum(["SPOKE", "MESSAGE", "NO_ANSWER"]), note, by: staffName }).strict();
 export const stopRequest = z.object({ items, by: staffName }).strict();
 export const skipRequest = z.object({ items, what: z.enum(["VISIT", "PLAN"]), reason: z.enum(SKIP_REASONS), note, by: staffName }).strict();
+/** Calls off notices that are scheduled and have not gone out. */
+export const cancelSendRequest = stopRequest;
 /** How many cycles an action changed. */
 export const cyclesChanged = z.object({ changed: z.int().nonnegative() }).strict();
 
