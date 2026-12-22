@@ -55,6 +55,17 @@ async function seed(): Promise<Fixture> {
 const dayGrid = (page: Page) => page.locator('[data-schedule-view="day"]');
 const card = (page: Page, appointmentId: string) => dayGrid(page).locator(`[data-appointment-id="${appointmentId}"]`);
 
+/**
+ * Where the visits' cards are, all measured at one moment. The drive times' notice arrives after the calendar and moves
+ * the grid down, so cards measured one after another could be on either side of that move.
+ */
+const boxesTogether = (page: Page, appointmentIds: string[]) => dayGrid(page).evaluate((grid, ids) => ids.map(id => {
+  const element = grid.querySelector(`[data-appointment-id="${id}"]`);
+  if (element === null) return null;
+  const { x, y, width, height } = element.getBoundingClientRect();
+  return { x, y, width, height };
+}), appointmentIds);
+
 test.describe("the daily schedule", () => {
   let fixture: Fixture;
   test.beforeEach(async ({ page }) => {
@@ -90,8 +101,10 @@ test.describe("the daily schedule", () => {
     expect(Math.abs(corner.height - head.height)).toBeLessThan(0.5);
     await expect(firstHeader).toHaveCSS("border-top-color", "rgb(220, 38, 38)");
 
-    const east = await card(page, fixture.east).boundingBox(), west = await card(page, fixture.west).boundingBox();
-    if (east === null || west === null) throw new Error("Both visits must be on screen");
+    await expect(card(page, fixture.east)).toBeVisible();
+    await expect(card(page, fixture.west)).toBeVisible();
+    const [east, west] = await boxesTogether(page, [fixture.east, fixture.west]);
+    if (!east || !west) throw new Error("Both visits must be on screen");
     expect(Math.abs(east.y - west.y)).toBeLessThan(1);
     expect(Math.abs(east.height - west.height)).toBeLessThan(1);
     expect(west.x).toBeGreaterThan(east.x + east.width - 1);
