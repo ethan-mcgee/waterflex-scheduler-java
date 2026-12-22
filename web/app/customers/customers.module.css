@@ -2086,6 +2086,12 @@
   font-weight: 500;
 }
 
+/* A new delivery's total stands under its label. */
+.items .grandSum strong {
+  display: block;
+  margin: var(--space-1) 0 0;
+}
+
 .addRow {
   display: flex;
   justify-content: center;
