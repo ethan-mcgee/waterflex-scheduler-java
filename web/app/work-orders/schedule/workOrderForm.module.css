@@ -1,49 +1,31 @@
 /* The new work order window on the schedule: outlined fields, the customer switch, account results and reason codes. */
 
-.field {
-  margin-bottom: var(--space-6);
+/* One to three reason codes, under each other. */
+.codes {
+  display: grid;
+  gap: var(--gap, 14px);
 }
 
-.serviceFieldset {
-  border: 0;
-  margin: 0 0 var(--space-6);
-  padding: 0;
+.codes .linkButton {
+  justify-self: start;
+  margin-top: 0;
 }
 
-.label {
-  display: block;
-  margin-bottom: var(--space-2);
-  color: var(--ink-soft);
-  font-size: var(--text-md);
-  font-weight: 500;
-}
-
-.input,
-.select {
-  width: 100%;
-  padding: var(--space-4) var(--space-5);
-  border: 1px solid var(--line-strong);
-  border-radius: 3px;
-  background: var(--surface);
-  color: var(--ink);
-  font-size: var(--text-lg);
-}
-
-.input:focus,
-.select:focus {
-  border-color: var(--brand);
+.codes > div > .linkButton {
+  margin-top: var(--space-2);
 }
 
 .row {
   display: grid;
   grid-template-columns: 1fr 1fr;
-  gap: var(--space-5);
+  align-items: center;
+  gap: var(--gap, var(--space-5));
 }
 
 .row3 {
   display: grid;
   grid-template-columns: 2fr 1fr 1fr;
-  gap: var(--space-5);
+  gap: var(--gap, var(--space-5));
 }
 
 .fieldHint {
@@ -124,14 +106,6 @@
   font-size: var(--text-sm);
 }
 
-.reasonRow {
-  margin-bottom: var(--space-5);
-}
-
-.reasonRow .linkButton {
-  margin-top: var(--space-2);
-}
-
 .inlineButton {
   padding: 0;
   border: 0;
@@ -140,19 +114,6 @@
   font-size: var(--text-sm);
   font-weight: 600;
   cursor: pointer;
-}
-
-.checkField {
-  display: flex;
-  align-items: center;
-  gap: var(--space-3);
-  margin-bottom: var(--space-6);
-  color: var(--ink-soft);
-  font-size: var(--text-md);
-}
-
-.checkField input {
-  accent-color: var(--brand);
 }
 
 /*
@@ -175,7 +136,7 @@
 
 .dialog {
   --field-h: clamp(28px, 3.5vh, 34px);
-  --gap: clamp(6px, 1.1vh, 11px);
+  --gap: clamp(10px, 1.7vh, 16px);
   position: relative;
   display: flex;
   flex-direction: column;
@@ -229,6 +190,9 @@
 }
 
 .column {
+  display: grid;
+  align-content: start;
+  gap: var(--gap);
   min-width: 0;
   margin: 0;
   padding: var(--space-6) var(--space-7) 0;
@@ -238,7 +202,7 @@
 
 .notes {
   grid-column: 1 / span 2;
-  padding-bottom: var(--space-6);
+  padding-block: var(--gap) var(--space-6);
 }
 
 .locationColumn {
@@ -253,7 +217,7 @@
 }
 
 .columnTitle {
-  margin: 0 0 var(--gap);
+  margin: 0;
   color: var(--ink-soft);
   font-size: var(--text-sm);
   font-weight: 700;
@@ -261,54 +225,9 @@
   text-transform: uppercase;
 }
 
-.dialog .field,
-.dialog .serviceFieldset,
-.dialog .reasonRow,
-.dialog .checkField,
-.dialog .accountCard,
-.dialog .modeSwitch {
-  margin-bottom: var(--gap);
-}
-
-.dialog .label {
-  margin-bottom: var(--space-1);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.dialog .serviceFieldset legend {
-  padding: 0;
-}
-
-.dialog .input,
-.dialog .select {
-  height: var(--field-h);
-  padding: 0 var(--space-5);
-  font-size: var(--text-lg);
-}
-
-.dialog textarea.input {
-  height: auto;
-  font-family: inherit;
-  min-height: calc(var(--field-h) * 2.2);
-  padding: var(--space-4) var(--space-5);
-  resize: none;
-}
-
-.dialog .fieldHint {
-  margin: var(--space-1) 0 0;
-}
-
-.dialog .row,
-.dialog .row3 {
-  gap: var(--gap);
-}
-
-.dialog .input:disabled,
-.dialog .select:disabled {
-  background: var(--surface-soft);
-  color: var(--ink-soft);
+.dialog .fieldHint,
+.dialog .accountCard {
+  margin: 0;
 }
 
 .street {
@@ -323,12 +242,6 @@
   gap: var(--gap);
 }
 
-.timingRow {
-  display: grid;
-  grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr) minmax(0, 1fr);
-  gap: var(--gap);
-}
-
 /* The map takes whatever height the column has left; its own box is laid over that space, so the height is definite. */
 .mapFrame {
   position: relative;
@@ -339,6 +252,10 @@
 .mapFill {
   position: absolute;
   inset: 0;
+}
+
+.locationColumn > .columnTitle {
+  margin-bottom: var(--gap);
 }
 
 .mapStatus {
@@ -489,9 +406,15 @@
 
 .footButton:disabled,
 .footOutlined:disabled {
+  border-color: #dfdfdf;
+  background: #dfdfdf;
   box-shadow: none;
-  opacity: 0.45;
+  color: var(--wo-quiet);
   cursor: not-allowed;
+}
+
+.footOutlined:disabled {
+  background: none;
 }
 
 .dialogFoot .linkButton {
@@ -551,10 +474,6 @@
 }
 
 /* A reason code found by typing: its matches open in a list under the field, over whatever follows. */
-.combo {
-  position: relative;
-}
-
 .comboList {
   position: absolute;
   top: calc(100% + 2px);

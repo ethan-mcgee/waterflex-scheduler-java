@@ -5,7 +5,8 @@ import { useRouter } from "next/navigation";
 import { ArrowDown, ArrowUp, GripVertical, LayoutDashboard } from "lucide-react";
 import { Button } from "@/app/portal/ui";
 import { BOARD_CARDS, boardCard, boardCookie, boardLayout, DEFAULT_BOARD, moveCard, type BoardChoice } from "@/lib/customerBoardCore";
-import { Modal } from "../Modal";
+import { CheckField } from "@/app/portal/ui/fields";
+import { Modal, WindowFoot } from "../Modal";
 import styles from "../customers.module.css";
 
 function keepBoard(board: readonly BoardChoice[]) { document.cookie = boardCookie(board); }
@@ -21,9 +22,9 @@ function BoardSettings({ board, onClose }: { board: readonly BoardChoice[]; onCl
   return (
     <Modal title="Customize Board" note="The choice is kept in this browser and used for every customer's board." onClose={onClose} size="wide">
       <fieldset className={styles.cardChoices}><legend>Select Cards to Display on Customer Board</legend>
-        {BOARD_CARDS.map(({ key, label }) => <label key={key} className={styles.check}><input type="checkbox" checked={draft.some(item => item.key === key && item.shown)} onChange={event => show(key, event.target.checked)} />{label}</label>)}
+        {BOARD_CARDS.map(({ key, label }) => <CheckField key={key} label={label} checked={draft.some(item => item.key === key && item.shown)} onChange={shown => show(key, shown)} />)}
       </fieldset>
-      <p className={styles.dialogNote}>Drag the cards into order, or move them with their arrows.</p>
+      <p className={styles.hint}>Drag the cards into order, or move them with their arrows.</p>
       <div className={styles.boardPreview}>
       <p>Customer Main Info</p>
       <ol className={styles.boardCards}>
@@ -42,11 +43,10 @@ function BoardSettings({ board, onClose }: { board: readonly BoardChoice[]; onCl
       </ol>
       <p>Tasks & Activity Log</p>
       </div>
-      <div className={styles.formActions}>
-        <Button variant="text" onClick={() => setDraft([...DEFAULT_BOARD])}>Restore Defaults</Button>
+      <WindowFoot summary={<Button variant="text" onClick={() => setDraft([...DEFAULT_BOARD])}>Restore Defaults</Button>}>
         <Button variant="text" onClick={onClose}>Cancel</Button>
         <Button onClick={save}>Save</Button>
-      </div>
+      </WindowFoot>
     </Modal>
   );
 }

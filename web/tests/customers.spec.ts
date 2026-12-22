@@ -256,8 +256,12 @@ test.describe("Tasks and activity log", () => {
     await dialog.getByLabel("Due Date").fill("2031-01-31");
     await dialog.getByLabel("Subject").fill("Check the salt");
     await dialog.getByLabel("Make This Task Recurring").check();
+    await expect(dialog.getByLabel("First Due Date")).toHaveValue("2031-01-31");
     await dialog.getByLabel("Repeat Every").fill("30");
     await dialog.getByLabel("Your Name").fill("Pat Tester");
+    // No type is assumed.
+    await expect(dialog.getByRole("button", { name: "Save" })).toBeDisabled();
+    await dialog.getByLabel("Task Type").selectOption("Reminder");
     await dialog.getByRole("button", { name: "Save" }).click();
     await expect(dialog.getByRole("alert")).toHaveText("A task repeats every 1 to 24 months.");
     await dialog.getByLabel("Repeat Every").fill("1");
@@ -295,7 +299,9 @@ test.describe("Tasks and activity log", () => {
     await expect(quit).toHaveCount(0);
     await expect(dialog.getByLabel("Activity Description")).toHaveValue("Asked to move the visit");
 
-    // It is logged once it has happened.
+    // No type is assumed, and it is logged once it has happened.
+    await expect(dialog.getByRole("button", { name: "Save" })).toBeDisabled();
+    await dialog.getByLabel("Activity Type").selectOption({ index: 1 });
     await dialog.getByLabel("Your Name").fill("Pat Tester");
     const now = await dialog.getByLabel("Activity Date and Time").inputValue();
     await dialog.getByLabel("Activity Date and Time").fill(`${addCalendarDays(today, 2)}T09:00`);
@@ -305,13 +311,16 @@ test.describe("Tasks and activity log", () => {
     await dialog.getByLabel("Add Task").check();
     // The task is a second step, and going back keeps both.
     await dialog.getByRole("button", { name: "Continue to Add Task" }).click();
-    await dialog.getByRole("button", { name: "Back" }).click();
+    const second = page.getByRole("dialog", { name: "Add Task" });
+    await expect(second.getByLabel("Step 2 of 2")).toBeVisible();
+    await second.getByRole("button", { name: "Back" }).click();
     await expect(dialog.getByLabel("Activity Description")).toHaveValue("Asked to move the visit");
     await dialog.getByRole("button", { name: "Continue to Add Task" }).click();
-    await expect(dialog.getByRole("button", { name: "Save" })).toBeDisabled();
-    await dialog.getByLabel("Due Date").fill(addCalendarDays(today, -1));
-    await dialog.getByLabel("Subject").fill("Find a new day");
-    await dialog.getByRole("button", { name: "Save" }).click();
+    await expect(second.getByRole("button", { name: "Save" })).toBeDisabled();
+    await second.getByLabel("Task Type").selectOption("Reminder");
+    await second.getByLabel("Due Date").fill(addCalendarDays(today, -1));
+    await second.getByLabel("Subject").fill("Find a new day");
+    await second.getByRole("button", { name: "Save" }).click();
     await expect(page.locator("[data-activity]").filter({ hasText: "Asked to move the visit" })).toBeVisible();
     await expect(page.locator("[data-task][data-overdue]").filter({ hasText: "Find a new day" })).toContainText("Overdue");
     const task = await prisma.accountTask.findFirstOrThrow({ where: { subject: "Find a new day", account: { accountNumber: MAIN } }, include: { activity: true } });

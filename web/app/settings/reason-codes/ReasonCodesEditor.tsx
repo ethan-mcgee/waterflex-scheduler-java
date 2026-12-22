@@ -10,6 +10,7 @@ import { MAX_DURATION_MIN, MIN_DURATION_MIN, suggestedMinutes } from "@/lib/reas
 import { Confirm } from "@/app/customers/Modal";
 import { useNotice } from "@/app/customers/useNotice";
 import { Button, ChangedElsewhere, PageHeader, Panel } from "@/app/portal/ui";
+import { ChoiceField, InputField, type FieldOption } from "@/app/portal/ui/fields";
 import { useLiveHold } from "@/app/portal/LiveChanges";
 import { useSyncedDraft } from "@/app/portal/useSyncedDraft";
 import { CategoryDialog, StrandedVisits, type CategoryDraft } from "./CategoryDialogs";
@@ -30,6 +31,8 @@ export interface ReasonCodeRow {
 const CODES = "/api/settings/reason-codes", CATEGORIES = "/api/settings/reason-code-categories";
 /** The value of a category select for codes in none. */
 const NONE = "";
+/** The value of the move select before a category is chosen, since "" is Uncategorized. */
+const CHOOSE = "choose";
 
 /** A buffer as the page shows it: 0.15 is "15". */
 const percent = (fraction: number) => String(Math.round(fraction * 10000) / 100);
@@ -122,7 +125,7 @@ export default function ReasonCodesEditor({ codes, categories }: { codes: readon
 
   const tick = (rows: readonly ReasonCodeRow[], on: boolean) => setTicked(current => { const next = new Set(current); for (const row of rows) if (on) next.add(row.code); else next.delete(row.code); return next; });
   const show = (next: Opened) => { setError(null); setOpened(next); };
-  const options = <><option value={NONE}>{UNCATEGORIZED}</option>{categories.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}</>;
+  const options: FieldOption[] = [{ value: NONE, label: UNCATEGORIZED }, ...categories.map(item => ({ value: item.id, label: item.name }))];
   const loose = codes.filter(row => row.categoryId === null);
 
   const list = (rows: readonly ReasonCodeRow[], name: string) => {
@@ -157,11 +160,11 @@ export default function ReasonCodesEditor({ codes, categories }: { codes: readon
       description="What a work order can be for. A category gives its codes their color on every page, and technicians are qualified for a whole category. Minutes and buffer suggest a work order's time allotted."
       actions={<Button variant="outlined" onClick={() => show({ kind: "add" })}>Add Category</Button>} />
     <form className={`${table.addForm} ${styles.addForm}`} onSubmit={add} aria-label="Add a reason code">
-      <label>Code<input className={table.input} required maxLength={40} value={draft.code} onChange={event => setDraft({ ...draft, code: event.target.value })} /></label>
-      <label>Label<input className={table.input} required maxLength={120} value={draft.name} onChange={event => setDraft({ ...draft, name: event.target.value })} /></label>
-      <label>Category<select className={table.input} value={known(draft.category) ? draft.category : NONE} onChange={event => setDraft({ ...draft, category: event.target.value })}>{options}</select></label>
-      <label>Minutes<input className={table.input} required inputMode="numeric" value={draft.minutes} onChange={event => setDraft({ ...draft, minutes: event.target.value })} /></label>
-      <label>Buffer (%)<input className={table.input} required inputMode="decimal" value={draft.buffer} onChange={event => setDraft({ ...draft, buffer: event.target.value })} /></label>
+      <InputField label="Code" enforce maxLength={40} value={draft.code} onChange={code => setDraft({ ...draft, code })} />
+      <InputField label="Label" enforce maxLength={120} value={draft.name} onChange={name => setDraft({ ...draft, name })} />
+      <ChoiceField label="Category" value={known(draft.category) ? draft.category : NONE} options={options} onChange={category => setDraft({ ...draft, category })} />
+      <InputField label="Minutes" enforce inputMode="numeric" value={draft.minutes} onChange={minutes => setDraft({ ...draft, minutes })} />
+      <InputField label="Buffer (%)" enforce inputMode="decimal" value={draft.buffer} onChange={buffer => setDraft({ ...draft, buffer })} />
       <Button type="submit" disabled={busy}>Add Reason Code</Button>
     </form>
     {error !== null && opened === null && <p className={table.error} role="alert">{error}</p>}
@@ -188,7 +191,7 @@ export default function ReasonCodesEditor({ codes, categories }: { codes: readon
 
     {chosen.length > 0 && <div className={styles.bar} role="region" aria-label="Move reason codes">
       <strong>{countText(chosen.length)} selected</strong>
-      <label>Move to<select className={table.input} value={target === null || !known(target) ? "choose" : target} onChange={event => setTarget(event.target.value)}><option value="choose" disabled>Choose a category</option>{options}</select></label>
+      <ChoiceField label="Move To" prompt="Choose a category" value={target === null || !known(target) ? CHOOSE : target} options={target === null || !known(target) ? [{ value: CHOOSE, label: "Choose a category" }, ...options] : options} onChange={value => setTarget(value === CHOOSE ? null : value)} />
       <Button disabled={busy || target === null || !known(target)} onClick={() => { if (target !== null) void moveTicked(target); }}>Move</Button>
       <Button variant="text" disabled={busy} onClick={() => setTicked(new Set())}>Clear Selection</Button>
     </div>}
@@ -207,17 +210,17 @@ export default function ReasonCodesEditor({ codes, categories }: { codes: readon
  * values; edited, it keeps what was typed, says the code changed, and saving waits until the user loads the changes or
  * cancels, so a save never overwrites a newer one unseen.
  */
-function EditRow({ row, categories, busy, onSave, onCancel }: { row: ReasonCodeRow; categories: React.ReactNode; busy: boolean; onSave: (edit: RowDraft) => void; onCancel: () => void }) {
+function EditRow({ row, categories, busy, onSave, onCancel }: { row: ReasonCodeRow; categories: readonly FieldOption[]; busy: boolean; onSave: (edit: RowDraft) => void; onCancel: () => void }) {
   const { draft, setDraft, changedElsewhere, loadLatest } = useSyncedDraft(rowDraft(row), rowDraft(row));
   const set = (change: Partial<RowDraft>) => setDraft(current => ({ ...current, ...change }));
   return <>
     <tr className={row.active ? undefined : table.retired} data-reason-code={row.code}>
       <td />
       <td>{row.code}</td>
-      <td><div className={styles.editCell}><input className={table.input} aria-label={`Label for ${row.code}`} maxLength={120} value={draft.name} onChange={event => set({ name: event.target.value })} />
-        <select className={table.input} aria-label={`Category for ${row.code}`} value={draft.category} onChange={event => set({ category: event.target.value })}>{categories}</select></div></td>
-      <td className={table.numeric}><input className={table.input} aria-label={`Minutes for ${row.code}`} inputMode="numeric" value={draft.minutes} onChange={event => set({ minutes: event.target.value })} /></td>
-      <td className={table.numeric}><input className={table.input} aria-label={`Buffer for ${row.code}`} inputMode="decimal" value={draft.buffer} onChange={event => set({ buffer: event.target.value })} /></td>
+      <td><div className={styles.editCell}><InputField hideLabel label={`Label for ${row.code}`} maxLength={120} value={draft.name} onChange={name => set({ name })} />
+        <ChoiceField hideLabel label={`Category for ${row.code}`} value={draft.category} options={categories} onChange={category => set({ category })} /></div></td>
+      <td className={table.numeric}><InputField hideLabel label={`Minutes for ${row.code}`} inputMode="numeric" value={draft.minutes} onChange={minutes => set({ minutes })} /></td>
+      <td className={table.numeric}><InputField hideLabel label={`Buffer for ${row.code}`} inputMode="decimal" value={draft.buffer} onChange={buffer => set({ buffer })} /></td>
       <td className={table.numeric}>{suggestedMinutes([row]) ?? "Not available"}</td>
       <td className={table.numeric}>{row.qualifiedTechnicians}</td>
       <td><span className={table.status} data-active={row.active}>{row.active ? "Active" : "Retired"}</span></td>

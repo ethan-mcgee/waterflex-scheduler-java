@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useMemo, useState, type ReactNode } from "react";
 import type { NearbyCustomer, NeighbourKind } from "@/lib/accountLookup";
 import { customerHref } from "@/lib/customerSections";
-import { CheckField } from "../../fields";
+import { CheckField } from "@/app/portal/ui/fields";
 import CustomerMap from "../CustomerMap";
 import styles from "../../customers.module.css";
 

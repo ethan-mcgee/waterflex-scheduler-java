@@ -15,7 +15,7 @@ export default function SectionPlaceholder({ crumb, title, filters = [], actions
   return <>
     <PageHeader crumbs={["Work Orders", crumb]} title={title} actions={actions} />
     {filters.length > 0 && <FilterBar canClear={false}>
-      {filters.map(label => <SelectField key={label} label={label} value="" options={[]} disabled hint={NOT_YET} />)}
+      {filters.map(label => <SelectField key={label} label={label} value="" options={[]} disabled title={NOT_YET} />)}
     </FilterBar>}
     <EmptyState icon={Construction} title={`${crumb} is not built yet`}>{children}</EmptyState>
   </>;

@@ -107,27 +107,34 @@ test.describe("Add Delivery", () => {
     await open(page, MAIN);
     const dialog = await openDialog(page, "Add New Delivery", "Add Delivery");
     await expect(dialog.getByText("Olive Orders, Account")).toBeVisible();
-    // Nothing was entered, so there is no sum, not even of zero.
-    await expect(dialog).not.toContainText("$");
+    // An empty ticket adds up to nothing; one with an item half filled in has no sum, not even of zero.
+    const total = dialog.locator("[data-ticket-total]");
+    await expect(total).toHaveText("$0.00");
+    await expect(dialog.getByLabel("Skip Next Regular Delivery Date")).toBeDisabled();
     await expect(dialog.getByRole("button", { name: "Save" })).toBeDisabled();
     await dialog.getByLabel("Date", { exact: true }).fill(inDays(4));
-    await dialog.getByLabel("Service", { exact: true }).selectOption(SERVICE);
-    await dialog.getByLabel(`Skip Next Regular Delivery Date, ${shortDate(inDays(9))}`).check();
+    await dialog.getByLabel("Service (Optional)").selectOption(SERVICE);
+    await dialog.getByLabel("Skip Next Regular Delivery Date").check();
+    await expect(dialog.getByText(shortDate(inDays(9)))).toBeVisible();
     await dialog.getByLabel("Quantity of item 1").fill("5");
     await dialog.getByLabel("Product of item 1").selectOption({ label: WATER });
+    // An amount shows its dollar sign, which is no part of what is typed.
+    await expect(dialog.getByLabel("Unit price of item 1")).toHaveValue("$6.97");
+    await dialog.getByLabel("Unit price of item 1").focus();
     await expect(dialog.getByLabel("Unit price of item 1")).toHaveValue("6.97");
     await expect(dialog.locator("[data-item='1']")).toContainText("$34.85");
     await expect(dialog.locator("[data-item='1']")).toContainText("Not Known");
     await dialog.getByRole("button", { name: "Add Another Product" }).click();
     await dialog.getByLabel("Product of item 2").selectOption({ label: FEE });
-    await expect(dialog.locator("[data-ticket-total]")).toHaveCount(0);
+    await expect(total).toContainText("Not known until every item has a quantity and a price");
     await expect(dialog.getByRole("button", { name: "Save" })).toBeDisabled();
     await dialog.getByLabel("Quantity of item 2").fill("0");
     await dialog.getByRole("button", { name: "Save" }).click();
     await expect(dialog.getByRole("alert")).toHaveText("Enter a quantity above zero for each item.");
     await dialog.getByLabel("Quantity of item 2").fill("1");
     await expect(dialog.locator("[data-item='2']")).toContainText("$0.00");
-    await expect(dialog.getByText("Total Before Tax")).toContainText("$36.80");
+    await expect(total).toHaveText("$36.80");
+    await expect(dialog.getByText("Total Before Tax")).toBeVisible();
     await dialog.getByRole("button", { name: "Save" }).click();
     await expect(page.getByText(/^Delivery P\d+ was added\.$/)).toBeVisible();
     await expect(dialog).toHaveCount(0);
@@ -166,7 +173,8 @@ test.describe("Add Delivery", () => {
     await dialog.getByLabel("Date", { exact: true }).fill(today);
     await dialog.getByLabel("Quantity of item 1").fill("2");
     await dialog.getByLabel("Product of item 1").selectOption({ label: WATER });
-    await expect(dialog.getByText("Ticket Total")).toContainText("$13.94");
+    await expect(dialog.getByText("Ticket Total")).toBeVisible();
+    await expect(dialog.locator("[data-ticket-total]")).toHaveText("$13.94");
     await dialog.getByRole("button", { name: "Save" }).click();
     await expect(page.locator("[data-delivery]").getByText("Total $13.94")).toBeVisible();
     expect((await deliveriesOf(EXEMPT)).map(row => row.total?.toFixed(2))).toEqual(["13.94"]);

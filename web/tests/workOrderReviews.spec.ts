@@ -117,7 +117,7 @@ test("a client with no result codes is sent to add them, and a code is added, re
   await expect(old).toContainText("Retired");
 
   await page.goto(address(orderNumber));
-  await expect(code(review(page)).getByRole("option")).toHaveText(["Select a result code", "PART Part Replaced", "FIXED Repaired"]);
+  await expect(code(review(page)).getByRole("option")).toHaveText(["PART Part Replaced", "FIXED Repaired"]);
   await prisma.job.update({ where: { id }, data: { status: "CANCELLED" } });
   await expect(page.getByRole("dialog", { name: "Nothing to Review" })).toContainText(`Work order ${orderNumber} was cancelled.`, PUSHED);
 });
@@ -135,8 +135,8 @@ test("a finished visit is reviewed in three steps, finalized, and found in the a
   let step = review(page);
   await expect(step).toContainText("Planned for 9:00 - 10:00 AM.");
   await expect(step.getByLabel("Actual Start (Optional)")).toHaveValue("");
-  await press(step, "Continue");
-  await expect(step.getByRole("alert")).toHaveText("Choose at least one result code.");
+  // Continue waits for a result code, and Finalize for a name.
+  await expect(step.getByRole("button", { name: "Continue", exact: true })).toBeDisabled();
   await code(step).selectOption("FIXED");
   await step.getByLabel("Actual Start (Optional)").fill("09:10");
   await press(step, "Continue");
@@ -158,7 +158,7 @@ test("a finished visit is reviewed in three steps, finalized, and found in the a
 
   step = review(page, "Transaction Update");
   await step.getByLabel("Product of charge 1").selectOption({ label: "Carbon Filter" });
-  await expect(step.getByLabel("Unit price of charge 1")).toHaveValue("12.50");
+  await expect(step.getByLabel("Unit price of charge 1")).toHaveValue("$12.50");
   // Without a quantity there is no sum, not even of zero.
   await expect(step.locator("[data-charges-total]")).toHaveCount(0);
   await step.getByLabel("Quantity of charge 1").fill("2");
@@ -175,8 +175,7 @@ test("a finished visit is reviewed in three steps, finalized, and found in the a
   await press(review(page, "Equipment Update"), "Continue");
   expect((await prisma.workOrderReview.findUniqueOrThrow({ where: { jobId: done.id } })).version).toBe(3);
   await expect(step.getByLabel("Count This as the FILTER Filter Change Visit")).toBeChecked();
-  await press(step, "Finalize");
-  await expect(step.getByRole("alert")).toContainText("Enter your name");
+  await expect(step.getByRole("button", { name: "Finalize", exact: true })).toBeDisabled();
   await step.getByLabel("Finalized By").fill("Tess Tester");
   await press(step, "Finalize");
   await expect(page.getByText(`Work order ${done.orderNumber} was finalized.`)).toBeVisible();

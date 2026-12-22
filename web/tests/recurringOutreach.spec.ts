@@ -131,7 +131,12 @@ test("while sending is off a notice is recorded, nobody is contacted, and the cu
     { channel: "EMAIL", recipient: "outreach@example.invalid", status: "NOT_SENT", sentAt: null, createdBy: "Sam" }, { channel: "TEXT", recipient: "4025550166", status: "NOT_SENT", sentAt: null, createdBy: "Sam" }]);
   expect(messages[1]?.body).toMatch(/^Clear Water: Hi Tara T-1, your Filter Change is due .+, 20\d\d\. Please call us/);
   await fromMenu(page, reachable, "View Outreach History");
-  await expect(page.getByRole("dialog", { name: "Outreach History" })).toContainText("Sending was off, so (402) 555-0166 got nothing. By Sam");
+  const history = page.getByRole("dialog", { name: "Tara T-1" });
+  await expect(history).toContainText("Sending was off, so (402) 555-0166 got nothing. By Sam");
+  for (const text of ["Account T-1", "Reach Via", "Notice Not Sent"]) await expect(history).toContainText(text);
+  // What can be done next stands at its foot.
+  await press(history, "Skip This Visit");
+  await expect(page.getByRole("dialog", { name: "Skip This Visit?" })).toBeVisible();
 });
 
 test("a logged call has the customer waiting, and three days without a booking make it No Response on the open page", async ({ page }) => {
@@ -168,6 +173,11 @@ test("skipping a visit moves the next one an interval on, ending the plan stops 
   await fromMenu(page, skipped, "Skip This Visit");
   let dialog = page.getByRole("dialog", { name: "Skip This Visit" });
   await expect(dialog).toContainText("The time reserved for it is given back.");
+  // Each choice says what it does before it is made.
+  const after = nextDue({ intervalUnit: "MONTH", intervalCount: 3, startDate: soon, lastVisitDate: null, skippedDue: soon });
+  await expect(dialog.getByLabel(/^Skip This Visit Only/)).toBeChecked();
+  await expect(dialog).toContainText(`The plan goes on. The next visit is due ${shortDate(after)}.`);
+  await expect(dialog).toContainText("No more visits come due.");
   await dialog.getByLabel("Your Name").fill("Sam");
   await press(dialog, "Skip Visit");
   await expect(row(page, skipped)).toHaveCount(0, PUSHED);
@@ -175,7 +185,7 @@ test("skipping a visit moves the next one an interval on, ending the plan stops 
   expect([stored.skippedDue?.toISOString().slice(0, 10), stored.active, stored.reservations[0]?.status]).toEqual([soon, true, "RELEASED"]);
   // The customer's own page has the next one.
   await page.goto("/customers/T-1/work-orders");
-  await expect(page.locator(`[data-recurring="${skipped.seriesId}"]`)).toContainText(shortDate(nextDue({ intervalUnit: "MONTH", intervalCount: 3, startDate: soon, lastVisitDate: null, skippedDue: soon })));
+  await expect(page.locator(`[data-recurring="${skipped.seriesId}"]`)).toContainText(shortDate(after));
 
   await page.goto(outreach());
   await fromMenu(page, ended, "Skip This Visit");
@@ -288,7 +298,7 @@ test("a service's message is reworded for every customer, and a save over a newe
   await press(dialog, "Save Message");
   await expect(dialog.getByRole("alert")).toHaveText("{name} is not something a message can fill in.");
   await wording.fill("Hi {customer}, time for your {service}.");
-  await expect(dialog.getByRole("region", { name: "Preview" })).toContainText("Hi Tara T-1, time for your Filter Change.");
+  await expect(dialog.getByRole("complementary", { name: "Preview" })).toContainText("Hi Tara T-1, time for your Filter Change.");
   await prisma.messageTemplate.create({ data: { ...STANDARD_MESSAGE, serviceId: of(mine).filter, clientId: mine, textBody: "Theirs, {customer}." } });
   await expect(dialog.getByText("This message was changed elsewhere.")).toBeVisible(PUSHED);
   await expect(wording).toHaveValue("Hi {customer}, time for your {service}.");

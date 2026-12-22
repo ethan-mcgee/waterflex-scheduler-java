@@ -20,10 +20,6 @@
   background: var(--wo-primary);
 }
 
-.back {
-  margin-right: auto;
-}
-
 .add {
   justify-self: start;
 }
@@ -35,20 +31,24 @@
   gap: var(--space-4);
 }
 
+/* One piece of equipment. Only when there are several is each named, with a line between them. */
 .item {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  align-items: center;
-  gap: var(--space-7) var(--space-6);
+  gap: var(--row);
   margin: 0;
-  padding: var(--space-7);
-  border: 1px solid var(--wo-line-soft);
-  border-radius: var(--wo-radius-field);
+  padding: 0;
+  border: 0;
+}
+
+.item + .item {
+  padding-top: var(--row);
+  border-top: 1px solid var(--wo-line);
 }
 
 .item legend {
-  padding: 0 var(--space-3);
-  font-size: var(--text-md);
+  float: left;
+  padding: 0;
+  font-size: var(--text-lg);
   font-weight: 600;
 }
 
@@ -70,7 +70,6 @@
 
 .remove {
   justify-self: end;
-  grid-column: 2;
   font-size: var(--text-md);
 }
 

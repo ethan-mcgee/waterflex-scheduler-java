@@ -5,6 +5,7 @@ import { bookingLocationResponse, errorMessage, newWorkOrderResponse, readRespon
 import { formatTenDigitPhone, tenDigitPhone } from "@/lib/phone";
 import { refillContact, splitAccountName, type AccountContact } from "@/lib/accountName";
 import { suggestedMinutes } from "@/lib/reasonCodesCore";
+import { InputField } from "@/app/portal/ui/fields";
 import { useAbortOnUnmount } from "@/app/portal/useAbortOnUnmount";
 import AccountPicker, { accountAddress, type AccountView } from "./AccountPicker";
 import AddressPinMap, { type MapFocus, type MapStatus, type PinCandidate, type ServiceArea } from "./AddressPinMap";
@@ -442,11 +443,7 @@ export default function NewWorkOrderDialog({ services, accountsAvailable, timezo
   }
 
   const textField = (field: "firstName" | "lastName" | "email" | "city" | "postalCode", text: string, type = "text") =>
-    <div className={styles.field}>
-      <label className={styles.label} htmlFor={`${fieldId}-${field}`}>{text}</label>
-      <input id={`${fieldId}-${field}`} className={styles.input} type={type} required autoComplete="off" value={form[field]}
-        onChange={event => updateField(field, event.target.value)} />
-    </div>;
+    <InputField label={text} type={type} enforce value={form[field]} onChange={value => updateField(field, value)} />;
 
   const locationReady = mode === "account" ? accountLocation !== null : lookup !== null && pin !== null && mapStatus === "ready";
   const canFind = !locked && !noCodes && ready !== null && locationReady && (saved === null || stale || times === null);
@@ -462,36 +459,20 @@ export default function NewWorkOrderDialog({ services, accountsAvailable, timezo
     {mode === "account" && account?.name != null && <p className={styles.fieldHint}>Account name: {account.name}</p>}
     {mode === "address" && <>
       <div className={styles.street}>
-        <div className={styles.field}>
-          <label className={styles.label} htmlFor={`${fieldId}-line1`}>Street Address</label>
-          <input id={`${fieldId}-line1`} className={styles.input} required placeholder="Street address" autoComplete="off" value={form.line1}
-            onChange={event => updateField("line1", event.target.value)} />
-        </div>
-        <div className={styles.field}>
-          <label className={styles.label} htmlFor={`${fieldId}-line2`}>Apt, Suite</label>
-          <input id={`${fieldId}-line2`} className={styles.input} placeholder="Optional" aria-label="Apt, suite, etc." autoComplete="off" value={form.line2}
-            onChange={event => updateField("line2", event.target.value)} />
-        </div>
+        <InputField label="Street Address" enforce value={form.line1} onChange={value => updateField("line1", value)} />
+        <InputField label="Apt, Suite" value={form.line2} onChange={value => updateField("line2", value)} />
       </div>
       <div className={styles.row3}>
         {textField("city", "City")}
-        <div className={styles.field}>
-          <label className={styles.label} htmlFor={`${fieldId}-state`}>State</label>
-          <input id={`${fieldId}-state`} className={styles.input} required maxLength={2} autoComplete="off" value={form.state}
-            onChange={event => updateField("state", event.target.value.toUpperCase())} />
-        </div>
+        <InputField label="State" enforce maxLength={2} value={form.state} onChange={value => updateField("state", value.toUpperCase())} />
         {textField("postalCode", "ZIP")}
       </div>
     </>}
     <div className={styles.row}>{textField("firstName", "First Name")}{textField("lastName", "Last Name")}</div>
     <div className={styles.contactRow}>
       {textField("email", "Email", "email")}
-      <div className={styles.field}>
-        <label className={styles.label} htmlFor={`${fieldId}-phone`}>Phone</label>
-        <input id={`${fieldId}-phone`} className={styles.input} type="tel" inputMode="tel" required autoComplete="off" value={form.phone}
-          placeholder="(402) 555-0142" pattern="\(\d{3}\) \d{3}-\d{4}" title="A 10-digit phone number, such as (402) 555-0142."
-          onChange={event => updateField("phone", formatTenDigitPhone(event.target.value))} />
-      </div>
+      <InputField label="Phone" type="tel" inputMode="tel" enforce value={form.phone} pattern="\(\d{3}\) \d{3}-\d{4}" title="A 10-digit phone number, such as (402) 555-0142."
+        onChange={value => updateField("phone", formatTenDigitPhone(value))} />
     </div>
   </fieldset>;
 
@@ -502,7 +483,7 @@ export default function NewWorkOrderDialog({ services, accountsAvailable, timezo
   };
   const workOrder = <WorkOrderColumn fieldId={fieldId} services={services} draft={form} suggested={suggested} allotted={allotted} locked={locked}
     onChange={changeDraft} />;
-  const notes = <RequestNote fieldId={fieldId} value={form.customerRequest} locked={locked} onChange={changeDraft} />;
+  const notes = <RequestNote value={form.customerRequest} locked={locked} onChange={changeDraft} />;
 
   const accountFocus = useMemo<MapFocus | null>(() => accountLocation === null ? null : { key: 0, pin: accountLocation, bounds: null }, [accountLocation]);
   const mapUnavailable = mapStatus === "unavailable";

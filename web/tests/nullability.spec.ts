@@ -34,9 +34,9 @@ test("malformed booking responses retain entered form data and create no job", a
     for (const [label, value] of Object.entries({ "First Name": "UI", "Last Name": "Test", Email: "ui@example.invalid", Phone: "4025550100", City: "Omaha", State: "NE", ZIP: "68102" }))
       await drawer.locator("label").filter({ hasText: new RegExp(`^${label}$`) }).locator("..").locator("input").fill(value);
     // The complete address is looked up on its own.
-    await page.getByPlaceholder("Street address").fill("1 Main St");
+    await page.getByLabel("Street Address").fill("1 Main St");
     await expect(page.getByText("Invalid response. Reload before continuing.", { exact: true })).toBeVisible();
-    await expect(page.getByPlaceholder("Street address")).toHaveValue("1 Main St");
+    await expect(page.getByLabel("Street Address")).toHaveValue("1 Main St");
     expect(await prisma.job.count()).toBe(0);
   } finally { await prisma.serviceCatalog.delete({ where: { id: service.id } }); await metro.cleanup(); }
 });

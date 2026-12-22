@@ -4,7 +4,7 @@ import { useId } from "react";
 import { CATEGORY_COLORS, COLOR_LABELS, nextColor, serviceColor, type CategoryColor } from "@/lib/categoryColors";
 import { shortDate } from "@/lib/customerWorkOrdersCore";
 import { MAX_CATEGORY_NAME, type CategoryRef } from "@/lib/reasonCodeCategories";
-import { InputField } from "@/app/customers/fields";
+import { InputField } from "@/app/portal/ui/fields";
 import { Modal, ModalForm } from "@/app/customers/Modal";
 import { ChangedElsewhere } from "@/app/portal/ui";
 import { useSyncedDraft } from "@/app/portal/useSyncedDraft";
@@ -24,7 +24,7 @@ export function CategoryDialog({ category, categories, busy, error, onSave, onCl
   const latest = category === null ? null : draftOf(category);
   const { draft, setDraft, changedElsewhere, loadLatest } = useSyncedDraft(latest, latest ?? { name: "", color: nextColor(categories.map(item => item.color)) });
   const sharing = categories.filter(item => item.color === draft.color && item.id !== category?.id).map(item => item.name);
-  return <Modal title={category === null ? "Add Category" : "Edit Category"} note="A category gives its reason codes their color on every page. Technicians are qualified for a whole category." onClose={onClose}>
+  return <Modal title={category === null ? "Add Category" : "Edit Category"} note="A category gives its reason codes their color on every page. Technicians are qualified for a whole category." onClose={onClose} layout="work" size="small">
     <ModalForm onSubmit={() => onSave({ ...draft, name: draft.name.trim() }, latest ?? draft)} onCancel={onClose} busy={busy} error={error} action={category === null ? "Add Category" : "Save"}
       ready={draft.name.trim() !== "" && !changedElsewhere}>
       {changedElsewhere && <ChangedElsewhere message="This category was changed elsewhere." onLoad={loadLatest} />}
@@ -45,7 +45,7 @@ export function StrandedVisits({ visits, category, busy, error, onQualify, onClo
 }) {
   const technicians = [...new Map(visits.map(visit => [visit.technicianId, visit.technicianName])).entries()], [first] = technicians;
   const who = technicians.length === 1 && first !== undefined ? first[1] : `${technicians.length} technicians`;
-  return <Modal title="Booked Visits Need a Qualified Technician" onClose={onClose}
+  return <Modal title="Booked Visits Need a Qualified Technician" onClose={onClose} layout="work"
     note={`${visits.length === 1 ? "A booked visit has" : `${visits.length} booked visits have`} a technician who is not qualified for ${category}. Qualify ${technicians.length === 1 ? "that technician" : "those technicians"} for all of ${category}, or leave the codes where they are.`}>
     <ModalForm onSubmit={() => onQualify(technicians.map(([id]) => id))} onCancel={onClose} busy={busy} error={error} action={technicians.length === 1 ? "Qualify and Move" : "Qualify All and Move"} summary={`Qualifies ${who} for ${category}.`}>
       <div className={styles.visits}><table>

@@ -106,7 +106,7 @@ test("a template is added, found, changed, retired, restored and deleted", async
   await dialog.getByLabel("Template Name").fill("Filter Service");
   await dialog.getByLabel("Work Order Type").fill("Maintenance");
   await chooseCode(dialog, "Reason Code", "Filter Change");
-  await expect(dialog.getByLabel("Time Allotted (min)")).toHaveValue("45");
+  await expect(dialog.getByLabel("Time Allotted").locator("option:checked")).toHaveText("45m (suggested)");
   await dialog.getByLabel("Customer Request (Optional)").fill("Replace both filters");
   await dialog.getByLabel("Call First").check();
   await expect(dialog.getByText("Choose how often it repeats.")).toBeVisible();
@@ -137,10 +137,7 @@ test("a template is added, found, changed, retired, restored and deleted", async
 
   await press(row(page, "Filter Service"), "Edit");
   const editing = page.getByRole("dialog", { name: "Edit Template" });
-  await editing.getByLabel("Time Allotted (min)").fill("0");
-  await expect(editing.getByText("whole number of minutes from 1 to 720")).toBeVisible();
-  await expect(editing.getByRole("button", { name: "Save Changes" })).toBeDisabled();
-  await editing.getByLabel("Time Allotted (min)").fill("75");
+  await editing.getByLabel("Time Allotted").selectOption({ label: "1h 15m" });
   await press(editing, "Save Changes");
   await expect(row(page, "Filter Service")).toContainText("1h 15m");
 
@@ -179,7 +176,7 @@ test("a customer's recurring work order is made from a template, changed for the
   await expect(dialog.getByRole("button", { name: "Create Recurring Work Order" })).toBeDisabled();
   await dialog.getByLabel("Visits", { exact: true }).fill("2");
   await expect(visits).toContainText("Then it ends.");
-  await dialog.getByLabel("Time Allotted (min)").fill("60");
+  await dialog.getByLabel("Time Allotted").selectOption({ label: "1h" });
   await expect(dialog.getByText("Changed for this customer: time allotted. A later change to the template leaves it alone.")).toBeVisible();
   await dialog.getByLabel("Preferred Technician").selectOption({ label: `Tess Template ${run}` });
   await dialog.getByLabel("Preferred Time").selectOption({ label: "Morning" });
@@ -232,14 +229,14 @@ test("a change to a template reaches the customers who follow it, but for what i
   await press(row(page, "Filter Service"), "Edit");
   const dialog = page.getByRole("dialog", { name: "Edit Template" });
   await expect(dialog).toContainText("used by 2 customers");
-  await dialog.getByLabel("Time Allotted (min)").fill("40");
+  await dialog.getByLabel("Time Allotted").selectOption({ label: "45m" });
   await dialog.getByLabel("Every", { exact: true }).selectOption({ label: "3 months" });
   await press(dialog, "Add Another Reason Code");
   await chooseCode(dialog, "Second Reason Code", "System Check");
   await press(dialog, "Save Changes");
   await expect(page.getByText("so were the recurring work orders of 2 customers.")).toBeVisible();
   const shape = async (id: string) => { const series = await stored(id); return [series.durationMin, series.intervalCount, series.service.code, ...series.reasonCodes.map(item => item.reasonCode.code)]; };
-  expect(await shape(follows)).toEqual([40, 3, "FILTER", "CHECK"]);
+  expect(await shape(follows)).toEqual([45, 3, "FILTER", "CHECK"]);
   expect(await shape(own)).toEqual([90, 3, "FILTER", "CHECK"]);
   expect(await shape(ended)).toEqual([30, 6, "FILTER"]);
 
@@ -249,7 +246,7 @@ test("a change to a template reaches the customers who follow it, but for what i
   const refused = await context.request.patch(`/api/recurring/templates/${templateId}`, { data: { ...DETAILS, name: "Salted", reasonCodes: ["SALT"], revision } });
   expect(refused.status()).toBe(409);
   expect(await refused.json()).toEqual({ error: "Reason code SALT cannot come first: account T-1 already had a recurring work order of its own for it." });
-  expect(await shape(follows)).toEqual([40, 3, "FILTER", "CHECK"]);
+  expect(await shape(follows)).toEqual([45, 3, "FILTER", "CHECK"]);
   expect((await prisma.recurringTemplate.findUniqueOrThrow({ where: { id: templateId } })).name).toBe("Filter Service");
   expect((await context.request.delete(`/api/recurring/templates/${templateId}`)).status()).toBe(409);
 });

@@ -5,6 +5,7 @@ import { useId, useState } from "react";
 import { errorMessage } from "@/lib/contracts";
 import { dueText } from "@/lib/customerDataCore";
 import { shortDate } from "@/lib/customerWorkOrdersCore";
+import { addCalendarDays } from "@/lib/date";
 import { seriesEnded, seriesSaved, type SeriesInput } from "@/lib/recurringContracts";
 import { intervalText, MAX_VISITS, NEVER, ownFields, planEnded, PREFERRED_TIMES, repeatText, TEMPLATE_FIELD_NAMES, visitPlan, type PlanEnd, type PreferredTime } from "@/lib/recurringPlanCore";
 import type { CustomerSeries, SeriesChoices } from "@/lib/recurringSeries";
@@ -12,12 +13,12 @@ import { sameDraft } from "@/lib/syncedDraftCore";
 import { NEW_VISIT, orNull, readVisit, suggestedTime, visitDraftOf, type VisitDraft } from "@/lib/visitDraftCore";
 import { durationLabel } from "@/lib/workOrdersDayCore";
 import { CodeLines } from "@/app/work-orders/WorkOrderList";
+import { ChoiceField, InputField, RadioField } from "@/app/portal/ui/fields";
 import { useLiveHold, useLiveRefresh } from "@/app/portal/LiveChanges";
 import { useSyncedDraft } from "@/app/portal/useSyncedDraft";
 import { Button, ChangedElsewhere, OrderKind } from "@/app/portal/ui";
 import { customerApi, send } from "./browser";
-import { ChoiceField, InputField } from "./fields";
-import { Confirm, Modal, ModalForm, QuitConfirm } from "./Modal";
+import { Confirm, Modal, ModalForm, QuitConfirm, Told } from "./Modal";
 import { useNotice } from "./useNotice";
 import { RepeatFields, VisitFields } from "./VisitFields";
 import styles from "./customers.module.css";
@@ -29,6 +30,8 @@ const draftOf = (series: CustomerSeries): Draft => ({ ...visitDraftOf(series), t
   endDate: series.endDate ?? "", endVisits: series.endAfterVisits === null ? "" : String(series.endAfterVisits), technicianId: series.preferredTechnician?.id ?? "", time: series.preferredTime ?? "", purchaseOrder: series.purchaseOrder ?? "" });
 
 const SHOWN_VISITS = 4;
+/** How many days before it is due a visit is listed in Not Notified, as that page opens. */
+const LISTED_DAYS = 30;
 const TIME_OPTIONS = [{ value: "" as const, label: "Any time" }, { value: "MORNING" as const, label: PREFERRED_TIMES.MORNING }, { value: "AFTERNOON" as const, label: PREFERRED_TIMES.AFTERNOON }];
 const weekday = (date: string) => new Date(`${date}T00:00:00Z`).toLocaleDateString("en-US", { weekday: "short", timeZone: "UTC" });
 
@@ -85,53 +88,50 @@ function RecurringDialog({ accountNumber, who, today, choices, series, onClose, 
     } catch (cause) { setError(errorMessage(cause, "The recurring work order could not be saved. Try again.")); setBusy(false); }
   }
 
-  if (gone) return <Modal title="Edit Recurring Work Order" note={who} onClose={onClose} size="narrow"><p className={styles.hint} role="status">This recurring work order was ended elsewhere.</p>
-    <div className={styles.formActions}><Button onClick={onClose}>Close</Button></div></Modal>;
-  const summary = [template?.name, draft.interval === "" ? undefined : repeatText(draft.intervalUnit, Number(draft.interval)).toLowerCase(), draft.firstVisitDate === "" || lastVisitDate !== null ? undefined : `from ${shortDate(draft.firstVisitDate)}`].filter(Boolean).join(", ");
-  return <Modal title={series === null ? "New Recurring Work Order" : "Edit Recurring Work Order"} note={who} onClose={leave} size="wide">
-    <ModalForm action={series === null ? "Create Recurring Work Order" : "Save Changes"} ready={problem === null && !changedElsewhere} summary={problem ?? summary} busy={busy} error={error} onCancel={leave} onSubmit={() => void save()}>
+  if (gone) return <Told title="Edit Recurring Work Order" onClose={onClose}>This recurring work order was ended elsewhere.</Told>;
+  const repeats = draft.interval === "" ? undefined : repeatText(draft.intervalUnit, Number(draft.interval)).toLowerCase();
+  const summary = [who, template?.name, repeats, draft.firstVisitDate === "" || lastVisitDate !== null ? undefined : `from ${shortDate(draft.firstVisitDate)}`].filter(Boolean).join(" · ");
+  const planned = <div className={styles.plan}><h3>Visit Plan</h3>
+    {plan === null ? <p>Choose the first visit&apos;s date and how often it repeats to see the visits ahead.</p>
+      : plan.dates.length === 0 ? <p>No visit is due before it ends.</p> : <><ol>{plan.dates.map((date, index) => { const listed = addCalendarDays(date, -LISTED_DAYS) <= today; return <li key={date}><span aria-hidden>{index + 1}</span>
+        <span>{weekday(date)} {shortDate(date)}{index === 0 ? <small data-now={listed || undefined}>{dueText(date, today).text}{listed && ", in Not Notified now"}</small> : index === 1 && !listed && <small>In Not Notified from {shortDate(addCalendarDays(date, -LISTED_DAYS))}</small>}</span></li>; })}</ol>
+        <p>{plan.more ? `Then every ${intervalText(draft.intervalUnit, Number(draft.interval))}, ${draft.ends === "never" ? "with no end" : draft.ends === "on" ? `until ${shortDate(draft.endDate)}` : `${draft.endVisits.trim()} visits in all`}.` : "Then it ends."}</p>
+        <h4>What Happens Next</h4>
+        <ul><li>Each visit is listed in Not Notified {LISTED_DAYS} days before it is due.</li><li>Notify the customer there, or book the visit for them.</li><li>Booked visits go on the Schedule. Finalizing one sets the next due date.</li></ul></>}
+  </div>;
+  return <Modal title={series === null ? "New Recurring Work Order" : "Edit Recurring Work Order"} onClose={leave} layout="work" size="wide"
+    note={series === null ? `Set up visits that repeat for ${who}. When a visit is due, it shows up in Not Notified so you can ask the customer to book.` : `${who}. Changes apply to visits that are not booked yet.`}>
+    <ModalForm action={series === null ? "Create Recurring Work Order" : "Save Changes"} ready={problem === null && !changedElsewhere} summary={problem ?? summary} busy={busy} error={error} onCancel={leave} onSubmit={() => void save()}
+      aside={{ label: "Visit Plan", content: planned }}>
       {changedElsewhere && <ChangedElsewhere message="This recurring work order was changed elsewhere while you were editing." onLoad={loadLatest} />}
-      <div className={styles.recurring}>
-        <div>
-          <section className={styles.formSection}><h3>Template</h3>
-            <ChoiceField label="Template" value={draft.templateId} options={options} onChange={templateId => { const chosen = choices.templates.find(item => item.id === templateId); set({ templateId, ...(chosen === undefined ? {} : visitDraftOf(chosen)) }); }} />
-            <p className={styles.hint}>{choices.templates.length === 0 ? "There are no templates yet. You can fill in the details below without one." : template === undefined ? "Fills in the work order details and how often it repeats. You can still change them for this customer."
-              : own.length === 0 ? `Filled in from ${template.name}. What you change here is for this customer only.` : `Changed for this customer: ${own.map(field => TEMPLATE_FIELD_NAMES[field]).join(", ")}. A later change to the template leaves ${own.length === 1 ? "it" : "them"} alone.`}
-              {" "}<Link href="/work-orders/recurring/templates">Manage Templates</Link></p>
-          </section>
-          <section className={styles.formSection}><h3>Repeat</h3>
-            <div className={styles.fieldTrio}>
-              <InputField label="First Visit Due" type="date" value={draft.firstVisitDate} required disabled={lastVisitDate !== null} onChange={firstVisitDate => set({ firstVisitDate })} />
-              <RepeatFields draft={draft} onChange={set} />
-            </div>
-            {lastVisitDate !== null && <p className={styles.hint}>Its last visit was {shortDate(lastVisitDate)}, and the next is counted from that day.</p>}
-            <fieldset className={styles.ends}><legend>Ends</legend>
-              <span><label className={styles.check}><input type="radio" name={`${id}-ends`} checked={draft.ends === "never"} onChange={() => set({ ends: "never" })} />Never</label></span>
-              <span><label className={styles.check}><input type="radio" name={`${id}-ends`} checked={draft.ends === "on"} onChange={() => set({ ends: "on" })} />On</label>
-                <InputField label="End Date" type="date" value={draft.endDate} min={today} onChange={endDate => set({ ends: "on", endDate })} /></span>
-              <span><label className={styles.check}><input type="radio" name={`${id}-ends`} checked={draft.ends === "after"} onChange={() => set({ ends: "after" })} />After</label>
-                <InputField label="Visits" value={draft.endVisits} maxLength={3} inputMode="numeric" onChange={endVisits => set({ ends: "after", endVisits })} /></span>
-            </fieldset>
-            <div className={styles.fieldPair}>
-              <ChoiceField label="Preferred Technician" value={draft.technicianId} options={technicians} onChange={technicianId => set({ technicianId })} />
-              <ChoiceField label="Preferred Time" value={draft.time} options={TIME_OPTIONS} onChange={time => set({ time })} />
-            </div>
-            <p className={styles.hint}>Preferences are shown when a visit is booked. Another technician or time can still be chosen.</p>
-          </section>
-          <section className={styles.formSection}><h3>Work Order Details</h3>
-            <VisitFields draft={draft} codes={choices.codes} types={choices.types} suggested={suggested} onChange={set} />
-            <InputField label="Purchase Order (Optional)" value={draft.purchaseOrder} maxLength={80} onChange={purchaseOrder => set({ purchaseOrder })} />
-          </section>
+      <section className={styles.formSection}><h3>Template</h3>
+        <div className={styles.withLink}><ChoiceField label="Template" value={draft.templateId} options={options} onChange={templateId => { const chosen = choices.templates.find(item => item.id === templateId); set({ templateId, ...(chosen === undefined ? {} : visitDraftOf(chosen)) }); }} />
+          <Link href="/work-orders/recurring/templates">Manage Templates</Link></div>
+        <p className={styles.hint}>{choices.templates.length === 0 ? "There are no templates yet. You can fill in the details below without one." : template === undefined ? "Fills in the work order details and how often it repeats. You can still change them for this customer."
+          : own.length === 0 ? `Filled in from ${template.name}. What you change here is for this customer only.` : `Changed for this customer: ${own.map(field => TEMPLATE_FIELD_NAMES[field]).join(", ")}. A later change to the template leaves ${own.length === 1 ? "it" : "them"} alone.`}</p>
+      </section>
+      <section className={styles.formSection}><h3>Repeat</h3>
+        <div className={styles.fieldTrio}>
+          <InputField label="First Visit Due" type="date" value={draft.firstVisitDate} required disabled={lastVisitDate !== null} onChange={firstVisitDate => set({ firstVisitDate })} />
+          <RepeatFields draft={draft} onChange={set} />
         </div>
-        <aside className={styles.plan} aria-label="Visit Plan"><h3>Visit Plan</h3>
-          {plan === null ? <p className={styles.hint}>Choose the first visit&apos;s date and how often it repeats to see the visits ahead.</p>
-            : plan.dates.length === 0 ? <p className={styles.hint}>No visit is due before it ends.</p> : <><ol>{plan.dates.map((date, index) => <li key={date}><span aria-hidden>{index + 1}</span>
-              <span>{weekday(date)} {shortDate(date)}{index === 0 && <small>{dueText(date, today).text}</small>}</span></li>)}</ol>
-              <p className={styles.hint}>{plan.more ? `Then every ${intervalText(draft.intervalUnit, Number(draft.interval))}, ${draft.ends === "never" ? "with no end" : draft.ends === "on" ? `until ${shortDate(draft.endDate)}` : `${draft.endVisits.trim()} visits in all`}.` : "Then it ends."}</p></>}
-          <h3>What Happens Next</h3>
-          <ul><li>Each visit shows under Recurring when it comes due, to be reserved and booked.</li><li>Finalizing a visit sets the next one, counted from the day it was done.</li></ul>
-        </aside>
-      </div>
+        {lastVisitDate !== null && <p className={styles.hint}>Its last visit was {shortDate(lastVisitDate)}, and the next is counted from that day.</p>}
+        <fieldset className={styles.ends}><legend>Ends</legend>
+          <RadioField name={`${id}-ends`} label="Never" checked={draft.ends === "never"} onChoose={() => set({ ends: "never" })} />
+          <span><RadioField name={`${id}-ends`} label="On" checked={draft.ends === "on"} onChoose={() => set({ ends: "on" })} />
+            <InputField hideLabel label="End Date" type="date" value={draft.endDate} min={today} onChange={endDate => set({ ends: "on", endDate })} /></span>
+          <span data-count><RadioField name={`${id}-ends`} label="After" checked={draft.ends === "after"} onChoose={() => set({ ends: "after" })} />
+            <InputField hideLabel label="Visits" prompt="Count" value={draft.endVisits} maxLength={3} inputMode="numeric" onChange={endVisits => set({ ends: "after", endVisits })} /><span aria-hidden>visits</span></span>
+        </fieldset>
+        <div className={styles.fieldPair}>
+          <ChoiceField label="Preferred Technician" value={draft.technicianId} options={technicians} onChange={technicianId => set({ technicianId })} />
+          <ChoiceField label="Preferred Time" value={draft.time} options={TIME_OPTIONS} onChange={time => set({ time })} />
+        </div>
+        <p className={styles.hint}>Preferences are shown when a visit is booked. Another technician or time can still be chosen.</p>
+      </section>
+      <section className={styles.formSection}><h3>Work Order Details<small>Applies to every visit</small></h3>
+        <VisitFields draft={draft} codes={choices.codes} types={choices.types} suggested={suggested} purchaseOrder={{ value: draft.purchaseOrder, onChange: purchaseOrder => set({ purchaseOrder }) }} onChange={set} />
+      </section>
     </ModalForm>
     {quitting && <QuitConfirm what={series === null ? "adding this recurring work order" : "editing this recurring work order"} stay="Continue Editing" onStay={() => setQuitting(false)} onQuit={onClose} />}
   </Modal>;

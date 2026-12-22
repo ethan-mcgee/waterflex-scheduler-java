@@ -13,7 +13,7 @@ import { demandCell, hoursLabel, inArea, isBooked, longestFit, weekLabel, weekda
 import type { DemandData, DemandDay, DemandSeries } from "@/lib/recurringDemand";
 import { Button, FilterBar, OrderKind, Panel } from "@/app/portal/ui";
 import { useLiveHold } from "@/app/portal/LiveChanges";
-import { SelectField, TextField } from "@/app/portal/ui/fields";
+import { InputField, SelectField } from "@/app/portal/ui/fields";
 import RecurringTabs from "./RecurringTabs";
 import SeriesList, { NoSeries } from "./SeriesList";
 import { SeriesStatus } from "./SeriesTags";
@@ -66,7 +66,7 @@ export default function RecurringDemand({ data, tab, template }: { data: DemandD
         onChange={branch => setFilters({ ...filters, branch })} />
       <SelectField label="Template" value={filters.template} options={[...templates].map(([value, label]) => ({ value, label })).sort((a, b) => a.label.localeCompare(b.label))}
         onChange={value => setFilters({ ...filters, template: value })} disabled={templates.size === 0} />
-      <TextField label="City / ZIP" value={filters.place} onChange={place => setFilters({ ...filters, place })} />
+      <InputField label="City / ZIP" value={filters.place} onChange={place => setFilters({ ...filters, place })} />
     </FilterBar>
     {tab === "list" ? <SeriesList series={series} total={data.series.length} branches={data.branches} today={data.today} onClear={() => setFilters(NO_FILTERS)} />
       : data.series.length === 0 ? <Panel label="Due, Not Booked, by Branch and Week"><NoSeries /></Panel> : <div className={styles.layout}>

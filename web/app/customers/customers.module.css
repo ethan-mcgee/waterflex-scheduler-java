@@ -710,10 +710,16 @@
 
 /* Windows and forms */
 
-.dialog {
-  width: min(520px, calc(100vw - 32px));
+/*
+ * The design's windows at the portal's scale. --pad is a window's own margin, --row the room between a form's rows.
+ * The title and the buttons stay in sight when what is between them is taller than the screen.
+ */
+.window {
+  --pad: var(--space-11);
+  --row: 19px;
+  width: min(464px, calc(100vw - 32px));
   max-height: calc(100vh - 48px);
-  padding: var(--space-9);
+  padding: 0 var(--pad);
   overflow-y: auto;
   border: 0;
   border-radius: var(--wo-radius-panel);
@@ -722,163 +728,263 @@
   box-shadow: var(--wo-shadow-popover);
 }
 
-.dialogNarrow {
-  width: min(400px, calc(100vw - 32px));
-}
-
-.dialog::backdrop {
+.window::backdrop {
   background: rgba(24, 25, 25, 0.45);
 }
 
-.dialog h2 {
+.windowHead {
+  padding: var(--space-11) 0 var(--space-9);
+}
+
+.windowHead > div {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-6);
+}
+
+.windowHead h2 {
   margin: 0;
   font-size: var(--text-4xl);
   font-weight: 400;
+  line-height: 1.25;
 }
 
-.dialogNote {
+.windowHead > p {
   margin: var(--space-2) 0 0;
   color: var(--wo-ink-soft);
   font-size: var(--text-lg);
+  line-height: 1.45;
+}
+
+.windowStep {
+  color: var(--wo-ink-soft);
+  font-size: var(--text-lg);
+}
+
+.windowBack {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin: calc(-1 * var(--space-7)) 0 var(--space-6) -4px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--wo-primary);
+  font: inherit;
+  font-size: var(--text-xl);
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.windowFoot {
+  position: sticky;
+  z-index: 3;
+  bottom: 0;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--space-7);
+  margin: 0 calc(-1 * var(--pad));
+  padding: var(--space-9) var(--pad) var(--space-9);
+  background: var(--wo-surface);
+}
+
+/* What is still needed, or what will be saved. */
+.windowSummary {
+  min-width: 0;
+  margin: 0 auto 0 0;
+  color: var(--wo-muted);
+  font-size: var(--text-md);
+  line-height: 1.4;
+}
+
+.windowWork {
+  --pad: var(--space-8);
+  --row: var(--space-7);
+  width: min(512px, calc(100vw - 32px));
+}
+
+.windowWork > .windowHead {
+  padding: var(--space-8) 0 var(--space-7);
+}
+
+.windowWork > .windowHead h2,
+.windowDrawer > .windowHead h2 {
+  font-size: var(--text-2xl);
+  font-weight: 600;
+}
+
+.windowWork > .windowHead > p,
+.windowDrawer > .windowHead > p {
+  color: var(--wo-muted);
+}
+
+.windowWork .windowFoot {
+  padding: var(--space-7) var(--space-7) var(--space-7) var(--pad);
+}
+
+.windowConfirm {
+  --pad: var(--space-8);
+  width: min(372px, calc(100vw - 32px));
+  border-radius: 6px;
+}
+
+.windowConfirm > .windowHead {
+  padding: var(--space-7) 0 0;
+}
+
+.windowConfirm > .windowHead h2 {
+  font-size: var(--text-2xl);
+  font-weight: 500;
+  line-height: 1.5;
+}
+
+.windowConfirm > .windowHead > p {
+  margin-top: var(--space-5);
+  color: var(--wo-ink);
+}
+
+.windowConfirm > .windowFoot {
+  padding: var(--space-8) var(--space-6) var(--space-6);
+}
+
+/* A window that is a drawer at the page's right edge: its buttons stand at the foot of the page. */
+.windowDrawer {
+  --pad: var(--space-8);
+  width: min(416px, 100vw);
+  height: 100vh;
+  max-height: none;
+  margin: 0 0 0 auto;
+  border-radius: 0;
+}
+
+.windowDrawer[open] {
+  display: flex;
+  flex-direction: column;
+}
+
+.windowDrawer > .windowHead {
+  margin: 0 calc(-1 * var(--pad));
+  padding: var(--space-7) var(--pad) var(--space-6);
+  border-bottom: 1px solid var(--wo-line);
+}
+
+.windowHead a {
+  color: var(--wo-primary);
+  text-decoration: none;
+}
+
+.windowHead a:hover {
+  text-decoration: underline;
+}
+
+.windowDrawer > .windowFoot {
+  margin-top: auto;
+  padding: var(--space-5) var(--pad);
+  border-top: 1px solid var(--wo-line);
+}
+
+.windowSmall {
+  width: min(448px, calc(100vw - 32px));
+}
+
+.windowWide {
+  --pad: 26px;
+  width: min(986px, calc(100vw - 32px));
+}
+
+.windowWide > .windowHead {
+  padding: var(--space-10) 0 var(--space-9);
+}
+
+.windowFull {
+  --pad: 26px;
+  width: min(1240px, calc(100vw - 32px));
+}
+
+/* A wide work order window: lines under its title and over its buttons, and a gray panel at its right. */
+.windowWork.windowWide {
+  --pad: var(--space-9);
+  width: min(834px, calc(100vw - 32px));
+}
+
+.windowWork.windowWide > .windowHead {
+  margin: 0 calc(-1 * var(--pad));
+  padding: var(--space-9) var(--pad) var(--space-7);
+  border-bottom: 1px solid var(--wo-line);
+}
+
+.windowWork.windowWide .windowFoot {
+  padding: var(--space-7) var(--space-7) var(--space-7) var(--pad);
+  border-top: 1px solid var(--wo-line);
+}
+
+.windowColumns {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 256px;
+  margin-right: calc(-1 * var(--pad));
+}
+
+.windowColumns[data-wide-aside] {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.windowColumns > .form {
+  padding: var(--space-8) var(--pad) var(--space-9) 0;
+}
+
+.windowColumns > aside {
+  padding: var(--space-8) var(--space-8) var(--space-9);
+  background: var(--wo-canvas);
+}
+
+@media (max-width: 760px) {
+  .windowColumns,
+  .windowColumns[data-wide-aside] {
+    grid-template-columns: minmax(0, 1fr);
+    margin-inline: calc(-1 * var(--pad));
+  }
+
+  .windowColumns > .form {
+    padding-left: var(--pad);
+  }
 }
 
 .form,
 .profileForm {
   display: grid;
-  gap: var(--space-7);
-  margin-top: var(--space-8);
+  align-content: start;
+  gap: var(--row, var(--space-7));
+}
+
+.form > p,
+.form > fieldset {
+  margin: 0;
 }
 
 .profileForm {
   max-width: 560px;
 }
 
-.field {
-  position: relative;
-  min-width: 0;
-  height: 36px;
-  border: 1px solid var(--wo-line-field);
-  border-radius: var(--wo-radius-field);
-  background: var(--wo-surface);
-}
-
-.field:focus-within {
-  border-color: var(--wo-primary);
-  box-shadow: inset 0 0 0 1px var(--wo-primary);
-}
-
-.field label {
-  position: absolute;
-  top: -7px;
-  left: 9px;
-  padding: 0 var(--space-2);
-  background: var(--wo-surface);
-  color: var(--wo-ink-soft);
-  font-size: var(--text-xs);
-}
-
-.field input,
-.field select,
-.field textarea {
-  width: 100%;
-  height: 100%;
-  padding: 0 var(--space-6);
-  border: 0;
-  outline: 0;
-  background: transparent;
-  color: var(--wo-ink);
-  font-family: inherit;
-  font-size: var(--text-lg);
-}
-
-.field select {
-  padding-right: var(--space-9);
-  appearance: none;
-  background-image: linear-gradient(45deg, transparent 50%, var(--wo-ink-soft) 50%), linear-gradient(135deg, var(--wo-ink-soft) 50%, transparent 50%);
-  background-position: calc(100% - 14px) 52%, calc(100% - 10px) 52%;
-  background-repeat: no-repeat;
-  background-size: 4px 4px, 4px 4px;
-  cursor: pointer;
-}
-
-/* The field draws its own focus ring around the whole box. */
-.field input:focus-visible,
-.field select:focus-visible,
-.field textarea:focus-visible {
-  outline: 0;
-}
-
-/* An empty field holds its own label, except a date's, which shows its format there. */
-.field:has(> input:placeholder-shown:not(:focus, [type="date"], [type="time"], [type="datetime-local"])) > label,
-.field:has(> textarea:placeholder-shown:not(:focus)) > label {
-  top: 8px;
-  font-size: var(--text-lg);
-  pointer-events: none;
-}
-
-.fieldBox {
+/* Fields side by side share one top edge, whatever stands under each of them. */
+.fieldPair,
+.fieldTrio {
   display: grid;
-  align-content: start;
-  gap: var(--space-1);
-  min-width: 0;
-}
-
-.helper {
-  padding-left: var(--space-6);
-  color: var(--wo-ink-soft);
-  font-size: var(--text-xs);
-}
-
-.fieldTall {
-  height: auto;
-}
-
-.field textarea {
-  display: block;
-  height: auto;
-  min-height: 84px;
-  padding: var(--space-5) var(--space-6);
-  resize: vertical;
-}
-
-.noteField {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  gap: var(--space-1);
-}
-
-.noteField > .field {
-  grid-column: 1 / -1;
-}
-
-.noteField > span {
-  grid-column: 2;
-  color: var(--wo-muted);
-  font-size: var(--text-2xs);
-}
-
-.fieldPair {
-  display: grid;
+  align-items: start;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: var(--space-6);
+  gap: var(--row, var(--space-7)) var(--space-6);
 }
 
-.check {
-  display: flex;
-  align-items: center;
-  gap: var(--space-4);
-  font-size: var(--text-lg);
-  cursor: pointer;
+.fieldTrio {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
 }
 
-.check input {
-  width: 15px;
-  height: 15px;
-  margin: 0;
-  accent-color: var(--wo-primary);
+/* A checkbox beside fields is as tall as they are, so its text lines up with theirs. */
+.fieldPair > label,
+.fieldTrio > label {
+  min-height: 32px;
 }
-
-
 
 .error {
   margin: 0;
@@ -886,16 +992,13 @@
   font-size: var(--text-md);
 }
 
+/* Buttons at the end of a form that stands in a page */
 .formActions {
   display: flex;
   align-items: center;
   justify-content: flex-end;
   gap: var(--space-7);
   margin-top: var(--space-4);
-}
-
-.dialogNarrow > .formActions {
-  margin-top: var(--space-8);
 }
 
 /* Customize board: which cards, then the board itself in small, to be put in order */
@@ -1402,34 +1505,10 @@
 }
 
 /* Adding a delivery or a work order from a customer */
-.dialogWide {
-  width: min(980px, calc(100vw - 32px));
-}
-
-.dialogFull {
-  width: min(1240px, calc(100vw - 32px));
-}
-
-/* A window that is a drawer at the page's right edge. */
-.dialogDrawer {
-  width: min(420px, 100vw);
-  height: 100vh;
-  max-height: none;
-  margin: 0 0 0 auto;
-  border-radius: 0;
-}
-
 .cardActions {
   display: inline-flex;
   align-items: center;
   gap: var(--space-6);
-}
-
-.fieldTrio {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  align-items: center;
-  gap: var(--space-7) var(--space-6);
 }
 
 .fieldTrio .hint,
@@ -1439,43 +1518,55 @@
 }
 
 .items h3 {
-  margin: 0 0 var(--space-3);
-  font-size: var(--text-xl);
-  font-weight: 600;
+  margin: var(--space-5) 0 var(--space-4);
+  font-size: var(--text-2xl);
+  font-weight: 500;
 }
 
-.items td {
+.items .table th {
+  color: var(--wo-ink);
+  font-weight: 500;
+}
+
+.items .table th:first-child,
+.items .table td:first-child {
+  width: 112px;
+  padding-left: 0;
+}
+
+.items .table td {
+  padding-block: var(--space-3);
   vertical-align: middle;
 }
 
-.items td:first-child {
-  width: 90px;
+.items .table td:nth-child(2) {
+  width: 36%;
 }
 
-.items td:nth-child(3) {
-  width: 120px;
+.items .table td:nth-child(3) {
+  width: 176px;
 }
 
-.items td:last-child {
+.items .table td:last-child {
   width: 40px;
-}
-
-.items input,
-.items select {
-  width: 100%;
-  height: 34px;
-  padding: 0 var(--space-5);
-  border: 1px solid var(--wo-line-field);
-  border-radius: var(--wo-radius-field);
-  background: var(--wo-surface);
-  color: var(--wo-ink);
-  font: inherit;
-}
-
-.items .sum {
-  margin: var(--space-6) 0 var(--space-3);
-  padding-right: var(--space-6);
+  padding-right: 0;
   text-align: right;
+}
+
+/* A ticket's total, under its label at the items' right. */
+.ticketTotal {
+  display: grid;
+  justify-items: end;
+  gap: var(--space-1);
+  margin: var(--space-6) 0 0;
+  color: var(--wo-ink-soft);
+  font-size: var(--text-lg);
+}
+
+.ticketTotal strong {
+  color: var(--wo-ink);
+  font-size: var(--text-md);
+  font-weight: 500;
 }
 
 .addLine {
@@ -1511,7 +1602,7 @@
 }
 
 .order {
-  --gap: var(--space-5);
+  --gap: var(--space-7);
   display: grid;
   grid-template-columns: 400px minmax(0, 1fr);
   gap: var(--space-8);
@@ -1537,10 +1628,6 @@
 
 .order .orderForm textarea {
   font-family: inherit;
-}
-
-.orderForm .check + .hint {
-  margin-top: var(--space-2);
 }
 
 .offers {
@@ -1725,8 +1812,29 @@
   font-weight: 600;
 }
 
+.formSection h3 small {
+  margin-left: var(--space-5);
+  color: var(--wo-muted);
+  font-size: var(--text-md);
+  font-weight: 400;
+}
+
 .formSection .hint {
   margin: 0;
+}
+
+/* A field with a link that belongs to it at its right. */
+.withLink {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--space-7);
+}
+
+.withLink > a {
+  color: var(--wo-primary);
+  font-weight: 500;
+  text-decoration: none;
 }
 
 .formSection .hint a {
@@ -1737,27 +1845,6 @@
 
 .formSection .hint a:hover {
   text-decoration: underline;
-}
-
-.recurring {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) 272px;
-  margin: 0 calc(-1 * var(--space-9));
-  border: solid var(--wo-line-soft);
-  border-width: 1px 0;
-}
-
-.recurring > div {
-  display: grid;
-  align-content: start;
-  gap: var(--space-8);
-  min-width: 0;
-  padding: var(--space-8) var(--space-9);
-}
-
-.plan {
-  padding: var(--space-8) var(--space-7);
-  background: var(--wo-canvas);
 }
 
 .plan h3 {
@@ -1803,6 +1890,10 @@
   color: var(--wo-ink-soft);
 }
 
+.plan small[data-now] {
+  color: var(--wo-primary);
+}
+
 .plan ul {
   display: grid;
   gap: var(--space-3);
@@ -1812,9 +1903,10 @@
   font-size: var(--text-sm);
 }
 
-.plan ul + h3,
-.plan p + h3 {
-  margin-top: var(--space-7);
+.plan h4 {
+  margin: var(--space-7) 0 var(--space-4);
+  font-size: var(--text-md);
+  font-weight: 600;
 }
 
 .ends {
@@ -1833,11 +1925,11 @@
   color: var(--wo-ink-soft);
 }
 
-.ends .field {
+.ends [data-field] {
   width: 148px;
 }
 
-.ends > span:last-child .field {
+.ends > [data-count] [data-field] {
   width: 84px;
 }
 
@@ -1869,19 +1961,6 @@
 
 .table td .dueLate {
   color: var(--wo-danger);
-}
-
-@media (max-width: 760px) {
-  .recurring {
-    grid-template-columns: minmax(0, 1fr);
-  }
-}
-
-/* A form's last line: what is still needed, or what will be saved, at the left of its buttons. */
-.formSummary {
-  margin: 0 auto 0 0;
-  color: var(--wo-ink-soft);
-  font-size: var(--text-md);
 }
 
 /* The portal's empty state on a panel's own white: flat, its icon in a pale circle. */
@@ -2069,17 +2148,10 @@
   font-weight: 500;
 }
 
-.panel .grandSum strong,
-.items .grandSum strong {
+.panel .grandSum strong {
   margin-left: var(--space-4);
   font-size: var(--text-2xl);
   font-weight: 500;
-}
-
-/* A new delivery's total stands under its label. */
-.items .grandSum strong {
-  display: block;
-  margin: var(--space-1) 0 0;
 }
 
 .addRow {
@@ -2091,10 +2163,17 @@
 }
 
 .createdOn {
-  margin: 0;
+  display: grid;
+  gap: var(--space-2);
   color: var(--wo-ink-soft);
   font-size: var(--text-md);
   text-align: right;
+}
+
+.createdOn strong {
+  color: var(--wo-ink);
+  font-size: var(--text-lg);
+  font-weight: 500;
 }
 
 /* Services */

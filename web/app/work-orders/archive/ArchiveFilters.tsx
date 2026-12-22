@@ -1,7 +1,7 @@
 "use client";
 
 import { archiveQuery, type ArchiveFilter } from "@/lib/workOrderReviewCore";
-import { ChoiceField, InputField } from "@/app/customers/fields";
+import { ChoiceField, InputField } from "@/app/portal/ui/fields";
 import { useAddressFilters } from "@/app/customers/useAddressFilters";
 import styles from "@/app/customers/customers.module.css";
 

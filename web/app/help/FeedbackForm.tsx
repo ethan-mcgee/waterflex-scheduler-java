@@ -7,7 +7,7 @@ import { feedbackKept, feedbackProblem, MAX_FEEDBACK, MAX_FEEDBACK_EMAIL } from 
 import { useLiveHold, useLiveRefresh } from "@/app/portal/LiveChanges";
 import { Button } from "@/app/portal/ui";
 import { rememberStaffName, send, staffName } from "@/app/customers/browser";
-import { InputField, NoteField } from "@/app/customers/fields";
+import { InputField, NoteField } from "@/app/portal/ui/fields";
 import { useNotice } from "@/app/customers/useNotice";
 import styles from "./help.module.css";
 

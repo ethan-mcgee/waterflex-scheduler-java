@@ -7,7 +7,7 @@ import { serviceColor } from "@/lib/categoryColors";
 import { groupByCategory, UNCATEGORIZED } from "@/lib/reasonCodeCategories";
 import { cardMatches, hasFilters, NO_FILTERS, waitingMatches, type CardFilters, type WorkOrdersDay } from "@/lib/workOrdersDayCore";
 import { Chip, EmptyState, FilterBar, Panel, STATUS_LABEL, type WorkOrderStatus } from "@/app/portal/ui";
-import { SelectField, SwatchSelectField, TextField } from "@/app/portal/ui/fields";
+import { InputField, SelectField, SwatchSelectField } from "@/app/portal/ui/fields";
 import type { CalendarData } from "./loadCalendar";
 import DayStepper, { dayHeading } from "./DayStepper";
 import RoutesMap from "./RoutesMap";
@@ -106,12 +106,12 @@ export default function ScheduleWorkspace({ view, calendar, day, mapVersion, met
   return <>
     <FilterBar canClear={filtered} onClear={() => setFilters(NO_FILTERS)} className={styles.filters}>
       <SelectField label="Work Order Type" value={filters.type} onChange={type => set({ type })} options={typeOptions}
-        disabled={typeOptions.length === 0 && filters.type === ""} hint={typeOptions.length === 0 ? "No work order on screen has a type." : undefined} />
+        disabled={typeOptions.length === 0 && filters.type === ""} title={typeOptions.length === 0 ? "No work order on screen has a type." : undefined} />
       <SelectField label="Status" value={filters.status} onChange={status => set({ status })}
         options={STATUSES.map(status => ({ value: status, label: STATUS_LABEL[status] }))} />
       <SwatchSelectField label="Reason Code" value={filters.reason} onChange={reason => set({ reason })} options={reasonOptions} />
-      <SelectField label="Branch" value="" options={[]} disabled hint={NOT_YET} />
-      <TextField label="City / ZIP" value={filters.place} onChange={place => set({ place })} />
+      <SelectField label="Branch" value="" options={[]} disabled title={NOT_YET} />
+      <InputField label="City / ZIP" value={filters.place} onChange={place => set({ place })} />
     </FilterBar>
 
     <Panel className={styles.board} label="Schedule">

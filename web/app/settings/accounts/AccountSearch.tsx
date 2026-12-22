@@ -5,7 +5,7 @@ import type { z } from "zod";
 import { accountSearchResponse, errorMessage, readResponse, type waterflexAccount } from "@/lib/contracts";
 import { useAbortOnUnmount } from "@/app/portal/useAbortOnUnmount";
 import { Panel } from "@/app/portal/ui";
-import { TextField } from "@/app/portal/ui/fields";
+import { SearchField } from "@/app/portal/ui/fields";
 import styles from "../settingsTable.module.css";
 
 type Account = z.infer<typeof waterflexAccount>;
@@ -42,7 +42,7 @@ export default function AccountSearch({ version }: { version: string }) {
   const term = query.trim();
   const shown = results !== null && results.query === term ? results.accounts : null;
   return <>
-    <div className={styles.search}><TextField label="Search Accounts" value={query} onChange={setQuery} placeholder="Account number, name or street" /></div>
+    <div className={styles.search}><SearchField label="Search Accounts" prompt="Account number, name or street" value={query} onChange={setQuery} /></div>
     {error !== null && <p className={styles.error} role="alert">{error}</p>}
     {term.length >= MIN_QUERY && shown !== null && <Panel className={styles.panel} label="Matching accounts">
       <table className={styles.table}>

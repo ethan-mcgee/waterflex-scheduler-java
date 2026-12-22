@@ -8,9 +8,9 @@ import type { OutreachData, OutreachRow } from "@/lib/outreach";
 import { notifyResult } from "@/lib/outreachContracts";
 import { messageValues } from "@/lib/outreachCore";
 import { Button, Panel } from "@/app/portal/ui";
+import { CheckField, InputField, RadioField } from "@/app/portal/ui/fields";
 import { useLiveHold } from "@/app/portal/LiveChanges";
 import { rememberStaffName, send, staffName } from "@/app/customers/browser";
-import { CheckField, InputField } from "@/app/customers/fields";
 import { MessageWindow } from "./OutreachWindows";
 import styles from "./outreach.module.css";
 
@@ -67,7 +67,7 @@ export default function NotifyPanel({ data, rows, onContact, onClose, onNotified
     <h3>Reminders</h3>
     <fieldset disabled className={styles.later}><CheckField label="Send Reminders Until the Customer Books" checked={false} onChange={() => undefined} /></fieldset>
     <h3>When</h3>
-    <fieldset disabled className={styles.later}><label><input type="radio" name="when" checked readOnly />Now</label><label><input type="radio" name="when" checked={false} readOnly />At a Later Time</label></fieldset>
+    <fieldset disabled className={styles.later}><RadioField name="when" label="Now" checked onChoose={() => undefined} /><RadioField name="when" label="At a Later Time" checked={false} onChoose={() => undefined} /></fieldset>
     <p>Reminders and later sends start once a provider is set up.</p>
     <InputField label="Your Name" value={by} maxLength={MAX_STAFF_NAME} required autoComplete="name" onChange={setBy} />
     {error !== null && !failed && <p className={styles.error} role="alert">{error}</p>}

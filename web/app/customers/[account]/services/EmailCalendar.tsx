@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { Button } from "@/app/portal/ui";
-import { InputField } from "../../fields";
+import { InputField } from "@/app/portal/ui/fields";
 import styles from "../../customers.module.css";
 
 /** The design's way to email a customer their delivery dates, drawn and off: the portal has no email provider. */

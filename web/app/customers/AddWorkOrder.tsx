@@ -18,8 +18,8 @@ import { useJobOffers } from "@/app/work-orders/schedule/useJobOffers";
 import { allottedTime, RequestNote, WorkOrderColumn, type WorkOrderDraft } from "@/app/work-orders/schedule/WorkOrderColumns";
 import { customerApi, send, staffName } from "./browser";
 import { DayCalendar, useCustomerDay } from "./DayCalendar";
-import { CheckField } from "./fields";
-import { Modal, QuitConfirm } from "./Modal";
+import { CheckField, InputField } from "@/app/portal/ui/fields";
+import { Modal, QuitConfirm, WindowFoot } from "./Modal";
 import { useNotice } from "./useNotice";
 import form from "@/app/work-orders/schedule/workOrderForm.module.css";
 import styles from "./customers.module.css";
@@ -38,11 +38,6 @@ export interface WorkOrderFor {
   zone: string;
   /** What the customer owes, as a ticket would show it; null when it was not imported. */
   balance: string | null;
-}
-
-/** A contact field, drawn as the fields of the work order below it are. */
-function ContactField({ id, label, type = "text", value, onChange }: { id: string; label: string; type?: "text" | "tel" | "email"; value: string; onChange: (value: string) => void }) {
-  return <div><label className={form.label} htmlFor={id}>{label}</label><input id={id} className={form.input} type={type} autoComplete="off" aria-required value={value} onChange={event => onChange(event.target.value)} /></div>;
 }
 
 const details = (draft: Draft) => JSON.stringify([draft.workOrderType.trim(), draft.purchaseOrder.trim(), draft.customerRequest.trim(), draft.callFirst === true]);
@@ -182,16 +177,16 @@ export function WorkOrderDialog({ accountNumber, who, contact, located, services
   return <Modal title={visit === undefined ? "Add Work Order" : "Book Visit for Customer"} note={about} onClose={leave} size="full">
     <div className={styles.order}>
       <div className={styles.orderForm}>
-        <fieldset disabled={locked || saved !== null} aria-label="Customer"><h3 className={form.columnTitle}>1. Contact</h3><div className={styles.fieldPair}>
-          <ContactField id={`${id}-first`} label="First Name" value={draft.firstName} onChange={firstName => set({ firstName })} />
-          <ContactField id={`${id}-last`} label="Last Name" value={draft.lastName} onChange={lastName => set({ lastName })} />
-          <ContactField id={`${id}-phone`} label="Phone" type="tel" value={draft.phone} onChange={value => set({ phone: formatTenDigitPhone(value) })} />
-          <ContactField id={`${id}-email`} label="Email" type="email" value={draft.email} onChange={email => set({ email })} />
+        <fieldset className={form.column} disabled={locked || saved !== null} aria-label="Customer"><h3 className={form.columnTitle}>1. Contact</h3><div className={styles.fieldPair}>
+          <InputField label="First Name" required value={draft.firstName} onChange={firstName => set({ firstName })} />
+          <InputField label="Last Name" required value={draft.lastName} onChange={lastName => set({ lastName })} />
+          <InputField label="Phone" required type="tel" value={draft.phone} onChange={value => set({ phone: formatTenDigitPhone(value) })} />
+          <InputField label="Email" required type="email" value={draft.email} onChange={email => set({ email })} />
         </div></fieldset>
         <WorkOrderColumn fieldId={id} services={services} draft={draft} suggested={suggested} allotted={allotted} locked={locked} onChange={changeOrder} />
-        <RequestNote fieldId={id} value={draft.customerRequest} locked={locked} onChange={changeOrder} />
-        <div><CheckField label="Display Current Outstanding Balance on the Ticket" checked={draft.showBalance} onChange={showBalance => { if (!locked) set({ showBalance }); }} />
-          <p className={styles.hint}>{balance === null ? "No balance has been imported for this customer, so the ticket will say it is not given." : `The balance is ${balance} now. The ticket shows it as of the day it is printed.`}</p></div>
+        <RequestNote value={draft.customerRequest} locked={locked} onChange={changeOrder} />
+        <CheckField label="Display Current Outstanding Balance on the Ticket" checked={draft.showBalance} disabled={locked} onChange={showBalance => set({ showBalance })}
+          note={balance === null ? "No balance has been imported for this customer, so the ticket will say it is not given." : `The balance is ${balance} now. The ticket shows it as of the day it is printed.`} />
       </div>
       <div className={styles.orderTimes}>
         <h3 className={form.columnTitle}>3. Times</h3>{timesList}
@@ -199,23 +194,23 @@ export function WorkOrderDialog({ accountNumber, who, contact, located, services
         <DayCalendar date={date} loaded={loaded} today={today} offer={band} onDate={setLooked} />
       </div>
     </div>
-    <div className={styles.formActions}>
-      {error !== null && !closing && <p className={styles.error} role="alert">{error}</p>}
+    {error !== null && !closing && <p className={styles.error} role="alert">{error}</p>}
+    <WindowFoot>
       <Button variant="text" onClick={leave} disabled={locked}>Cancel</Button>
       {!located ? <Button onClick={() => void followUp()} disabled={locked}>{busy === "followUp" ? "Sending..." : "Request Follow-Up"}</Button> : <>
         <Button variant="outlined" onClick={() => void placeMyself()} disabled={locked}>Place It Myself</Button>
         {held.length > 0 ? <><Button variant="outlined" onClick={() => void findTimes()} disabled={locked}>Search Again</Button>
           <Button onClick={() => void bookTime()} disabled={locked || selected === null}>{booking ? "Booking..." : selected === null ? "Choose a Time" : "Book Appointment"}</Button></>
           : <Button onClick={() => void findTimes()} disabled={locked || times?.status === "searching"}>{busy === "saving" ? "Saving..." : "Find Times"}</Button>}</>}
-    </div>
+    </WindowFoot>
     {closing && (saved === null ? <QuitConfirm what={visit === undefined ? "adding this work order" : "booking this visit"} stay={visit === undefined ? "Continue Adding Work Order" : "Continue Booking Visit"} onStay={() => setClosing(false)} onQuit={onClose} />
-      : <Modal title="Keep this work order?" note="It was saved when you asked for times. Keep it waiting in Unassigned to place later, or discard it. The held times are given back either way." onClose={() => { if (!locked) setClosing(false); }} size="narrow">
+      : <Modal title="Keep this work order?" note="It was saved when you asked for times. Keep it waiting in Unassigned to place later, or discard it. The held times are given back either way." onClose={() => { if (!locked) setClosing(false); }} layout="confirm">
         {error !== null && <p className={styles.error} role="alert">{error}</p>}
-        <div className={styles.formActions}>
+        <WindowFoot>
           <Button variant="text" onClick={() => setClosing(false)} disabled={locked}>Go Back</Button>
           <Button variant="text" onClick={() => void discard()} disabled={locked}>{busy === "discarding" ? "Discarding..." : "Discard Work Order"}</Button>
           <Button onClick={() => void keep()} disabled={locked}>Keep in Unassigned</Button>
-        </div></Modal>)}
+        </WindowFoot></Modal>)}
   </Modal>;
 }
 

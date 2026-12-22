@@ -13,10 +13,9 @@ import { DONE_WINDOWS, DUE_WINDOWS, groupRows, OUTREACH_STATUSES, OUTREACH_TABS,
 import { visitStart, type VisitStart } from "@/lib/outreachContracts";
 import { formatStoredPhone } from "@/lib/phone";
 import { Button, FilterBar, Panel, OrderKind } from "@/app/portal/ui";
-import { SelectField } from "@/app/portal/ui/fields";
+import { ChoiceField, SelectField } from "@/app/portal/ui/fields";
 import { useLiveRefresh } from "@/app/portal/LiveChanges";
 import { WorkOrderDialog } from "@/app/customers/AddWorkOrder";
-import { ChoiceField } from "@/app/customers/fields";
 import { PanelEmpty } from "@/app/customers/PanelEmpty";
 import { useNotice } from "@/app/customers/useNotice";
 import NotifyPanel from "./NotifyPanel";
@@ -175,7 +174,8 @@ export default function Outreach({ data }: { data: OutreachData }) {
     {opened?.kind === "contact" && <ContactWindow row={current(opened.row)} onClose={() => setOpened(null)} />}
     {opened?.kind === "stop" && <StopWindow row={opened.row} onClose={() => setOpened(null)} onDone={done} />}
     {opened?.kind === "skip" && <SkipWindow rows={opened.rows} onClose={() => setOpened(null)} onDone={done} />}
-    {opened?.kind === "history" && <HistoryDrawer row={current(opened.row)} open={isOpen(tabOf(current(opened.row).status))} onClose={() => setOpened(null)} onContact={() => setOpened({ kind: "contact", row: opened.row })} onStop={() => setOpened({ kind: "stop", row: opened.row })} />}
+    {opened?.kind === "history" && <HistoryDrawer row={current(opened.row)} today={today} open={isOpen(tabOf(current(opened.row).status))} onClose={() => setOpened(null)} onContact={() => setOpened({ kind: "contact", row: opened.row })} onStop={() => setOpened({ kind: "stop", row: opened.row })}
+      onSkip={() => setOpened({ kind: "skip", rows: [current(opened.row)] })} onBook={() => { setOpened(null); void book(current(opened.row)); }} />}
     {opened?.kind === "book" && <WorkOrderDialog {...opened.start.order} visit={opened.start.visit} onClose={() => { setOpened(null); refresh(); }} onDone={done} />}
     {note}
   </>;

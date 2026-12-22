@@ -101,7 +101,7 @@ test.describe("a work order for a WaterFlex account", () => {
     await drawer.getByLabel("Time Allotted (min)").fill("100");
     await drawer.getByLabel("Work Order Type").fill("Repair");
     await drawer.getByLabel("Purchase Order").fill("PO-77");
-    await drawer.getByLabel("Call the customer before arriving").check();
+    await drawer.getByLabel("Call First").check();
     await drawer.getByLabel("Customer Request").fill("Mornings, please. Gate code 1234");
     // One note: the form no longer asks for a message to the technician.
     await expect(drawer.getByLabel("Message to the Technician")).toHaveCount(0);

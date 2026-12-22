@@ -12,7 +12,7 @@ test.afterAll(() => prisma.$disconnect());
 async function fillAddress(page: Page, code: string, contact: Record<string, string>, line1: string) {
   await chooseReasonCode(page.getByRole("dialog"), code);
   for (const [label, value] of Object.entries(contact)) await field(page, label).fill(value);
-  await page.getByPlaceholder("Street address").fill(line1);
+  await page.getByLabel("Street Address").fill(line1);
 }
 
 const CONTACT = { "First Name": "Pin", "Last Name": "Test", Email: "pin@example.invalid", Phone: "4025550100", City: "Omaha", State: "NE", ZIP: "68130" };
@@ -64,7 +64,7 @@ test.describe("the new work order form on the schedule", () => {
         await expect(drawer.getByRole("alert")).toHaveText("Place the pin at your driveway entrance.");
         expect(created).toBe(1);
         // An edited street is looked up again on the same map before times can be found.
-        await page.getByPlaceholder("Street address").fill("125 Cascio Drive");
+        await page.getByLabel("Street Address").fill("125 Cascio Drive");
         await expect(confirm).toBeDisabled();
         await expect(drawer.getByText("125 Cascio Drive, Omaha, NE 68130")).toBeVisible();
         await expect(map).toHaveCount(1);
@@ -107,7 +107,7 @@ test.describe("the new work order form on the schedule", () => {
       const drawer = await openNewWorkOrder(page, metro.metroId);
       await fillAddress(page, service.code, CONTACT, "Old address");
       await expect.poll(() => release !== undefined).toBe(true);
-      await page.getByPlaceholder("Street address").fill("New address");
+      await page.getByLabel("Street Address").fill("New address");
       await expect(drawer.getByText("New address, Omaha, NE 68130")).toBeVisible();
       release?.();
       await expect(drawer.getByText("New address, Omaha, NE 68130")).toBeVisible();
@@ -146,9 +146,9 @@ test.describe("the new work order form on the schedule", () => {
       await expect.poll(() => requestIds.length).toBe(2);
       expect(requestIds[1]).toBe(requestIds[0]);
       // An edited work order is another request.
-      await expect(page.getByPlaceholder("Street address")).toHaveValue("1 Main St");
+      await expect(page.getByLabel("Street Address")).toHaveValue("1 Main St");
       await expect(field(page, "First Name")).toHaveValue("Keep");
-      await page.getByPlaceholder("Street address").fill("2 Main St");
+      await page.getByLabel("Street Address").fill("2 Main St");
       await confirm.click();
       await expect.poll(() => requestIds.length).toBe(3);
       expect(requestIds[2]).not.toBe(requestIds[0]);
@@ -170,7 +170,7 @@ test.describe("the new work order form on the schedule", () => {
       for (const [index, failure] of ["Address lookup timed out. Try again.", "Address lookup is unavailable. Try again later.", "Address lookup returned invalid data. Try again later."].entries()) {
         if (index > 0) { message = failure; await drawer.getByRole("button", { name: "Retry Address Lookup" }).click(); }
         await expect(drawer.getByText(message, { exact: true })).toBeVisible();
-        await expect(page.getByPlaceholder("Street address")).toHaveValue("2825 S 170th Plz");
+        await expect(page.getByLabel("Street Address")).toHaveValue("2825 S 170th Plz");
       }
     } finally { await prisma.serviceCatalog.delete({ where: { id: service.id } }); }
   });
