@@ -17,8 +17,11 @@ export default async function CustomerEquipmentPage({ params, searchParams }: { 
   const { clientId, customer, version } = opened;
   const [imported, equipment, services, { view }] = await Promise.all([importedKinds(clientId), customerEquipment(clientId, customer.id), customerServices(clientId, customer.id), searchParams]);
   const here = customerHref(customer.accountNumber, "equipment"), table = view === "table";
-  const service = (number: string | null) => number !== null && services.some(row => row.externalId === number)
-    ? <Link href={`${customerHref(customer.accountNumber, "services")}?service=${encodeURIComponent(number)}`}>{number}</Link> : <Words value={number} />;
+  /** The service the equipment belongs to by what it is, or by its number when WaterFlex gave no more than that. */
+  const service = (number: string | null) => {
+    const known = services.find(row => row.externalId === number);
+    return known === undefined ? <Words value={number} /> : <Link href={`${customerHref(customer.accountNumber, "services")}?service=${encodeURIComponent(known.externalId)}`} title={`Service ${known.externalId}`}>{known.description ?? known.externalId}</Link>;
+  };
   return <>
     <CustomerLive topics={CUSTOMER_TOPICS} version={version} />
     <CustomerPageHeader customer={customer} title="Equipment" actions={equipment.length > 0 && <span className={styles.iconToggle}><SegmentedToggle label="Equipment view" selected={table ? "table" : "cards"}
@@ -31,9 +34,9 @@ export default async function CustomerEquipmentPage({ params, searchParams }: { 
         <div className={styles.equipmentMark}><Wrench size={28} aria-hidden /></div>
         <div className={styles.equipmentBody}>
           <p className={styles.quiet}>{row.owner === null ? "Owner not given" : `Owned by ${row.owner}`} · {row.installedDate === null ? "Install date not given" : <>Installed <Day value={row.installedDate} /></>}</p>
-          <div className={styles.equipmentName}><h2>{row.description}</h2><span>{row.serialNumber ?? <Words value={null} />}<span className="sr-only"> is the serial number</span></span></div>
-          <Facts><Fact label="Warranty Expiration"><Day value={row.warrantyDate} /></Fact><Fact label="Extended Warranty"><Day value={row.extendedWarrantyDate} /></Fact><Fact label="Service">{service(row.serviceNumber)}</Fact><Fact label="Condition"><Words value={row.condition} /></Fact>
-            <Fact label="Location"><Words value={row.location} /></Fact><Fact label="Vendor Invoice Number"><Words value={row.vendorInvoiceNumber} /></Fact></Facts>
+          <h2>{row.description} {row.serialNumber === null ? <small className={styles.quiet}>No serial number given</small> : <><span className="sr-only">, serial number </span>{row.serialNumber}</>}</h2>
+          <Facts><Fact label="Warranty Expiration"><Day value={row.warrantyDate} /></Fact><Fact label="Service">{service(row.serviceNumber)}</Fact><Fact label="Condition"><Words value={row.condition} /></Fact><Fact label="Extended Warranty"><Day value={row.extendedWarrantyDate} /></Fact>
+            <Fact label="Vendor Invoice Number"><Words value={row.vendorInvoiceNumber} /></Fact><Fact label="Location"><Words value={row.location} /></Fact></Facts>
         </div>
       </article>)}</div>}
   </>;

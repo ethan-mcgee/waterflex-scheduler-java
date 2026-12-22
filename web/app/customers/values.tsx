@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { FileClock, FileX2 } from "lucide-react";
+import { Check, FileClock, FileX2 } from "lucide-react";
 import { dayOf, nothingToShow } from "@/lib/customerDataCore";
 import type { CustomerKind } from "@/lib/customerImportCore";
 import { shortDate } from "@/lib/customerWorkOrdersCore";
@@ -15,15 +15,19 @@ export function Cash({ value }: { value: StoredDecimal | null }) {
   const cents = storedCents(value);
   return cents === null ? <Missing /> : cents < 0 ? <span className={styles.credit}>{money(cents)}</span> : <>{money(cents)}</>;
 }
+/** A dash, read aloud as what it stands for. */
+export const Dash = ({ means }: { means: string }) => <><span aria-hidden>-</span><span className="sr-only">{means}</span></>;
 /** What is still owed on an invoice: a dash once nothing is. */
 export function OpenCash({ value }: { value: StoredDecimal | null }) {
-  return storedCents(value) === 0 ? <><span aria-hidden>-</span><span className="sr-only">$0.00</span></> : <Cash value={value} />;
+  return storedCents(value) === 0 ? <Dash means="$0.00" /> : <Cash value={value} />;
 }
 export const UnitPrice = ({ value }: { value: StoredDecimal | null }) => value === null ? <Missing /> : <>{unitPrice(value)}</>;
 export const Quantity = ({ value }: { value: StoredDecimal | null }) => value === null ? <Missing /> : <>{plainDecimal(value)}</>;
 export const Percent = ({ value }: { value: StoredDecimal | null }) => value === null ? <Missing /> : <>{plainDecimal(value, 3)}%</>;
 export const Day = ({ value }: { value: Date | null }) => value === null ? <Missing /> : <>{shortDate(dayOf(value))}</>;
 export const YesNo = ({ value }: { value: boolean | null }) => value === null ? <Missing /> : <>{value ? "Yes" : "No"}</>;
+/** Whether a transaction is on a statement: a check mark, or a dash when it is not. */
+export const Billed = ({ value }: { value: boolean | null }) => value === null ? <Missing /> : value ? <Check size={14} aria-label="Billed" /> : <Dash means="Not billed" />;
 export const Words = ({ value }: { value: string | number | null }) => value === null ? <Missing /> : <>{value}</>;
 
 /** What a delivery comes to: its total, or, while its tax is not known, what its items come to before tax. `bare` leaves out the word Total. */

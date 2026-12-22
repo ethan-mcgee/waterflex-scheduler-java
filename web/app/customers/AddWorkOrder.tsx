@@ -1,5 +1,6 @@
 "use client";
 
+import { Plus } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useId, useState } from "react";
 import type { AccountContact } from "@/lib/accountName";
@@ -231,7 +232,7 @@ export function AddWorkOrderButton({ compact = false, ...order }: WorkOrderFor &
   const [open, setOpen] = useState(false);
   const { tell, note } = useNotice();
   return <>
-    <Button variant="text" onClick={() => setOpen(true)}>{compact ? <>Add New<span className="sr-only"> Work Order</span></> : "Add Work Order"}</Button>
+    <Button variant="text" onClick={() => setOpen(true)}>{compact ? <><Plus size={13} aria-hidden />Add New<span className="sr-only"> Work Order</span></> : "Add Work Order"}</Button>
     {open && <WorkOrderDialog {...order} onClose={() => setOpen(false)} onDone={message => { setOpen(false); tell(message); }} />}
     {note}
   </>;

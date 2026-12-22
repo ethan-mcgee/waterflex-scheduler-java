@@ -41,8 +41,8 @@ export default async function CustomerBillingPage({ params, searchParams }: { pa
           <Link href={`${here}?view=statements`} aria-current={statements ? "page" : undefined} scroll={false}>Statements & Documents</Link>
         </nav>
         {statements ? documents.length === 0 ? <Nothing kind="documents" imported={imported} /> : <><div className={styles.tablePanel}><table className={styles.table}>
-            <thead><tr><th>Name</th><th>Type</th><th>Date</th></tr></thead>
-            <tbody>{documents.map(row => <tr key={row.id}><td>{row.name}</td><td>{row.type === "STATEMENT" ? "Statement" : "Document"}</td><td><Day value={row.documentDate} /></td></tr>)}</tbody></table></div>
+            <thead><tr><th>Name</th><th>Type</th><th className={styles.number}>Date</th></tr></thead>
+            <tbody>{documents.map(row => <tr key={row.id}><td>{row.name}</td><td>{row.type === "STATEMENT" ? "Statement" : "Document"}</td><td className={styles.number}><Day value={row.documentDate} /></td></tr>)}</tbody></table></div>
             <p className={styles.hint}>The files themselves are kept in WaterFlex.</p></>
           : invoices.length === 0 ? <Nothing kind="invoices" imported={imported} /> : <div className={styles.tablePanel}><table className={styles.table}>
             <thead><tr><th>Number</th><th>Status</th><th>Date</th><th className={styles.number}>Open Amount</th><th className={styles.number}>Total</th></tr></thead>

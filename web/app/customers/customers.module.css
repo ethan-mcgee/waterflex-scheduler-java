@@ -58,16 +58,35 @@
   color: var(--wo-ink);
 }
 
+/* The page's name and its actions share a row, so they are level whatever is above and below them. */
 .pageHeader {
-  display: flex;
-  align-items: flex-end;
-  justify-content: space-between;
-  gap: var(--space-7);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  column-gap: var(--space-7);
   margin-bottom: var(--space-7);
 }
 
+.pageHeader > div:first-child {
+  display: contents;
+}
+
+.pageHeader .crumbs,
+.pageHeader p {
+  grid-column: 1 / -1;
+}
+
+.pageHeader > .headerActions {
+  grid-row: 2;
+  grid-column: 2;
+}
+
+.pageHeader .crumbs {
+  margin-bottom: var(--space-2);
+}
+
 .pageHeader h1 {
-  margin: var(--space-2) 0 0;
+  margin: 0;
   font-size: var(--text-4xl);
   font-weight: 400;
 }
@@ -225,7 +244,7 @@
 .mapArea a {
   color: var(--wo-primary);
   font-size: var(--text-md);
-  font-weight: 600;
+  font-weight: 500;
   text-decoration: none;
 }
 
@@ -304,13 +323,14 @@
 
 /* A table inside a white card: its own border and a gray head. */
 .bordered {
-  border: 1px solid var(--wo-line-soft);
+  border: 1px solid var(--wo-line);
   border-radius: 6px;
-}
-
-.bordered {
   border-spacing: 0;
   border-collapse: separate;
+}
+
+.tablePanel:has(> .bordered) {
+  border-radius: 6px;
 }
 
 .bordered > thead th {
@@ -412,6 +432,15 @@
 
 .lists .card .facts {
   margin: 0 0 var(--space-6);
+}
+
+.lists .card :is(.facts dt, p) {
+  color: var(--wo-ink-soft);
+}
+
+.lists .card .facts dd {
+  color: var(--wo-ink);
+  font-weight: 500;
 }
 
 .cards {
@@ -661,23 +690,6 @@
   font-size: var(--text-md);
   overflow-wrap: anywhere;
   white-space: pre-line;
-}
-
-.sheetFacts {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
-  gap: var(--space-7);
-}
-
-.sheetText {
-  display: grid;
-  gap: var(--space-7);
-  padding-top: var(--space-7);
-}
-
-.sheet .sheetText {
-  margin-top: var(--space-7);
-  border-top: 1px solid var(--wo-line-soft);
 }
 
 /* Customer details */
@@ -1127,8 +1139,7 @@
 }
 
 @media (max-width: 1100px) {
-  .board,
-  .mapCards {
+  .board {
     height: auto;
     grid-template-columns: minmax(0, 1fr);
   }
@@ -1270,12 +1281,6 @@
   text-align: right;
 }
 
-.sheetHeading {
-  margin: var(--space-8) 0 var(--space-4);
-  font-size: var(--text-2xl);
-  font-weight: 400;
-}
-
 .sheet .totals {
   display: grid;
   justify-content: end;
@@ -1293,8 +1298,14 @@
   font-variant-numeric: tabular-nums;
 }
 
-.totals > div[data-total] {
-  font-weight: 700;
+.sheet .totals dt {
+  color: var(--wo-ink-soft);
+}
+
+.sheet .totals dd {
+  color: var(--wo-ink);
+  font-size: var(--text-lg);
+  font-weight: 500;
 }
 
 .filters {
@@ -1349,8 +1360,18 @@
 }
 
 .equipmentCards .facts > div {
-  display: grid;
-  grid-template-columns: 150px minmax(0, 1fr);
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-3);
+}
+
+.equipmentCards .facts dt {
+  font-weight: 500;
+}
+
+/* The warranty stands apart from what the equipment is. */
+.equipmentCards .facts > div:first-child {
+  margin-bottom: var(--space-5);
 }
 
 .equipmentCards .facts dd {
@@ -1359,19 +1380,6 @@
 
 .equipmentBody {
   padding: var(--space-6) var(--space-7) var(--space-7);
-}
-
-.equipmentName {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: var(--space-2) var(--space-5);
-  margin-top: var(--space-3);
-}
-
-.equipmentName h2 {
-  margin: 0;
 }
 
 .iconToggle a {
@@ -1390,22 +1398,6 @@
 .breaks {
   position: relative;
   text-align: right;
-}
-
-.breaks table {
-  position: absolute;
-  top: calc(100% + var(--space-3));
-  right: 0;
-  z-index: 5;
-  border-radius: 6px;
-  background: var(--wo-surface);
-  box-shadow: var(--wo-shadow-popover);
-}
-
-.breaks summary {
-  color: var(--wo-primary);
-  font-weight: 600;
-  cursor: pointer;
 }
 
 .mapKinds {
@@ -1475,12 +1467,6 @@
 
 .mapKinds [data-kind="EQUIPMENT"] {
   --pin: #e65100;
-}
-
-.mapCards {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
-  gap: var(--space-7);
 }
 
 .mapArea {
@@ -2005,6 +1991,25 @@
   color: var(--wo-primary);
 }
 
+/* A search that found nothing: the icon large and gray, without the circle. */
+.panelEmpty[data-search] > div > svg {
+  width: 68px;
+  height: 68px;
+  padding: 0;
+  background: none;
+  color: var(--wo-quiet);
+  stroke-width: 1.4;
+}
+
+.panelEmpty[data-search] > div h2 {
+  font-size: var(--text-2xl);
+  font-weight: 400;
+}
+
+.panelEmpty[data-search] > div p {
+  font-size: var(--text-lg);
+}
+
 .panelEmpty > div button svg {
   padding: 0;
   background: none;
@@ -2026,7 +2031,7 @@
   box-shadow: none;
   color: var(--wo-primary);
   font-size: var(--text-xl);
-  font-weight: 500;
+  font-weight: 600;
   line-height: 1.4;
   text-decoration: none;
 }
@@ -2055,22 +2060,6 @@
   font-weight: 300;
 }
 
-.miniFacts {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-2) var(--space-8);
-  margin: 0;
-}
-
-.miniFacts dt {
-  color: var(--wo-muted);
-  font-size: var(--text-xs);
-}
-
-.miniFacts dd {
-  margin: 0;
-}
-
 /* Gray shapes while a customer's page is read. */
 .loading {
   display: grid;
@@ -2097,11 +2086,20 @@
 
 /* One work order or invoice */
 .sheetBar {
-  display: grid;
-  grid-template-columns: 1fr auto 1fr;
+  display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: var(--space-7);
+  gap: var(--space-4) var(--space-8);
   margin: var(--space-6) 0;
+}
+
+.sheetBar > a {
+  margin-right: auto;
+}
+
+.sheetBar nav > span {
+  color: var(--wo-ink-soft);
+  font-size: var(--text-lg);
 }
 
 .sheetBar a {
@@ -2109,19 +2107,15 @@
   align-items: center;
   gap: var(--space-2);
   color: var(--wo-primary);
-  font-weight: 500;
+  font-size: var(--text-xl);
+  font-weight: 600;
   text-decoration: none;
 }
 
 .sheetBar nav {
   display: flex;
   align-items: center;
-  gap: var(--space-6);
-}
-
-.sheetBar strong {
-  font-size: var(--text-xl);
-  font-weight: 500;
+  gap: var(--space-5);
 }
 
 .sheetBar .headerActions {
@@ -2134,8 +2128,20 @@
   align-items: center;
   gap: var(--space-2) var(--space-7);
   margin-bottom: var(--space-7);
+}
+
+.sheetHead[data-ruled],
+.sheetRuled {
   padding-bottom: var(--space-7);
   border-bottom: 1px solid var(--wo-line-soft);
+}
+
+.sheetRuled {
+  margin-bottom: var(--space-8);
+}
+
+.sheetRuled .facts {
+  margin: 0;
 }
 
 .sheetHead > div {
@@ -2146,7 +2152,7 @@
 
 .sheetHead h1 {
   margin: 0;
-  font-size: var(--text-4xl);
+  font-size: var(--text-3xl);
   font-weight: 400;
 }
 
@@ -2156,23 +2162,64 @@
   font-size: var(--text-lg);
 }
 
-.sheet .sheetPair {
-  grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
+.sheetHead > p:last-child {
+  grid-column: 1 / -1;
 }
 
-.sheet .totals > div[data-total] :is(dt, dd) {
-  color: var(--wo-ink);
-  font-size: var(--text-2xl);
+.sheetHead .sheetDate {
+  font-size: var(--text-xl);
 }
 
-.tabPanel > .tabs {
-  margin-bottom: var(--space-7);
+/* A work order's values in six columns: the lists of codes start a row, with what was said about them beside. */
+.sheetGrid {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: var(--space-7);
+}
+
+.sheetGrid > [data-span="2"] {
+  grid-column: span 2;
+}
+
+.sheetGrid > [data-span="3"] {
+  grid-column: span 3;
+}
+
+.sheetGrid > [data-span="first"] {
+  grid-column: 1;
+}
+
+.sheetGrid > [data-span="rest"] {
+  max-width: 640px;
+  grid-column: 2 / -1;
+}
+
+.sheetGrid ~ section,
+.sheetTables {
+  margin-top: var(--space-7);
+}
+
+.tablePanel .sum {
+  margin: 0;
+  padding: var(--space-5) var(--space-6);
+  border-top: 1px solid var(--wo-line-soft);
+  text-align: right;
+}
+
+.sheet .totals > div[data-total] {
+  margin-top: var(--space-4);
+}
+
+.sheet .totals > div[data-total] dd {
+  font-size: var(--text-xl);
+  font-weight: 700;
 }
 
 .productsHead {
   margin: 0 0 var(--space-4);
-  font-size: var(--text-lg);
-  font-weight: 500;
+  color: var(--wo-ink-soft);
+  font-size: var(--text-md);
+  font-weight: 600;
 }
 
 .panel .grandSum strong {
@@ -2204,29 +2251,6 @@
 }
 
 /* Services */
-.valueSections .facts {
-  grid-template-columns: repeat(auto-fill, minmax(168px, 1fr));
-}
-
-.general {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-start;
-  gap: var(--space-7);
-}
-
-.general > section {
-  flex: 1 1 480px;
-}
-
-.valueSections .general > .grayBox {
-  flex: 0 1 380px;
-  padding: var(--space-6) var(--space-7);
-  border: 0;
-  border-radius: 6px;
-  background: var(--wo-canvas);
-}
-
 .valueSections > * + * {
   padding-top: var(--space-7);
   border-top: 1px solid var(--wo-line-soft);
@@ -2237,12 +2261,6 @@
   grid-template-columns: repeat(2, minmax(0, 1fr));
   align-items: start;
   gap: var(--space-7);
-}
-
-.split h3 {
-  margin: var(--space-4) 0 var(--space-5);
-  font-size: var(--text-lg);
-  font-weight: 500;
 }
 
 .emailCalendar {
@@ -2285,4 +2303,246 @@
   padding: var(--space-6) var(--space-9);
   border-top: 1px solid var(--wo-line-soft);
   background: var(--wo-surface);
+}
+
+/* A card whose tabs, and a table under them, reach its edges */
+.panel.tabPanel,
+.panel.flush {
+  padding: 0;
+}
+
+.tabPanel > .tabs {
+  gap: 0;
+}
+
+.tabPanel > .tabs a {
+  padding: var(--space-5) var(--space-6);
+}
+
+.tabPanel > :is(.hint, .nothing),
+.panel.flush > .nothing {
+  padding: var(--space-6);
+}
+
+/* A price list opens past the card's edge, so the card cannot clip its table: the last row is rounded instead. */
+.flush .table > tbody > tr:last-child > td:first-child {
+  border-bottom-left-radius: var(--wo-radius-panel);
+}
+
+.flush .table > tbody > tr:last-child > td:last-child {
+  border-bottom-right-radius: var(--wo-radius-panel);
+}
+
+.plainHead > thead th {
+  background: none;
+}
+
+.narrow {
+  width: auto;
+  min-width: 300px;
+}
+
+/* A balance's period names its row. */
+.table tr[data-period] > td:first-child,
+.boardGrid .table td:first-child {
+  color: var(--wo-ink);
+}
+
+/* The board's cards */
+.miniFacts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-6);
+  margin: 0;
+}
+
+.miniFacts > div {
+  display: flex;
+  gap: var(--space-2);
+}
+
+.miniFacts dt {
+  color: var(--wo-ink);
+  font-weight: 500;
+}
+
+.miniFacts dd {
+  margin: 0;
+}
+
+/* The first product as far as it fits, with how many more there are always in sight. */
+.table .products {
+  width: 100%;
+  max-width: 0;
+}
+
+.products > span {
+  display: flex;
+  gap: var(--space-2);
+}
+
+.products > span > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.products strong {
+  color: var(--wo-ink);
+}
+
+/* Services: groups of values on six shared columns, with a line between what belongs apart */
+.tabPanel > .valueSections {
+  padding: var(--space-7) var(--space-6);
+}
+
+.values,
+.values .facts {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: var(--space-6) var(--space-7);
+}
+
+.values {
+  row-gap: var(--space-8);
+}
+
+.values > section {
+  grid-column: 1 / -1;
+}
+
+.values > [data-columns="2"] {
+  grid-column: span 2;
+}
+
+.values > [data-columns="3"] {
+  grid-column: span 3;
+}
+
+.values > [data-columns="4"] {
+  grid-column: span 4;
+}
+
+.values > [data-columns="2"] .facts {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.values > [data-columns="3"] .facts {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.values > [data-columns="4"] .facts {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+
+.values > .grayBox {
+  align-self: start;
+  margin: calc(-1 * var(--space-5)) 0 0 calc(-1 * var(--space-5));
+  padding: var(--space-5);
+  background: var(--wo-line-soft);
+}
+
+.values .narrow {
+  margin-top: var(--space-5);
+}
+
+.emailCalendar > p:first-child {
+  margin: 0;
+  grid-column: 1 / -1;
+  color: var(--wo-ink);
+  font-weight: 500;
+}
+
+/* Equipment */
+.equipmentBody h2 {
+  margin: var(--space-3) 0 0;
+}
+
+.equipmentBody h2 small {
+  font-size: var(--text-md);
+}
+
+/* Customer details */
+.preferences {
+  display: grid;
+  align-items: stretch;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 3fr) minmax(0, 1fr);
+  gap: var(--space-7);
+}
+
+.preferences td {
+  overflow-wrap: anywhere;
+}
+
+.breaks summary {
+  color: var(--wo-ink);
+  cursor: pointer;
+  list-style: none;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.breaks summary::-webkit-details-marker {
+  display: none;
+}
+
+.breaks[open] summary {
+  font-weight: 600;
+  text-decoration: none;
+}
+
+/* The prices by quantity, beside the row they belong to. */
+.breaks table {
+  position: absolute;
+  top: calc(-1 * var(--space-8));
+  left: calc(100% + var(--space-8));
+  z-index: 5;
+  border-radius: 6px;
+  background: var(--wo-surface);
+  box-shadow: var(--wo-shadow-popover);
+}
+
+/* Maps */
+.mapCards {
+  display: grid;
+  grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+  gap: var(--space-7);
+}
+
+.mapKinds label {
+  flex-direction: row-reverse;
+}
+
+/* An action in a row has its words on the row's own line. */
+.table td > .cardActions > :is(a, button) {
+  padding-block: 0;
+  font-size: inherit;
+  line-height: inherit;
+}
+
+@media (max-width: 1100px) {
+  .mapCards,
+  .preferences {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .sheetGrid,
+  .values,
+  .values .facts {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .values > section[data-columns] {
+    grid-column: 1 / -1;
+  }
+
+  .values > .grayBox {
+    margin: 0;
+  }
+
+  .breaks table {
+    top: calc(100% + var(--space-3));
+    right: 0;
+    left: auto;
+  }
 }

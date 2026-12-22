@@ -149,7 +149,10 @@ test.describe("Add Delivery", () => {
     expect([added?.deliveryDate.toISOString().slice(0, 10), added?.skipsDate?.toISOString().slice(0, 10)]).toEqual([inDays(4), inDays(9)]);
     expect(added?.lines.map(line => [line.description, line.quantity?.toFixed(2), line.extendedPrice?.toFixed(2), line.tax?.toFixed(2) ?? null, line.total?.toFixed(2) ?? null]))
       .toEqual([[WATER, "5.00", "34.85", null, null], [FEE, "1.00", "1.95", "0.00", "1.95"]]);
-    await expect(page.getByRole("row").filter({ hasText: shortDate(inDays(4)) })).toContainText("$36.80 before tax");
+    await expect(page.getByRole("row").filter({ hasText: shortDate(inDays(4)) })).toContainText(`${WATER}+1 more`);
+    if (added === undefined) throw new Error("The delivery was not stored");
+    await open(page, MAIN, "deliveries");
+    await expect(page.locator(`[data-delivery="${added.externalId}"]`)).toContainText("Total Before Tax $36.80");
   });
 
   test("leaving asks first, and so does deleting an item with something in it", async ({ page }) => {

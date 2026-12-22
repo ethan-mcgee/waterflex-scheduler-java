@@ -39,7 +39,7 @@ export default async function WorkOrderArchivePage({ searchParams }: { searchPar
     <PageHeader crumbs={crumbs} title={title} actions={<div className={styles.headerActions}>
       <a href={`/api/work-orders/archive${archiveQuery(filter)}`} download>Export</a><PrintButton /><EmailButton>Email PDF</EmailButton></div>} />
     <div className={styles.panel}><ArchiveFilters here={HERE} filter={filter} technicians={choices.technicians} types={choices.types} />
-    <WorkOrderList orders={list.orders} noResult="No completed work order matches these filters." status={() => <span className={styles.state} data-state="COMPLETED">Completed</span>} />
+    <WorkOrderList bordered orders={list.orders} noResult="No completed work order matches these filters." status={() => <span className={styles.state} data-state="COMPLETED">Completed</span>} />
     <Pager list={list} href={page => `${HERE}${archiveQuery(filter, page)}`} /></div>
   </div>;
 }

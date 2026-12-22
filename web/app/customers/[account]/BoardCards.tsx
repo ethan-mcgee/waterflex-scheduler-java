@@ -1,15 +1,14 @@
 import type { ReactNode } from "react";
 import Link from "next/link";
-import { Check } from "lucide-react";
 import { customerBalances, customerBilling, customerDeliveries, customerEquipment, customerInvoices, customerServices, customerTransactions, DELIVERED, historyCounts, importedKinds } from "@/lib/customerData";
 import { dayOf, dueText, pastDueCents } from "@/lib/customerDataCore";
 import type { CustomerKind } from "@/lib/customerImportCore";
 import { customerHref, type CustomerPage } from "@/lib/customerSections";
 import { SERVICE_TYPES, serviceType } from "@/lib/customerServicesCore";
 import type { BoardCard } from "@/lib/customerBoardCore";
-import { money, storedCents, type StoredDecimal } from "@/lib/moneyCore";
+import { money, storedCents } from "@/lib/moneyCore";
 import { SERVICE_ICONS } from "../serviceIcons";
-import { Cash, Day, DeliveryTotal, Fact, Facts, Nothing, OpenCash, Quantity, UnitPrice, Words } from "../values";
+import { Billed, Cash, Dash, Day, Nothing, OpenCash, Quantity, UnitPrice, Words } from "../values";
 import styles from "../customers.module.css";
 
 /** How many of each the board shows; each card's own page has them all. */
@@ -44,46 +43,51 @@ export function cardCount(card: DataCard, data: BoardData): number | undefined {
 
 const number = styles.number;
 
-/** The facts that matter most for a kind of service, small and side by side. */
+/** The two facts that matter most for a kind of service, on one line. */
 function ServiceDetails({ service }: { service: BoardData["services"][number] }) {
   const type = serviceType(service.type);
-  const facts: readonly (readonly [string, ReactNode])[] = type === "CONTRACT"
-    ? [["Payment", <Cash key="payment" value={service.paymentAmount} />], ["Remaining Balance", <Cash key="remaining" value={service.remainingBalance} />], ["Next Payment", <Day key="next" value={service.nextPaymentDate} />]]
-    : [...(type === "DELIVERY" ? [] : [["Rate", <UnitPrice key="rate" value={service.rate} />]] as const), [type === "RENTAL" ? "Next Date" : "Next Delivery", <Day key="next" value={service.nextDate} />], ["Frequency", <Words key="frequency" value={service.frequency} />]];
-  return <dl className={styles.miniFacts}>{[["Start", <Day key="start" value={service.startDate} />] as const, ...facts].map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>;
+  const delivers = type === "DELIVERY" || type === "DELIVERY_RENTAL", rents = type === "RENTAL" || type === "DELIVERY_RENTAL";
+  return <dl className={styles.miniFacts}>
+    {delivers && <><div><dt>Next Delivery Date</dt><dd><Day value={service.nextDate} /></dd></div>
+      <div><dt>Product</dt><dd>{service.standardQuantity !== null && service.transactionCode !== null && <><Quantity value={service.standardQuantity} /> x </>}<Words value={service.transactionCode} /></dd></div></>}
+    {rents && <>{!delivers && service.standardQuantity !== null && <div><dt>Number of Units</dt><dd><Quantity value={service.standardQuantity} /></dd></div>}
+      <div><dt>Recurring Rate</dt><dd><UnitPrice value={service.rate} /></dd></div></>}
+    {type === "CONTRACT" && <><div><dt>Payment Amount</dt><dd><Cash value={service.paymentAmount} /></dd></div><div><dt>Remaining Balance</dt><dd><Cash value={service.remainingBalance} /></dd></div></>}
+  </dl>;
 }
 
-/** What the customer owes and last paid. The aging table itself is on Billing & Statements. */
-function BalanceFacts({ balances, billing }: Pick<BoardData, "balances" | "billing">) {
-  const now = balances.find(row => row.period === "CURRENT_BALANCE"), last = balances.find(row => row.period === "LAST_STATEMENT");
-  const late = now === undefined ? null : pastDueCents([now.days31, now.days61, now.days91, now.days121, now.days151].map(storedCents));
-  const cash = (value: StoredDecimal | null | undefined) => <Cash value={value ?? null} />;
-  return <div className={styles.panel}><Facts>
-    <Fact label="Outstanding">{cash(now?.amount)}</Fact><Fact label="Current">{cash(now?.days0)}</Fact>
-    <Fact label="Past Due">{late === null ? <Words value={null} /> : <span className={late > 0 ? styles.credit : undefined}>{money(late)}</span>}</Fact>
-    <Fact label="Last Statement">{cash(last?.amount)}</Fact>
-    <Fact label="Last Payment Date & Amount">{billing === null ? <Words value={null} /> : <><Day value={billing.lastPaymentDate} />, <Cash value={billing.lastPaymentAmount} /></>}</Fact>
-  </Facts></div>;
+/** When the customer last paid and how much, or that WaterFlex gave neither. */
+function LastPayment({ billing }: Pick<BoardData, "billing">) {
+  if (billing === null || (billing.lastPaymentDate === null && billing.lastPaymentAmount === null)) return <Words value={null} />;
+  return <><Day value={billing.lastPaymentDate} /> <Cash value={billing.lastPaymentAmount} /></>;
 }
 
+/** The cards' tables have the design's few columns; each card's own page has the rest. */
 export function DataCardBody({ card, data, accountNumber, today }: { card: DataCard; data: BoardData; accountNumber: string; today: string }) {
   const nothing = (kind: CustomerKind) => <Nothing kind={kind} imported={data.imported} />;
   const table = (head: ReactNode, body: ReactNode) => <div className={styles.tablePanel}><table className={styles.table}><thead><tr>{head}</tr></thead><tbody>{body}</tbody></table></div>;
-  const blank = <span className={styles.quiet} aria-label="Not given">-</span>;
+  const blank = <span className={styles.quiet}><Dash means="Not given" /></span>;
   switch (card) {
     case "services": return data.services.length === 0 ? nothing("services") : table(<><th>Type</th><th>Description</th><th>Details</th></>, data.services.slice(0, SHOWN).map(row => { const type = serviceType(row.type), Icon = SERVICE_ICONS[type]; return <tr key={row.id}>
       <td className={styles.withIcon}><Icon size={15} aria-hidden /><Link href={`${customerHref(accountNumber, "services")}?service=${encodeURIComponent(row.externalId)}`}>{SERVICE_TYPES[type]} #{row.externalId}</Link></td><td><Words value={row.description} /></td><td><ServiceDetails service={row} /></td></tr>; }));
-    case "balances": return data.balances.length === 0 ? nothing("balances") : <BalanceFacts balances={data.balances} billing={data.billing} />;
-    case "deliveries": return data.deliveries.length === 0 ? data.imported.has("deliveries") ? <p className={styles.nothing}>No delivery is scheduled.</p> : nothing("deliveries") : table(<><th>Date</th><th>Truck</th><th>Products</th><th>Status</th><th className={number}>Total</th></>, data.deliveries.slice(0, SHOWN).map(row => {
+    case "balances": {
+      if (data.balances.length === 0) return nothing("balances");
+      const now = data.balances.find(row => row.period === "CURRENT_BALANCE"), last = data.balances.find(row => row.period === "LAST_STATEMENT");
+      const late = now === undefined ? null : pastDueCents([now.days31, now.days61, now.days91, now.days121, now.days151].map(storedCents));
+      return table(<><th>Outstanding</th><th>Current</th><th>Past Due</th><th>Last Statement</th><th>Last Payment Date & Amount</th></>, <tr>
+        <td><Cash value={now?.amount ?? null} /></td><td><Cash value={now?.days0 ?? null} /></td><td>{late === null ? <Words value={null} /> : late > 0 ? <strong className={styles.credit}>{money(late)}</strong> : money(late)}</td>
+        <td><Cash value={last?.amount ?? null} /></td><td><LastPayment billing={data.billing} /></td></tr>);
+    }
+    case "deliveries": return data.deliveries.length === 0 ? data.imported.has("deliveries") ? <p className={styles.nothing}>No delivery is scheduled.</p> : nothing("deliveries") : table(<><th>Scheduled</th><th>Truck</th><th>Products</th></>, data.deliveries.slice(0, SHOWN).map(row => {
       const due = dueText(dayOf(row.deliveryDate), today), [first] = row.lines;
-      return <tr key={row.id}><td><Day value={row.deliveryDate} /><small className={styles.dueNote} data-late={due.late ? "" : undefined}>{due.text}</small></td><td>{row.truck ?? blank}</td>
-        <td>{first === undefined ? blank : <>{first.description}{row.lines.length > 1 && <small>and {row.lines.length - 1} more</small>}</>}</td><td>{row.status}</td><td className={number}><DeliveryTotal delivery={row} bare /></td></tr>; }));
-    case "transactions": return data.transactions.length === 0 ? nothing("transactions") : table(<><th>Date</th><th>Description</th><th>Invoice</th><th className={number}>Quantity</th><th className={number}>Unit Price</th><th>Billed</th><th className={number}>Total</th></>, data.transactions.map(row => <tr key={row.id}>
-      <td><Day value={row.transactionDate} /></td><td>{row.description}</td><td>{row.invoiceNumber ?? <span className={styles.quiet}>Not invoiced</span>}</td><td className={number}>{row.quantity === null ? blank : <Quantity value={row.quantity} />}</td>
-      <td className={number}>{row.unitPrice === null ? blank : <UnitPrice value={row.unitPrice} />}</td><td>{row.billed === null ? blank : row.billed ? <Check size={14} aria-label="Billed" /> : "No"}</td><td className={number}><Cash value={row.total} /></td></tr>));
-    case "invoices": return data.invoices.length === 0 ? nothing("invoices") : table(<><th>Number</th><th>Status</th><th>Date</th><th className={number}>Open</th><th className={number}>Total</th></>, data.invoices.map(row => <tr key={row.id}>
-      <td><Link href={customerHref(accountNumber, "billing", row.externalId)}>{row.externalId}</Link></td><td>{row.status}</td><td><Day value={row.invoiceDate} /></td><td className={number}><OpenCash value={row.openAmount} /></td><td className={number}><Cash value={row.total} /></td></tr>));
-    case "equipment": return data.equipment.length === 0 ? nothing("equipment") : table(<><th>Description</th><th>Owner</th><th>Installed</th><th>Warranty</th></>, data.equipment.slice(0, SHOWN).map(row => <tr key={row.id}>
-      <td>{row.description}</td><td><Words value={row.owner} /></td><td><Day value={row.installedDate} /></td><td><Day value={row.warrantyDate} /></td></tr>));
+      return <tr key={row.id}><td className={styles.short}><Day value={row.deliveryDate} /> <span className={styles.dueNote} data-late={due.late ? "" : undefined}>{due.text}</span></td><td>{row.truck ?? blank}</td>
+        <td className={styles.products}>{first === undefined ? blank : <span><span title={first.description}>{first.description}</span>{row.lines.length > 1 && <strong>+{row.lines.length - 1}<span className="sr-only"> more</span></strong>}</span>}</td></tr>; }));
+    case "transactions": return data.transactions.length === 0 ? nothing("transactions") : table(<><th>Date</th><th>Description</th><th className={number}>Quantity</th><th className={number}>Unit Price</th><th className={number}>Tax</th><th className={number}>Total</th><th>Billed</th></>, data.transactions.map(row => <tr key={row.id}>
+      <td><Day value={row.transactionDate} /></td><td>{row.description}</td><td className={number}>{row.quantity === null ? blank : <Quantity value={row.quantity} />}</td><td className={number}>{row.unitPrice === null ? blank : <UnitPrice value={row.unitPrice} />}</td>
+      <td className={number}>{row.tax === null ? blank : <Cash value={row.tax} />}</td><td className={number}><Cash value={row.total} /></td><td><Billed value={row.billed} /></td></tr>));
+    case "invoices": return data.invoices.length === 0 ? nothing("invoices") : table(<><th>Number</th><th>Date</th><th className={number}>Amount</th><th className={number}>Open</th><th>Status</th></>, data.invoices.map(row => <tr key={row.id}>
+      <td><Link href={customerHref(accountNumber, "billing", row.externalId)}>{row.externalId}</Link></td><td><Day value={row.invoiceDate} /></td><td className={number}><Cash value={row.total} /></td><td className={number}><OpenCash value={row.openAmount} /></td><td>{row.status}</td></tr>));
+    case "equipment": return data.equipment.length === 0 ? nothing("equipment") : table(<><th>Description</th><th>Installed</th><th>Warranty</th></>, data.equipment.slice(0, SHOWN).map(row => <tr key={row.id}>
+      <td>{row.description}</td><td><Day value={row.installedDate} /></td><td><Day value={row.warrantyDate} /></td></tr>));
   }
 }

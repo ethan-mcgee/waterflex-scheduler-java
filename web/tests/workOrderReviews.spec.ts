@@ -192,7 +192,9 @@ test("a finished visit is reviewed in three steps, finalized, and found in the a
   await row(page, done.orderNumber).getByRole("link", { name: String(done.orderNumber) }).click();
   await expect(page).toHaveURL(new RegExp(`${customerHref("R-1", "work-orders", done.orderNumber)}$`));
   const sheet = page.getByRole("region", { name: "What Was Done" });
-  for (const text of ["9:10 - 10:20 AM", "PART Part Replaced", "by Tess Tester", "Changed the filter.", "Softener 32K", "$1,249.00", "Carbon Filter", "Total Before Tax $25.00"]) await expect(sheet).toContainText(text);
+  for (const text of ["9:10 - 10:20 AM", "PART Part Replaced", "by Tess Tester", "Changed the filter."]) await expect(sheet).toContainText(text);
+  for (const text of ["Softener 32K", "$1,249.00"]) await expect(page.getByRole("region", { name: "Equipment Serviced" })).toContainText(text);
+  for (const text of ["Carbon Filter", "Total Before Tax $25.00"]) await expect(page.getByRole("region", { name: "Parts and Charges" })).toContainText(text);
 });
 
 test("an open review follows changes made elsewhere, keeps what was typed, and closes when it was finalized elsewhere", async ({ page }) => {
