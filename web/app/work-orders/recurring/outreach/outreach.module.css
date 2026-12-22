@@ -41,7 +41,6 @@
 .banner {
   margin: 0 0 var(--space-6);
   padding: var(--space-5) var(--space-6);
-  border-left: 3px solid var(--wo-warning);
   border-radius: 6px;
   background: var(--wo-warning-wash);
 }
