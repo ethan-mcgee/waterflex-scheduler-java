@@ -1,8 +1,8 @@
 # CI runtime and coverage
 
-`.github/workflows/ci.yml` runs on pull requests to `main` and pushes to `main`. Markdown-only changes skip it. A pull request runs the jobs that check what it changes, and a push to `main` runs all of them ([Which jobs a pull request runs](#which-jobs-a-pull-request-runs)). Independent work runs in parallel jobs to shorten push-to-result time; more concurrent runners and repeated service setup cost more total runner minutes. The three longest checks also run in parts, one job each. GitHub limits how many jobs an account runs at once (20 on the Free plan), and a full run already starts 16 at once, so a finer split would mostly wait in the queue.
+`.github/workflows/ci.yml` runs on pull requests to `main` and pushes to `main`. Markdown-only changes skip it. A pull request runs the jobs that check what it changes, and the push that merges it runs the jobs the pull request left out ([Which jobs a run gets](#which-jobs-a-run-gets)). Independent work runs in parallel jobs to shorten push-to-result time; more concurrent runners and repeated service setup cost more total runner minutes. The three longest checks also run in parts, one job each. GitHub limits how many jobs an account runs at once (20 on the Free plan), and a full run already starts 16 at once, so a finer split would mostly wait in the queue.
 
-Two other workflows run outside pull requests: `solver-assertions.yml` (scheduled Timefold `FULL_ASSERT`, `NON_INTRUSIVE_FULL_ASSERT` and `PHASE_ASSERT` campaigns) and `maintenance.yml` (weekly image builds, vulnerability scans of the built and the released images, and npm audit; the runbook's ["The weekly image scan"](operations-runbook.md#the-weekly-image-scan) says what to do when one fails).
+Two other workflows run outside pull requests: `solver-assertions.yml` (Timefold `FULL_ASSERT`, `NON_INTRUSIVE_FULL_ASSERT` and `PHASE_ASSERT` campaigns, on every night after the solver's code changed) and `maintenance.yml` (weekly image builds, vulnerability scans of the built and the released images, and npm audit; the runbook's ["The weekly image scan"](operations-runbook.md#the-weekly-image-scan) says what to do when one fails).
 
 ## Jobs
 
@@ -26,9 +26,13 @@ Two other workflows run outside pull requests: `solver-assertions.yml` (schedule
 
 `infra/test_ci_workflow_contract.py` pins this structure: it checks the jobs, the aggregates' dependencies, that every integration check runs in exactly one part, that a change to a script a job runs also runs that job, and that retired jobs and settings stay gone. `web/lib/browserSegments.test.ts` checks that every browser spec runs in exactly one part and that CI runs all of them.
 
-## Which jobs a pull request runs
+## Which jobs a run gets
 
-`infra/ci_scope.py` holds one ordered list of rules, from a path to the jobs that check it. The first rule a path matches decides, and a pull request runs the jobs of all its files together:
+Every merge is checked by the whole stack, and no job checks the same files twice. `infra/ci_scope.py` decides, in the `changes` job.
+
+### A pull request
+
+The script holds one ordered list of rules, from a path to the jobs that check it. The first rule a path matches decides, and a pull request runs the jobs of all its files together:
 
 - **Always:** `infrastructure-evidence`, whose tests read files from the whole repository, and `api-compatibility`.
 - **The scheduler and the calculation engine:** both Java jobs, `integration-core` and `vm-stack`, and for the scheduler's own sources `portal-checks`, which compares them with the API contract.
@@ -36,13 +40,27 @@ Two other workflows run outside pull requests: `solver-assertions.yml` (schedule
 - **`deploy/` and `infra/images/`:** `vm-stack`.
 - **Everything:** a change to `ci.yml` or to the rules themselves, and any file no rule names, so a new folder is checked in full until a rule says what it affects.
 
-A push to `main` always runs every job, and the VM's images are built only after that run passes. A break that a pull request's jobs did not cover therefore shows on `main` and never reaches the VM through a release. To run every job on a branch before merging it, start the workflow by hand, which publishes no images:
+When a job starts to depend on another folder, add the folder to its rules in the same change.
+
+### A push to main
+
+A pull request is checked as its merge into `main`. When its branch already held all of `main`, that is the commit `main` gets, so a job that passed there is not run again, and `main` runs only the jobs the pull request left out. This needs all of the following, and otherwise every job runs:
+
+- The push is one merge commit, the branch held all of `main` before it, and the merge has exactly the branch's files.
+- The pull request's latest run on its last commit passed as a whole. Merging before the checks end does not count.
+- GitHub's API says which jobs passed there.
+
+Updating a branch from `main` and letting its checks end before merging therefore saves the second run.
+
+The VM's images are built only after the run on `main` passes. A break that a pull request's jobs did not cover therefore shows on `main` and never reaches the VM through a release.
+
+### Every job
+
+A run started by hand gets every job, on any branch, and publishes no images. Use it before merging a change whose effects are hard to foresee, or to check `main` again:
 
 ```sh
 gh workflow run ci.yml --ref <branch>
 ```
-
-When a job starts to depend on another folder, add the folder to its rules in the same change.
 
 ## Downloads
 

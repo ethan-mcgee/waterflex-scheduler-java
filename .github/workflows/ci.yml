@@ -12,8 +12,8 @@ on:
     paths:
       - '**'
       - '!**/*.md'
-  # The whole suite on any branch, as main gets it: gh workflow run ci.yml --ref <branch>. It publishes no images, which
-  # images.yml builds only after a push.
+  # The whole suite on any branch, whatever it changes: gh workflow run ci.yml --ref <branch>. It publishes no images,
+  # which images.yml builds only after a push.
   workflow_dispatch:
 
 permissions:
@@ -24,13 +24,19 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  # What a pull request changes decides which of the jobs below it runs (infra/ci_scope.py); a push to main runs them all.
-  # A job that is always needed names no `needs` and starts at once.
+  # Which of the jobs below this run needs (infra/ci_scope.py): a pull request runs those that check what it changes, and
+  # the push that merges it only those the pull request left out.
   changes:
     name: Changed parts
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    permissions:
+      contents: read
+      # The merged pull request's run, which says what passed there.
+      actions: read
     outputs:
+      evidence: ${{ steps.scope.outputs.evidence }}
+      api: ${{ steps.scope.outputs.api }}
       java: ${{ steps.scope.outputs.java }}
       portal: ${{ steps.scope.outputs.portal }}
       image: ${{ steps.scope.outputs.image }}
@@ -40,12 +46,14 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
-          # A pull request is checked out as its merge into main, whose first parent is main without it.
-          fetch-depth: 2
+          # A pull request is checked out as its merge into main, whose first parent is main without it. On main, the
+          # history says whether the merged branch already held all of main.
+          fetch-depth: 0
       - name: Choose the checks this run needs
         id: scope
         env:
           EVENT: ${{ github.event_name }}
+          GH_TOKEN: ${{ github.token }}
         run: python3 infra/ci_scope.py --event "$EVENT"
 
   java-javac:
@@ -173,6 +181,8 @@ jobs:
           retention-days: 7
 
   infrastructure-evidence:
+    needs: changes
+    if: needs.changes.outputs.evidence == 'true'
     name: Infrastructure and evidence
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -450,6 +460,8 @@ jobs:
           retention-days: 7
 
   api-compatibility:
+    needs: changes
+    if: needs.changes.outputs.api == 'true'
     name: Public API compatibility
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -547,7 +559,7 @@ jobs:
     steps:
       - name: Require every check this run needs to succeed
         env:
-          ALL_SUCCEEDED: ${{ needs.changes.result == 'success' && (needs.java-javac.result == 'success' || (needs.java-javac.result == 'skipped' && needs.changes.outputs.java == 'false')) && (needs.java-nullability.result == 'success' || (needs.java-nullability.result == 'skipped' && needs.changes.outputs.java == 'false')) && (needs.portal-checks.result == 'success' || (needs.portal-checks.result == 'skipped' && needs.changes.outputs.portal == 'false')) && (needs.portal-image.result == 'success' || (needs.portal-image.result == 'skipped' && needs.changes.outputs.image == 'false')) && needs.infrastructure-evidence.result == 'success' && needs.api-compatibility.result == 'success' }}
+          ALL_SUCCEEDED: ${{ needs.changes.result == 'success' && (needs.java-javac.result == 'success' || (needs.java-javac.result == 'skipped' && needs.changes.outputs.java == 'false')) && (needs.java-nullability.result == 'success' || (needs.java-nullability.result == 'skipped' && needs.changes.outputs.java == 'false')) && (needs.portal-checks.result == 'success' || (needs.portal-checks.result == 'skipped' && needs.changes.outputs.portal == 'false')) && (needs.portal-image.result == 'success' || (needs.portal-image.result == 'skipped' && needs.changes.outputs.image == 'false')) && (needs.infrastructure-evidence.result == 'success' || (needs.infrastructure-evidence.result == 'skipped' && needs.changes.outputs.evidence == 'false')) && (needs.api-compatibility.result == 'success' || (needs.api-compatibility.result == 'skipped' && needs.changes.outputs.api == 'false')) }}
         run: test "$ALL_SUCCEEDED" = true
 
   booking-and-optimizer-integration:
