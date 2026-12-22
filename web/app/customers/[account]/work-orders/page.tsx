@@ -6,7 +6,9 @@ import { customerWorkOrders } from "@/lib/customers";
 import { EmptyState } from "@/app/portal/ui";
 import { LiveData } from "@/app/portal/LiveChanges";
 import { CUSTOMER_TOPICS, CustomerPageHeader, NoCustomer } from "../../CustomerFrame";
+import { AddWorkOrderButton } from "../../AddWorkOrder";
 import { openCustomer } from "../../openCustomer";
+import { workOrderFor } from "../../orderChoices";
 import styles from "../../customers.module.css";
 
 export const dynamic = "force-dynamic";
@@ -15,10 +17,10 @@ export default async function CustomerWorkOrdersPage({ params }: { params: Promi
   const opened = await openCustomer(params);
   if (opened.kind !== "open") return <NoCustomer opened={opened} />;
   const { clientId, customer, version, zone } = opened;
-  const orders = await customerWorkOrders(clientId, customer.id, zone);
+  const [orders, adding] = await Promise.all([customerWorkOrders(clientId, customer.id, zone), workOrderFor(clientId, customer, zone)]);
   return <>
     <LiveData topics={CUSTOMER_TOPICS} version={version} />
-    <CustomerPageHeader customer={customer} title="Work Orders" />
+    <CustomerPageHeader customer={customer} title="Work Orders" actions={<AddWorkOrderButton {...adding} />} />
     {orders.length === 0 ? <EmptyState icon={ClipboardList} title="No Work Orders">This customer has had no work order in the portal.</EmptyState>
       : <div className={styles.tablePanel}><table className={styles.table}>
         <thead><tr><th>Order</th><th>Type</th><th>Requested</th><th>Status</th><th>Date</th><th>Technician</th><th>Reason Codes</th></tr></thead>

@@ -382,6 +382,7 @@ model Job {
   technicianMessage         String?
   callFirst                 Boolean? // null: the work order did not say
   customerRequest           String?
+  showBalance               Boolean? // the ticket shows what the customer owes; null: the work order did not say
   reasonCodes               JobReasonCode[]
   status                    JobStatus       @default(PENDING)
   externalId                String?         @unique
@@ -666,6 +667,10 @@ model Delivery {
   message       String?
   invoiceNumber String?
   total         Decimal?       @db.Decimal(12, 2)
+  // A delivery added in the portal (source PORTAL): its service, the regular date it stands in for, and its retry key.
+  serviceNumber String?
+  skipsDate     DateTime?      @db.Date
+  requestId     String?        @unique
   lines         DeliveryLine[]
 
   @@unique([clientId, source, externalId])

@@ -186,6 +186,11 @@ Every page opens in one frame drawn after the WaterFlex developers' design: an i
 
 A customer is a WaterFlex account. WaterFlex's own fields are read-only in the portal, because each import overwrites them; what the portal adds is kept beside them: a remark, a corrected phone and email (which win over the imported ones) and contact opt-outs in `account_profile`, tasks in `account_task`, and what happened in `account_activity`. The portal has no logins yet, so tasks and activity carry a typed name. A finished repeating task makes the next one, due one interval after it was due. Customers booked from a typed address have no account, so they appear only under Work orders.
 
+Work orders and deliveries can be added from a customer's page:
+
+- **Add Work Order:** opens with the account's contact filled in and takes the job in as the schedule's own form does. Find Times asks the booking service for held times beside a read-only calendar of the nearest branch's day, and Place It Myself opens the job on the schedule. Closing the window after the job was saved asks whether to keep it in Unassigned or discard it. An account without coordinates can only be sent to follow-up. The work order's sheet can show the customer's current balance (`job.showBalance`), as of the day it is printed.
+- **Add Delivery:** is kept in the portal only, and WaterFlex is not told. It has the source `PORTAL` and a number of its own (`P1001` and up), so an import never changes it, and it can be removed from the Deliveries page. Products and prices come from the imported products and the customer's own prices; a client with no imported products types them. The portal has no tax rates, so the tax on a taxed product reads Not Known and the ticket shows its total before tax.
+
 The default client (Omaha) can be given 40 fictional customers, numbered `DEMO-1001` onward and marked Demo Data, with past work orders, tasks, activity and every kind of customer data below. The script runs by hand only and refuses every other client. A second run changes nothing, and `--remove` deletes them again, keeping any that someone has added to. No demo visit is today or later, so scheduling and optimization never see one.
 
 ```powershell

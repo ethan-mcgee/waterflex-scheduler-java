@@ -21,7 +21,7 @@ try {
   const dateColumns = new Set(["portal_api_offer.serviceDate", "portal_api_daily_proposal.serviceDate", "portal_overnight_day.serviceDate",
     "recurring_series.startDate", "recurring_series.lastVisitDate", "reservation.dueDate", "reservation.serviceDate", "account_task.dueDate",
     "account_billing.lastPaymentDate", "account_billing.startDate", "account_billing.reinstateDate", "account_billing.terminationDate", "account_billing.noticeDate", "invoice.invoiceDate",
-    "invoice.shipDate", "account_document.documentDate", "delivery.deliveryDate", "account_service.startDate", "account_service.terminationDate", "account_service.reinstateDate",
+    "invoice.shipDate", "account_document.documentDate", "delivery.deliveryDate", "delivery.skipsDate", "account_service.startDate", "account_service.terminationDate", "account_service.reinstateDate",
     "account_service.nextDate", "account_service.nextAnnualDate", "account_service.rateChangeDate", "account_service.loanDate", "account_service.firstPaymentDate", "account_service.nextPaymentDate",
     "account_transaction.transactionDate", "account_transaction.statementDate", "equipment.installedDate", "equipment.warrantyDate", "equipment.extendedWarrantyDate"]);
   const sqlTypes: Record<string, string> = { String: "text", Int: "integer", BigInt: "bigint", Float: "double precision", Decimal: "numeric", Boolean: "boolean", DateTime: "timestamp without time zone", Json: "jsonb", Bytes: "bytea" };

@@ -5,15 +5,15 @@ import styles from "./customers.module.css";
 
 /* The design's outlined fields with their label on the border, for dates, times, long text and lists without a blank. */
 
-export function InputField({ label, value, onChange, type = "text", maxLength, max, inputMode, autoComplete = "off", required = false }: {
-  label: string; value: string; onChange: (value: string) => void; type?: HTMLInputTypeAttribute; maxLength?: number; max?: string;
-  inputMode?: "numeric" | "tel" | "email"; autoComplete?: string; required?: boolean;
+export function InputField({ label, value, onChange, type = "text", maxLength, min, max, inputMode, autoComplete = "off", required = false, disabled = false }: {
+  label: string; value: string; onChange: (value: string) => void; type?: HTMLInputTypeAttribute; maxLength?: number; min?: string; max?: string;
+  inputMode?: "numeric" | "tel" | "email"; autoComplete?: string; required?: boolean; disabled?: boolean;
 }) {
   const id = useId();
   return (
     <div className={styles.field}>
       <label htmlFor={id}>{label}</label>
-      <input id={id} type={type} value={value} maxLength={maxLength} max={max} inputMode={inputMode} autoComplete={autoComplete} aria-required={required}
+      <input id={id} type={type} value={value} maxLength={maxLength} min={min} max={max} disabled={disabled} inputMode={inputMode} autoComplete={autoComplete} aria-required={required}
         onChange={event => onChange(event.target.value)} />
     </div>
   );

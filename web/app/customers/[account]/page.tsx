@@ -3,6 +3,7 @@ import { cookies } from "next/headers";
 import type { ReactNode } from "react";
 import { contactOf } from "@/lib/accountLookup";
 import { BOARD_COOKIE, boardCard, boardLayout, rememberedBoard, type BoardCard } from "@/lib/customerBoardCore";
+import { deliveryChoices } from "@/lib/customerDeliveries";
 import { customerHref, type CustomerPage } from "@/lib/customerSections";
 import { shortDate, WORK_ORDER_STATES } from "@/lib/customerWorkOrdersCore";
 import { customerActivities, customerTasks, customerWorkOrders, type CustomerWorkOrder } from "@/lib/customers";
@@ -12,7 +13,10 @@ import { workOrderLabel } from "@/lib/workOrdersDayCore";
 import { clock } from "@/app/dispatch/format";
 import { LiveData } from "@/app/portal/LiveChanges";
 import { CUSTOMER_TOPICS, CustomerCrumbs, customerName, DemoTag, NoCustomer } from "../CustomerFrame";
+import { AddDeliveryButton } from "../AddDelivery";
+import { AddWorkOrderButton } from "../AddWorkOrder";
 import { openCustomer } from "../openCustomer";
+import { workOrderFor } from "../orderChoices";
 import { boardData, DATA_CARDS, DataCardBody, isDataCard } from "./BoardCards";
 import CustomerHeader from "./CustomerHeader";
 import CustomerMap from "./CustomerMap";
@@ -25,12 +29,12 @@ export const dynamic = "force-dynamic";
 /** How many work orders the board's card lists; the Work Orders page has them all. */
 const BOARD_ORDERS = 4;
 
-function Card({ card, wide, count, href, children }: { card: BoardCard; wide: boolean; count?: number; href?: string; children: ReactNode }) {
+function Card({ card, wide, count, href, add, children }: { card: BoardCard; wide: boolean; count?: number; href?: string; add?: ReactNode; children: ReactNode }) {
   const { label } = boardCard(card);
   return (
     <section className={wide ? styles.wide : undefined} aria-label={label} data-board-card={card}>
       <div className={styles.listHead}><h2>{label}{count !== undefined && count > 0 && <span className={styles.count}>{count}</span>}</h2>
-        {href !== undefined && <Link href={href}>View Details<span className="sr-only"> of {label}</span></Link>}</div>
+        <span className={styles.cardActions}>{add}{href !== undefined && <Link href={href}>View Details<span className="sr-only"> of {label}</span></Link>}</span></div>
       {children}
     </section>
   );
@@ -54,8 +58,9 @@ export default async function CustomerBoardPage({ params }: { params: Promise<{ 
   const opened = await openCustomer(params);
   if (opened.kind !== "open") return <NoCustomer opened={opened} />;
   const { clientId, customer, version, zone } = opened;
-  const [orders, tasks, activities, store, data] = await Promise.all([customerWorkOrders(clientId, customer.id, zone), customerTasks(clientId, customer.id, zone),
-    customerActivities(clientId, customer.id), cookies(), boardData(clientId, customer.id)]);
+  const [orders, tasks, activities, store, data, order, choices] = await Promise.all([customerWorkOrders(clientId, customer.id, zone), customerTasks(clientId, customer.id, zone),
+    customerActivities(clientId, customer.id), cookies(), boardData(clientId, customer.id),
+    workOrderFor(clientId, customer, zone), deliveryChoices(clientId, customer.id)]);
   const board = rememberedBoard(store.get(BOARD_COOKIE)?.value);
   const open = orders.filter(order => order.state !== "COMPLETED" && order.state !== "CANCELLED");
   const { phone, email } = contactOf(customer);
@@ -63,14 +68,15 @@ export default async function CustomerBoardPage({ params }: { params: Promise<{ 
   const href = (page: CustomerPage) => customerHref(customer.accountNumber, page);
 
   const card = (key: BoardCard, wide: boolean) => {
-    if (key === "work-orders") return <Card key={key} card={key} wide={wide} count={open.length} href={href("work-orders")}>
+    if (key === "work-orders") return <Card key={key} card={key} wide={wide} count={open.length} href={href("work-orders")} add={<AddWorkOrderButton compact {...order} />}>
       {open.length === 0 ? <p className={styles.nothing}>No open work orders.{orders.length > 0 && ` ${orders.length} finished or cancelled.`}</p>
         : <OpenWorkOrders orders={open.slice(0, BOARD_ORDERS)} accountNumber={customer.accountNumber} zone={zone} />}</Card>;
     if (key === "map") return <Card key={key} card={key} wide={wide} href={href("map")}>
       {customer.location === null ? <p className={styles.nothing}>WaterFlex has no location for this account.</p>
         : <div className={styles.boardMap}><CustomerMap pin={customer.location} label={`Map of ${customerName(customer)}'s address`} /></div>}</Card>;
     if (!isDataCard(key)) throw new Error(`The board has no card ${key}`);
-    return <Card key={key} card={key} wide={wide} href={href(DATA_CARDS[key])}><DataCardBody card={key} data={data} accountNumber={customer.accountNumber} today={today} /></Card>;
+    return <Card key={key} card={key} wide={wide} href={href(DATA_CARDS[key])}
+      add={key === "deliveries" && <AddDeliveryButton compact accountNumber={customer.accountNumber} who={order.who} today={today} choices={choices} />}><DataCardBody card={key} data={data} accountNumber={customer.accountNumber} today={today} /></Card>;
   };
 
   return <>
