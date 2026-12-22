@@ -22,6 +22,15 @@ const config = [
       "@typescript-eslint/no-non-null-assertion": "error",
     },
   },
+  {
+    // The portal's own `test` waits until a page it loads can be used; Playwright's returns while clicks are still lost.
+    files: ["tests/**/*.ts"],
+    ignores: ["tests/portalTest.ts"],
+    rules: {
+      "no-restricted-imports": ["error", { paths: [{ name: "@playwright/test",
+        message: "Import test, expect and the types from tests/portalTest.ts, whose pages are ready to use once loaded." }] }],
+    },
+  },
 ];
 
 export default config;

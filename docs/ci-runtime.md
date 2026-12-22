@@ -20,7 +20,7 @@ Two other workflows run outside pull requests: `solver-assertions.yml` (schedule
 - `vm-stack`: starts the sandbox stack and checks it through `scheduler-proxy` over HTTPS (`infra/check-vm-stack.sh`), in two parts. Both build the scheduler's image from the tree and pull the patched nginx, Postgres and Prometheus images that `images.yml` published; when the tree changes `infra/images`, those are not published yet and are built too, which adds about four minutes.
   - `proxy`: users and capabilities, Prometheus, TLS and HTTP/2, the JSON refusals and the conformance kit.
   - `failover`: a hung booking replica and the 503 with no replica.
-- `browser-regressions`: Playwright Chromium against an isolated schema, in five parts by area of the portal (`schedule`, `work-orders`, `customers`, `optimize-recurring` and `other`), each with its own database. `web/lib/browserSegments.ts` lists the specs of each part, and `other` takes every spec it does not list, so a new spec needs no change there. To run one part locally, set `UI_SEGMENT` for `npm run test:ui`. The satellite map tests run in `customers`, the shortest part.
+- `browser-regressions`: Playwright Chromium against an isolated schema, in five parts by area of the portal (`schedule`, `work-orders`, `customers`, `optimize-recurring` and `other`), each with its own database. `web/lib/browserSegments.ts` lists the specs of each part, and `other` takes every spec it does not list, so a new spec needs no change there. To run one part locally, set `UI_SEGMENT` for `npm run test:ui`. To look for a race that only a slow runner loses, set `UI_CPU_THROTTLE=4` as well, which runs the page's scripts four times slower. The satellite map tests run in `customers`, the shortest part.
 
 **Build and unit** (needs `java-javac`, `java-nullability`, `portal-checks`, `portal-image`, `infrastructure-evidence`, `api-compatibility`) and **Booking and optimizer integration** (needs `integration-core`, `vm-stack`) are aggregate checks. They run with `always()` and succeed only when every dependency's result is `success`, which for a job in parts means every part, or when `changes` succeeded and left the job out. A failure, a cancellation or a skip for any other reason cannot produce a green aggregate. Cancelling the whole workflow can cancel an aggregate too, which is also not success.
 
@@ -51,6 +51,10 @@ Maven Central limits requests per IP address and answers 429 past the limit. Git
 ## Secrets
 
 The PostgreSQL service containers of the integration and browser jobs pull from Docker Hub with `DOCKERHUB_USERNAME` and `DOCKERHUB_TOKEN`, so pulls are not rate limited. GitHub gives a workflow run that Dependabot started only the Dependabot secrets, not the repository's Actions secrets. The owner therefore keeps a copy of both under Settings, Secrets and variables, Dependabot. Without them, every Dependabot pull request fails while its service containers start ("Initialize containers"), before any build or test runs, while the same workflow passes on other branches. When the Docker Hub token is rotated, update both copies.
+
+## Browser tests
+
+The specs import `test` and `expect` from `web/tests/portalTest.ts`, and ESLint refuses Playwright's own there. Its `page.goto` and `page.reload` return once React runs the page, not when the server's HTML has arrived, because a click in between is lost. The suite has no retries: a test that passes only on a second try has found a race, in the test or in the portal.
 
 ## Measuring runtime
 

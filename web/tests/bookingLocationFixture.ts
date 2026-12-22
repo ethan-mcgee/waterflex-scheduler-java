@@ -1,4 +1,4 @@
-import { type Page } from "@playwright/test";
+import { type Page } from "./portalTest";
 
 export const locationFixture = { status: "MATCHED", candidates: [{ lat: 41.23, lng: -96.18, precision: "ROOFTOP" }],
   serviceArea: { circles: [{ lat: 41.23, lng: -96.18, radiusMi: 65 }], bounds: { south: 40, north: 43, west: -98, east: -94 } } };

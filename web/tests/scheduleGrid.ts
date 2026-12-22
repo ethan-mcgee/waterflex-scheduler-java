@@ -1,17 +1,15 @@
-import { expect, type Locator, type Page } from "@playwright/test";
+import { expect, type Locator, type Page } from "./portalTest";
 
 /**
  * Where an element on the schedule's day calendar has come to rest, for a test about to press or point at it.
  *
- * The day grid draws at a default hour height on the server, then fits its hours to the window once hydrated, and fits
- * again when anything above it changes height (such as a notice that arrives after a fetch). A box read straight after
- * `page.goto` can be one the element has already left, so a press there lands on nothing. This waits until the grid
- * has fitted itself, which also means its handlers are attached, then until the day's drive times have been answered,
- * since a notice that they are unavailable pushes the grid down, and then until two reads a moment apart agree.
+ * The day grid draws at a default hour height on the server, fits its hours to the window once hydrated, and fits again
+ * when the space it is given changes, as when a move's check opens above it. A box read before then is one the element
+ * is about to leave, so pointing there lands on nothing. This waits until the grid has fitted itself, and then until two
+ * reads a moment apart agree. A plain `click` needs none of this: the grid takes no press until it has fitted.
  */
 export async function settledBox(page: Page, locator: Locator): Promise<{ x: number; y: number; width: number; height: number }> {
   await expect(page.locator('[data-schedule-view="day"]')).toHaveAttribute("data-hour-fitted", "true");
-  await expect(page.locator('[data-drive="loading"]')).toHaveCount(0);
   let last = null as Awaited<ReturnType<Locator["boundingBox"]>>;
   await expect.poll(async () => {
     const box = await locator.boundingBox();

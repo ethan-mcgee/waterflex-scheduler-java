@@ -187,6 +187,9 @@ export default function NewWorkOrderDialog({ services, accountsAvailable, timezo
   const timingKey = JSON.stringify([form.reasonCodes.filter(code => code !== ""), ready === null ? null : ready.minutes]);
   const detailsKey = JSON.stringify([form.workOrderType.trim(), form.purchaseOrder.trim(), form.customerRequest.trim(), form.callFirst]);
   const placeChanged = saved !== null && saved.placeKey !== placeKey;
+  // The pin is confirmed on a map that has drawn it. A saved work order's pin was, and stands until its place changes: the
+  // map makes way for the times then, so its last word may be that it was still loading.
+  const pinConfirmed = mapStatus === "ready" || (saved !== null && !placeChanged);
   const customerChanged = placeChanged || (saved !== null && saved.contactKey !== contactKey);
   const timingChanged = saved !== null && saved.timingKey !== timingKey;
   const detailsChanged = saved !== null && saved.detailsKey !== detailsKey;
@@ -324,7 +327,7 @@ export default function NewWorkOrderDialog({ services, accountsAvailable, timezo
     const first = chosen[0];
     if (ready === null || first === undefined) return;
     if (mode === "account" && (account === null || (!followUp && account.location === null))) return;
-    if (mode === "address" && !followUp && (lookup === null || pin === null || mapStatus !== "ready")) return;
+    if (mode === "address" && !followUp && (lookup === null || pin === null || !pinConfirmed)) return;
     const phone = tenDigitPhone(form.phone);
     if (phone === null) { setError("Enter the customer's 10-digit phone number."); return; }
     const intent = followUp ? "followUp" : "place";
@@ -445,7 +448,7 @@ export default function NewWorkOrderDialog({ services, accountsAvailable, timezo
   const textField = (field: "firstName" | "lastName" | "email" | "city" | "postalCode", text: string, type = "text") =>
     <InputField label={text} type={type} enforce value={form[field]} onChange={value => updateField(field, value)} />;
 
-  const locationReady = mode === "account" ? accountLocation !== null : lookup !== null && pin !== null && mapStatus === "ready";
+  const locationReady = mode === "account" ? accountLocation !== null : lookup !== null && pin !== null && pinConfirmed;
   const canFind = !locked && !noCodes && ready !== null && locationReady && (saved === null || stale || times === null);
   const canFollowUp = saved === null && !locked && !noCodes && ready !== null && (mode === "address" || account !== null);
   // Placed by hand needs a location as times do; follow-up takes its place only when none can be confirmed here.
