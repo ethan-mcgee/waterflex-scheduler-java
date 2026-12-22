@@ -83,7 +83,7 @@ export interface CustomerProfile {
 /** An account as the Customers section shows it. `phone` and `email` stay WaterFlex's; see `contactOf` for the ones to use. */
 export interface CustomerAccount extends WaterFlexAccount { demo: boolean; profile: CustomerProfile }
 
-function shapeCustomer(row: Account & { profile: AccountProfile | null }): CustomerAccount {
+export function shapeCustomer(row: Account & { profile: AccountProfile | null }): CustomerAccount {
   const { profile } = row;
   return { ...shape(row), demo: row.source === DEMO_SOURCE, profile: profile === null
     ? { remark: null, phone: null, email: null, textOptOut: false, emailOptOut: false, version: 0 }

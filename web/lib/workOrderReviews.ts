@@ -89,7 +89,7 @@ async function countedSeries(db: Db, clientId: string, jobId: string, visitDate:
   const { accountId } = job.customer;
   if (accountId === null) return [];
   const codes = [job.serviceId, ...job.reasonCodes.map(item => item.reasonCodeId)];
-  const rows = await db.recurringSeries.findMany({ where: { clientId, accountId, active: true, OR: [{ serviceId: { in: codes } }, ...(job.reservation === null ? [] : [{ id: job.reservation.seriesId }])] },
+  const rows = await db.recurringSeries.findMany({ where: { clientId, accountId, active: true, OR: [{ serviceId: { in: codes } }, { outreachCycles: { some: { jobId } } }, ...(job.reservation === null ? [] : [{ id: job.reservation.seriesId }])] },
     orderBy: { startDate: "asc" }, include: { service: { select: { code: true, name: true } } } });
   return rows.flatMap(row => {
     const recurrence = recurrenceOf(row), next = dueAfterVisit(recurrence, visitDate);
@@ -193,10 +193,27 @@ export const saveReview = (clientId: string, jobId: string, input: z.infer<typeo
  * counts for has it as its last visit, so its next one is due from this day. All of it happens or none does. The
  * technician's day is not marked changed, so a plan already made for it stays valid.
  */
+/**
+ * Records a finished visit on the due dates it is counted for, for the outreach page's Completed tab. A due date with
+ * another visit still booked keeps that one. A series it is not counted for is still due, so it lets go of this visit.
+ */
+async function recordVisit(tx: Db, jobId: string, counted: readonly CountedSeries[]) {
+  const uncounted = { jobId, seriesId: { notIn: counted.map(series => series.id) } };
+  await tx.outreachCycle.updateMany({ where: uncounted, data: { jobId: null } });
+  await tx.reservation.updateMany({ where: uncounted, data: { status: "RELEASED", jobId: null } });
+  for (const { id: seriesId, dueDate } of counted) {
+    if (await tx.outreachCycle.count({ where: { seriesId, jobId } }) > 0) continue;
+    const due = { seriesId, dueDate: new Date(`${dueDate}T00:00:00.000Z`) };
+    await tx.outreachCycle.createMany({ data: [due], skipDuplicates: true });
+    await tx.outreachCycle.updateMany({ where: { ...due, OR: [{ jobId: null }, { job: { status: "CANCELLED" } }] }, data: { jobId } });
+  }
+}
+
 export const finalizeReview = (clientId: string, jobId: string, { finalizedBy, seriesIds, ...review }: z.infer<typeof reviewFinalize>, now: Date): Promise<{ orderNumber: number } | Failure> => written(async tx => {
   const { orderNumber, visitDate } = await writeReview(tx, clientId, jobId, review, now);
   const offered = await countedSeries(tx, clientId, jobId, visitDate);
   if (seriesIds.some(id => !offered.some(series => series.id === id))) throw new Refused(409, "This customer's recurring visits changed elsewhere. Check them, then finalize again.");
+  await recordVisit(tx, jobId, offered.filter(series => seriesIds.includes(series.id)));
   await tx.recurringSeries.updateMany({ where: { clientId, id: { in: seriesIds } }, data: { lastVisitDate: new Date(`${visitDate}T00:00:00.000Z`) } });
   await tx.recurringSeries.updateMany({ where: { clientId, id: { in: seriesIds }, visitsDone: { not: null } }, data: { visitsDone: { increment: 1 } } });
   await releaseOutdated(tx, seriesIds);

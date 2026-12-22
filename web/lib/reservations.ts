@@ -21,6 +21,8 @@ export async function reserveTimes(clientId: string, input: z.infer<typeof reser
   try {
     return await prisma.$transaction(async tx => {
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`reservation:${input.branchId}`}))`;
+      // A visit being booked from outreach finishes first, so its customer is seen as booked here.
+      await tx.$queryRaw`SELECT 1 FROM recurring_series WHERE "clientId" = ${clientId} AND id = ANY(${input.seriesIds}) ORDER BY id FOR UPDATE`;
       const branches = await demandBranches(tx, clientId);
       const branch = branches.find(item => item.id === input.branchId);
       if (branch === undefined) return fail(404, "Branch not found.");
@@ -33,6 +35,7 @@ export async function reserveTimes(clientId: string, input: z.infer<typeof reser
       const customers = [];
       for (const item of series) {
         if (item.branchId !== branch.id || item.week !== input.week) return fail(409, `Account ${item.accountNumber} is not due in this branch week. Reload the page.`);
+        if (item.outreachVisit !== null) return fail(409, `Account ${item.accountNumber} already has a visit booked, work order ${item.outreachVisit.orderNumber}.`);
         if (item.reservation !== null) return fail(409, `Account ${item.accountNumber} already has a reserved time.`);
         if (item.durationMin === null) return fail(422, `Account ${item.accountNumber} has a reason code without usable minutes.`);
         customers.push({ seriesId: item.id, dueDate: item.dueDate, durationMin: item.durationMin });

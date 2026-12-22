@@ -4,7 +4,7 @@ import { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { errorMessage, readResponse, reservationResult } from "@/lib/contracts";
 import { clockLabel } from "@/lib/workOrdersDayCore";
-import { demandCell, hoursLabel, inArea, weekLabel, weekdays } from "@/lib/recurringDemandCore";
+import { demandCell, hoursLabel, inArea, isBooked, weekLabel, weekdays } from "@/lib/recurringDemandCore";
 import type { DemandData, DemandDay, DemandSeries } from "@/lib/recurringDemand";
 import { Button, FilterBar, Panel } from "@/app/portal/ui";
 import { useLiveHold } from "@/app/portal/LiveChanges";
@@ -152,7 +152,7 @@ function WeekSchedule({ branchName, week, days, today }: { branchName: string; w
 function ReservePanel({ branch, week, today, series, days, onDone }: {
   branch: DemandData["branches"][number]; week: string; today: string; series: readonly DemandSeries[]; days: readonly DemandDay[]; onDone: () => void;
 }) {
-  const open = series.flatMap(item => item.reservation === null && item.durationMin !== null ? [{ ...item, durationMin: item.durationMin }] : []);
+  const open = series.flatMap(item => item.reservation === null && !isBooked(item) && item.durationMin !== null ? [{ ...item, durationMin: item.durationMin }] : []);
   const located = open.flatMap(item => item.location === null ? [] : [item.location]);
   const usable = days.filter(item => item.date >= today && item.freeMin > 0);
   const near = usable.filter(item => inArea(item.visits.flatMap(visit => visit.location === null ? [] : [visit.location]), located));

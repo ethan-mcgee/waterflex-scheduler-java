@@ -3,8 +3,7 @@ import { prisma } from "./prisma";
 import { addCalendarDays, todayInTz } from "./date";
 import { shiftOn, SnapshotError } from "./clientSnapshot";
 import { validateVersions } from "./technicianAvailability";
-import { PREFERRED_TIMES } from "./recurringPlanCore";
-import { customerSeriesOf, SERIES_INCLUDE } from "./recurringSeries";
+import { customerSeriesOf, prefersText, SERIES_INCLUDE } from "./recurringSeries";
 import { minuteOfDay, placeLine, type ReasonCodeRef } from "./workOrdersDayCore";
 import {
   bookableMinutes, demandWeeks, freeIntervals, nearestDepot, totalMinutes, weekOfDue, type Interval, type RecurrenceUnit,
@@ -52,6 +51,8 @@ export interface DemandSeries {
   overdue: boolean;
   /** The live reservation for this due date, if any. */
   reservation: DemandReservation | null;
+  /** The visit booked for this due date from the outreach page, if any; its work order may still wait to be placed. */
+  outreachVisit: { jobId: string; orderNumber: number; placed: boolean } | null;
 }
 
 export interface DemandVisit { id: string; customerName: string; startMin: number; endMin: number; location: { lat: number; lng: number } | null }
@@ -174,22 +175,23 @@ export async function demandSeries(db: Db, clientId: string, branches: ReadonlyA
     include: { ...SERIES_INCLUDE, account: true,
       reservations: { where: { status: { not: "RELEASED" } },
         include: { technician: { select: { name: true } }, job: { select: { appointment: { select: { id: true } } } },
-          series: { select: { account: { select: { name: true, accountNumber: true } } } } } } },
+          series: { select: { account: { select: { name: true, accountNumber: true } } } } } },
+      outreachCycles: { where: { job: { status: { in: ["PENDING", "SCHEDULED"] } } }, select: { dueDate: true, job: { select: { id: true, orderNumber: true, appointment: { select: { id: true } } } } } } },
   });
   return rows.flatMap(row => {
-    const { running, dueDate, codes, minutes, template, preferredTechnician, preferredTime } = customerSeriesOf(row);
+    const series = customerSeriesOf(row), { running, dueDate, codes, minutes, template } = series;
     if (!running) return [];
     const { lat, lng } = row.account;
     const location = lat !== null && lng !== null ? { lat, lng } : null;
-    const live = row.reservations.find(item => day(item.dueDate) === dueDate);
+    const live = row.reservations.find(item => day(item.dueDate) === dueDate), visit = row.outreachCycles.find(item => day(item.dueDate) === dueDate)?.job ?? null;
     return [{ id: row.id, accountNumber: row.account.accountNumber, customerName: row.account.name, phone: row.account.phone, email: row.account.email,
       addressLine: [row.account.line1, row.account.line2].filter(Boolean).join(", "),
       place: placeLine(row.account.city, row.account.state, row.account.postalCode), location,
       branchId: location === null ? null : nearestDepot(location, branches),
       workOrderType: row.workOrderType, codes, template,
-      prefers: [preferredTechnician?.name, preferredTime === null ? undefined : PREFERRED_TIMES[preferredTime]].filter(Boolean).join(", ") || null, durationMin: minutes, intervalUnit: row.intervalUnit, intervalCount: row.intervalCount,
+      prefers: prefersText(series), durationMin: minutes, intervalUnit: row.intervalUnit, intervalCount: row.intervalCount,
       lastVisitDate: row.lastVisitDate === null ? null : day(row.lastVisitDate), dueDate, week: weekOfDue(dueDate, weeks), overdue: dueDate < today,
-      reservation: live === undefined ? null : reservationView(live) }];
+      reservation: live === undefined ? null : reservationView(live), outreachVisit: visit === null ? null : { jobId: visit.id, orderNumber: visit.orderNumber, placed: visit.appointment !== null } }];
   }).sort((a, b) => a.dueDate.localeCompare(b.dueDate) || a.accountNumber.localeCompare(b.accountNumber));
 }
 

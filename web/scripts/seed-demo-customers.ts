@@ -1,6 +1,6 @@
 // Fills the default client (Omaha) with fictional customers for the Customers section: accounts numbered DEMO-1001
-// onward, the visits they had and what was done on them, their recurring work orders and the templates of these, their
-// tasks and activity log, and their billing, deliveries, services, transactions and equipment. Run by hand only; no other client ever gets any.
+// onward, the visits they had and what was done on them, their recurring work orders with the templates of these and what
+// customers were told about them, their tasks and activity log, and their billing, deliveries, services, transactions and equipment. Run by hand only; no other client ever gets any.
 //   npx tsx scripts/seed-demo-customers.ts --client default
 //   npx tsx scripts/seed-demo-customers.ts --client default --remove
 // A second run adds only what is missing, so it changes nothing. --remove deletes the demo's own rows; a demo customer
@@ -8,14 +8,19 @@
 import { createPrismaClient } from "../lib/portalDatabase";
 import { DEFAULT_CLIENT_ID } from "../lib/clients";
 import { requireClientTimeZone } from "../lib/clientTimeZone";
-import { DEMO_SOURCE } from "../lib/accountLookup";
 import { todayInTz } from "../lib/date";
 import { localMinute } from "../lib/zonedTime";
 import { PORTAL_SOURCE } from "../lib/deliveryCore";
 import { DEMO_ID_PREFIX, DEMO_STAFF, planDemoCustomers } from "../lib/demoCustomersCore";
 import { DEMO_RESULT_CODES, DEMO_RESULT_PREFIX, demoWorkOrderType, planDemoReviews } from "../lib/demoReviewsCore";
 import { DEMO_TEMPLATE_PREFIX, planDemoRecurring } from "../lib/demoRecurringCore";
+import { planDemoOutreach } from "../lib/demoOutreachCore";
+import { contactOf, DEMO_SOURCE, shapeCustomer } from "../lib/accountLookup";
+import { dayOf } from "../lib/customerDataCore";
+import { companyName } from "../lib/outreach";
+import { fillMessage, messageValues, reachOf, STANDARD_MESSAGE } from "../lib/outreachCore";
 import { ownFields } from "../lib/recurringPlanCore";
+import { customerSeriesOf, SERIES_INCLUDE } from "../lib/recurringSeries";
 import { minuteOfDay } from "../lib/workOrdersDayCore";
 import { required } from "../lib/contracts";
 import { storeCustomerData } from "../lib/customerDataStore";
@@ -84,6 +89,32 @@ async function repeat(clientId: string, today: string) {
   console.log(templates.length + series.length === 0 ? "Their recurring work orders were already there." : `Added ${templates.length} recurring templates and ${series.length} recurring work orders.`);
 }
 
+/** What the demo's recurring customers were told, for those whose due visits nothing has happened for yet. Nothing is sent. */
+async function tell(clientId: string, zone: string, today: string) {
+  const rows = await prisma.recurringSeries.findMany({ where: { clientId, active: true, id: { startsWith: DEMO_ID_PREFIX }, account: { source: DEMO_SOURCE } }, orderBy: { account: { accountNumber: "asc" } }, include: { ...SERIES_INCLUDE, outreachCycles: { select: { id: true } }, account: { include: { profile: true,
+    customer: { select: { jobs: { where: { id: { startsWith: DEMO_ID_PREFIX }, status: { in: ["SCHEDULED", "COMPLETED"] }, outreachCycles: { none: {} } }, select: { id: true, orderNumber: true, status: true, appointment: { select: { serviceDate: true } } } } } } } } } });
+  // Planned for all of them together, once: one told something before has cycles, and keeps what it has.
+  if (rows.some(row => row.outreachCycles.length > 0)) { console.log("Their outreach was already there."); return; }
+  const facts = rows.flatMap(row => {
+    const series = customerSeriesOf(row), customer = shapeCustomer(row.account), { textOptOut, emailOptOut } = customer.profile, { text, email } = reachOf({ ...contactOf(customer), textOptOut, emailOptOut });
+    return series.running ? [{ row, customer, id: row.id, dueDate: series.dueDate, text, email, visits: (row.account.customer?.jobs ?? []).flatMap(job => job.appointment === null ? [] : [{ jobId: job.id, orderNumber: job.orderNumber, date: dayOf(job.appointment.serviceDate), status: job.status === "COMPLETED" ? "COMPLETED" as const : "SCHEDULED" as const }])
+      .filter(visit => visit.date < today).sort((a, b) => b.date.localeCompare(a.date)) }] : [];
+  });
+  const plan = planDemoOutreach(facts, today), company = await companyName(clientId), at = (date: string, minute: number) => localMinute(date, minute, false, zone);
+  await prisma.$transaction(async tx => {
+    for (const { seriesId, dueDate, jobId, reminders, closed, messages, events } of plan) {
+      const { row, customer } = required(facts.find(item => item.id === seriesId), seriesId), id = `${seriesId}-${dueDate}`, values = messageValues(company, { customer: customer.name ?? "there", service: row.service.name, dueDate, address: customer.line1 });
+      await tx.outreachCycle.create({ data: { id, seriesId, dueDate: utcDay(dueDate), jobId, remindEveryDays: reminders?.everyDays ?? null, remindMost: reminders?.most ?? null,
+        ...(closed === null ? {} : { outcome: closed.outcome, reason: closed.reason, note: closed.note, closedBy: DEMO_STAFF, closedAt: at(closed.on, 960) }),
+        messages: { create: messages.map(({ number, channel, recipient, status, problem, on }) => ({ id: `${id}-${number}-${channel.toLowerCase()}`, number, channel, recipient, status, problem, createdBy: DEMO_STAFF, subject: channel === "TEXT" ? null : fillMessage(STANDARD_MESSAGE.emailSubject, values),
+          body: fillMessage(channel === "TEXT" ? STANDARD_MESSAGE.textBody : STANDARD_MESSAGE.emailBody, values), sentAt: status === "NOT_SENT" || status === "SCHEDULED" ? null : at(on, 540), scheduledFor: status === "SCHEDULED" ? at(on, 540) : null, createdAt: status === "SCHEDULED" ? at(today, 0) : at(on, 540) })) },
+        events: { create: events.map(({ on, ...event }, index) => ({ id: `${id}-event-${index + 1}`, ...event, createdBy: DEMO_STAFF, createdAt: at(on, 600 + index) })) } } });
+      if (closed?.outcome === "ENDED") await tx.recurringSeries.update({ where: { id: seriesId }, data: { active: false } });
+    }
+  }, TIMEOUT);
+  console.log(`Added what happened for ${plan.length} due visits.`);
+}
+
 async function seed(clientId: string) {
   const zone = await requireClientTimeZone(clientId, prisma);
   const today = todayInTz(zone);
@@ -132,6 +163,7 @@ async function seed(clientId: string) {
   console.log(added.length === 0 ? "Their customer data was already there." : `Added ${added.join(", ")}.`);
   await review(clientId, zone);
   await repeat(clientId, today);
+  await tell(clientId, zone, today);
 }
 
 async function remove(clientId: string) {

@@ -18,7 +18,7 @@ const draftOf = (profile: CustomerProfile) => ({ version: profile.version, remar
   textOptOut: profile.textOptOut, emailOptOut: profile.emailOptOut });
 
 /** What the portal keeps about a customer: a remark, contact details that correct WaterFlex's, and what they opted out of. */
-export default function ProfileForm({ accountNumber, profile }: { accountNumber: string; profile: CustomerProfile }) {
+export default function ProfileForm({ accountNumber, profile, onClose }: { accountNumber: string; profile: CustomerProfile; onClose?: () => void }) {
   const latest = useMemo(() => draftOf(profile), [profile]);
   const { draft, setDraft, edited, changedElsewhere, loadLatest, markSaved } = useSyncedDraft(latest, latest);
   const [busy, setBusy] = useState(false);
@@ -53,7 +53,7 @@ export default function ProfileForm({ accountNumber, profile }: { accountNumber:
       <CheckField label="Do Not Send Text Messages" checked={draft.textOptOut} onChange={textOptOut => set({ textOptOut })} />
       <CheckField label="Do Not Send Emails" checked={draft.emailOptOut} onChange={emailOptOut => set({ emailOptOut })} />
       {error !== null && <p className={styles.error} role="alert">{error}</p>}
-      <div className={styles.formActions}><Button type="submit" disabled={busy || !edited || changedElsewhere}>{busy ? "Saving..." : "Save"}</Button></div>
+      <div className={styles.formActions}>{onClose !== undefined && <Button variant="text" onClick={onClose} disabled={busy}>Close</Button>}<Button type="submit" disabled={busy || !edited || changedElsewhere}>{busy ? "Saving..." : "Save"}</Button></div>
       {note}
     </form>
   );

@@ -92,8 +92,15 @@ async function main() {
     await expect("a document added", () => prisma.accountDocument.create({ data: { ...owned, externalId: "1", type: "STATEMENT", name: "January", documentDate: DAY } }), ["customers"]);
     await expect("a deposit added", () => prisma.accountDeposit.create({ data: { ...owned, externalId: "1", description: "Bottle" } }), ["customers"]);
     await expect("a custom field added", () => prisma.accountCustomField.create({ data: { ...owned, externalId: "Gate", value: "4411" } }), ["customers"]);
-    await expect("a recurring series added", () => prisma.recurringSeries.create({ data: { clientId: one, accountId: account.id, serviceId: service.id,
-      intervalUnit: "MONTH", intervalCount: 3, startDate: DAY } }), ["schedule"]);
+    let seriesId = "";
+    await expect("a recurring series added", async () => { seriesId = (await prisma.recurringSeries.create({ data: { clientId: one, accountId: account.id, serviceId: service.id,
+      intervalUnit: "MONTH", intervalCount: 3, startDate: DAY } })).id; }, ["schedule"]);
+    // Outreach belongs to the series' client.
+    const cycle = await prisma.outreachCycle.create({ data: { seriesId, dueDate: DAY, remindEveryDays: 3, remindMost: 3 } });
+    await expect("reminders stopped", () => prisma.outreachCycle.update({ where: { id: cycle.id }, data: { remindersStoppedAt: new Date() } }), ["outreach"]);
+    await expect("a notice recorded", () => prisma.outreachMessage.create({ data: { cycleId: cycle.id, number: 1, channel: "TEXT", recipient: "4025550100", body: "Due", status: "NOT_SENT", createdBy: "Live" } }), ["outreach"]);
+    await expect("a call logged", () => prisma.outreachEvent.create({ data: { cycleId: cycle.id, kind: "CALL", outcome: "SPOKE", createdBy: "Live" } }), ["outreach"]);
+    await expect("a message reworded", () => prisma.messageTemplate.create({ data: { serviceId: service.id, clientId: one, textBody: "a", emailSubject: "b", emailBody: "c" } }), ["outreach"]);
     const template = await prisma.recurringTemplate.create({ data: { clientId: one, name: "Live template", serviceId: service.id, workOrderType: "Service", callFirst: false, showBalance: false,
       intervalUnit: "MONTH", intervalCount: 6, source: "PORTAL" } });
     await expect("a recurring template retired", () => prisma.recurringTemplate.update({ where: { id: template.id }, data: { active: false } }), ["outreach"]);

@@ -98,6 +98,27 @@ async function main() {
       await rejects("recurring_series_one_end", "UPDATE recurring_series SET \"endAfterVisits\"=4,\"visitsDone\"=0,\"endDate\"='2027-01-05' WHERE id=?", acme);
       await rejects("recurring_series_preferred_time", "UPDATE recurring_series SET \"preferredTime\"='NIGHT' WHERE id=?", acme);
 
+      // Outreach belongs to a series, and so to its client; it holds only whole facts, and a notice that went nowhere says so.
+      const cycle = "INSERT INTO outreach_cycle (id,\"seriesId\",\"dueDate\",\"jobId\") VALUES (?,?,'2026-04-05',?)";
+      await run(cycle, acme, acme, acme);
+      await rejects("outreach_cycle_seriesId_dueDate_key", cycle, `${acme}-cycle-again`, acme, null);
+      await run(series, brook, brook, brook, brook);
+      await rejects("only have a work order of its own client", cycle, `${brook}-cycle-crossed`, brook, acme);
+      await rejects("outreach_cycle_outcome", "UPDATE outreach_cycle SET outcome='SKIPPED' WHERE id=?", acme);
+      await rejects("outreach_cycle_reminders", "UPDATE outreach_cycle SET \"remindEveryDays\"=3 WHERE id=?", acme);
+      const message = "INSERT INTO outreach_message (id,\"cycleId\",number,channel,recipient,subject,body,status,problem,\"sentAt\",\"createdBy\") VALUES (?,?,1,?,'to',?,'body',?,?,?::timestamptz,'Tester')";
+      await rejects("outreach_message_channel", message, `${acme}-text`, acme, "TEXT", "A subject", "NOT_SENT", null, null);
+      await rejects("outreach_message_sent", message, `${acme}-text`, acme, "TEXT", null, "NOT_SENT", null, "2026-01-06T00:00:00Z");
+      await rejects("outreach_message_problem", message, `${acme}-text`, acme, "TEXT", null, "FAILED", null, "2026-01-06T00:00:00Z");
+      await run(message, acme, acme, "TEXT", null, "NOT_SENT", null, null);
+      await rejects("outreach_message_cycleId_number_channel_key", message, `${acme}-again`, acme, "TEXT", null, "NOT_SENT", null, null);
+      const event = "INSERT INTO outreach_event (id,\"cycleId\",kind,outcome,\"createdBy\") VALUES (?,?,?,?,?)";
+      await rejects("outreach_event_call", event, `${acme}-call`, acme, "CALL", null, "Tester");
+      await rejects("outreach_event_author", event, `${acme}-call`, acme, "CALL", "SPOKE", null);
+      const wording = "INSERT INTO message_template (\"serviceId\",\"clientId\",\"textBody\",\"emailSubject\",\"emailBody\") VALUES (?,?,'a','b','c')";
+      await rejects("only be for a reason code of its own client", wording, brook, acme);
+      await run(wording, acme, acme);
+
       // What the portal keeps about an account belongs to that account, and so to its client; a task never holds half of
       // a repeat or of its completion.
       const task = "INSERT INTO account_task (id,\"accountId\",type,\"dueDate\",subject,\"createdBy\",\"repeatUnit\",\"repeatCount\",\"completedAt\",\"completedBy\") VALUES (?,?,'Reminder','2026-01-05','Check','Tester',?::\"RecurrenceUnit\",?::integer,?::timestamptz,?)";

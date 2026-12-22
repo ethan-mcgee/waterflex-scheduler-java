@@ -93,6 +93,7 @@ model Client {
   products            Product[]
   resultCodes         ResultCode[]
   recurringTemplates  RecurringTemplate[]
+  messageTemplates    MessageTemplate[]
 
   @@map("client")
 }
@@ -309,6 +310,7 @@ model ServiceCatalog {
   recurringReasonCodes   RecurringReasonCode[]
   recurringTemplates     RecurringTemplate[]
   recurringTemplateCodes RecurringTemplateCode[]
+  messageTemplate        MessageTemplate?
 
   @@unique([clientId, code])
   @@map("service_catalog")
@@ -402,6 +404,7 @@ model Job {
   manualFollowUpReason String?
   reservation          Reservation?
   review               WorkOrderReview?
+  outreachCycles       OutreachCycle[]
 
   @@map("job")
 }
@@ -1081,7 +1084,9 @@ model RecurringSeries {
   preferredTechnicianId String?
   preferredTechnician   Technician?           @relation(fields: [preferredTechnicianId], references: [id], onDelete: SetNull)
   preferredTime         String? // MORNING or AFTERNOON
+  skippedDue            DateTime?             @db.Date // the due date last skipped; the next is at least an interval after it
   reservations          Reservation[]
+  outreachCycles        OutreachCycle[]
 
   @@unique([accountId, serviceId])
   @@index([clientId], map: "recurring_series_client")
@@ -1492,4 +1497,80 @@ model SatelliteTileUsage {
   tiles Int    @default(0)
 
   @@map("satellite_tile_usage")
+}
+
+// One due date of a recurring series, made when something first happens for it. Where it stands is worked out from its
+// messages, calls and work order (lib/outreachCore.ts).
+model OutreachCycle {
+  id                 String            @id @default(cuid())
+  seriesId           String
+  series             RecurringSeries   @relation(fields: [seriesId], references: [id], onDelete: Cascade)
+  dueDate            DateTime          @db.Date
+  jobId              String? // the work order taken in for the visit
+  job                Job?              @relation(fields: [jobId], references: [id], onDelete: SetNull)
+  remindEveryDays    Int? // null with remindMost: no reminders were asked for
+  remindMost         Int?
+  remindersStoppedAt DateTime?         @db.Timestamptz(6)
+  outcome            String? // SKIPPED or ENDED; null while it is open or was visited
+  reason             String?
+  note               String?
+  closedBy           String?
+  closedAt           DateTime?         @db.Timestamptz(6)
+  createdAt          DateTime          @default(now()) @db.Timestamptz(6)
+  messages           OutreachMessage[]
+  events             OutreachEvent[]
+
+  @@unique([seriesId, dueDate])
+  @@index([jobId], map: "outreach_cycle_job")
+  @@map("outreach_cycle")
+}
+
+model OutreachMessage {
+  id           String        @id @default(cuid())
+  cycleId      String
+  cycle        OutreachCycle @relation(fields: [cycleId], references: [id], onDelete: Cascade)
+  number       Int // the notice it belongs to, counting from 1
+  channel      String // TEXT or EMAIL
+  recipient    String
+  subject      String? // null for a text
+  body         String
+  status       String // NOT_SENT, SCHEDULED, SENT, DELIVERED, FAILED or CANCELLED
+  problem      String? // why it failed
+  scheduledFor DateTime?     @db.Timestamptz(6)
+  sentAt       DateTime?     @db.Timestamptz(6)
+  createdBy    String
+  createdAt    DateTime      @default(now()) @db.Timestamptz(6)
+
+  @@unique([cycleId, number, channel])
+  @@map("outreach_message")
+}
+
+model OutreachEvent {
+  id          String        @id @default(cuid())
+  cycleId     String
+  cycle       OutreachCycle @relation(fields: [cycleId], references: [id], onDelete: Cascade)
+  kind        String // CALL, BOOKED or REMINDERS_STOPPED
+  outcome     String? // a call's: SPOKE, MESSAGE or NO_ANSWER
+  note        String?
+  orderNumber Int? // the work order booked
+  createdBy   String? // null only for a booking by someone whose name was not kept
+  createdAt   DateTime      @default(now()) @db.Timestamptz(6)
+
+  @@index([cycleId, createdAt], map: "outreach_event_cycle")
+  @@map("outreach_event")
+}
+
+// What a service's notices say; a service without one uses the standard message.
+model MessageTemplate {
+  serviceId    String         @id
+  service      ServiceCatalog @relation(fields: [serviceId], references: [id], onDelete: Cascade)
+  clientId     String
+  client       Client         @relation(fields: [clientId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  textBody     String
+  emailSubject String
+  emailBody    String
+  updatedAt    DateTime       @default(now()) @db.Timestamptz(6)
+
+  @@index([clientId], map: "message_template_client")
+  @@map("message_template")
 }

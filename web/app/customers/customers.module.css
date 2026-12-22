@@ -1141,6 +1141,15 @@
   width: min(1240px, calc(100vw - 32px));
 }
 
+/* A window that is a drawer at the page's right edge. */
+.dialogDrawer {
+  width: min(420px, 100vw);
+  height: 100vh;
+  max-height: none;
+  margin: 0 0 0 auto;
+  border-radius: 0;
+}
+
 .cardActions {
   display: inline-flex;
   align-items: center;

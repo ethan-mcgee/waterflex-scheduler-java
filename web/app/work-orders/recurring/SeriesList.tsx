@@ -1,11 +1,12 @@
 import type { DemandBranch, DemandSeries } from "@/lib/recurringDemand";
+import { isBooked } from "@/lib/recurringDemandCore";
 import { repeatText } from "@/lib/recurringPlanCore";
 import { Panel } from "@/app/portal/ui";
 import { customerOf, dayLabel } from "./labels";
 import styles from "./recurring.module.css";
 
 function status(series: DemandSeries): string {
-  if (series.reservation?.status === "BOOKED") return "Booked";
+  if (isBooked(series)) return "Booked";
   if (series.reservation?.status === "RESERVED") return "Reserved";
   return series.overdue ? "Overdue" : "Not Booked";
 }

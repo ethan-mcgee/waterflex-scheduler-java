@@ -3,7 +3,7 @@ import type { SeriesInput } from "./recurringContracts";
 import { prisma } from "./prisma";
 import { dayOf } from "./customerDataCore";
 import { nextDue, type Recurrence } from "./recurringDemandCore";
-import { NEVER, ownFields, planEnded, visitText, type PlanEnd, type PreferredTime, type VisitDetails } from "./recurringPlanCore";
+import { NEVER, ownFields, planEnded, PREFERRED_TIMES, visitText, type PlanEnd, type PreferredTime, type VisitDetails } from "./recurringPlanCore";
 import { suggestedMinutes } from "./reasonCodesCore";
 import { Refused, written, type Failure } from "./refusedWrite";
 import type { ReasonCodeRef } from "./workOrdersDayCore";
@@ -23,9 +23,9 @@ export const SERIES_INCLUDE = { service: true, reasonCodes: { include: { reasonC
   preferredTechnician: { select: { id: true, name: true, active: true } } } satisfies Prisma.RecurringSeriesInclude;
 export type StoredSeries = Prisma.RecurringSeriesGetPayload<{ include: typeof SERIES_INCLUDE }>;
 
-type SeriesDates = Pick<StoredSeries, "intervalUnit" | "intervalCount" | "startDate" | "lastVisitDate">;
+type SeriesDates = Pick<StoredSeries, "intervalUnit" | "intervalCount" | "startDate" | "lastVisitDate" | "skippedDue">;
 export const recurrenceOf = (row: SeriesDates): Recurrence => ({ intervalUnit: row.intervalUnit, intervalCount: row.intervalCount, startDate: dayOf(row.startDate),
-  lastVisitDate: row.lastVisitDate === null ? null : dayOf(row.lastVisitDate) });
+  lastVisitDate: row.lastVisitDate === null ? null : dayOf(row.lastVisitDate), skippedDue: row.skippedDue === null ? null : dayOf(row.skippedDue) });
 export const endOf = (row: Pick<StoredSeries, "endDate" | "endAfterVisits" | "visitsDone">): PlanEnd => ({ endDate: row.endDate === null ? null : dayOf(row.endDate), endAfterVisits: row.endAfterVisits, visitsDone: row.visitsDone });
 /** Whether a series still has a visit coming: nobody ended it, and neither did its own end. */
 export const isRunning = (row: SeriesDates & Pick<StoredSeries, "active" | "endDate" | "endAfterVisits" | "visitsDone">): boolean => row.active && !planEnded(nextDue(recurrenceOf(row)), endOf(row));
@@ -51,6 +51,8 @@ export interface CustomerSeries extends VisitDetails, PlanEnd {
   purchaseOrder: string | null;
   firstVisitDate: string;
   lastVisitDate: string | null;
+  /** The due date last skipped, which the next one is counted from. */
+  skippedDue: string | null;
   dueDate: string;
   running: boolean;
   preferredTechnician: { id: string; name: string } | null;
@@ -62,10 +64,14 @@ export interface CustomerSeries extends VisitDetails, PlanEnd {
 export function customerSeriesOf(row: StoredSeries): CustomerSeries {
   const codes = [row.service, ...row.reasonCodes.map(item => item.reasonCode)], details = visitDetailsOf(row), end = endOf(row), recurrence = recurrenceOf(row), time = preferredTime(row.preferredTime);
   return { id: row.id, ...details, ...end, template: row.template === null ? null : { id: row.template.id, name: row.template.name }, codes: codes.map(({ code, name }) => ({ code, name })),
-    minutes: row.durationMin ?? suggestedMinutes(codes), purchaseOrder: row.purchaseOrder, firstVisitDate: recurrence.startDate, lastVisitDate: recurrence.lastVisitDate, dueDate: nextDue(recurrence), running: isRunning(row),
+    minutes: row.durationMin ?? suggestedMinutes(codes), purchaseOrder: row.purchaseOrder, firstVisitDate: recurrence.startDate, lastVisitDate: recurrence.lastVisitDate, skippedDue: recurrence.skippedDue ?? null, dueDate: nextDue(recurrence), running: isRunning(row),
     preferredTechnician: row.preferredTechnician === null ? null : { id: row.preferredTechnician.id, name: row.preferredTechnician.name }, preferredTime: time,
     revision: JSON.stringify([row.active, row.templateId, visitText(details), row.purchaseOrder, recurrence.startDate, end.endDate, end.endAfterVisits, row.preferredTechnicianId, time]) };
 }
+
+/** The technician and time of day the customer prefers, "Lee Q, Morning"; null for neither. */
+export const prefersText = ({ preferredTechnician, preferredTime: time }: Pick<CustomerSeries, "preferredTechnician" | "preferredTime">): string | null =>
+  [preferredTechnician?.name, time === null ? undefined : PREFERRED_TIMES[time]].filter(Boolean).join(", ") || null;
 
 /** A customer's recurring work orders: the running ones, next due first, then the ended. */
 export async function customerSeries(clientId: string, accountId: string): Promise<CustomerSeries[]> {
@@ -117,6 +123,13 @@ export async function releaseOutdated(tx: Db, seriesIds: readonly string[]) {
   if (outdated.length > 0) await tx.reservation.updateMany({ where: { id: { in: outdated }, status: "RESERVED" }, data: { status: "RELEASED" } });
 }
 
+/** Opens a due date again that was skipped, ended or visited before, when a plan is set back to it. */
+const reopenCycle = async (tx: Db, seriesId: string, dueDate: string) => {
+  const cycle = { seriesId, dueDate: utcDay(dueDate) };
+  await tx.outreachCycle.updateMany({ where: { ...cycle, outcome: { not: null } }, data: { outcome: null, reason: null, note: null, closedBy: null, closedAt: null } });
+  await tx.outreachCycle.updateMany({ where: { ...cycle, job: { status: "COMPLETED" } }, data: { jobId: null } });
+};
+
 const CHANGED = "This recurring work order was changed elsewhere. Load their changes, then save again.";
 
 /** Adds a customer's recurring work order (`seriesId` null), or changes one. */
@@ -149,17 +162,20 @@ export const saveSeries = (clientId: string, accountNumber: string, seriesId: st
 
   const lastVisitDate = before?.lastVisitDate ?? null, startDate = lastVisitDate === null || before === null ? firstVisitDate : before.firstVisitDate;
   const visitsDone = endAfterVisits === null ? null : before?.visitsDone ?? 0;
-  const dueDate = nextDue({ intervalUnit: rest.intervalUnit, intervalCount: rest.intervalCount, startDate, lastVisitDate });
+  // A skip stands until the first visit's date is set again; a plan started again has none.
+  const skippedDue = before !== null && startDate === before.firstVisitDate ? before.skippedDue : null;
+  const dueDate = nextDue({ intervalUnit: rest.intervalUnit, intervalCount: rest.intervalCount, startDate, lastVisitDate, skippedDue });
   if (visitsDone !== null && endAfterVisits !== null && visitsDone >= endAfterVisits) throw new Refused(400, `${visitsDone} of its visits are already done. Give a larger number, or end the plan.`);
   if (planEnded(dueDate, { ...NEVER, endDate })) throw new Refused(400, before === null ? "The end date is before the first visit." : "The end date is before the next visit is due. Give a later date, or end the plan.");
 
   const data = { ...rest, templateId, ownFields: template === null ? [] : ownFields(visitDetailsOf(template), { ...rest, reasonCodes }), serviceId: codes.first, purchaseOrder, startDate: utcDay(startDate),
-    lastVisitDate: lastVisitDate === null ? null : utcDay(lastVisitDate), endDate: endDate === null ? null : utcDay(endDate), endAfterVisits, visitsDone, preferredTechnicianId, preferredTime: time, active: true };
+    lastVisitDate: lastVisitDate === null ? null : utcDay(lastVisitDate), skippedDue: skippedDue === null ? null : utcDay(skippedDue), endDate: endDate === null ? null : utcDay(endDate), endAfterVisits, visitsDone, preferredTechnicianId, preferredTime: time, active: true };
   const target = existing ?? same;
   if (target !== null) await tx.recurringReasonCode.deleteMany({ where: { seriesId: target.id } });
   const saved = target === null ? await tx.recurringSeries.create({ data: { ...data, clientId, accountId: account.id, reasonCodes: { create: codes.extra } } })
     : await tx.recurringSeries.update({ where: { id: target.id }, data: { ...data, reasonCodes: { create: codes.extra } } });
   await releaseOutdated(tx, [saved.id]);
+  await reopenCycle(tx, saved.id, dueDate);
   return { id: saved.id, dueDate };
 });
 

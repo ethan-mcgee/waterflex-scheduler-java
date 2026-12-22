@@ -65,7 +65,8 @@ function RecurringDialog({ accountNumber, who, today, choices, series, onClose, 
 
   const suggested = suggestedTime(draft, choices.codes), read = readVisit(draft, suggested), ending = readEnd(draft, series?.visitsDone ?? 0), lastVisitDate = series?.lastVisitDate ?? null;
   const own = template === undefined || "problem" in read ? [] : ownFields(template, read.visit);
-  const recurrence = draft.interval === "" || (draft.firstVisitDate === "" && lastVisitDate === null) ? null : { intervalUnit: draft.intervalUnit, intervalCount: Number(draft.interval), startDate: draft.firstVisitDate, lastVisitDate };
+  const recurrence = draft.interval === "" || (draft.firstVisitDate === "" && lastVisitDate === null) ? null : { intervalUnit: draft.intervalUnit, intervalCount: Number(draft.interval), startDate: draft.firstVisitDate, lastVisitDate,
+    skippedDue: series !== null && draft.firstVisitDate === series.firstVisitDate ? series.skippedDue : null };
   const plan = recurrence === null || "problem" in ending ? null : visitPlan(recurrence, ending.end, SHOWN_VISITS);
   const problem = draft.firstVisitDate === "" ? "Choose when the first visit is due." : "problem" in read ? read.problem : "problem" in ending ? ending.problem
     : plan?.dates.length === 0 ? "It ends before its next visit is due. Give a later end." : null;

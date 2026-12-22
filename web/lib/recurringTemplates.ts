@@ -34,7 +34,7 @@ const revisionOf = (row: { name: string; active: boolean }, details: VisitDetail
 /** Every template of the client, the ones offered first. */
 export async function recurringTemplates(clientId: string): Promise<TemplateRow[]> {
   const rows = await prisma.recurringTemplate.findMany({ where: { clientId }, orderBy: [{ active: "desc" }, { name: "asc" }], include: { ...TEMPLATE_INCLUDE,
-    series: { select: { active: true, intervalUnit: true, intervalCount: true, startDate: true, lastVisitDate: true, endDate: true, endAfterVisits: true, visitsDone: true } } } });
+    series: { select: { active: true, intervalUnit: true, intervalCount: true, startDate: true, lastVisitDate: true, skippedDue: true, endDate: true, endAfterVisits: true, visitsDone: true } } } });
   return rows.map(row => {
     const codes = [row.service, ...row.reasonCodes.map(item => item.reasonCode)], details = visitDetailsOf(row);
     return { id: row.id, name: row.name, active: row.active, ...details, codes: codes.map(({ code, name }) => ({ code, name })), minutes: row.durationMin ?? suggestedMinutes(codes),
