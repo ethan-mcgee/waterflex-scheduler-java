@@ -93,13 +93,14 @@ After a fallback the route maps say "Satellite imagery is unavailable; the stree
 
 ### Credit
 
-While imagery shows, the map's lower right shows the Google Maps logo and the imagery credit Google gives for the area in view, drawn on the imagery with no box behind them. The credit is fetched when the map stops moving. It shows in full where it fits on one line beside the logo and the legend; where it does not, a "Data Sources" button takes its place and opens it in full.
+While imagery shows, the map shows the Google Maps logo and a "Data Sources" button, drawn on the imagery with no box behind them: in the upper right of the route maps (the schedule's Map and Dual views, the Optimize board and the dispatch testing page) and in the lower left of the small maps. The zoom buttons then take the lower right corner, which on a street map they share with its "i". The button opens the imagery credit Google gives for the area in view, which is fetched when the map stops moving. Where Google names no source, as it often does zoomed out, the logo stands alone.
 
 Google's rules set what this can become ([Map Tiles API policies](https://developers.google.com/maps/documentation/tile/policies) and section 3.2.2(b) of the [Maps Platform terms](https://cloud.google.com/maps-platform/terms), read 2026-12-22):
 
 - **Always shown:** the terms forbid modifying, obscuring or deleting the credit, so it cannot be hidden after a first view or removed while imagery shows.
+- **Place:** Google says the credit usually goes in the lower right, and does not require it.
 - **Logo:** the outlined asset from Google's attribution kit, unaltered, at `web/public/google/google-maps-logo-outlined.svg`. Google asks for the outlined logo on imagery, 16 to 19 px high, with 10 px clear to its left, right and top and 5 px below. The portal draws it at 16 px, so it cannot be made smaller.
-- **Credit text:** shown in full where the map has room. Google allows a clickable "Data sources" label only where it does not.
+- **Credit text:** Google asks for it in full and offers a clickable "Data sources" label where the map is too small for that. The portal uses the label at every size and zoom (owner's decision, 2026-12-22), which goes further than that wording on the wide maps.
 
 ### Setup
 
@@ -121,4 +122,4 @@ The settings the `web` service reads:
 - `web/scripts/smoke-booking-location.ts` and `smoke-booking-geography.ts`: read-only lookup, manual search, booking, release, concurrent retry, changed-ID conflicts, provenance and typed failures, the second against a prepared road graph.
 - Browser regressions cover no-match placement, exact-match correction, explicit confirmation, stale requests, tile outage, follow-up and search failures.
 - `npm run test:satellite-tiles:integration`: the satellite relay against a stand-in for Google and `waterflex_test`; checks the cap under parallel requests, refunds, session renewal, relayed cache headers and that the key and session never reach a response or a log.
-- `npm run test:ui:satellite`: the maps with a key against a stand-in Google (`web/playwright.satellite.config.ts`): imagery and Google's credit on the route map, the credit in full beside the legend and behind "Data Sources" on a small map, the route map's zoom, drag and imagery limits, and the fallback to streets on the route, home and new work order maps, with pins still confirmable. The main browser suite runs without a key.
+- `npm run test:ui:satellite`: the maps with a key against a stand-in Google (`web/playwright.satellite.config.ts`): imagery and Google's credit on the route map, the credit behind "Data Sources" on the route and pin maps, the route map's zoom, drag and imagery limits, and the fallback to streets on the route, home and new work order maps, with pins still confirmable. The main browser suite runs without a key.

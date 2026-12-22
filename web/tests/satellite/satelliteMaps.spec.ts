@@ -30,15 +30,41 @@ async function watchTiles(page: Page) {
   return asked;
 }
 
+/** One booked visit for a technician, without which a day cannot be optimized. */
+async function bookVisit(technicianId: string, date: string) {
+  const service = await prisma.serviceCatalog.create({ data: { clientId: DEFAULT_CLIENT_ID, code: "SAT_VISIT", name: "Satellite visit service", estDurationMin: 45 } });
+  const customer = await prisma.customer.create({ data: { clientId: DEFAULT_CLIENT_ID, firstName: "Satellite", lastName: "Visit", email: "satellite@example.invalid", phone: "4025550100" } });
+  const address = await prisma.address.create({ data: { customerId: customer.id, line1: "1 Main St", city: "Omaha", state: "NE", postalCode: "68102", lat: 41.28, lng: -95.9,
+    geocodePrecision: "ROOFTOP", pinConfirmedAt: new Date("2026-09-01T00:00:00Z") } });
+  const job = await prisma.job.create({ data: { customerId: customer.id, addressId: address.id, serviceId: service.id, durationMin: 45, status: "SCHEDULED" } });
+  const time = (clock: string) => new Date(`${date}T${clock}:00.000Z`);
+  const appointment = await prisma.appointment.create({ data: { jobId: job.id, technicianId, serviceDate: time("00:00"), windowStart: time("15:00"), windowEnd: time("17:00"),
+    plannedStart: time("15:15"), plannedEnd: time("16:00"), sequence: 0 } });
+  return async () => {
+    await prisma.appointment.delete({ where: { id: appointment.id } });
+    await prisma.job.delete({ where: { id: job.id } });
+    await prisma.address.delete({ where: { id: address.id } });
+    await prisma.customer.delete({ where: { id: customer.id } });
+    await prisma.serviceCatalog.delete({ where: { id: service.id } });
+  };
+}
+
 /** Answers the map's credit request with the long credit. */
 async function longCredit(page: Page) {
   await page.route("**/api/map/satellite/attribution?**", route => route.fulfill({ json: { copyright: LONG_COPYRIGHT } }));
 }
 
-async function boxOf(locator: Locator) {
+type Box = { x: number; y: number; width: number; height: number };
+
+async function boxOf(locator: Locator): Promise<Box> {
   const box = await locator.boundingBox();
   if (box === null) throw new Error("The element must be drawn");
   return box;
+}
+
+/** True when neither box covers any of the other. */
+function apart(a: Box, b: Box): boolean {
+  return a.x + a.width <= b.x || b.x + b.width <= a.x || a.y + a.height <= b.y || b.y + b.height <= a.y;
 }
 
 /** A metro with one working technician, for the schedule's route map; its road geometry is answered empty. */
@@ -56,7 +82,7 @@ async function routeMapDay(page: Page) {
       endpoints: [{ technicianId: technician.id, departure: "DEPOT", returnTo: "HOME", departureLat: 41.25, departureLng: -95.93, returnLat: 41.3, returnLng: -95.95 }],
       skippedTechnicianDays: [], totals: { seconds: 0, meters: 0, costCents: 0 } } });
   });
-  return { metroId: metro.id, cleanup: async () => {
+  return { metroId: metro.id, technicianId: technician.id, cleanup: async () => {
     await prisma.technician.delete({ where: { id: technician.id } });
     await prisma.depotEndpointPolicy.deleteMany({ where: { depotId: depot.id } });
     await prisma.depot.delete({ where: { id: depot.id } });
@@ -77,6 +103,9 @@ test.describe("the route map", () => {
     const map = page.locator("[data-work-orders-map]");
     await relayed;
     await expect(map.getByRole("img", { name: "Google Maps" })).toBeVisible();
+    // Google's credit for the view waits behind "Data Sources".
+    await expect(map.getByText(COPYRIGHT)).toHaveCount(0);
+    await map.getByRole("button", { name: "Data Sources" }).click();
     await expect(map.getByText(COPYRIGHT)).toBeVisible();
     // Google's credit replaces the street map's "i" while imagery shows.
     await expect(map.getByRole("button", { name: "Map credits" })).toHaveCount(0);
@@ -88,34 +117,73 @@ test.describe("the route map", () => {
     expect(typeof counted === "object" && counted !== null && "tiles" in counted && typeof counted.tiles === "number" && counted.tiles >= 1).toBe(true);
   });
 
-  test("shows Google's credit in full where it fits, and gives way to the open legend without covering it", async ({ page }) => {
+  test("puts Google's credit in the upper right and the zoom buttons in the lower right, and opens the credit below the logo", async ({ page }) => {
     await watchTiles(page);
     await longCredit(page);
     await page.setViewportSize({ width: 1440, height: 900 });
     day = await routeMapDay(page);
+    for (const view of ["map", "dual"]) {
+      await page.goto(`/work-orders/schedule?metroId=${day.metroId}&view=${view}`);
+      const map = page.locator("[data-work-orders-map]");
+      const logo = map.getByRole("img", { name: "Google Maps" }), credit = map.getByText(LONG_COPYRIGHT), sources = map.getByRole("button", { name: "Data Sources" });
+      await expect(sources).toHaveAttribute("aria-expanded", "false");
+      await expect(credit).toHaveCount(0);
+      const frame = await boxOf(map.locator("canvas.maplibregl-canvas")), drawn = await boxOf(logo), link = await boxOf(sources);
+      // Google's logo is 18 of its file's 22px, and must stand 16 to 19px high, 10px clear of the map's top.
+      expect(drawn.height * 18 / 22).toBeGreaterThanOrEqual(15.9);
+      expect(drawn.height * 18 / 22).toBeLessThanOrEqual(19);
+      expect(drawn.y - frame.y).toBeCloseTo(10, 0);
+      expect(frame.x + frame.width - (link.x + link.width)).toBeCloseTo(10, 0);
+      // The buttons take the corner the credit left, as far from the edges as the legend.
+      const fit = await boxOf(map.getByRole("button", { name: "Fit map to the day" })), zoom = await boxOf(map.getByRole("group", { name: "Zoom" }));
+      expect(frame.y + frame.height - (fit.y + fit.height)).toBeCloseTo(10, 0);
+      expect(frame.x + frame.width - (fit.x + fit.width)).toBeCloseTo(10, 0);
+      await sources.click();
+      await expect(sources).toHaveAttribute("aria-expanded", "true");
+      const card = await boxOf(credit);
+      expect(card.y).toBeGreaterThanOrEqual(drawn.y + drawn.height);
+      expect(card.x).toBeGreaterThanOrEqual(frame.x);
+      expect(apart(card, zoom)).toBe(true);
+      await sources.click();
+      await expect(credit).toHaveCount(0);
+    }
+  });
+
+  test("keeps the optimizer's notice clear of Google's credit", async ({ page }) => {
+    await watchTiles(page);
+    await longCredit(page);
+    // Narrow enough that a notice centered on the map would reach the credit.
+    await page.setViewportSize({ width: 1200, height: 900 });
+    day = await routeMapDay(page);
+    const date = "2026-10-05", cancelVisit = await bookVisit(day.technicianId, date);
+    try {
+      // The run never answers, so the board keeps showing the current plan while it waits.
+      await page.route(url => url.pathname === "/api/dispatch/proposals", route =>
+        route.request().method() === "GET" ? route.fulfill({ json: { proposals: [] } }) : new Promise<void>(() => {}));
+      await page.goto(`/work-orders/optimize?metroId=${day.metroId}&date=${date}`);
+      await expect(page.getByRole("button", { name: "Data Sources" })).toBeVisible();
+      await page.getByRole("button", { name: "Optimize Routes" }).click();
+      const notice = page.getByText("Showing the current plan while the optimizer searches");
+      await expect(notice).toBeVisible();
+      const told = await boxOf(notice), logo = await boxOf(page.getByRole("img", { name: "Google Maps" })), frame = await boxOf(page.locator("canvas.maplibregl-canvas"));
+      expect(told.x - frame.x).toBeCloseTo(10, 0);
+      expect(logo.x - (told.x + told.width)).toBeGreaterThanOrEqual(9.5);
+      // Centered on the map, as it is without Google's credit, it would have reached the credit.
+      expect(frame.x + frame.width / 2 + told.width / 2).toBeGreaterThan(logo.x - 10);
+    } finally { await cancelVisit(); }
+  });
+
+  test("shows Google's logo alone once Google names no source", async ({ page }) => {
+    await watchTiles(page);
+    await longCredit(page);
+    day = await routeMapDay(page);
     await page.goto(`/work-orders/schedule?metroId=${day.metroId}&view=map`);
-    const map = page.locator("[data-work-orders-map]");
-    const logo = map.getByRole("img", { name: "Google Maps" }), credit = map.getByText(LONG_COPYRIGHT), sources = map.getByRole("button", { name: "Data Sources" });
-    await expect(credit).toBeVisible();
-    await expect(sources).toHaveCount(0);
-    // Google's logo is 18 of its file's 22px, and must stand 16 to 19px high with 10px clear above it.
-    const drawn = await boxOf(logo);
-    expect(drawn.height * 18 / 22).toBeGreaterThanOrEqual(15.9);
-    expect(drawn.height * 18 / 22).toBeLessThanOrEqual(19);
-    const fit = await boxOf(map.getByRole("button", { name: "Fit map to the day" }));
-    expect(drawn.y - (fit.y + fit.height)).toBeGreaterThanOrEqual(10);
-    // Narrowed until the credit has room beside the legend's pill but not beside its open card.
-    const room = await boxOf(map.locator("canvas.maplibregl-canvas"));
-    await page.setViewportSize({ width: Math.round(1440 - room.width + 680), height: 900 });
-    await expect(credit).toBeVisible();
-    await map.getByRole("button", { name: "Legend", exact: true }).click();
+    const map = page.locator("[data-work-orders-map]"), sources = map.getByRole("button", { name: "Data Sources" });
     await expect(sources).toBeVisible();
-    await expect(credit).toBeHidden();
-    const legend = await boxOf(map.getByRole("region", { name: "Map legend" })), beside = await boxOf(logo);
-    expect(beside.x).toBeGreaterThanOrEqual(legend.x + legend.width + 10);
-    await map.getByRole("button", { name: "Collapse legend" }).click();
-    await expect(credit).toBeVisible();
+    await page.route("**/api/map/satellite/attribution?**", route => route.fulfill({ json: { copyright: "" } }));
+    await map.getByRole("button", { name: "Zoom in" }).click();
     await expect(sources).toHaveCount(0);
+    await expect(map.getByRole("img", { name: "Google Maps" })).toBeVisible();
   });
 
   test("keeps a map error clear of Google's credit", async ({ page }) => {
@@ -125,11 +193,12 @@ test.describe("the route map", () => {
     await page.route("**/api/dispatch/geometry?**", route => route.fulfill({ status: 503, json: { error: "Road geometry is unavailable." } }));
     await page.goto(`/work-orders/schedule?metroId=${day.metroId}&view=map`);
     const map = page.locator("[data-work-orders-map]");
-    await expect(map.getByText(LONG_COPYRIGHT)).toBeVisible();
+    await expect(map.getByRole("button", { name: "Data Sources" })).toBeVisible();
     const error = map.getByRole("status").filter({ hasText: "Stop markers remain visible" });
     await expect(error).toBeVisible();
     const notice = await boxOf(error), logo = await boxOf(map.getByRole("img", { name: "Google Maps" }));
-    expect(notice.y + notice.height).toBeLessThanOrEqual(logo.y);
+    expect(apart(notice, logo)).toBe(true);
+    expect(apart(notice, await boxOf(map.getByRole("button", { name: "Fit map to the day" })))).toBe(true);
   });
 
   test("shows the streets and its own credit when the month's imagery is used up", async ({ page }) => {
@@ -229,25 +298,20 @@ test.describe("the pin maps", () => {
       await expect(page.getByRole("img", { name: "Google Maps" })).toBeVisible();
       await expect(page.getByRole("button", { name: "Confirm Home Pin" })).toBeEnabled();
       expect(asked.streets).toBe(0);
-      // The wide map shows the long credit in full. Narrowed, it has no room for it, so "Data Sources" opens it, clear of
-      // the logo and the zoom buttons.
-      const sources = page.getByRole("button", { name: "Data Sources" }), opened = page.getByText(LONG_COPYRIGHT).filter({ visible: true });
-      await expect(opened).toHaveCount(1);
-      await expect(sources).toHaveCount(0);
-      const wide = page.viewportSize();
-      if (wide === null) throw new Error("The browser must have a window size");
-      await page.setViewportSize({ width: 420, height: wide.height });
+      // A pin map has the credit in its lower left, and opens it above the logo, clear of the zoom buttons.
+      const sources = page.getByRole("button", { name: "Data Sources" }), opened = page.getByText(LONG_COPYRIGHT);
       await expect(sources).toHaveAttribute("aria-expanded", "false");
       await expect(opened).toHaveCount(0);
       await sources.click();
-      await expect(sources).toHaveAttribute("aria-expanded", "true");
-      await expect(opened).toHaveCount(1);
       const card = await boxOf(opened), logo = await boxOf(page.getByRole("img", { name: "Google Maps" })), zoom = await boxOf(page.getByRole("group", { name: "Zoom" }));
+      const frame = await boxOf(page.locator("canvas.maplibregl-canvas"));
+      expect(logo.x - frame.x).toBeCloseTo(10, 0);
+      expect(frame.y + frame.height - (logo.y + logo.height)).toBeCloseTo(5, 0);
+      expect(frame.y + frame.height - (zoom.y + zoom.height)).toBeCloseTo(10, 0);
       expect(card.y + card.height).toBeLessThanOrEqual(logo.y);
-      expect(card.x + card.width).toBeLessThanOrEqual(zoom.x);
+      expect(apart(card, zoom)).toBe(true);
       await sources.click();
       await expect(opened).toHaveCount(0);
-      await page.setViewportSize(wide);
       // Google failing (not the cap) ends imagery after a few tiles; the pin can still be confirmed on the streets.
       await page.route(SATELLITE_TILE, route => route.fulfill({ status: 502, json: { error: "Satellite imagery is unavailable." } }));
       await enterAddress();

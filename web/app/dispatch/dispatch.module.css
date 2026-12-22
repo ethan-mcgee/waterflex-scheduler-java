@@ -680,26 +680,28 @@
 }
 
 /*
- * Google's credit over satellite imagery, in the "i"'s place, straight on the imagery with no box behind it. Google asks
- * for its outlined logo on imagery, 16 to 19px high, with 10px clear to its left, right and top and 5px below. The row
- * spans the width the credit may use and passes the pointer through to the map.
+ * Google's credit over satellite imagery, straight on the imagery with no box behind it: in the lower left of the small
+ * maps, and in the upper right of the route maps, whose lower left holds the legend. Google asks for its outlined logo on
+ * imagery, 16 to 19px high, with 10px clear to its left, right and top and 5px below. The row spans the width the opened
+ * credit may use, which on the small maps ends 10px short of the zoom buttons, and passes the pointer through to the map.
  */
 .googleCredit {
   position: absolute;
-  right: 10px;
+  right: 48px;
   bottom: 5px;
   left: 10px;
   z-index: 2;
   display: flex;
   align-items: center;
-  justify-content: flex-end;
   pointer-events: none;
 }
 
-/* On the route maps it keeps 10px clear of the legend: of its pill (84px), or of its card (208px) while that is open. */
-:has(> .legendFrame) > .googleCredit { left: 104px; }
-
-:has(> .legendFrame[data-open]) > .googleCredit { left: 228px; }
+.mapFrame > .googleCredit {
+  top: 10px;
+  right: 10px;
+  bottom: auto;
+  justify-content: flex-end;
+}
 
 /* Google's file is 105 by 22px: its 18px logo and a 2px outline around it. This draws the logo itself at 16px. */
 .googleLogo {
@@ -709,20 +711,7 @@
   background: url("/google/google-maps-logo-outlined.svg") no-repeat center / contain;
 }
 
-.googleCopyright,
-.googleSources {
-  color: #ffffff;
-  font: 400 10px/13px "Aptos", "Segoe UI", sans-serif;
-  text-shadow: 0 0 2px #000000, 0 0 3px #000000, 0 1px 2px #000000;
-  white-space: nowrap;
-}
-
-/* The space from the logo is padding, so the text's measured width includes it. */
-.googleCopyright { padding-left: 10px; }
-
-.googleCopyright[data-hidden] { position: absolute; right: 0; visibility: hidden; }
-
-/* Its padding makes the button 25px high to press, and the margin keeps the row at the logo's height. */
+/* Its padding makes the button 24px high to press, and the margin keeps the row at the logo's height. */
 .googleSources {
   flex: none;
   margin: -6px 0 -6px 10px;
@@ -730,7 +719,11 @@
   border: 0;
   border-radius: 3px;
   background: none;
+  color: #ffffff;
+  font: 400 9px/12px "Aptos", "Segoe UI", sans-serif;
   text-decoration: underline;
+  text-shadow: 0 0 2px #000000, 0 0 3px #000000, 0 1px 2px #000000;
+  white-space: nowrap;
   cursor: pointer;
   pointer-events: auto;
 }
@@ -738,12 +731,12 @@
 /* Two rings, so one of them reads on any imagery. */
 .googleSources:focus-visible { outline: none; box-shadow: 0 0 0 2px var(--ink), 0 0 0 4px #ffffff; }
 
-/* Opened above the row and left of the zoom buttons, so it covers neither them nor the logo. */
+/* Opened above the row on the small maps and below it on the route maps, so it never covers the logo. */
 .googleSourcesCard {
   position: absolute;
-  right: 40px;
   bottom: calc(100% + 10px);
-  max-width: calc(100% - 40px);
+  left: 0;
+  max-width: 100%;
   box-sizing: border-box;
   margin: 0;
   padding: 6px 10px;
@@ -754,6 +747,13 @@
   filter: drop-shadow(0 4px 10px rgba(24, 25, 25, 0.16));
   cursor: pointer;
   pointer-events: auto;
+}
+
+.mapFrame > .googleCredit > .googleSourcesCard {
+  top: calc(100% + 10px);
+  right: 0;
+  bottom: auto;
+  left: auto;
 }
 
 /*
@@ -775,6 +775,9 @@
 }
 
 .mapControlsCompact { --control: 28px; bottom: 42px; }
+
+/* Google's credit leaves the lower right free, so the buttons take the corner, at the legend's distance from the edges. */
+:has(> .googleCredit) > .mapControls { right: 10px; bottom: 10px; }
 
 .zoomPill {
   display: flex;
@@ -869,8 +872,11 @@
 
 .mapNotice { top: 10px; color: var(--ink-soft); }
 .mapError { bottom: 10px; border-radius: 6px; color: var(--danger); }
-/* Google's credit has no box of its own, so an error stands 10px above it rather than behind its white text. */
-:has(> .googleCredit) > .mapError { bottom: 35px; }
+/*
+ * Beside Google's credit, a notice moves to the upper left, where the plan switch stands once there is a plan to switch
+ * to. It ends 10px short of the credit, which is 156px wide.
+ */
+:has(> .googleCredit) > .mapNotice { left: 10px; max-width: calc(100% - 186px); box-sizing: border-box; transform: none; }
 
 .viewSwitch {
   position: absolute;
