@@ -21,9 +21,10 @@ export const LIVE_CHANNEL = "portal_change";
  * the lunch rule), `reason_codes` and `accounts`; and as 20261222130000_customers adds: `customers` (what the portal keeps
  * about an account: its remark and corrected contact details, tasks and activity log); and as
  * 20261222170000_recurring_templates adds: `outreach` (recurring templates; and with
- * 20261222180000_recurring_outreach, outreach to recurring customers and reservations).
+ * 20261222180000_recurring_outreach, outreach to recurring customers and reservations); and as
+ * 20261222190000_portal_feedback adds: `feedback` (what was sent from the Help Center).
  */
-export const LIVE_TOPICS = ["schedule", "overnight", "roster", "time_off", "branches", "settings", "reason_codes", "accounts", "customers", "outreach"] as const;
+export const LIVE_TOPICS = ["schedule", "overnight", "roster", "time_off", "branches", "settings", "reason_codes", "accounts", "customers", "outreach", "feedback"] as const;
 export const liveTopic = z.enum(LIVE_TOPICS);
 export type LiveTopic = z.infer<typeof liveTopic>;
 

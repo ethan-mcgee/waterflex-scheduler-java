@@ -103,6 +103,7 @@ async function main() {
     await expect("a message reworded", () => prisma.messageTemplate.create({ data: { serviceId: service.id, clientId: one, textBody: "a", emailSubject: "b", emailBody: "c" } }), ["outreach"]);
     const template = await prisma.recurringTemplate.create({ data: { clientId: one, name: "Live template", serviceId: service.id, workOrderType: "Service", callFirst: false, showBalance: false,
       intervalUnit: "MONTH", intervalCount: 6, source: "PORTAL" } });
+    await expect("feedback sent", () => prisma.portalFeedback.create({ data: { clientId: one, name: "Live", message: "Live feedback" } }), ["feedback"]);
     await expect("a recurring template retired", () => prisma.recurringTemplate.update({ where: { id: template.id }, data: { active: false } }), ["outreach"]);
     await expect("a recurring template's second code added", () => prisma.recurringTemplateCode.create({ data: { templateId: template.id, position: 2, reasonCodeId: service.id } }), ["outreach"]);
 
@@ -200,6 +201,7 @@ async function main() {
       () => prisma.technicianPhoto.deleteMany({ where: { technician: { clientId: one } } }),
       () => prisma.technicianDayChange.deleteMany({ where: { technician: { clientId: one } } }),
       () => prisma.technician.deleteMany({ where: { clientId: one } }),
+      () => prisma.portalFeedback.deleteMany({ where: { clientId: one } }),
       () => prisma.recurringSeries.deleteMany({ where: { clientId: one } }),
       () => prisma.recurringTemplate.deleteMany({ where: { clientId: one } }),
       () => prisma.job.deleteMany({ where: { customer: { clientId: one } } }),

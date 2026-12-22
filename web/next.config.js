@@ -6,6 +6,9 @@ const nextConfig = {
   allowedDevOrigins: ["127.0.0.1"],
   // The repository keeps its own AGENTS.md at the root; `next dev` would otherwise write a second one here.
   agentRules: false,
+  // The badge `next dev` draws in a corner would cover a button there: the rail's at the left, the map's at the right.
+  // Build and runtime errors still show without it, and the built portal has no badge.
+  devIndicators: false,
   // Pages moved into the portal's sections keep their old addresses working. The query string carries over.
   async redirects() {
     return [

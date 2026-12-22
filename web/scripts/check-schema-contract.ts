@@ -18,7 +18,7 @@ try {
     "account_profile.updatedAt", "account_activity.occurredAt", "account_activity.createdAt", "account_task.createdAt", "account_task.completedAt",
     "customer_data_import.importedAt", "result_code.createdAt", "work_order_review.updatedAt", "work_order_review.finalizedAt",
     "recurring_template.createdAt", "outreach_cycle.remindersStoppedAt", "outreach_cycle.closedAt", "outreach_cycle.createdAt", "outreach_message.scheduledFor", "outreach_message.sentAt",
-    "outreach_message.createdAt", "outreach_event.createdAt", "message_template.updatedAt"]);
+    "outreach_message.createdAt", "outreach_event.createdAt", "message_template.updatedAt", "portal_feedback.createdAt"]);
   const uuidColumns = new Set(["portal_api_offer_set.requestId", "portal_api_daily_proposal.requestId", "portal_api_daily_proposal.commitRequestId", "portal_overnight_run.id", "portal_overnight_run.currentRequestId", "portal_overnight_worker.id", "portal_overnight_day.runId"]);
   const dateColumns = new Set(["portal_api_offer.serviceDate", "portal_api_daily_proposal.serviceDate", "portal_overnight_day.serviceDate",
     "recurring_series.startDate", "recurring_series.lastVisitDate", "recurring_series.endDate", "recurring_series.skippedDue", "outreach_cycle.dueDate", "reservation.dueDate", "reservation.serviceDate", "account_task.dueDate",

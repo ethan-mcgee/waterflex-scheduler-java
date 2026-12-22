@@ -94,6 +94,7 @@ model Client {
   resultCodes         ResultCode[]
   recurringTemplates  RecurringTemplate[]
   messageTemplates    MessageTemplate[]
+  feedback            PortalFeedback[]
 
   @@map("client")
 }
@@ -1573,4 +1574,18 @@ model MessageTemplate {
 
   @@index([clientId], map: "message_template_client")
   @@map("message_template")
+}
+
+/// Feedback sent from the Help Center (/help). It stays in the portal: nobody is emailed.
+model PortalFeedback {
+  id        String   @id @default(cuid())
+  clientId  String
+  client    Client   @relation(fields: [clientId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  name      String
+  email     String?
+  message   String
+  createdAt DateTime @default(now()) @db.Timestamptz(6)
+
+  @@index([clientId, createdAt], map: "portal_feedback_client")
+  @@map("portal_feedback")
 }

@@ -119,6 +119,13 @@ async function main() {
       await rejects("only be for a reason code of its own client", wording, brook, acme);
       await run(wording, acme, acme);
 
+      // Feedback belongs to the client it was sent from, and an email that was not given is null, never blank.
+      const feedback = "INSERT INTO portal_feedback (id,\"clientId\",name,email,message) VALUES (?,?,'Tester',?,?)";
+      await rejects("portal_feedback_clientId_fkey", feedback, `${acme}-feedback-nobody`, `${acme}-nobody`, null, "Hello");
+      await rejects("portal_feedback_written", feedback, `${acme}-feedback-blank`, acme, "", "Hello");
+      await rejects("portal_feedback_written", feedback, `${acme}-feedback-empty`, acme, null, " ");
+      await run(feedback, acme, acme, null, "Hello");
+
       // What the portal keeps about an account belongs to that account, and so to its client; a task never holds half of
       // a repeat or of its completion.
       const task = "INSERT INTO account_task (id,\"accountId\",type,\"dueDate\",subject,\"createdBy\",\"repeatUnit\",\"repeatCount\",\"completedAt\",\"completedBy\") VALUES (?,?,'Reminder','2026-01-05','Check','Tester',?::\"RecurrenceUnit\",?::integer,?::timestamptz,?)";
