@@ -16,16 +16,14 @@ type Failure = { status: number; error: string };
 const fail = (status: number, error: string): Failure => ({ status, error });
 const decimal = (cents: number | null) => cents === null ? null : centsToDecimal(cents);
 
-/** What a new delivery can be made of: the customer's services with their next regular date, and the client's products. */
-export async function deliveryChoices(clientId: string, accountId: string) {
-  const [services, products, prices, billing] = await Promise.all([
-    prisma.accountService.findMany({ where: { clientId, accountId, terminationDate: null, type: { in: ["DELIVERY", "DELIVERY_RENTAL"] } }, orderBy: { externalId: "asc" }, select: { externalId: true, description: true, nextDate: true } }),
+/** The client's products at the price the customer pays. A customer without an account pays the list price. */
+export async function productChoices(clientId: string, accountId: string | null) {
+  const [products, prices, billing] = await Promise.all([
     prisma.product.findMany({ where: { clientId, active: true }, orderBy: [{ name: "asc" }, { externalId: "asc" }], select: { id: true, name: true, unitPrice: true, taxable: true } }),
-    prisma.accountPrice.findMany({ where: { clientId, accountId }, select: { description: true, unitPrice: true, _count: { select: { breaks: true } } } }),
-    prisma.accountBilling.findUnique({ where: { accountId }, select: { taxExempt: true } })]);
+    accountId === null ? [] : prisma.accountPrice.findMany({ where: { clientId, accountId }, select: { description: true, unitPrice: true, _count: { select: { breaks: true } } } }),
+    accountId === null ? null : prisma.accountBilling.findUnique({ where: { accountId }, select: { taxExempt: true } })]);
   const taxExempt = billing?.taxExempt === true;
   return { taxExempt,
-    services: services.map(service => ({ number: service.externalId, description: service.description, nextDate: service.nextDate === null ? null : service.nextDate.toISOString().slice(0, 10) })),
     products: products.map(product => {
       // The customer's own price, by the product's name, wins over the list price. One that depends on the quantity is left to be typed.
       const agreed = prices.find(price => price.description === product.name);
@@ -33,6 +31,15 @@ export async function deliveryChoices(clientId: string, accountId: string) {
       const price = byQuantity ? null : agreed?.unitPrice ?? product.unitPrice;
       return { id: product.id, name: product.name, unitPrice: price === null ? null : plainDecimal(price, 4), byQuantity, taxFree: taxExempt || product.taxable === false };
     }) };
+}
+export type ProductChoices = Awaited<ReturnType<typeof productChoices>>;
+
+/** What a new delivery can be made of: the customer's services with their next regular date, and the client's products. */
+export async function deliveryChoices(clientId: string, accountId: string) {
+  const [services, products] = await Promise.all([
+    prisma.accountService.findMany({ where: { clientId, accountId, terminationDate: null, type: { in: ["DELIVERY", "DELIVERY_RENTAL"] } }, orderBy: { externalId: "asc" }, select: { externalId: true, description: true, nextDate: true } }),
+    productChoices(clientId, accountId)]);
+  return { ...products, services: services.map(service => ({ number: service.externalId, description: service.description, nextDate: service.nextDate === null ? null : service.nextDate.toISOString().slice(0, 10) })) };
 }
 export type DeliveryChoices = Awaited<ReturnType<typeof deliveryChoices>>;
 

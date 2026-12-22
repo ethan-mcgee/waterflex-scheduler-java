@@ -5,7 +5,7 @@
 
 import { CUSTOMERS_HREF } from "./customerSections";
 
-export type SectionKey = "customers" | "work-orders" | "technicians" | "branches" | "settings" | "testing";
+export type SectionKey = "customers" | "work-orders" | "technicians" | "branches" | "settings" | "testing" | "help";
 
 export interface PortalLink { href: string; label: string }
 
@@ -35,8 +35,10 @@ export const PORTAL_SECTIONS: readonly PortalSection[] = [
   { key: "technicians", label: "Technicians", links: [{ href: "/technicians", label: "Roster" }, { href: "/technicians/time-off", label: "Time Off" }] },
   { key: "branches", label: "Branches", links: [{ href: "/branches", label: "Dealerships and Depots" }] },
   { key: "settings", label: "Settings", links: [{ href: "/settings/solver", label: "Solver Settings" },
-    { href: "/settings/reason-codes", label: "Reason Codes" }, { href: "/settings/accounts", label: "Accounts" }] },
+    { href: "/settings/reason-codes", label: "Reason Codes" }, { href: "/settings/result-codes", label: "Result Codes" }, { href: "/settings/accounts", label: "Accounts" }] },
   { key: "testing", label: "Booking Test", links: [{ href: "/dispatch/testing", label: "Sequential Booking Test" }], testingOnly: true },
+  // Drawn at the foot of the rail, apart from the others.
+  { key: "help", label: "Help Center", links: [{ href: "/help", label: "Help Center" }] },
 ];
 
 /** The sections this portal shows: the booking test section only where booking tests are enabled. */

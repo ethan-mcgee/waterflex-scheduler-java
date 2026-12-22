@@ -10,7 +10,7 @@ import type { OpenedCustomer } from "./openCustomer";
 import styles from "./customers.module.css";
 
 /** What a customer's pages show: the account, what the portal keeps about it, their work orders and who does them. */
-export const CUSTOMER_TOPICS: readonly LiveTopic[] = ["accounts", "customers", "schedule", "reason_codes", "roster", "branches"];
+export const CUSTOMER_TOPICS: readonly LiveTopic[] = ["accounts", "customers", "schedule", "reason_codes", "roster", "branches", "outreach"];
 
 export const customerName = (customer: Pick<CustomerAccount, "name">) => customer.name ?? "Name not given";
 

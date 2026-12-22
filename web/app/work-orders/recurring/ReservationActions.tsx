@@ -25,7 +25,10 @@ export default function ReservationActions({ series, metroId, onDone }: { series
   const [contact, setContact] = useState({ firstName: "", lastName: "", email: series.email ?? "", phone: series.phone ?? "" });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const reservation = series.reservation;
+  const { reservation, outreachVisit } = series;
+  if (outreachVisit !== null) return <p className={styles.reservationLine}>
+    Booked from Outreach, work order {outreachVisit.orderNumber}. {outreachVisit.placed ? "On the calendar." : "Not on the calendar yet."}
+  </p>;
   if (reservation === null) return <p className={styles.reservationLine}>Not Reserved</p>;
   const when = `${dayLabel(reservation.date)}, ${clockLabel(reservation.startMin)} - ${clockLabel(reservation.endMin)} with ${reservation.technicianName}`;
 

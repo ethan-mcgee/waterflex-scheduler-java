@@ -1,27 +1,27 @@
 "use client";
 
-import Link from "next/link";
 import { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { errorMessage, readResponse, reservationResult } from "@/lib/contracts";
 import { clockLabel } from "@/lib/workOrdersDayCore";
-import { demandCell, hoursLabel, inArea, weekLabel, weekdays } from "@/lib/recurringDemandCore";
+import { demandCell, hoursLabel, inArea, isBooked, weekLabel, weekdays } from "@/lib/recurringDemandCore";
 import type { DemandData, DemandDay, DemandSeries } from "@/lib/recurringDemand";
 import { Button, FilterBar, Panel } from "@/app/portal/ui";
 import { useLiveHold } from "@/app/portal/LiveChanges";
 import { SelectField, TextField } from "@/app/portal/ui/fields";
+import RecurringTabs from "./RecurringTabs";
 import SeriesList from "./SeriesList";
 import ReservationActions from "./ReservationActions";
 import { customerOf, dayLabel } from "./labels";
 import styles from "./recurring.module.css";
 
-export type RecurringTab = "demand" | "list";
-interface Filters { type: string; branch: string; place: string }
-const NO_FILTERS: Filters = { type: "", branch: "", place: "" };
+interface Filters { type: string; branch: string; place: string; template: string }
+const NO_FILTERS: Filters = { type: "", branch: "", place: "", template: "" };
 
 function matches(series: DemandSeries, filters: Filters): boolean {
   if (filters.type !== "" && series.workOrderType !== filters.type) return false;
   if (filters.branch !== "" && series.branchId !== filters.branch) return false;
+  if (filters.template !== "" && series.template?.id !== filters.template) return false;
   const place = filters.place.trim().toLowerCase();
   return place === "" || series.place.toLowerCase().includes(place);
 }
@@ -37,27 +37,29 @@ function longestLabel(item: DemandDay): string {
   return longest < 60 ? `${longest} min` : hoursLabel(longest);
 }
 
-export default function RecurringDemand({ data, tab }: { data: DemandData; tab: RecurringTab }) {
+export default function RecurringDemand({ data, tab, template }: { data: DemandData; tab: "demand" | "list"; template: string }) {
   const router = useRouter();
-  const [filters, setFilters] = useState<Filters>(NO_FILTERS);
+  const [filters, setFilters] = useState<Filters>({ ...NO_FILTERS, template });
   const [selected, setSelected] = useState<{ branchId: string; week: string } | null>(null);
   const series = useMemo(() => data.series.filter(item => matches(item, filters)), [data.series, filters]);
   const types = [...new Set(data.series.flatMap(item => item.workOrderType === null ? [] : [item.workOrderType]))].sort();
+  const templates = new Map(data.series.flatMap(item => item.template === null ? [] : [[item.template.id, item.template.name] as const]));
+  // A template that no series uses any more stays the filter it was opened with, so the list says there are none.
+  if (filters.template !== "" && !templates.has(filters.template)) templates.set(filters.template, "Not used now");
   const branches = data.branches.filter(branch => filters.branch === "" || branch.id === filters.branch);
   const unbranched = series.filter(item => item.branchId === null).length;
   const beyond = series.filter(item => item.branchId !== null && item.week === null).length;
   const selectedBranch = selected === null ? undefined : data.branches.find(branch => branch.id === selected.branchId);
 
   return <>
-    <nav className={styles.tabs} aria-label="Recurring views">
-      <Link href="/work-orders/recurring?tab=list" aria-current={tab === "list" ? "page" : undefined}>List</Link>
-      <Link href="/work-orders/recurring" aria-current={tab === "demand" ? "page" : undefined}>Demand</Link>
-    </nav>
-    <FilterBar canClear={filters.type !== "" || filters.branch !== "" || filters.place !== ""} onClear={() => setFilters(NO_FILTERS)}>
+    <RecurringTabs tab={tab} />
+    <FilterBar canClear={filters.type !== "" || filters.branch !== "" || filters.place !== "" || filters.template !== ""} onClear={() => setFilters(NO_FILTERS)}>
       <SelectField label="Work Order Type" value={filters.type} options={types.map(type => ({ value: type, label: type }))}
         onChange={type => setFilters({ ...filters, type })} disabled={types.length === 0} />
       <SelectField label="Branch" value={filters.branch} options={data.branches.map(branch => ({ value: branch.id, label: branch.name }))}
         onChange={branch => setFilters({ ...filters, branch })} />
+      <SelectField label="Template" value={filters.template} options={[...templates].map(([value, label]) => ({ value, label })).sort((a, b) => a.label.localeCompare(b.label))}
+        onChange={value => setFilters({ ...filters, template: value })} disabled={templates.size === 0} />
       <TextField label="City / ZIP" value={filters.place} onChange={place => setFilters({ ...filters, place })} />
     </FilterBar>
     {tab === "list" ? <SeriesList series={series} branches={data.branches} /> : <div className={styles.layout}>
@@ -150,7 +152,7 @@ function WeekSchedule({ branchName, week, days, today }: { branchName: string; w
 function ReservePanel({ branch, week, today, series, days, onDone }: {
   branch: DemandData["branches"][number]; week: string; today: string; series: readonly DemandSeries[]; days: readonly DemandDay[]; onDone: () => void;
 }) {
-  const open = series.flatMap(item => item.reservation === null && item.durationMin !== null ? [{ ...item, durationMin: item.durationMin }] : []);
+  const open = series.flatMap(item => item.reservation === null && !isBooked(item) && item.durationMin !== null ? [{ ...item, durationMin: item.durationMin }] : []);
   const located = open.flatMap(item => item.location === null ? [] : [item.location]);
   const usable = days.filter(item => item.date >= today && item.freeMin > 0);
   const near = usable.filter(item => inArea(item.visits.flatMap(visit => visit.location === null ? [] : [visit.location]), located));
@@ -212,7 +214,7 @@ function ReservePanel({ branch, week, today, series, days, onDone }: {
         {hoursLabel(freeMin)} free on the chosen days for {hoursLabel(openMin, "up")} due. A visit needs one free stretch as long as its time.
       </p>
       <p className={styles.muted}>
-        Each customer, earliest due first, gets the first free time on the chosen days that fits the time its reason codes suggest. Reserved
+        Each customer, earliest due first, gets the first free time on the chosen days that its visit fits. Reserved
         times are not sent to the scheduler yet: book each one to place its work order on the calendar.
       </p>
       {error !== null && <p className={styles.error} role="alert">{error}</p>}
@@ -230,7 +232,7 @@ function ReservePanel({ branch, week, today, series, days, onDone }: {
           <p><strong>{customerOf(item)}</strong> · {item.place}</p>
           <p className={styles.muted}>
             {item.codes.map(code => code.name).join(", ")} · due {dayLabel(item.dueDate)}{item.overdue ? " (overdue)" : ""}
-            {item.durationMin === null ? " · no usable minutes" : ` · ${item.durationMin} min`}
+            {item.durationMin === null ? " · no usable minutes" : ` · ${item.durationMin} min`}{item.prefers !== null && ` · prefers ${item.prefers}`}
           </p>
           <ReservationActions series={item} metroId={branch.metroId} onDone={onDone} />
         </li>)}

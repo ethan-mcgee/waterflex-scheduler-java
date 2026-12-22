@@ -4,7 +4,9 @@ import { useRouter } from "next/navigation";
 import { useId, useState } from "react";
 import type { AccountContact } from "@/lib/accountName";
 import { errorMessage, newWorkOrderResponse, workOrderDiscarded, workOrderSaved } from "@/lib/contracts";
+import { shortDate } from "@/lib/customerWorkOrdersCore";
 import { minuteOn } from "@/lib/dayColumnsCore";
+import { visitTaken, type VisitStart } from "@/lib/outreachContracts";
 import { formatTenDigitPhone, tenDigitPhone } from "@/lib/phone";
 import { suggestedMinutes } from "@/lib/reasonCodesCore";
 import { sameDraft } from "@/lib/syncedDraftCore";
@@ -14,7 +16,7 @@ import { dayText, heldFor, offerWindow } from "@/app/work-orders/schedule/offerT
 import type { ReasonCodeOption } from "@/app/work-orders/schedule/ReasonCodePicker";
 import { useJobOffers } from "@/app/work-orders/schedule/useJobOffers";
 import { allottedTime, RequestNote, WorkOrderColumn, type WorkOrderDraft } from "@/app/work-orders/schedule/WorkOrderColumns";
-import { customerApi, send } from "./browser";
+import { customerApi, send, staffName } from "./browser";
 import { DayCalendar, useCustomerDay } from "./DayCalendar";
 import { CheckField } from "./fields";
 import { Modal, QuitConfirm } from "./Modal";
@@ -53,11 +55,12 @@ type Busy = "saving" | "followUp" | "discarding";
  * Takes a work order in for the customer whose page is open. "Find Times" saves it and asks the booking service for
  * its recommended times, as the schedule's own window does with the same pieces; the day calendar beside them is only
  * to look at. "Place It Myself" opens it on the schedule. Closed once saved, it asks whether to keep the job waiting.
+ * With a `visit` it books that due visit of a recurring work order, filled in as its plan has it.
  */
-function WorkOrderDialog({ accountNumber, who, contact, located, services, today, zone, balance, onClose, onDone }: WorkOrderFor & { onClose: () => void; onDone: (message: string) => void }) {
+export function WorkOrderDialog({ accountNumber, who, contact, located, services, today, zone, balance, visit, onClose, onDone }: WorkOrderFor & { visit?: VisitStart["visit"]; onClose: () => void; onDone: (message: string) => void }) {
   const router = useRouter();
   const id = useId();
-  const [first] = useState<Draft>({ ...contact, reasonCodes: [""], allotted: null, workOrderType: "", purchaseOrder: "", customerRequest: "", callFirst: false, showBalance: false });
+  const [first] = useState<Draft>({ ...contact, reasonCodes: [""], allotted: null, workOrderType: "", purchaseOrder: "", customerRequest: "", callFirst: false, showBalance: false, ...visit?.draft });
   const [draft, setDraft] = useState(first);
   // The same request sent again, after an answer that was lost, returns the job it made; an edit makes a new one.
   const [requestId, setRequestId] = useState(() => crypto.randomUUID());
@@ -89,7 +92,7 @@ function WorkOrderDialog({ accountNumber, who, contact, located, services, today
   const locked = busy !== null || booking;
   useLiveHold(locked);
 
-  const date = looked ?? selected?.date ?? today;
+  const date = looked ?? selected?.date ?? (visit !== undefined && visit.dueDate > today ? visit.dueDate : today);
   const loaded = useCustomerDay(accountNumber, date);
   const metro = loaded !== null && "day" in loaded ? loaded.day.metro : null;
   const timezone = metro?.timezone ?? zone;
@@ -115,9 +118,11 @@ function WorkOrderDialog({ accountNumber, who, contact, located, services, today
     const orNull = (value: string) => value.trim() === "" ? null : value.trim();
     try {
       if (current === null) {
-        const { jobId } = await send("/api/schedule/placement/job", "POST", { requestId, accountNumber, firstName: draft.firstName, lastName: draft.lastName, email: draft.email, phone, ...(followUp ? { followUp: true } : {}),
+        const order = { requestId, accountNumber, firstName: draft.firstName, lastName: draft.lastName, email: draft.email, phone, ...(followUp ? { followUp: true } : {}),
           serviceCode: codes[0], ...(codes.length > 1 ? { extraReasonCodes: codes.slice(1) } : {}), ...(ready.overridden ? { durationMin: ready.minutes } : {}),
-          ...given("workOrderType", draft.workOrderType), ...given("purchaseOrder", draft.purchaseOrder), ...given("customerRequest", draft.customerRequest), callFirst: draft.callFirst === true }, newWorkOrderResponse);
+          ...given("workOrderType", draft.workOrderType), ...given("purchaseOrder", draft.purchaseOrder), ...given("customerRequest", draft.customerRequest), callFirst: draft.callFirst === true };
+        const { jobId } = visit === undefined ? await send("/api/schedule/placement/job", "POST", order, newWorkOrderResponse)
+          : await send("/api/recurring/outreach/visit", "POST", { seriesId: visit.seriesId, dueDate: visit.dueDate, by: staffName().trim() || null, order }, visitTaken);
         current = { jobId, timing, details: details(draft), showBalance: false };
         setSaved(current);
       } else if (current.timing !== timing || current.details !== details(draft)) {
@@ -173,7 +178,8 @@ function WorkOrderDialog({ accountNumber, who, contact, located, services, today
                 return <label key={item.offerId} data-offer={item.offerId}><input type="radio" name={`${id}-offer`} checked={selected?.offerId === item.offerId} disabled={expired} onChange={() => { setPicked(item.offerId); setLooked(null); }} />
                   <span><strong>{dayText(item.date)}</strong>{offerWindow(item, timezone)}<small>{expired ? "Hold expired" : `Held for ${heldFor(item.expiresAt, now)}`}</small></span></label>; })}</fieldset>;
 
-  return <Modal title="Add Work Order" note={who} onClose={leave} size="full">
+  const about = visit === undefined ? who : <>{who}. {visit.service}, due {shortDate(visit.dueDate)}.{visit.prefers !== null && ` Prefers ${visit.prefers}.`}</>;
+  return <Modal title={visit === undefined ? "Add Work Order" : "Book Visit for Customer"} note={about} onClose={leave} size="full">
     <div className={styles.order}>
       <div className={styles.orderForm}>
         <fieldset disabled={locked || saved !== null} aria-label="Customer"><h3 className={form.columnTitle}>1. Contact</h3><div className={styles.fieldPair}>
@@ -202,7 +208,7 @@ function WorkOrderDialog({ accountNumber, who, contact, located, services, today
           <Button onClick={() => void bookTime()} disabled={locked || selected === null}>{booking ? "Booking..." : selected === null ? "Choose a Time" : "Book Appointment"}</Button></>
           : <Button onClick={() => void findTimes()} disabled={locked || times?.status === "searching"}>{busy === "saving" ? "Saving..." : "Find Times"}</Button>}</>}
     </div>
-    {closing && (saved === null ? <QuitConfirm title="Quit adding this work order?" stay="Continue Adding Work Order" onStay={() => setClosing(false)} onQuit={onClose} />
+    {closing && (saved === null ? <QuitConfirm title={visit === undefined ? "Quit adding this work order?" : "Quit booking this visit?"} stay={visit === undefined ? "Continue Adding Work Order" : "Continue Booking Visit"} onStay={() => setClosing(false)} onQuit={onClose} />
       : <Modal title="Keep this work order?" note="It was saved when you asked for times. Keep it waiting in Unassigned to place later, or discard it. The held times are given back either way." onClose={() => { if (!locked) setClosing(false); }} size="narrow">
         {error !== null && <p className={styles.error} role="alert">{error}</p>}
         <div className={styles.formActions}>

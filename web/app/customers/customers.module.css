@@ -996,7 +996,8 @@
   font-weight: 600;
 }
 
-.panel .sum {
+.panel .sum,
+.sheet .sum {
   margin-top: var(--space-5);
   padding-right: var(--space-6);
   text-align: right;
@@ -1138,6 +1139,15 @@
 
 .dialogFull {
   width: min(1240px, calc(100vw - 32px));
+}
+
+/* A window that is a drawer at the page's right edge. */
+.dialogDrawer {
+  width: min(420px, 100vw);
+  height: 100vh;
+  max-height: none;
+  margin: 0 0 0 auto;
+  border-radius: 0;
 }
 
 .cardActions {
@@ -1414,4 +1424,184 @@
   border-radius: 4px;
   font-size: var(--text-xs);
   line-height: 1.3;
+}
+
+/* Recurring work orders and their templates */
+
+.checkRow {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-4) var(--space-8);
+}
+
+.inlineButton {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--wo-primary);
+  font: inherit;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.formSection {
+  display: grid;
+  gap: var(--space-7);
+  min-width: 0;
+}
+
+.formSection h3 {
+  margin: 0;
+  font-size: var(--text-lg);
+  font-weight: 600;
+}
+
+.formSection .hint {
+  margin: 0;
+}
+
+.formSection .hint a {
+  color: var(--wo-primary);
+  font-weight: 500;
+  text-decoration: none;
+}
+
+.formSection .hint a:hover {
+  text-decoration: underline;
+}
+
+.recurring {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 248px;
+  align-items: start;
+  gap: var(--space-8);
+}
+
+.recurring > div {
+  display: grid;
+  gap: var(--space-8);
+  min-width: 0;
+}
+
+.plan {
+  padding: var(--space-7);
+  border-radius: var(--wo-radius-panel);
+  background: var(--wo-canvas);
+}
+
+.plan h3 {
+  margin: 0 0 var(--space-5);
+  font-size: var(--text-lg);
+  font-weight: 600;
+}
+
+.plan ol {
+  margin: 0 0 var(--space-5);
+  padding: 0;
+  list-style: none;
+}
+
+.plan ol li {
+  display: grid;
+  grid-template-columns: 22px minmax(0, 1fr);
+  gap: var(--space-4);
+  padding: var(--space-4) 0;
+  border-bottom: 1px solid var(--wo-line);
+}
+
+.plan ol li > span:first-child {
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border: 1px solid var(--wo-line);
+  border-radius: 50%;
+  background: var(--wo-surface);
+  color: var(--wo-ink-soft);
+  font-size: var(--text-xs);
+}
+
+.plan ol li:first-child > span:first-child {
+  border-color: var(--wo-primary);
+  background: var(--wo-primary);
+  color: var(--wo-surface);
+}
+
+.plan small {
+  display: block;
+  color: var(--wo-ink-soft);
+}
+
+.plan ul {
+  display: grid;
+  gap: var(--space-3);
+  margin: 0;
+  padding-left: var(--space-7);
+  color: var(--wo-ink-soft);
+  font-size: var(--text-sm);
+}
+
+.plan ul + h3,
+.plan p + h3 {
+  margin-top: var(--space-7);
+}
+
+.ends {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-4) var(--space-7);
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.ends legend {
+  float: left;
+  padding: 0;
+  color: var(--wo-ink-soft);
+}
+
+.ends .field {
+  width: 148px;
+}
+
+.ends > span:last-child .field {
+  width: 84px;
+}
+
+.ends > span {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+}
+
+.recurringList {
+  margin-top: var(--space-8);
+}
+
+.recurringList > h2 {
+  margin: 0 0 var(--space-4);
+  font-size: var(--text-xl);
+  font-weight: 500;
+}
+
+.table tr[data-ended] td {
+  color: var(--wo-muted);
+}
+
+.table td small {
+  display: block;
+  color: var(--wo-ink-soft);
+  font-size: var(--text-xs);
+}
+
+.table td .dueLate {
+  color: var(--wo-danger);
+}
+
+@media (max-width: 760px) {
+  .recurring {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }

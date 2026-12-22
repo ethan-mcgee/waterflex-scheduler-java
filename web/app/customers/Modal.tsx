@@ -5,14 +5,14 @@ import { createPortal } from "react-dom";
 import { Button } from "@/app/portal/ui";
 import styles from "./customers.module.css";
 
-const SIZES = { narrow: styles.dialogNarrow, wide: styles.dialogWide, full: styles.dialogFull };
+const SIZES = { narrow: styles.dialogNarrow, wide: styles.dialogWide, full: styles.dialogFull, drawer: styles.dialogDrawer };
 
 /**
  * A window over the page. It is the browser's own modal dialog, which keeps the keyboard inside it, makes the page
  * behind it inert and gives focus back when it goes. Escape asks `onClose`, which may keep it open to ask first.
  * It is drawn on the portal's frame, which has the colors, so it looks the same from whichever header or card opened it.
  */
-export function Modal({ title, note, onClose, size, children }: { title: string; note?: ReactNode; onClose: () => void; size?: "narrow" | "wide" | "full"; children: ReactNode }) {
+export function Modal({ title, note, onClose, size, children }: { title: string; note?: ReactNode; onClose: () => void; size?: keyof typeof SIZES; children: ReactNode }) {
   const titleId = useId();
   const dialog = useRef<HTMLDialogElement>(null);
   useLayoutEffect(() => {

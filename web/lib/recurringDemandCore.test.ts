@@ -14,6 +14,14 @@ test("the next due date is the last visit plus the interval, or the start date b
   assert.equal(nextDue({ intervalUnit: "MONTH", intervalCount: 2, startDate: "2026-01-05", lastVisitDate: "2026-11-30" }), "2027-01-30");
 });
 
+test("a skipped due date moves the next one on by an interval, until a later visit counts instead", () => {
+  const series = { intervalUnit: "MONTH" as const, intervalCount: 3, startDate: "2026-10-01", lastVisitDate: null };
+  assert.equal(nextDue({ ...series, skippedDue: null }), "2026-10-01");
+  assert.equal(nextDue({ ...series, skippedDue: "2026-10-01" }), "2027-01-01");
+  assert.equal(nextDue({ ...series, lastVisitDate: "2026-07-10", skippedDue: "2026-10-10" }), "2027-01-10");
+  assert.equal(nextDue({ ...series, lastVisitDate: "2026-12-05", skippedDue: "2026-10-01" }), "2027-03-05");
+});
+
 test("the grid shows four weeks from this one, or from next week on a weekend, and overdue work falls in the first", () => {
   assert.deepEqual(demandWeeks("2026-11-18"), ["2026-11-16", "2026-11-23", "2026-11-30", "2026-12-07"]);
   assert.deepEqual(demandWeeks("2026-11-21"), ["2026-11-23", "2026-11-30", "2026-12-07", "2026-12-14"]);
@@ -121,7 +129,7 @@ test("a cell counts a branch week's due customers and the free time left from to
     { branchId: "b2", week: "2026-11-16", durationMin: 60, reservation: null },
     { branchId: "b1", week: "2026-11-23", durationMin: 60, reservation: null },
     { branchId: null, week: "2026-11-16", durationMin: 60, reservation: null },
-  ];
+  ].map(item => ({ ...item, outreachVisit: null }));
   const days = [
     { branchId: "b1", date: "2026-11-17", freeMin: 600 },
     { branchId: "b1", date: "2026-11-18", freeMin: 100 },
@@ -133,4 +141,8 @@ test("a cell counts a branch week's due customers and the free time left from to
     { notBooked: 4, booked: 1, reserved: 1, open: 2, untimed: 1, openMin: 150, freeMin: 100, shortMin: 50 });
   assert.deepEqual(demandCell(series, days, "b1", "2026-11-23", "2026-11-18"),
     { notBooked: 1, booked: 0, reserved: 0, open: 1, untimed: 0, openMin: 60, freeMin: 400, shortMin: 0 });
+  // One booked from outreach needs no time of its own any more, reserved or not.
+  const booked = series.map((item, index) => index === 0 || index === 3 ? { ...item, outreachVisit: { placed: false } } : item);
+  assert.deepEqual(demandCell(booked, days, "b1", "2026-11-16", "2026-11-18"),
+    { notBooked: 2, booked: 3, reserved: 0, open: 1, untimed: 1, openMin: 90, freeMin: 100, shortMin: 0 });
 });

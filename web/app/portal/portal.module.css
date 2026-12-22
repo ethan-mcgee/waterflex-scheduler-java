@@ -55,6 +55,28 @@
   background: rgba(255, 255, 255, 0.12);
 }
 
+button.railItem {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  font: inherit;
+  cursor: pointer;
+}
+
+button.railItem:hover {
+  background: rgba(255, 255, 255, 0.12);
+}
+
+.railIcon {
+  display: grid;
+  place-items: center;
+}
+
+/* Help and the button that opens the rail, at its foot. */
+.railFoot {
+  margin-top: auto;
+}
+
 .railActive,
 .railActive:hover {
   background: var(--wo-rail-active);
@@ -81,6 +103,82 @@
 
 .railCount[data-unread] {
   color: var(--wo-danger);
+}
+
+/*
+ * The open rail lies over the page, and the section's menu moves beside it, so the page keeps its place and width. Its
+ * layers are above everything a page draws, and a press beside them only closes the rail.
+ */
+.frame[data-rail-open] .rail {
+  z-index: 62;
+  width: 194px;
+  align-items: stretch;
+}
+
+.frame[data-rail-open] .sections {
+  position: relative;
+  left: 142px;
+  z-index: 61;
+}
+
+.railBackdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+}
+
+.frame[data-rail-open] .logo {
+  display: flex;
+  width: auto;
+  align-items: center;
+  gap: var(--space-3);
+  padding-left: 14px;
+  text-decoration: none;
+}
+
+.wordmark {
+  font-size: var(--text-2xl);
+  font-weight: 700;
+}
+
+.frame[data-rail-open] .railItems {
+  align-items: stretch;
+  padding-inline: 10px;
+}
+
+.frame[data-rail-open] .railItem {
+  display: flex;
+  width: auto;
+  align-items: center;
+  gap: var(--space-4);
+  color: #ffffff;
+  text-decoration: none;
+}
+
+.frame[data-rail-open] .railItem .railIcon {
+  width: 32px;
+  height: 32px;
+  border-radius: 5px;
+}
+
+.frame[data-rail-open] .railActive {
+  background: transparent;
+  font-weight: 600;
+}
+
+.frame[data-rail-open] .railActive .railIcon {
+  background: var(--wo-rail-active);
+}
+
+.railLabel {
+  font-size: var(--text-lg);
+  white-space: nowrap;
+}
+
+.frame[data-rail-open] .railCount {
+  position: static;
+  margin-left: auto;
+  margin-right: var(--space-3);
 }
 
 /* Top bar */

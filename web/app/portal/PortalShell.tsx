@@ -2,8 +2,8 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useId, type ReactNode } from "react";
-import { Bell, Building2, ContactRound, Droplets, FlaskConical, Search, SlidersHorizontal, UserRound, Users, Wrench } from "lucide-react";
+import { useId, useState, type ReactNode } from "react";
+import { Bell, Building2, ChevronLeft, ChevronRight, CircleQuestionMark, ContactRound, Droplets, FlaskConical, Search, SlidersHorizontal, UserRound, Users, Wrench } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import type { ClientSummary } from "@/lib/clients";
 import { locate, OPTIMIZE_HREF, sectionHome, visibleSections, type SectionKey } from "@/lib/portalSections";
@@ -25,6 +25,7 @@ const ICONS: Readonly<Record<SectionKey, LucideIcon>> = {
   branches: Building2,
   settings: SlidersHorizontal,
   testing: FlaskConical,
+  help: CircleQuestionMark,
 };
 
 /** A day's change can turn a waiting plan out of date, so the overnight plans are checked on schedule changes too. */
@@ -52,7 +53,8 @@ function reviewMark(plansToReview: number | null): { text: string; label: string
  * menu and the scheduling API's status, the open section's menu, and the page. While overnight plans wait for a
  * decision (`plansToReview`, null when they could not be read), the Optimize link carries their count, and so does the
  * Work Orders icon when another section is open. The frame keeps the page current as the data it shows changes
- * (app/portal/LiveChanges.tsx); `overnightVersion` is the overnight plans' version it was rendered with.
+ * (app/portal/LiveChanges.tsx); `overnightVersion` is the overnight plans' version it was rendered with. The rail opens
+ * to show its names over the page, with the open section's menu beside it, so no page changes width.
  */
 export default function PortalShell({ clients, activeClientId, showBookingTests, mapView, plansToReview, overnightVersion, children }: {
   clients: ClientSummary[]; activeClientId: string; showBookingTests: boolean; mapView: MapView; plansToReview: number | null; overnightVersion: string;
@@ -64,33 +66,45 @@ export default function PortalShell({ clients, activeClientId, showBookingTests,
   const markId = useId();
   const count = (className: string | undefined) => mark === null ? null
     : <span className={className} data-plans-to-review={mark.text} data-unread={mark.unread ? "" : undefined} title={mark.label} aria-hidden>{mark.text}</span>;
+  const [open, setOpen] = useState(false);
+  const close = () => setOpen(false);
   const sections = visibleSections(showBookingTests);
   const { section: active, link: sectionLink } = locate(pathname, sections);
   // An open customer's pages take the place of the section's menu, and the search moves to the top bar.
   const openAccount = openAccountNumber(pathname);
   const { links, current } = openAccount === null || pathname === null ? { links: active.links, current: sectionLink } : customerMenu(openAccount, pathname);
+  const railItem = (section: (typeof sections)[number]) => {
+    const Icon = ICONS[section.key];
+    const selected = section.key === active.key;
+    // The name comes from text, not aria-label, so a section name never answers a page's label lookup.
+    // The open section's menu shows the count on its own link, so the icon carries it only from another section.
+    const marked = mark !== null && section.key === "work-orders" && !selected;
+    return <Link key={section.key} href={sectionHome(section)} className={`${styles.railItem} ${selected ? styles.railActive : ""}`}
+      title={open ? undefined : section.label} aria-current={selected ? "true" : undefined} aria-describedby={marked ? markId : undefined} onClick={close}>
+      <span className={styles.railIcon}><Icon size={18} aria-hidden /></span>
+      <span className={open ? styles.railLabel : "sr-only"}>{section.label}</span>
+      {marked && count(styles.railCount)}
+    </Link>;
+  };
   return (
     <LiveChangesProvider clientId={activeClientId}>
     <OvernightWatch version={overnightVersion} />
-    <div className={`${theme.theme} ${styles.frame}`} data-portal-frame data-section={active.key}>
-      <nav className={styles.rail} aria-label="Sections">
-        <Link className={styles.logo} href="/work-orders/schedule" aria-label="WaterFlex home">
-          <Droplets size={24} aria-hidden />
+    <div className={`${theme.theme} ${styles.frame}`} data-portal-frame data-section={active.key} data-rail-open={open ? "" : undefined}>
+      {open && <div className={styles.railBackdrop} data-rail-backdrop onClick={close} />}
+      <nav className={styles.rail} aria-label="Sections" onKeyDown={event => { if (open && event.key === "Escape") { event.stopPropagation(); close(); } }}>
+        <Link className={styles.logo} href="/work-orders/schedule" aria-label="WaterFlex home" onClick={close}>
+          <span className={styles.railIcon}><Droplets size={24} aria-hidden /></span>
+          {open && <span className={styles.wordmark} aria-hidden>WaterFlex</span>}
         </Link>
         <div className={styles.railItems}>
-          {sections.map(section => {
-            const Icon = ICONS[section.key];
-            const selected = section.key === active.key;
-            // The name comes from hidden text, not aria-label, so a section name never answers a page's label lookup.
-            // The open section's menu shows the count on its own link, so the icon carries it only from another section.
-            const marked = mark !== null && section.key === "work-orders" && !selected;
-            return <Link key={section.key} href={sectionHome(section)} className={`${styles.railItem} ${selected ? styles.railActive : ""}`}
-              title={section.label} aria-current={selected ? "true" : undefined} aria-describedby={marked ? markId : undefined}>
-              <Icon size={18} aria-hidden />
-              <span className="sr-only">{section.label}</span>
-              {marked && count(styles.railCount)}
-            </Link>;
-          })}
+          {sections.filter(section => section.key !== "help").map(railItem)}
+        </div>
+        <div className={`${styles.railItems} ${styles.railFoot}`}>
+          {sections.filter(section => section.key === "help").map(railItem)}
+          <button type="button" className={styles.railItem} aria-expanded={open} title={open ? undefined : "Show section names"} onClick={() => setOpen(!open)}>
+            <span className={styles.railIcon}>{open ? <ChevronLeft size={18} aria-hidden /> : <ChevronRight size={18} aria-hidden />}</span>
+            <span className={open ? styles.railLabel : "sr-only"}>{open ? "Close" : "Show section names"}</span>
+          </button>
         </div>
       </nav>
 
@@ -102,7 +116,7 @@ export default function PortalShell({ clients, activeClientId, showBookingTests,
             title="Search is not available yet" />
           <Search size={16} aria-hidden />
         </label>}
-        {openAccount !== null && <CustomerSearch key={pathname} placement="bar" />}
+        {(openAccount !== null || active.key === "help") && <CustomerSearch key={pathname} placement="bar" />}
         <div className={styles.topActions}>
           <DealershipMenu clients={clients} activeClientId={activeClientId} />
           <span className={styles.topIcon} role="img" aria-label="Notifications (not available yet)" title="Notifications are not available yet">
@@ -118,7 +132,7 @@ export default function PortalShell({ clients, activeClientId, showBookingTests,
         {links.map(({ href, label }) => {
           const selected = current?.href === href;
           const marked = mark !== null && href === OPTIMIZE_HREF;
-          return <Link key={href} href={href} className={selected ? styles.sectionActive : undefined} aria-current={selected ? "page" : undefined}
+          return <Link key={href} href={href} className={selected ? styles.sectionActive : undefined} aria-current={selected ? "page" : undefined} onClick={close}
             aria-describedby={marked ? markId : undefined}>{label}{marked && count(styles.sectionCount)}</Link>;
         })}
       </nav>
