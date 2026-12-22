@@ -55,7 +55,7 @@ export const ticketBalance = z.object({ showBalance: z.boolean() }).strict();
 /** One day of the customer's own metro, to look at while a work order is taken in. Times are minutes of the metro's day. */
 const dayMinute = z.int().min(0).max(1440);
 export const customerDay = z.object({ metro: z.object({ id: text, name: text, timezone: text }).strict(), date,
-  technicians: z.array(z.object({ id: text, name: text, color: text, shift: z.object({ startMin: dayMinute, endMin: dayMinute }).strict().nullable() }).strict()),
-  visits: z.array(z.object({ id: text, technicianId: text, startMin: dayMinute, endMin: dayMinute, customerName: text, reason: text, place: text, color: text, text }).strict()),
+  technicians: z.array(z.object({ id: text, name: text, color: text, photoUrl: text.nullable(), shift: z.object({ startMin: dayMinute, endMin: dayMinute }).strict().nullable() }).strict()),
+  visits: z.array(z.object({ id: text, technicianId: text, startMin: dayMinute, endMin: dayMinute, time: text, customerName: text, accountNumber: text.nullable(), label: text, postalCode: text, request: text.nullable(), color: text, text }).strict()),
   absences: z.array(z.object({ technicianId: text, startMin: dayMinute, endMin: dayMinute }).strict()) }).strict();
 export type CustomerDay = z.infer<typeof customerDay>;

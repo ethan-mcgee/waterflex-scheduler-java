@@ -1,4 +1,4 @@
-/** How a day is laid out in columns: minutes of the metro's own day, and where they fall between the first and last hour. */
+/** How a day is laid out in columns: minutes of the metro's own day, and the hours that hold them. */
 
 const DAY = 1440;
 
@@ -15,13 +15,6 @@ export interface Span { startMin: number; endMin: number }
 /** The whole hours that hold every span, and at least 8 a.m. to 5 p.m. */
 export function hoursOf(spans: readonly Span[]): { from: number; to: number } {
   return { from: Math.floor(Math.min(8 * 60, ...spans.map(span => span.startMin)) / 60), to: Math.ceil(Math.max(17 * 60, ...spans.map(span => span.endMin)) / 60) };
-}
-
-/** Where a span is drawn, in percent of the hours' height. */
-export function placeSpan(span: Span, hours: { from: number; to: number }): { top: string; height: string } {
-  const start = hours.from * 60, length = (hours.to - hours.from) * 60;
-  const percent = (minutes: number) => `${Math.round(minutes / length * 10_000) / 100}%`;
-  return { top: percent(span.startMin - start), height: percent(span.endMin - span.startMin) };
 }
 
 /** "8 AM", an hour of the day from 0 to 24. */

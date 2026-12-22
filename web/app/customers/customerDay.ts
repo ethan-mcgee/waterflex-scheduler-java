@@ -1,5 +1,6 @@
 import { prisma } from "@/lib/prisma";
 import type { CustomerDay } from "@/lib/customerContracts";
+import { formatTimeRange } from "@/lib/date";
 import { minuteOn } from "@/lib/dayColumnsCore";
 import { haversineMiles } from "@/lib/geo";
 import { workOrderLabel } from "@/lib/workOrdersDayCore";
@@ -21,12 +22,13 @@ export async function loadCustomerDay(clientId: string, place: { lat: number; ln
     const day = technician.days[date];
     if (day === undefined || !day.member) return [];
     const shift = day.available && day.shiftStartMin !== null && day.shiftEndMin !== null ? { startMin: day.shiftStartMin, endMin: day.shiftEndMin } : null;
-    return [{ id: technician.id, name: technician.name, color: technician.color, shift }];
+    return [{ id: technician.id, name: technician.name, color: technician.color, photoUrl: technician.photoUrl, shift }];
   });
   const shown = new Set(technicians.map(technician => technician.id));
   return { metro, date, technicians,
     visits: calendar.appointments.filter(visit => visit.date === date && shown.has(visit.technicianId)).map(visit => ({ id: visit.id, technicianId: visit.technicianId,
       startMin: minuteOn(new Date(visit.plannedStart), date, metro.timezone), endMin: minuteOn(new Date(visit.plannedEnd), date, metro.timezone),
-      customerName: visit.customerName, reason: workOrderLabel(visit.workOrder), place: visit.place, color: visit.serviceColor.color, text: visit.serviceColor.text })),
+      time: formatTimeRange(visit.plannedStart, visit.plannedEnd, metro.timezone, "en-US"), customerName: visit.customerName, accountNumber: visit.accountNumber, label: workOrderLabel(visit.workOrder), postalCode: visit.postalCode, request: visit.workOrder.customerRequest,
+      color: visit.serviceColor.color, text: visit.serviceColor.text })),
     absences: calendar.absences.filter(absence => absence.date === date && shown.has(absence.technicianId)).map(({ technicianId, startMin, endMin }) => ({ technicianId, startMin, endMin })) };
 }

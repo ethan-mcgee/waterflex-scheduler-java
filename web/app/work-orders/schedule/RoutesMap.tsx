@@ -15,6 +15,7 @@ import {
 } from "@/lib/workOrdersDayCore";
 import { StatusIcon } from "@/app/portal/ui";
 import AvatarPhoto from "@/app/components/AvatarPhoto";
+import { TechnicianAvatar } from "./CalendarParts";
 import styles from "./schedule.module.css";
 import { usePanelFold } from "./usePanelFold";
 import { useScheduleVersion, type ScheduleVersionStamp } from "./useScheduleVersion";
@@ -47,8 +48,9 @@ function RouteCard({ tech, cards, open, onToggle }: {
   const route = routeOf(tech.id, cards);
   const span = route.startMin !== null && route.endMin !== null ? ` · ${clockLabel(route.startMin)} to ${clockLabel(route.endMin)} · ${durationLabel(route.endMin - route.startMin)}` : "";
   return (
-    <section className={styles.routeCard} style={{ borderLeftColor: tech.color }} aria-label={`${tech.name}'s route`}>
+    <section className={styles.routeCard} aria-label={`${tech.name}'s route`}>
       <button type="button" className={styles.routeHead} onClick={onToggle} aria-expanded={open}>
+        <TechnicianAvatar technician={tech} />
         <span><strong>{tech.name}</strong><small>{route.stops.length} {route.stops.length === 1 ? "stop" : "stops"}{span}{tech.shift === null ? " · off" : ""}</small></span>
         {open ? <ChevronUp size={14} aria-hidden /> : <ChevronDown size={14} aria-hidden />}
       </button>
