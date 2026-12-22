@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { fillMessage, groupByDue, groupRows, messageEntry, messageProblem, OUTREACH_STATUSES, reachOf, reminderText, STANDARD_MESSAGE, standing, weekSpan, type CycleFacts, type CycleMessage, type Grouped } from "./outreachCore";
+import { eventEntry, fillMessage, groupRows, inWindow, messageEntry, messageProblem, OUTREACH_STATUSES, OUTREACH_TABS, reachOf, reminderText, STANDARD_MESSAGE, standing, TAB_WINDOWS, weekSpan, windowKey, windowOf, windowText, type CycleFacts, type CycleMessage, type Grouped } from "./outreachCore";
 
 const TODAY = "2026-12-23";
 const nothing: CycleFacts = { outcome: null, visit: null, messages: [], calls: [], reminders: null };
@@ -44,19 +44,40 @@ test("a work order books the cycle until it is cancelled, and its review complet
   assert.equal(status({ outcome: "ENDED" }), "ENDED");
 });
 
-const row = (changed: Partial<Grouped>): Grouped => ({ status: "NOT_CONTACTED", dueDate: TODAY, visitDate: null, closedOn: null, ...changed });
+const row = (changed: Partial<Grouped>): Grouped => ({ status: "NOT_CONTACTED", dueDate: TODAY, visitDate: null, closedOn: null, sendsAt: null, ...changed });
 const shape = (tab: Parameters<typeof groupRows>[0], rows: Grouped[]) => groupRows(tab, rows, TODAY).map(group => [group.label, group.rows.length]);
 
 test("rows are grouped by due week, by what they wait for, by visit and by when they closed", () => {
   const due = ["2027-01-20", "2026-12-28", "2026-12-27", "2026-12-23", "2026-12-22", "2026-11-01"].map(dueDate => row({ dueDate }));
-  assert.deepEqual(shape("not-notified", due), [["Overdue", 2], ["This Week, Dec 21 - 27", 2], ["Next Week, Dec 28 - Jan 3", 1], ["Later", 1]]);
+  assert.deepEqual(shape("not-notified", due), [["Overdue", 2], ["This Week · Dec 21 - 27", 2], ["Next Week · Dec 28 - Jan 3", 1], ["Later", 1]]);
   assert.deepEqual(groupRows("not-notified", due, TODAY)[0]?.rows.map(item => item.dueDate), ["2026-11-01", "2026-12-22"]);
-  assert.deepEqual(shape("waiting", [row({ status: "WAITING" }), row({ status: "PROBLEM" }), row({ status: "SCHEDULED" })]), [["Send Scheduled", 1], ["Delivery Problem", 1], ["Waiting for the Customer", 1]]);
+  assert.deepEqual(shape("waiting", [row({ status: "WAITING" }), row({ status: "PROBLEM" }), row({ status: "SCHEDULED" })]), [["Scheduled", 1], ["Delivery Problem", 1], ["Waiting for the Customer", 1]]);
   assert.deepEqual(shape("booked", [row({ status: "TO_PLACE" }), row({ status: "TO_REVIEW", visitDate: "2026-12-20" }), row({ status: "BOOKED", visitDate: "2026-12-23" }), row({ status: "BOOKED", visitDate: "2027-02-01" })]),
-    [["Needs Attention", 2], ["This Week, Dec 21 - 27", 1], ["Later", 1]]);
+    [["Needs Attention", 2], ["This Week · Dec 21 - 27", 1], ["Later", 1]]);
   assert.deepEqual(shape("completed", [row({ status: "DONE", closedOn: "2026-12-21" }), row({ status: "SKIPPED", closedOn: "2026-12-20" }), row({ status: "ENDED", closedOn: "2026-11-01" })]),
-    [["This Week, Dec 21 - 27", 1], ["Last Week, Dec 14 - 20", 1], ["Earlier", 1]]);
+    [["This Week · Dec 21 - 27", 1], ["Last Week · Dec 14 - 20", 1], ["Earlier", 1]]);
   assert.equal(weekSpan("2026-12-28"), "Dec 28 - Jan 3");
+});
+
+test("sends are grouped by the time they go out at, the soonest first", () => {
+  const at = (day: string) => ({ at: `2026-12-${day}T15:00:00.000Z`, text: `Dec ${day} at 9:00 AM` }), sends = ["29", "28", "29"].map(day => row({ status: "SCHEDULED", sendsAt: at(day) }));
+  assert.deepEqual(shape("waiting", sends), [["Scheduled · Sends Dec 28 at 9:00 AM", 1], ["Scheduled · Sends Dec 29 at 9:00 AM", 2]]);
+  assert.equal(new Set(groupRows("waiting", sends, TODAY).map(item => item.key)).size, 2);
+});
+
+test("a tab's window hides what is later, but never a reserved time or a visit without a day", () => {
+  const listed = (tab: Parameters<typeof inWindow>[0], days: number | null, changed: Partial<Grouped>, reserved: object | null = null) => inWindow(tab, { ...row(changed), reserved }, days, TODAY);
+  assert.deepEqual([listed("not-notified", 30, { dueDate: "2027-01-22" }), listed("not-notified", 30, { dueDate: "2027-01-23" }), listed("not-notified", 30, { dueDate: "2026-01-01" })], [true, false, true]);
+  assert.equal(listed("not-notified", 30, { dueDate: "2027-12-01" }, {}), true);
+  assert.equal(listed("waiting", null, { dueDate: "2027-12-01" }), true);
+  assert.deepEqual([listed("booked", 30, { visitDate: null }), listed("booked", 30, { visitDate: "2027-01-23" }), listed("booked", 30, { visitDate: "2027-01-22", dueDate: "2027-12-01" })], [true, false, true]);
+  assert.deepEqual([listed("completed", 90, { closedOn: "2026-09-24" }), listed("completed", 90, { closedOn: "2026-09-23" }), listed("completed", 90, { closedOn: null })], [true, false, false]);
+});
+
+test("an address names a tab's window, and one it does not have opens the first", () => {
+  assert.deepEqual([windowOf("not-notified", "60"), windowOf("not-notified", null), windowOf("not-notified", "any"), windowOf("waiting", null), windowOf("waiting", "30"), windowOf("completed", "7")], [60, 30, 30, null, 30, 90]);
+  assert.deepEqual([windowText("booked", null), windowText("booked", 30), windowText("completed", 90)], ["Any Date", "Next 30 Days", "Last 90 Days"]);
+  for (const { key } of OUTREACH_TABS) for (const days of TAB_WINDOWS[key].days) assert.equal(windowOf(key, windowKey(days)), days);
 });
 
 test("a customer is reached by what they have and did not opt out of", () => {
@@ -79,14 +100,11 @@ test("a message is filled in for its customer, and can name nothing else", () =>
 test("the history says plainly when nobody was contacted", () => {
   const entry = messageEntry({ id: "1", number: 1, channel: "TEXT", recipient: "(402) 555-0142", status: "NOT_SENT", problem: null, at: "2026-12-23T15:00:00.000Z", by: "Sam" });
   assert.deepEqual([entry.title, entry.detail], ["Text Not Sent", "Sending was off, so (402) 555-0142 got nothing. By Sam"]);
+  const cancelled = messageEntry({ id: "2", number: 1, channel: "EMAIL", recipient: "a@example.invalid", status: "CANCELLED", problem: null, at: "2026-12-23T15:00:00.000Z", by: "Sam" });
+  assert.deepEqual([cancelled.title, cancelled.detail], ["Scheduled Email Cancelled", "To a@example.invalid. It was scheduled by Sam"]);
+  const event = eventEntry({ id: "3", kind: "SEND_CANCELLED", outcome: null, note: null, orderNumber: null, at: "2026-12-23T15:05:00.000Z", by: "Ana" });
+  assert.deepEqual([event.title, event.detail], ["Scheduled Send Cancelled", "By Ana"]);
   assert.equal(reminderText({ noticesSent: 0, nextReminder: null }, null), null);
   assert.equal(reminderText({ noticesSent: 2, nextReminder: "2026-12-24" }, { everyDays: 3, most: 3, stopped: false }), "2 of 3 sent, next 12/24/26");
   assert.equal(reminderText({ noticesSent: 2, nextReminder: null }, { everyDays: 3, most: 3, stopped: true }), "2 of 3 sent, reminders stopped");
-});
-
-test("anything with a due date is grouped as Outreach groups it: overdue first, then by week, each earliest first", () => {
-  const rows = ["2027-03-01", "2026-12-20", "2026-12-28", "2026-12-23", "2026-11-02", "2026-12-21"].map(dueDate => ({ dueDate }));
-  assert.deepEqual(groupByDue(rows, "2026-12-21").map(item => [item.key, item.tone, item.rows.map(row => row.dueDate)]), [
-    ["overdue", "late", ["2026-11-02", "2026-12-20"]], ["this-week", null, ["2026-12-21", "2026-12-23"]], ["next-week", null, ["2026-12-28"]], ["later", null, ["2027-03-01"]]]);
-  assert.deepEqual(groupByDue([], "2026-12-21"), []);
 });

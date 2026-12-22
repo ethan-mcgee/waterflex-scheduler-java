@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { afterVisit, NEVER, ownFields, planEnded, repeatText, visitPlan, type PlanEnd, type VisitDetails } from "./recurringPlanCore";
-import type { Recurrence } from "./recurringDemandCore";
+import type { Recurrence } from "./recurrenceCore";
 
 const template: VisitDetails = { workOrderType: "Maintenance", reasonCodes: ["FEC", "FCK"], durationMin: 30, customerRequest: "Replace the filters", callFirst: true, showBalance: false, intervalUnit: "MONTH", intervalCount: 6 };
 const everySixMonths: Recurrence = { intervalUnit: "MONTH", intervalCount: 6, startDate: "2027-01-31", lastVisitDate: null };

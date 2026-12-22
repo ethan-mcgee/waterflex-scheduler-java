@@ -38,9 +38,14 @@ export interface CustomerWorkOrder {
     metroId: string | null; cancellationReason: string | null } | null;
 }
 
+/** A technician's branches by date, to tell which metro's schedule shows a visit of theirs. */
+export const TECHNICIAN_METROS = { depotAssignments: { orderBy: { effectiveDate: "asc" }, select: { effectiveDate: true, depot: { select: { metroId: true } } } } } as const satisfies Prisma.TechnicianSelect;
+/** The metro whose schedule shows a visit; null when the technician had no branch that day. */
+export const visitMetro = ({ serviceDate, technician }: { serviceDate: Date; technician: { depotAssignments: readonly { effectiveDate: Date; depot: { metroId: string } }[] } }): string | null =>
+  technician.depotAssignments.filter(item => item.effectiveDate <= serviceDate).at(-1)?.depot.metroId ?? null;
+
 /** What to load with a job to list it as a work order. */
-export const VISIT_INCLUDE = { ...WORK_ORDER_INCLUDE, review: { select: { results: { orderBy: { position: "asc" }, select: { resultCode: { select: { code: true, name: true } } } } } }, appointment: { include: { technician: { select: { name: true,
-  depotAssignments: { orderBy: { effectiveDate: "asc" }, select: { effectiveDate: true, depot: { select: { metroId: true } } } } } } } } } satisfies Prisma.JobInclude;
+export const VISIT_INCLUDE = { ...WORK_ORDER_INCLUDE, review: { select: { results: { orderBy: { position: "asc" }, select: { resultCode: { select: { code: true, name: true } } } } } }, appointment: { include: { technician: { select: { name: true, ...TECHNICIAN_METROS } } } } } satisfies Prisma.JobInclude;
 
 export function shapeWorkOrder(job: Prisma.JobGetPayload<{ include: typeof VISIT_INCLUDE }>, zone: string): CustomerWorkOrder {
   const { appointment } = job;
@@ -49,7 +54,7 @@ export function shapeWorkOrder(job: Prisma.JobGetPayload<{ include: typeof VISIT
     visit: appointment === null ? null : { serviceDate: day(appointment.serviceDate), plannedStart: appointment.plannedStart.toISOString(),
       plannedEnd: appointment.plannedEnd.toISOString(), windowStart: appointment.windowStart.toISOString(), windowEnd: appointment.windowEnd.toISOString(),
       technicianName: appointment.technician.name, cancellationReason: appointment.cancellationReason,
-      metroId: appointment.technician.depotAssignments.filter(item => item.effectiveDate <= appointment.serviceDate).at(-1)?.depot.metroId ?? null } };
+      metroId: visitMetro(appointment) } };
 }
 
 /** The customer's work orders, the latest taken in first. */

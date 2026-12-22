@@ -1,5 +1,5 @@
 import { MAX_DURATION_MIN, MIN_DURATION_MIN, suggestedMinutes, type ReasonCodeTime } from "./reasonCodesCore";
-import type { RecurrenceUnit } from "./recurringDemandCore";
+import type { RecurrenceUnit } from "./recurrenceCore";
 import type { VisitDetails } from "./recurringPlanCore";
 
 /**

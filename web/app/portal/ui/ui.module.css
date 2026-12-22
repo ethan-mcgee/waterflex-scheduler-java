@@ -37,6 +37,24 @@
   background: var(--wo-primary-strong);
 }
 
+.danger {
+  border: 1px solid var(--wo-danger);
+  background: var(--wo-danger);
+  color: #ffffff;
+  box-shadow: var(--wo-shadow-raised);
+}
+
+.danger:disabled {
+  border-color: #dfdfdf;
+  background: #dfdfdf;
+  box-shadow: none;
+  color: var(--wo-quiet);
+}
+
+.danger:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--wo-danger) 85%, #000000);
+}
+
 .outlined {
   border: 1px solid var(--wo-primary-soft);
   background: var(--wo-surface);
@@ -204,6 +222,24 @@
   line-height: 1.35;
 }
 
+.back {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  margin: var(--space-3) 0 var(--space-1);
+  color: var(--wo-primary);
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.back:hover {
+  text-decoration: underline;
+}
+
+.back svg {
+  margin-left: -3px;
+}
+
 .description {
   margin: var(--space-2) 0 0;
   color: var(--wo-ink-soft);
@@ -321,4 +357,74 @@
   background: var(--wo-warning-wash);
   color: var(--wo-ink);
   font-size: var(--text-md);
+}
+
+/* A row's menu */
+
+.more {
+  display: grid;
+  flex: 0 0 auto;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: none;
+  color: var(--wo-ink-soft);
+  cursor: pointer;
+}
+
+.more:hover {
+  background: var(--wo-line-soft);
+}
+
+.menu {
+  position: fixed;
+  inset: auto;
+  min-width: 210px;
+  margin: 0;
+  padding: var(--space-3) 0;
+  border: 0;
+  border-radius: 6px;
+  background: var(--wo-surface);
+  box-shadow: var(--wo-shadow-popover);
+  color: var(--wo-ink);
+  font-size: var(--text-md);
+  text-align: left;
+}
+
+.menu button {
+  display: block;
+  width: 100%;
+  padding: var(--space-4) var(--space-7);
+  white-space: nowrap;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.menu button:hover,
+.menu button:focus-visible {
+  background: var(--wo-primary-wash);
+}
+
+.menu button:disabled {
+  color: var(--wo-quiet);
+  cursor: default;
+}
+
+.menu small {
+  display: block;
+  color: var(--wo-muted);
+  font-size: var(--text-xs);
+}
+
+.menu hr {
+  margin: var(--space-3) 0;
+  border: 0;
+  border-top: 1px solid var(--wo-line-soft);
 }

@@ -68,23 +68,6 @@ export function lunchFor(rule: LunchRule, date: string, shift: { startMin: numbe
     order: rule.order };
 }
 
-/** A day's lunch in local minutes, for planning views that work in wall-clock minutes. */
-export interface LunchNeed { window: { start: number; end: number }; duration: number }
-
-/**
- * The same skip rule in wall-clock minutes, for planning views (recurring demand) that estimate free time without the
- * scheduler. The snapshot uses `lunchFor`, which resolves instants and is what the scheduler enforces.
- */
-export function lunchNeed(rule: LunchRule, shift: { startMin: number; endMin: number } | null,
-  absences: ReadonlyArray<{ startMin: number; endMin: number }>): LunchNeed | null {
-  checkLunchRule(rule);
-  if (!rule.enabled || shift === null) return null;
-  const start = rule.earliestStartMinute, end = rule.latestEndMinute;
-  if (shift.startMin > start || shift.endMin < end) return null;
-  if (absences.some(absence => absence.startMin < end && start < absence.endMin)) return null;
-  return { window: { start, end }, duration: rule.durationMinutes };
-}
-
 /** A new client's first rule: lunch off, with the owner's example of one hour between 10:30 and 13:30 ready to turn on. */
 export const INITIAL_LUNCH_RULE: LunchRule = { enabled: false, order: "LUNCH_THEN_DRIVE", durationMinutes: 60, earliestStartMinute: 630,
   latestEndMinute: 810 };

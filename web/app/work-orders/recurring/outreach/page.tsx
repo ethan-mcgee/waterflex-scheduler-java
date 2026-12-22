@@ -1,29 +1,7 @@
-import { MapPinOff } from "lucide-react";
-import { activeClient } from "@/lib/activeClient";
-import { clientTimeZone } from "@/lib/clientTimeZone";
-import { liveVersion } from "@/lib/liveVersion";
-import { loadOutreach } from "@/lib/outreach";
-import { DONE_WINDOWS, DUE_WINDOWS, OUTREACH_TABS } from "@/lib/outreachCore";
-import { LiveData } from "@/app/portal/LiveChanges";
-import { EmptyState, PageHeader } from "@/app/portal/ui";
-import RefreshAt from "../../outstanding/RefreshAt";
-import RecurringTabs from "../RecurringTabs";
-import Outreach from "./Outreach";
+import { redirect } from "next/navigation";
 
-export const dynamic = "force-dynamic";
-
-export default async function OutreachPage({ searchParams: query }: { searchParams: Promise<{ tab?: string | string[]; days?: string | string[] }> }) {
-  const searchParams = await query, clientId = (await activeClient()).id;
-  const tab = OUTREACH_TABS.find(item => item.key === searchParams.tab)?.key ?? "not-notified";
-  const days = (tab === "completed" ? DONE_WINDOWS : DUE_WINDOWS).find(item => String(item) === searchParams.days) ?? 30;
-  // Read before the outreach, so a change made between the two reads reloads the page once rather than being missed.
-  const version = await liveVersion(clientId), zone = await clientTimeZone(clientId);
-  const data = zone === null ? null : await loadOutreach(clientId, zone, tab, days, new Date());
-  return <>
-    <LiveData topics={["outreach", "schedule", "customers", "accounts", "reason_codes", "branches", "roster"]} version={version} />
-    <PageHeader crumbs={["Work Orders", "Recurring", "Outreach"]} title="Recurring Work Orders" description="Tell customers that a recurring visit is due, follow up, and book it for them." />
-    <RecurringTabs tab="outreach" />
-    {data === null ? <EmptyState icon={MapPinOff} title="No Branch Is Set Up Yet">Add a depot under Branches to see recurring outreach here.</EmptyState>
-      : <><RefreshAt at={data.changesAt} /><Outreach key={`${tab}-${clientId}`} data={data} /></>}
-  </>;
+/** The outreach states had a page of their own before they became the Recurring page. An old link goes there, with what it asked for. */
+export default async function OldOutreachPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
+  const query = new URLSearchParams(Object.entries(await searchParams).flatMap(([key, value]) => typeof value === "string" ? [[key, value]] : [])).toString();
+  redirect(`/work-orders/recurring${query === "" ? "" : `?${query}`}`);
 }

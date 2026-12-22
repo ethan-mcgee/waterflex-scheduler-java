@@ -27,8 +27,9 @@ test.beforeAll(async () => {
   await prisma.resultCode.create({ data: { clientId: mine, code: "FIXED", name: "Repaired" } });
   await prisma.accountTask.create({ data: { accountId: account.id, type: "Reminder", dueDate: midnight(today), subject: "Call back", createdBy: "Lou" } });
   const plan = { clientId: mine, serviceId: service.id, workOrderType: "Maintenance", durationMin: 60, intervalUnit: "MONTH", intervalCount: 6 } as const;
-  await prisma.recurringSeries.create({ data: { ...plan, accountId: account.id, startDate: midnight(addCalendarDays(today, 10)) } });
-  await prisma.recurringTemplate.create({ data: { ...plan, name: "Filter Service", callFirst: false, showBalance: false, source: SOURCE } });
+  const template = await prisma.recurringTemplate.create({ data: { ...plan, name: "Filter Service", callFirst: false, showBalance: false, source: SOURCE } }), due = midnight(addCalendarDays(today, 10));
+  const series = await prisma.recurringSeries.create({ data: { ...plan, accountId: account.id, templateId: template.id, startDate: due } });
+  await prisma.reservation.create({ data: { seriesId: series.id, dueDate: due, depotId: depot.id, technicianId: technician.id, serviceDate: due, startMin: 540, endMin: 600 } });
   // A visit whose time has passed, to review.
   const customer = await prisma.customer.create({ data: { clientId: mine, accountId: account.id, firstName: "Lena", lastName: "Layout", ...reach, addresses: { create: place } }, include: { addresses: true } });
   const [home] = customer.addresses, visited = addCalendarDays(today, -2);
@@ -48,6 +49,7 @@ test.afterAll(async () => {
   await prisma.job.deleteMany({ where: theirs });
   await prisma.address.deleteMany({ where: theirs });
   await prisma.customer.deleteMany({ where: { clientId: mine } });
+  await prisma.reservation.deleteMany({ where: { series: { clientId: mine } } });
   await prisma.recurringSeries.deleteMany({ where: { clientId: mine } });
   await prisma.recurringTemplate.deleteMany({ where: { clientId: mine } });
   await prisma.account.deleteMany({ where: { clientId: mine } });
@@ -147,8 +149,12 @@ test("work orders and recurring work orders", async ({ page }) => {
   await press(page, "New Template");
   await check(page, "New Template", WORK);
   await page.goto("/work-orders/recurring/templates");
+  await press(page, /^More for/);
   await press(page, "Edit");
   await check(page, "Edit Template", WORK);
+  await page.goto("/work-orders/recurring/templates");
+  await press(page, "1 customer");
+  await check(page, "Filter Service", WORK);
   // The schedule's own window keeps its three columns, and its fields follow the window's height.
   await page.goto("/work-orders/schedule");
   await press(page, "New Work Order");
@@ -158,10 +164,15 @@ test("work orders and recurring work orders", async ({ page }) => {
 });
 
 test("customer outreach, reviews and reason code categories", async ({ page }) => {
-  const outreach = "/work-orders/recurring/outreach";
+  const outreach = "/work-orders/recurring";
   for (const [action, title] of [["Log a Call", "Log a Call"], ["Edit Contact", "Edit Contact"], ["Skip This Visit", "Skip This Visit?"], ["View Outreach History", "Lena Layout"]] as const) {
     await page.goto(outreach);
     await press(page, /^More for/);
+    await press(page.getByRole("group", { name: /^More for/ }), action);
+    await check(page, title, WORK);
+  }
+  for (const [action, title] of [[/^Book the time/, "Book the Reserved Time"], [/^Release/, "Release the reserved time?"]] as const) {
+    await page.goto(outreach);
     await press(page, action);
     await check(page, title, WORK);
   }
@@ -170,6 +181,12 @@ test("customer outreach, reviews and reason code categories", async ({ page }) =
   await press(page, "Notify 1 Customer");
   await press(page, "Preview Filter Change");
   await check(page, "Message Preview", WORK);
+  // With a send still to come, the customer is under Waiting for Reply.
+  const { id: seriesId, startDate: dueDate } = await prisma.recurringSeries.findFirstOrThrow({ where: { clientId: mine } });
+  await prisma.outreachCycle.create({ data: { seriesId, dueDate, messages: { create: { number: 1, channel: "TEXT", recipient: "4025550177", body: "Your visit is due.", status: "SCHEDULED", scheduledFor: dueDate, createdBy: "Lou" } } } });
+  await page.goto(`${outreach}?tab=waiting`);
+  await press(page, "Cancel Scheduled Send");
+  await check(page, "Cancel the Scheduled Send?", WORK);
   await page.goto("/work-orders/outstanding");
   await page.getByRole("link", { name: /Review & Finalize/ }).click();
   const dialog = await check(page, "Repair Update", FORM);

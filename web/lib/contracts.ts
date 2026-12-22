@@ -265,17 +265,6 @@ export const categoryShift = z.object({ by: z.union([z.literal(-1), z.literal(1)
 /** A category as a page draws a code with it (CategoryRef in lib/reasonCodeCategories.ts). */
 export const codeCategoryRef = z.object({ id: text, name: text, color: z.enum(CATEGORY_COLORS), sortOrder: z.int() }).strict();
 export const categorySaved = z.object({ id: text }).strict();
-/**
- * Reserving times for due recurring customers in one branch week: the technician-days to use, in the order to fill them,
- * and the series to place. The server works the free time out again; it never trusts the page's copy.
- */
-export const reservationRequest = z.object({ branchId: text, week: date,
-  days: z.array(z.object({ technicianId: text, date }).strict()).min(1).max(100),
-  seriesIds: z.array(text).min(1).max(500) }).strict()
-  .refine(value => new Set(value.seriesIds).size === value.seriesIds.length, "A series can be given once")
-  .refine(value => new Set(value.days.map(item => `${item.technicianId}|${item.date}`)).size === value.days.length, "A day can be given once");
-export const reservationResult = z.object({ reserved: z.array(z.object({ id: text, seriesId: text, technicianId: text, date, startMin: minute, endMin: minute }).strict()),
-  unplaced: z.array(text) }).strict();
 /** Booking a reservation takes its work order in; the contact is the person the dispatcher confirmed. */
 export const reservationBookRequest = z.object({ firstName: text, lastName: text, email: text, phone: text }).strict();
 export const reservationBooked = z.object({ jobId: text, placeHref: text }).strict();

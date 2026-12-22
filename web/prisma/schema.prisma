@@ -1573,7 +1573,7 @@ model OutreachEvent {
   id          String        @id @default(cuid())
   cycleId     String
   cycle       OutreachCycle @relation(fields: [cycleId], references: [id], onDelete: Cascade)
-  kind        String // CALL, BOOKED or REMINDERS_STOPPED
+  kind        String // CALL, BOOKED, REMINDERS_STOPPED or SEND_CANCELLED
   outcome     String? // a call's: SPOKE, MESSAGE or NO_ANSWER
   note        String?
   orderNumber Int? // the work order booked

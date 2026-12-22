@@ -5,13 +5,14 @@
 
 import Link from "next/link";
 import type { CSSProperties, ReactNode } from "react";
-import { CircleCheck, CircleX, Clock3, ListFilter, X } from "lucide-react";
+import { ChevronLeft, CircleCheck, CircleX, Clock3, ListFilter, X } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import { serviceColor } from "@/lib/categoryColors";
 import { leadCategory, UNCATEGORIZED, type CategoryRef, type ReasonCodeRef } from "@/lib/reasonCodeCategories";
 import styles from "./ui.module.css";
 
-type ButtonVariant = "filled" | "outlined" | "text";
+/** `danger` is for the one action that calls something off for good. */
+type ButtonVariant = "filled" | "outlined" | "text" | "danger";
 
 export function Button({ variant = "filled", href, onClick, disabled, children, type = "button", title }: {
   variant?: ButtonVariant; href?: string; onClick?: () => void; disabled?: boolean; children: ReactNode; type?: "button" | "submit"; title?: string;
@@ -73,9 +74,9 @@ export function StatusIcon({ status, size = 13 }: { status: WorkOrderStatus; siz
   </span>;
 }
 
-/** Breadcrumb, title, an optional one-line description and actions at the top of every page. */
-export function PageHeader({ crumbs, title, description, actions, className }: {
-  crumbs: readonly string[]; title: string; description?: ReactNode; actions?: ReactNode; className?: string;
+/** Breadcrumb, title, an optional one-line description and actions at the top of every page. `back` is the page this one was opened from. */
+export function PageHeader({ crumbs, title, description, actions, className, back }: {
+  crumbs: readonly string[]; title: string; description?: ReactNode; back?: string; actions?: ReactNode; className?: string;
 }) {
   return (
     <div className={`${styles.pageHeader} ${className ?? ""}`}>
@@ -83,6 +84,7 @@ export function PageHeader({ crumbs, title, description, actions, className }: {
         <nav className={styles.crumbs} aria-label="Breadcrumb">
           <ol>{crumbs.map((crumb, index) => <li key={`${index}-${crumb}`} aria-current={index === crumbs.length - 1 ? "page" : undefined}>{crumb}</li>)}</ol>
         </nav>
+        {back !== undefined && <Link className={styles.back} href={back}><ChevronLeft size={15} aria-hidden />Back</Link>}
         <h1 className={styles.title}>{title}</h1>
         {description !== undefined && <p className={styles.description}>{description}</p>}
       </div>

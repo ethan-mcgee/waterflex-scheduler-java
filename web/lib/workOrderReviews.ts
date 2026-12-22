@@ -7,7 +7,7 @@ import { shapeWorkOrder, VISIT_INCLUDE, type CustomerWorkOrder } from "./custome
 import { formatTimeRange } from "./date";
 import { parseItemPrice, parseQuantity } from "./deliveryCore";
 import { centsToDecimal } from "./moneyCore";
-import { nextDue } from "./recurringDemandCore";
+import { nextDue } from "./recurrenceCore";
 import { afterVisit, planEnded } from "./recurringPlanCore";
 import { endOf, isRunning, recurrenceOf, releaseOutdated } from "./recurringSeries";
 import { Refused, written, type Failure } from "./refusedWrite";
