@@ -119,7 +119,7 @@ export default function RecurringTemplates({ templates, codes, types }: { templa
         {templates.length > 0 && <div className={styles.search}><SearchField label="Search Templates" prompt="Search templates" value={query} onChange={setQuery} /></div>}</div>
       <p className="sr-only" role="status">{query.trim() === "" ? "" : `${found.length} of ${templates.length} templates`}</p>
       {templates.length === 0 ? <PanelEmpty icon={RefreshCw} title="No Templates Yet" actions={add}>A template holds the work order type, reason codes, time allotted and how often a visit repeats. Create one for each service you repeat, such as a filter replacement every 6 months.</PanelEmpty>
-        : found.length === 0 ? <PanelEmpty icon={SearchX} title="No Templates Match" actions={<Button variant="outlined" onClick={() => setQuery("")}>Clear Search</Button>}>No template has these words in its name, request, type or reason codes.</PanelEmpty>
+        : found.length === 0 ? <PanelEmpty search icon={SearchX} title="No Templates Match" actions={<Button variant="outlined" onClick={() => setQuery("")}>Clear Search</Button>}>No template has these words in its name, request, type or reason codes.</PanelEmpty>
         : <div className={lists.scroll}><table className={`${lists.table} ${styles.table}`}>
           <thead><tr><th>Template</th><th>Work Order Type</th><th>Reason Codes</th><th>Repeats</th><th>Time Allotted</th><th>Options</th><th>In Use</th><th className={lists.menuCell}><span className="sr-only">Actions</span></th></tr></thead>
           <tbody>{found.map(item => <tr key={item.id} data-template={item.name} data-ended={item.active ? undefined : true}>

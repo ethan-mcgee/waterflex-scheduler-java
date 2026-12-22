@@ -152,7 +152,8 @@ test("each service shows what its type has", async ({ page }) => {
   await expect(fact(page, "Stop")).toHaveText("27");
   await expect(page.getByText("Loan Number")).toHaveCount(0);
   await expect(page.getByRole("region", { name: "Service Termination" })).toHaveCount(0);
-  await expect(page.getByRole("region", { name: "Deliveries" })).toContainText(shortDate(inDays(-30)));
+  await expect(page.getByRole("region", { name: "Past Deliveries" })).toContainText(shortDate(inDays(-30)));
+  await expect(page.getByRole("region", { name: "Future Delivery Dates" })).toContainText("Email calendar for future delivery dates?");
   await page.getByRole("navigation", { name: "Services" }).getByRole("link", { name: `Contract Sales #${LOAN}` }).click();
   await expect(fact(page, "Payment Amount")).toHaveText("$45.10");
   await expect(fact(page, "Interest Rate")).toHaveText("9.9%");
@@ -199,7 +200,8 @@ test("equipment is shown as cards or a table, and the map picks neighbors by wha
   await page.getByRole("link", { name: "Table" }).click();
   await expect(page.getByRole("table")).toBeVisible();
   await expect(item).toContainText("DM100");
-  await item.getByRole("link", { name: WATER }).click();
+  // The service is named by what it is, and its link still opens that one.
+  await item.getByRole("link", { name: "Bottled Water" }).click();
   await expect(page.locator(`[data-service="${WATER}"]`)).toBeVisible();
 
   await open(page, MAIN, "map");
@@ -209,6 +211,21 @@ test("equipment is shown as cards or a table, and the map picks neighbors by wha
   await page.getByLabel("Delivery", { exact: true }).check();
   await expect(neighbour).toHaveCount(0);
   await expect(page.getByText("No such customer within 1 mile.")).toBeVisible();
+
+  // View All turns on every switch and draws everyone; without one of the kinds it is no longer everyone.
+  const kind = (name: string) => page.getByLabel(name, { exact: true });
+  await kind("View All").check();
+  for (const name of ["Delivery", "Rental", "Equipment", "View All"]) await expect(kind(name)).toBeChecked();
+  await expect(neighbour).toHaveCount(1);
+  await kind("Rental").uncheck();
+  await expect(kind("View All")).not.toBeChecked();
+  await expect(kind("Delivery")).toBeChecked();
+  await expect(neighbour).toHaveCount(0);
+  await kind("View All").check();
+  await expect(kind("Rental")).toBeChecked();
+  await kind("View All").uncheck();
+  for (const name of ["Delivery", "Rental", "Equipment"]) await expect(kind(name)).not.toBeChecked();
+  await expect(neighbour).toHaveCount(0);
 });
 
 test("the board's cards fill from the same data and follow it", async ({ page }) => {
@@ -218,10 +235,70 @@ test("the board's cards fill from the same data and follow it", async ({ page })
   await expect(card("Services")).toContainText(`Delivery #${WATER}`);
   await expect(card("Deliveries")).toContainText("3 days overdue");
   await expect(card("Deliveries")).not.toContainText(shortDate(inDays(-30)));
-  await expect(card("Transactions")).toContainText("Not invoiced");
+  const heads = (name: string) => card(name).getByRole("columnheader").allTextContents();
+  expect(await heads("Balances")).toEqual(["Outstanding", "Current", "Past Due", "Last Statement", "Last Payment Date & Amount"]);
+  expect(await heads("Deliveries")).toEqual(["Scheduled", "Truck", "Products"]);
+  expect(await heads("Invoices")).toEqual(["Number", "Date", "Amount", "Open", "Status"]);
+  await expect(card("Balances")).toContainText(`${shortDate(inDays(-5))} $38.72`);
+  // The first product stays on one line, with how many more there are beside it.
+  await importRows("delivery-lines", "delivery_number,description,quantity", `${LATE},"Bottled Water, Five Gallon, With a Name Much Too Long for Its Column",5`, `${LATE},Paper Cups,1`, `${LATE},Fuel Surcharge,1`);
+  const late = card("Deliveries").getByRole("row").filter({ hasText: "3 days overdue" }).getByRole("cell").last();
+  await expect(late).toContainText("+2 more", PUSHED);
+  expect(await late.evaluate(cell => { const [name, more] = [...cell.querySelectorAll("span > span, strong")], line = more?.getBoundingClientRect(), box = cell.getBoundingClientRect();
+    return name !== undefined && line !== undefined && name.scrollWidth > name.clientWidth && line.right <= box.right && box.height < 40; })).toBe(true);
+  // WaterFlex did not say whether the payment was billed, and no "No" is made up for it.
+  await expect(card("Transactions").getByRole("row").filter({ hasText: "Payment, Thank You" }).getByRole("cell").last()).toHaveText("Not given");
   await expect(card("Equipment")).toContainText("Hot and Cold Cooler");
   await importRows("balances", "account_number,period,amount", `${MAIN},CURRENT_BALANCE,12.34`);
   await expect(card("Balances")).toContainText("$12.34", PUSHED);
   await page.goto(customerHref(NONE));
   await expect(card("Balances")).toContainText("Balances: this customer has none.");
+});
+
+test("a customer may be written to where the check marks are, and statements name the address the portal has", async ({ page }) => {
+  await importRows("billing", "account_number,marketing,send_statements_to", `${MAIN},yes,Service Address`, `${NONE},no,Head Office`);
+  await open(page, MAIN, "details");
+  const section = page.getByRole("region", { name: "Communication Preferences" });
+  await expect(section.getByRole("columnheader")).toHaveText(["Phone", "Text Messages", "Email", "Emails"]);
+  await expect(fact(page, "Marketing")).toHaveText("Yes");
+  const account = await prisma.account.findFirstOrThrow({ where: { accountNumber: MAIN } });
+  await expect(fact(page, "Send Statements To")).toHaveText(`Service Address (${account.line1}, ${account.city}, ${account.state} ${account.postalCode})`);
+  // The order the design has them in.
+  const order = ["Payment Preferences", "Billing Preferences", "Statement Delivery", "Communication Preferences", "Account Status", "Fees & Discounts", "Tax Details", "Custom Fields"];
+  const names = await page.getByRole("main").getByRole("heading", { level: 2 }).allTextContents();
+  expect(names.filter(name => order.includes(name))).toEqual(order);
+
+  // Asked not to be written to, it says so in words, and an open page follows.
+  await prisma.accountProfile.upsert({ where: { accountId: account.id }, create: { accountId: account.id, textOptOut: true }, update: { textOptOut: true } });
+  await expect(section).toContainText("Do Not Send", PUSHED);
+  await open(page, NONE, "details");
+  await expect(fact(page, "Send Statements To")).toHaveText("Head Office");
+});
+
+test("a page's actions are level with its title, and its tables reach their card's edges", async ({ page }) => {
+  for (const width of [1440, 1280]) {
+    await page.setViewportSize({ width, height: 900 });
+    for (const name of ["deliveries", "transactions", "equipment", "work-orders", "tasks"] as const) {
+      await open(page, MAIN, name);
+      const gap = await page.getByRole("main").getByRole("heading", { level: 1 }).evaluate(title => {
+        const actions = title.closest("header")?.lastElementChild, middle = (item: Element) => { const box = item.getBoundingClientRect(); return box.top + box.height / 2; };
+        return actions === null || actions === undefined ? null : Math.abs(middle(title) - middle(actions));
+      });
+      expect(gap, `${name} at ${width}`).not.toBeNull();
+      expect(gap, `${name} at ${width}`).toBeLessThanOrEqual(1);
+    }
+    await open(page, MAIN, "billing");
+    const inset = (region: string) => page.getByRole("region", { name: region }).getByRole("table").evaluate(table => {
+      const inner = table.getBoundingClientRect(), outer = table.closest("section")?.getBoundingClientRect();
+      return outer === undefined ? null : [Math.round(inner.left - outer.left), Math.round(outer.right - inner.right)];
+    });
+    expect(await inset("Documents")).toEqual([0, 0]);
+    await open(page, MAIN, "details");
+    expect(await inset("Price Overrides")).toEqual([0, 0]);
+    // The price list opens beside its row, whole and inside the page.
+    await page.getByText("Cumulative", { exact: true }).click();
+    const list = await page.getByRole("region", { name: "Price Overrides" }).getByRole("table").last().boundingBox();
+    expect(list !== null && list.x > 0 && list.x + list.width <= width).toBe(true);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  }
 });

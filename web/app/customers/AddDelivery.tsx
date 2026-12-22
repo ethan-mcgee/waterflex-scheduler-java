@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { Trash2 } from "lucide-react";
+import { Plus, Trash2 } from "lucide-react";
 import { errorMessage } from "@/lib/contracts";
 import { deliveryAdded, deliveryRemoved } from "@/lib/customerContracts";
 import type { DeliveryChoices } from "@/lib/customerDeliveries";
@@ -115,7 +115,7 @@ export function AddDeliveryButton({ compact = false, ...delivery }: DeliveryFor 
   const [open, setOpen] = useState(false);
   const { tell, note } = useNotice();
   return <>
-    <Button variant="text" onClick={() => setOpen(true)}>{compact ? <>Add New<span className="sr-only"> Delivery</span></> : "Add Delivery"}</Button>
+    <Button variant="text" onClick={() => setOpen(true)}>{compact ? <><Plus size={13} aria-hidden />Add New<span className="sr-only"> Delivery</span></> : "Add Delivery"}</Button>
     {open && <DeliveryDialog {...delivery} onClose={() => setOpen(false)} onAdded={number => { setOpen(false); tell(`Delivery ${number} was added.`); }} />}
     {note}
   </>;

@@ -7,7 +7,7 @@ import CustomerLive from "@/app/customers/CustomerLive";
 import { CUSTOMER_TOPICS, CustomerCrumbs, NoCustomer, SheetBar, SheetHead } from "../../../CustomerFrame";
 import { openCustomer } from "../../../openCustomer";
 import PrintButton from "../../../PrintButton";
-import { Cash, Day, EmailButton, Fact, Facts, Nothing, Quantity, UnitPrice, Words } from "../../../values";
+import { Cash, Dash, Day, EmailButton, Fact, Facts, Nothing, Quantity, UnitPrice, Words } from "../../../values";
 import styles from "../../../customers.module.css";
 
 export const dynamic = "force-dynamic";
@@ -30,16 +30,16 @@ export default async function CustomerInvoicePage({ params }: { params: Promise<
     <CustomerCrumbs accountNumber={customer.accountNumber} page={["Billing & Statements", `Invoice ${invoice.externalId}`]} />
     <SheetBar list={list} what="invoice" number={invoice.externalId} previous={previous} next={next} href={number => customerHref(customer.accountNumber, "billing", number)} actions={<><PrintButton /><EmailButton>Email</EmailButton></>} />
     <div className={styles.sheet}>
-      <SheetHead customer={customer} title={`Invoice ${invoice.externalId}`} status={<span className={styles.state}>{invoice.status}</span>} date={<>Invoice Date <strong><Day value={invoice.invoiceDate} /></strong></>} />
-      <Facts>
+      <SheetHead customer={customer} title={`Invoice ${invoice.externalId}`} status={<span className={styles.state}>{invoice.status}</span>} date={<><span className="sr-only">Invoice Date </span><Day value={invoice.invoiceDate} /></>} />
+      <div className={styles.sheetRuled}><Facts>
         <Fact label="Payment Terms"><Words value={invoice.terms} /></Fact>
         <Fact label="Ship Via"><Words value={invoice.shipVia} /></Fact><Fact label="Ship Date"><Day value={invoice.shipDate} /></Fact>
         <Fact label="PO Number"><Words value={invoice.poNumber} /></Fact><Fact label="SO Number"><Words value={invoice.soNumber} /></Fact>
-      </Facts>
-      <h2 className={styles.sheetHeading}>Items</h2>
+      </Facts></div>
+      <h2 className={styles.productsHead}>Items</h2>
       {lines.length === 0 ? <p className={styles.quiet}>{imported.has("invoice-lines") ? "This invoice has no items." : "Invoice items have not been imported for this dealership yet."}</p> : <table className={`${styles.table} ${styles.bordered}`}>
         <thead><tr>{["Shipped", "Returned"].map(name => <th key={name} className={styles.number}>{name}</th>)}<th>Description</th>{["Unit Price", "Extended Price", "Tax", "Total"].map(name => <th key={name} className={styles.number}>{name}</th>)}</tr></thead>
-        <tbody>{lines.map(line => <tr key={line.position}><td className={styles.number}><Quantity value={line.shipped} /></td><td className={styles.number}><Quantity value={line.returned} /></td><td>{line.description}</td>
+        <tbody>{lines.map(line => <tr key={line.position}><td className={styles.number}><Quantity value={line.shipped} /></td><td className={styles.number}>{line.returned === null ? <Dash means="Not given" /> : <Quantity value={line.returned} />}</td><td>{line.description}</td>
           <td className={styles.number}><UnitPrice value={line.unitPrice} /></td><td className={styles.number}><Cash value={line.extendedPrice} /></td><td className={styles.number}><Cash value={line.tax} /></td><td className={styles.number}><Cash value={line.total} /></td></tr>)}</tbody></table>}
       <dl className={styles.totals}>
         {([["Sub Total", invoice.subtotal], ["Net Deposit", invoice.netDeposit], ["Freight", invoice.freight], ["Discount", invoice.discount], ["Total Tax", invoice.tax], ["Invoice Total", invoice.total], ["Open Amount", invoice.openAmount]] as const)

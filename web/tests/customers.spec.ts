@@ -1,4 +1,4 @@
-import { test, expect, type Page } from "@playwright/test";
+import { test, expect, type Locator, type Page } from "@playwright/test";
 import { createPrismaClient } from "../lib/portalDatabase";
 import { DEFAULT_CLIENT_ID } from "../lib/clients";
 import { customerHref } from "../lib/customerSections";
@@ -227,6 +227,13 @@ test.describe("Work orders", () => {
     await expect(page.getByRole("heading", { name: `Work Order ${scheduled}` })).toBeVisible();
     await expect(page.getByText("PO-77")).toBeVisible();
     await expect(page.getByText("Use the side door")).toBeVisible();
+    // Back is at the left, the orders beside it at the right; the message is on the technician's row, as designed.
+    const at = (item: Locator) => item.evaluate(node => { const box = node.getBoundingClientRect(); return { left: box.left, top: box.top }; });
+    const [back, next, technician, message] = await Promise.all([at(page.getByRole("link", { name: "Back to all work orders" })), at(page.getByRole("link", { name: /^Next work order/ })),
+      at(page.getByText("Technician", { exact: true })), at(page.getByText("Message to Technician", { exact: true }))]);
+    expect(back.left).toBeLessThan(400);
+    expect(next.left).toBeGreaterThan(720);
+    expect(message.top).toBe(technician.top);
     await page.getByRole("link", { name: `Next work order, ${cancelled}` }).click();
     await expect(page.getByText("Customer moved")).toBeVisible();
     await page.getByRole("link", { name: `Next work order, ${completed}` }).click();

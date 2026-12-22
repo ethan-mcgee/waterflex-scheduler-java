@@ -98,7 +98,7 @@ export default function Outreach({ data }: { data: OutreachData }) {
 
   const { label: windowLabel, days: choices } = TAB_WINDOWS[tab], next = choices.find(item => item !== null && days !== null && item > days) ?? null;
   const within = days === null ? "" : tab === "completed" ? ` completed in the last ${days} days` : tab === "booked" ? ` booked for the next ${days} days` : ` due in the next ${days} days`;
-  const empty = filtering ? <PanelEmpty icon={SearchX} title="No Visits Match These Filters" actions={<Button variant="outlined" onClick={() => setFilters(NO_FILTERS)}>Clear Filters</Button>}>
+  const empty = filtering ? <PanelEmpty search icon={SearchX} title="No Visits Match These Filters" actions={<Button variant="outlined" onClick={() => setFilters(NO_FILTERS)}>Clear Filters</Button>}>
       {data.rows.length === 0 ? `There are no visits${within}.` : `None of the ${data.rows.length} visits${within} ${data.rows.length === 1 ? "matches" : "match"}. Try a longer window, or clear the filters.`}</PanelEmpty>
     : !data.plans ? <PanelEmpty icon={Repeat} title="No Recurring Work Orders Yet" actions={<Button variant="outlined" href="/customers">Find a Customer</Button>}>Create one from a customer&apos;s Work Orders page, and its due visits come here.</PanelEmpty>
     : tab !== "not-notified" ? <PanelEmpty icon={CircleCheck} title="Nothing Here" actions={next === null ? undefined : <Button variant="outlined" href={tabHref(tab, next)}>Show {windowText(tab, next)}</Button>}>{about.nothing}</PanelEmpty>

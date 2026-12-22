@@ -19,11 +19,11 @@ function orderHref({ accountNumber, orderNumber, visit }: ListedWorkOrder): stri
   return visit === null || visit.metroId === null ? null : scheduleHref({ metroId: visit.metroId, view: "day", date: visit.serviceDate });
 }
 
-/** The table the Outstanding and Archive pages share; `action` adds a last column. */
-export default function WorkOrderList({ orders, status, noResult, action }: {
-  orders: readonly ListedWorkOrder[]; status: (order: ListedWorkOrder) => ReactNode; noResult: string; action?: (order: ListedWorkOrder) => ReactNode;
+/** The table the Outstanding and Archive pages share; `action` adds a last column, and `bordered` draws its border on a panel that is already white. */
+export default function WorkOrderList({ orders, status, noResult, action, bordered = false }: {
+  orders: readonly ListedWorkOrder[]; status: (order: ListedWorkOrder) => ReactNode; noResult: string; action?: (order: ListedWorkOrder) => ReactNode; bordered?: boolean;
 }) {
-  return <div className={styles.tablePanel}><table className={styles.table}>
+  return <div className={styles.tablePanel}><table className={bordered ? `${styles.table} ${styles.bordered} ${styles.plainHead}` : styles.table}>
     <thead><tr><th>Order</th><th>Customer</th><th>Type</th><th>Requested</th><th>Status</th><th>Date</th><th>Technician</th><th>Reason Codes</th><th>Result Codes</th>
       {action !== undefined && <th><span className="sr-only">Actions</span></th>}</tr></thead>
     <tbody>{orders.map(order => {

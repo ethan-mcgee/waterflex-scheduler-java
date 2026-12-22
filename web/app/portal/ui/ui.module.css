@@ -186,12 +186,40 @@
 
 /* Page header */
 
+/* The title and the actions share a row, so they are level whatever is above and below them. */
 .pageHeader {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: var(--space-7);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  column-gap: var(--space-7);
   margin-bottom: var(--space-7);
+}
+
+.pageHeader > div:first-child {
+  display: contents;
+}
+
+.pageHeader > div:first-child > * {
+  grid-column: 1 / -1;
+}
+
+.pageHeader .back {
+  grid-row: 2;
+  justify-self: start;
+}
+
+.pageHeader .description {
+  grid-row: 4;
+}
+
+.pageHeader .title {
+  grid-row: 3;
+  grid-column: 1;
+}
+
+.pageHeader > .headerActions {
+  grid-row: 3;
+  grid-column: 2;
 }
 
 .crumbs ol {
@@ -249,7 +277,6 @@
 .headerActions {
   display: flex;
   gap: var(--space-4);
-  padding-top: var(--space-7);
 }
 
 /* Filter bar */
