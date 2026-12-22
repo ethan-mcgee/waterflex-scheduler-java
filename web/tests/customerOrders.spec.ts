@@ -109,8 +109,7 @@ test.describe("Add Delivery", () => {
     await expect(dialog.getByText("Olive Orders, Account")).toBeVisible();
     // Nothing was entered, so there is no sum, not even of zero.
     await expect(dialog).not.toContainText("$");
-    await dialog.getByRole("button", { name: "Save" }).click();
-    await expect(dialog.getByRole("alert")).toHaveText("Choose the delivery date.");
+    await expect(dialog.getByRole("button", { name: "Save" })).toBeDisabled();
     await dialog.getByLabel("Date", { exact: true }).fill(inDays(4));
     await dialog.getByLabel("Service", { exact: true }).selectOption(SERVICE);
     await dialog.getByLabel(`Skip Next Regular Delivery Date, ${shortDate(inDays(9))}`).check();
@@ -122,6 +121,8 @@ test.describe("Add Delivery", () => {
     await dialog.getByRole("button", { name: "Add Another Product" }).click();
     await dialog.getByLabel("Product of item 2").selectOption({ label: FEE });
     await expect(dialog.locator("[data-ticket-total]")).toHaveCount(0);
+    await expect(dialog.getByRole("button", { name: "Save" })).toBeDisabled();
+    await dialog.getByLabel("Quantity of item 2").fill("0");
     await dialog.getByRole("button", { name: "Save" }).click();
     await expect(dialog.getByRole("alert")).toHaveText("Enter a quantity above zero for each item.");
     await dialog.getByLabel("Quantity of item 2").fill("1");
@@ -145,11 +146,11 @@ test.describe("Add Delivery", () => {
     await expect(dialog.getByRole("button", { name: "Remove item 1" })).toBeDisabled();
     await dialog.getByLabel("Quantity of item 1").fill("2");
     await dialog.getByRole("button", { name: "Remove item 1" }).click();
-    const deleting = page.getByRole("dialog", { name: "Delete this item?" });
+    const deleting = page.getByRole("dialog", { name: "Are you sure you want to delete this item from the list?" });
     await deleting.getByRole("button", { name: "Cancel" }).click();
     await expect(dialog.getByLabel("Quantity of item 1")).toHaveValue("2");
     await page.keyboard.press("Escape");
-    const quitting = page.getByRole("dialog", { name: "Quit adding this delivery?" });
+    const quitting = page.getByRole("dialog", { name: "Are you sure you want to quit adding this delivery?" });
     await quitting.getByRole("button", { name: "Continue Adding Delivery" }).click();
     await dialog.getByRole("button", { name: "Remove item 1" }).click();
     await deleting.getByRole("button", { name: "Delete" }).click();

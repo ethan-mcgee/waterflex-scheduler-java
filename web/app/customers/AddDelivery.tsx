@@ -54,6 +54,8 @@ function DeliveryDialog({ accountNumber, who, today, choices, onClose, onAdded }
     : filled.some(row => row.item.description.trim() === "") ? "Choose a product for each item." : filled.some(row => parseQuantity(row.item.quantity) === null) ? "Enter a quantity above zero for each item."
       : filled.some(row => row.amounts === null) ? "Enter a unit price for each item, such as 6.97." : null;
 
+  // Save waits for what every delivery needs; a value that is wrong is said when it is pressed.
+  const ready = draft.date !== "" && filled.length > 0 && filled.every(({ item }) => item.description.trim() !== "" && item.quantity.trim() !== "" && item.unitPrice.trim() !== "");
   const empty = sameDraft({ ...draft, items: [] }, { ...NEW_DELIVERY, items: [] }) && filled.length === 0;
   const leave = () => { if (busy) return; if (empty) onClose(); else setAsking("quit"); };
   const remove = (key: number) => { const items = draft.items.filter(item => item.key !== key); set({ items: items.length === 0 ? [emptyItem(key + 1)] : items }); setAsking(null); };
@@ -70,11 +72,11 @@ function DeliveryDialog({ accountNumber, who, today, choices, onClose, onAdded }
   }
 
   return <Modal title="Add Delivery" note={who} onClose={leave} size="wide">
-    <ModalForm action="Save" busy={busy} error={error} onCancel={leave} onSubmit={() => void save()}>
+    <ModalForm action="Save" ready={ready} busy={busy} error={error} onCancel={leave} onSubmit={() => void save()}>
       <div className={styles.fieldTrio}>
         <ChoiceField label="Service" value={draft.serviceNumber} onChange={serviceNumber => set({ serviceNumber, skipNext: false })}
           options={[{ value: "", label: "Not for a service" }, ...choices.services.map(item => ({ value: item.number, label: item.description === null ? item.number : `${item.number} ${item.description}` }))]} />
-        <InputField label="Date" type="date" value={draft.date} min={today} required onChange={date => set({ date })} />
+        <InputField label="Date" type="date" value={draft.date} min={today} required hint="Required" onChange={date => set({ date })} />
         <InputField label="Message (Optional)" value={draft.message} maxLength={MAX_DELIVERY_MESSAGE} onChange={message => set({ message })} />
         <InputField label="Truck (Optional)" value={draft.truck} maxLength={20} onChange={truck => set({ truck })} />
         {nextDate === null ? <p className={styles.hint}>{choices.services.length === 0 ? "No delivery service is on file, so there is no regular date to skip." : service === undefined ? "Choose a service to skip its next regular delivery." : "This service has no next regular delivery."}</p>
@@ -98,14 +100,14 @@ function DeliveryDialog({ accountNumber, who, today, choices, onClose, onAdded }
             <td><button type="button" className={styles.iconButton} aria-label={`Remove item ${index + 1}`} disabled={rows.length === 1 && untouched(item)} onClick={() => { if (untouched(item)) remove(item.key); else setAsking({ remove: item.key }); }}><Trash2 size={15} aria-hidden /></button></td>
           </tr>)}</tbody>
         </table>
-        {draft.items.length < MAX_ITEMS && <button type="button" className={styles.addLine} onClick={() => setDraft({ ...draft, items: [...draft.items, emptyItem(Math.max(...draft.items.map(item => item.key)) + 1)] })}>Add Another Product</button>}
-        {priced && <p className={styles.sum}>{totals.total === null ? "Total Before Tax" : "Ticket Total"} <strong data-ticket-total>{money(totals.beforeTax)}</strong></p>}
+        {draft.items.length < MAX_ITEMS && <div className={styles.addRow}><button type="button" className={styles.addLine} onClick={() => setDraft({ ...draft, items: [...draft.items, emptyItem(Math.max(...draft.items.map(item => item.key)) + 1)] })}>Add Another Product</button></div>}
+        {priced && <p className={`${styles.sum} ${styles.grandSum}`}>{totals.total === null ? "Total Before Tax" : "Ticket Total"} <strong data-ticket-total>{money(totals.beforeTax)}</strong></p>}
         {priced && totals.total === null && <p className={styles.hint}>The portal has no tax rates, so the tax on taxed products is not known here.</p>}
       </section>
       <p className={styles.hint}>This delivery is kept in the portal only. WaterFlex is not told about it, or about a skipped date.</p>
     </ModalForm>
-    {asking === "quit" && <QuitConfirm title="Quit adding this delivery?" stay="Continue Adding Delivery" onStay={() => setAsking(null)} onQuit={onClose} />}
-    {asking !== null && asking !== "quit" && <Confirm title="Delete this item?" note="It will disappear from the list with all its details." stay="Cancel" go="Delete" onStay={() => setAsking(null)} onGo={() => remove(asking.remove)} />}
+    {asking === "quit" && <QuitConfirm what="adding this delivery" stay="Continue Adding Delivery" onStay={() => setAsking(null)} onQuit={onClose} />}
+    {asking !== null && asking !== "quit" && <Confirm title="Are you sure you want to delete this item from the list?" note="It will disappear from the list with all its details." stay="Cancel" go="Delete" onStay={() => setAsking(null)} onGo={() => remove(asking.remove)} />}
   </Modal>;
 }
 
@@ -114,7 +116,7 @@ export function AddDeliveryButton({ compact = false, ...delivery }: DeliveryFor 
   const [open, setOpen] = useState(false);
   const { tell, note } = useNotice();
   return <>
-    <Button variant={compact ? "text" : "filled"} onClick={() => setOpen(true)}>{compact ? <>Add New<span className="sr-only"> Delivery</span></> : "Add Delivery"}</Button>
+    <Button variant="text" onClick={() => setOpen(true)}>{compact ? <>Add New<span className="sr-only"> Delivery</span></> : "Add Delivery"}</Button>
     {open && <DeliveryDialog {...delivery} onClose={() => setOpen(false)} onAdded={number => { setOpen(false); tell(`Delivery ${number} was added.`); }} />}
     {note}
   </>;

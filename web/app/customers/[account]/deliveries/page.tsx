@@ -21,10 +21,10 @@ const LineAmount = ({ value, portal }: { value: Delivery["lines"][number]["tax"]
 
 function Lines({ delivery, imported }: { delivery: Delivery; imported: boolean }) {
   const portal = delivery.source === PORTAL_SOURCE;
-  return delivery.lines.length === 0 ? <p className={styles.quiet}>{imported ? "This delivery has no products." : "Delivery items have not been imported for this dealership yet."}</p> : <table className={styles.table}>
+  return delivery.lines.length === 0 ? <p className={styles.quiet}>{imported ? "This delivery has no products." : "Delivery items have not been imported for this dealership yet."}</p> : <><h4 className={styles.productsHead}>Delivered Products</h4><table className={`${styles.table} ${styles.bordered}`}>
     <thead><tr><th className={styles.number}>Quantity</th><th>Description</th>{["Unit Price", "Extended Price", "Tax", "Total"].map(name => <th key={name} className={styles.number}>{name}</th>)}</tr></thead>
     <tbody>{delivery.lines.map(line => <tr key={line.position}><td className={styles.number}><Quantity value={line.quantity} /></td><td>{line.description}</td><td className={styles.number}><UnitPrice value={line.unitPrice} /></td>
-      <td className={styles.number}><Cash value={line.extendedPrice} /></td><td className={styles.number}><LineAmount value={line.tax} portal={portal} /></td><td className={styles.number}><LineAmount value={line.total} portal={portal} /></td></tr>)}</tbody></table>;
+      <td className={styles.number}><Cash value={line.extendedPrice} /></td><td className={styles.number}><LineAmount value={line.tax} portal={portal} /></td><td className={styles.number}><LineAmount value={line.total} portal={portal} /></td></tr>)}</tbody></table></>;
 }
 
 export default async function CustomerDeliveriesPage({ params }: { params: Promise<{ account: string }> }) {
@@ -32,13 +32,13 @@ export default async function CustomerDeliveriesPage({ params }: { params: Promi
   if (opened.kind !== "open") return <NoCustomer opened={opened} />;
   const { clientId, customer, version, zone } = opened;
   const [imported, deliveries, billing, invoices, choices] = await Promise.all([importedKinds(clientId), customerDeliveries(clientId, customer.id), customerBilling(clientId, customer.id), customerInvoices(clientId, customer.id), deliveryChoices(clientId, customer.id)]);
-  const today = todayInTz(zone), known = new Set(invoices.map(invoice => invoice.externalId));
+  const today = todayInTz(zone), known = new Map(invoices.map(invoice => [invoice.externalId, invoice.status]));
   const future = deliveries.filter(delivery => delivery.status !== DELIVERED), past = deliveries.filter(delivery => delivery.status === DELIVERED).reverse();
   return <>
     <LiveData topics={CUSTOMER_TOPICS} version={version} />
     <CustomerPageHeader customer={customer} title="Deliveries" actions={<AddDeliveryButton accountNumber={customer.accountNumber} who={`${customerName(customer)}, Account ${customer.accountNumber}`} today={today} choices={choices} />} />
     {deliveries.length === 0 ? <NothingPage kind="deliveries" imported={imported} none="No Deliveries" /> : <div className={styles.sections}>
-      {billing !== null && billing.deliveryInstructions !== null && <section className={styles.panel} aria-labelledby="instructions"><h2 id="instructions">Delivery Instructions</h2><p>{billing.deliveryInstructions}</p></section>}
+      {billing !== null && billing.deliveryInstructions !== null && <section className={`${styles.panel} ${styles.smallHead}`} aria-labelledby="instructions"><h2 id="instructions">Delivery Instructions</h2><p>{billing.deliveryInstructions}</p></section>}
       <section aria-labelledby="future"><h2 id="future">Future Deliveries</h2>{future.length === 0 ? <p className={styles.nothing}>No delivery is scheduled.</p> : future.map(delivery => {
         const day = dayOf(delivery.deliveryDate), due = dueText(day, today);
         return <article key={delivery.id} className={styles.panel} data-delivery={delivery.externalId}>
@@ -52,9 +52,10 @@ export default async function CustomerDeliveriesPage({ params }: { params: Promi
             {delivery.skipsDate !== null && <Fact label="Skips Regular Delivery"><Day value={delivery.skipsDate} /></Fact>}
             <Fact label="Truck"><Words value={delivery.truck} /></Fact><Fact label="Route"><Words value={delivery.route} /></Fact><Fact label="Stop"><Words value={delivery.stop} /></Fact>
             <Fact label="Invoice">{delivery.invoiceNumber !== null && known.has(delivery.invoiceNumber) ? <Link href={customerHref(customer.accountNumber, "billing", delivery.invoiceNumber)}>{delivery.invoiceNumber}</Link> : delivery.invoiceNumber ?? <span className={styles.quiet}>Not invoiced</span>}</Fact>
+            {delivery.invoiceNumber !== null && <Fact label="Invoice Status"><Words value={known.get(delivery.invoiceNumber) ?? null} /></Fact>}
           </Facts>
           <Lines delivery={delivery} imported={imported.has("delivery-lines")} />
-          <p className={styles.sum}><DeliveryTotal delivery={delivery} /></p>
+          <p className={`${styles.sum} ${styles.grandSum}`}><DeliveryTotal delivery={delivery} /></p>
         </article>;
       })}</section>
       {past.length > 0 && <section aria-labelledby="past"><h2 id="past">Past Deliveries</h2><div className={styles.tablePanel}><table className={styles.table}>
