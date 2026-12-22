@@ -197,7 +197,7 @@ test.describe("the pin maps", () => {
       await chooseReasonCode(drawer, service.code);
       for (const [label, value] of Object.entries({ "First Name": "Sat", "Last Name": "Pin", Email: "sat@example.invalid", Phone: "4025550100", City: "Omaha", State: "NE", ZIP: "68130" }))
         await field(page, label).fill(value);
-      await page.getByPlaceholder("Street address").fill("123 Cascio Drive");
+      await page.getByLabel("Street Address").fill("123 Cascio Drive");
       await expect(drawer.getByText("123 Cascio Drive, Omaha, NE 68130")).toBeVisible();
       await expect(drawer.getByRole("button", { name: "Map credits" })).toBeVisible();
       await expect(drawer.getByText(/Map unavailable/)).toHaveCount(0);
