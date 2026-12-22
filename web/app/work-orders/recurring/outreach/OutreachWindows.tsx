@@ -6,7 +6,7 @@ import { shortDate } from "@/lib/customerWorkOrdersCore";
 import { MAX_NOTE, MAX_STAFF_NAME } from "@/lib/customerTasksCore";
 import type { OutreachRow, ServiceMessage } from "@/lib/outreach";
 import { cyclesChanged, messageSaved } from "@/lib/outreachContracts";
-import { CALL_OUTCOMES, fillMessage, MAX_EMAIL, MAX_EMAIL_SUBJECT, MAX_TEXT, messageProblem, PLACEHOLDERS, reminderText, SKIP_REASONS, STANDARD_MESSAGE, type CallOutcome, type Placeholder } from "@/lib/outreachCore";
+import { CALL_OUTCOMES, fillMessage, MAX_EMAIL, MAX_EMAIL_SUBJECT, MAX_TEXT, messageProblem, OUTREACH_STATUSES, PLACEHOLDERS, reminderText, SKIP_REASONS, STANDARD_MESSAGE, type CallOutcome, type Placeholder } from "@/lib/outreachCore";
 import { formatStoredPhone } from "@/lib/phone";
 import { Button, ChangedElsewhere } from "@/app/portal/ui";
 import { useLiveHold, useLiveRefresh } from "@/app/portal/LiveChanges";
@@ -75,12 +75,14 @@ export function SkipWindow({ rows, onClose, onDone }: { rows: readonly OutreachR
   return <Modal title={many ? `Skip ${rows.length} Visits` : "Skip This Visit"} note={only === undefined || many ? undefined : about(only)} onClose={() => { if (!busy) onClose(); }}>
     <ModalForm busy={busy} error={error} action={plan ? many ? "End Plans" : "End Plan" : many ? "Skip Visits" : "Skip Visit"} onCancel={onClose} onSubmit={() => void run("/api/recurring/outreach/skip", { items: rows.map(cycleOf), what, reason, note: note.trim() === "" ? null : note }, message)}>
       <fieldset className={styles.choices} aria-label="What to skip">
-        <label><input type="radio" name="what" checked={!plan} onChange={() => setWhat("VISIT")} /><span>Skip This Visit Only<small>{many ? "Each customer's next visit comes due one interval later." : `The next one comes due one interval later. This plan repeats ${only?.repeats.toLowerCase() ?? ""}.`}</small></span></label>
-        <label><input type="radio" name="what" checked={plan} onChange={() => setWhat("PLAN")} /><span>End the Recurring Plan<small>No more visits come due. A new plan can be made from the customer&rsquo;s Work Orders page.</small></span></label>
+        <label><input type="radio" name="what" checked={!plan} onChange={() => setWhat("VISIT")} /><span>Skip This Visit Only</span></label>
+        <label><input type="radio" name="what" checked={plan} onChange={() => setWhat("PLAN")} /><span>End the Recurring Plan</span></label>
       </fieldset>
-      {reserved > 0 && <p className={styles.phone}>{reserved === 1 ? "The time reserved for it is" : `The times reserved for ${reserved} of them are`} given back.</p>}
       <ChoiceField label="Reason" value={reason} options={SKIP_CHOICES} onChange={setReason} />
-      <NoteField label="Note" value={note} maxLength={MAX_NOTE} onChange={setNote} />
+      <NoteField label="Note (Optional)" value={note} maxLength={MAX_NOTE} onChange={setNote} />
+      <section className={styles.next}><h3>What Happens Next</h3>
+        <p>{plan ? "No more visits come due. A new plan can be made from the customer's Work Orders page." : many ? "Each customer's next visit comes due one interval later." : `The next visit comes due one interval later. This plan repeats ${only?.repeats.toLowerCase() ?? ""}.`}
+          {reserved > 0 && ` ${reserved === 1 ? "The time reserved for it is" : `The times reserved for ${reserved} of them are`} given back.`}</p></section>
       {name}
     </ModalForm>
   </Modal>;
@@ -89,10 +91,12 @@ export function SkipWindow({ rows, onClose, onDone }: { rows: readonly OutreachR
 /** Everything that happened for one due visit, the latest first. */
 export function HistoryDrawer({ row, open, onClose, onContact, onStop }: { row: OutreachRow; open: boolean; onClose: () => void; onContact: () => void; onStop: () => void }) {
   const { reminders } = row, phone = row.contact.profile.phone ?? row.contact.phone, email = row.contact.profile.email ?? row.contact.email, progress = reminderText(row, reminders);
-  return <Modal title="Outreach History" note={about(row)} onClose={onClose} size="drawer"><div className={styles.history}>
+  return <Modal title="Outreach History" note={`${row.customer}, Account ${row.accountNumber}`} onClose={onClose} size="drawer"><div className={styles.history}>
+    <dl className={styles.pairs}><div><dt>Service</dt><dd>{row.codes[0]?.name ?? "Not given"}</dd></div><div><dt>Due</dt><dd>{shortDate(row.dueDate)}</dd></div><div><dt>Repeats</dt><dd>{row.repeats}</dd></div>
+      <div><dt>Status</dt><dd>{OUTREACH_STATUSES[row.status].label}</dd></div><div><dt>Reach Via</dt><dd>{row.reach.label}</dd></div></dl>
     {row.problem !== null && <p className={styles.problem} role="note">{row.problem} <button type="button" onClick={onContact}>Edit Contact</button></p>}
     <section><h3>Contact<button type="button" onClick={onContact}>Edit<span className="sr-only"> Contact</span></button></h3>
-      <p>{phone === null ? "No phone on file" : formatStoredPhone(phone)}<br />{email ?? "No email on file"}<br /><small>{row.reach.label}</small></p></section>
+      <p>{phone === null ? "No phone on file" : formatStoredPhone(phone)}<br />{email ?? "No email on file"}</p></section>
     <section><h3>Reminders{open && reminders?.stopped === false && row.nextReminder !== null && <button type="button" onClick={onStop}>Stop<span className="sr-only"> Reminders</span></button>}</h3>
       <p>{reminders === null ? "No reminders were set." : `Every ${reminders.everyDays} days, at most ${reminders.most} notices.`}{progress !== null && <><br /><small>{progress}</small></>}</p></section>
     <section><h3>History</h3>{row.history.length === 0 ? <p>Nothing has happened for this visit yet.</p>
