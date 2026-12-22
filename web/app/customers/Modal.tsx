@@ -30,18 +30,22 @@ export function Modal({ title, note, onClose, size, children }: { title: string;
     </dialog>, document.querySelector("[data-portal-frame]") ?? document.body);
 }
 
-/** A form in a window: its fields, what went wrong, and Cancel beside its one action. */
-export function ModalForm({ onSubmit, onCancel, busy, error, action, children }: {
-  onSubmit: () => void; onCancel: () => void; busy: boolean; error: string | null; action: string; children: ReactNode;
+/**
+ * A form in a window: its fields, what went wrong, and Cancel beside its one action. The action waits until `ready`, when
+ * every required field is filled; `summary` stands at its left and says what is still needed or what will be saved.
+ */
+export function ModalForm({ onSubmit, onCancel, busy, error, action, ready = true, summary, cancel = "Cancel", children }: {
+  onSubmit: () => void; onCancel: () => void; busy: boolean; error: string | null; action: string; ready?: boolean; summary?: ReactNode; cancel?: string; children: ReactNode;
 }) {
-  const submit = (event: FormEvent) => { event.preventDefault(); if (!busy) onSubmit(); };
+  const submit = (event: FormEvent) => { event.preventDefault(); if (!busy && ready) onSubmit(); };
   return (
     <form className={styles.form} onSubmit={submit} noValidate>
       {children}
       {error !== null && <p className={styles.error} role="alert">{error}</p>}
       <div className={styles.formActions}>
-        <Button variant="text" onClick={onCancel} disabled={busy}>Cancel</Button>
-        <Button type="submit" disabled={busy}>{busy ? "Saving..." : action}</Button>
+        {summary !== undefined && <p className={styles.formSummary}>{summary}</p>}
+        <Button variant="text" onClick={onCancel} disabled={busy}>{cancel}</Button>
+        <Button type="submit" disabled={busy || !ready}>{busy ? "Saving..." : action}</Button>
       </div>
     </form>
   );
@@ -60,7 +64,7 @@ export function Confirm({ title, note, stay, go, onStay, onGo, busy = false, err
   );
 }
 
-/** Asks before a window's typed details are thrown away. */
-export function QuitConfirm({ title, onStay, onQuit, stay }: { title: string; stay: string; onStay: () => void; onQuit: () => void }) {
-  return <Confirm title={title} note="After quitting, everything you entered will be lost." stay={stay} go="Quit" onStay={onStay} onGo={onQuit} />;
+/** Asks before a window's typed details are thrown away; `what` names the window's work, such as "adding this task". */
+export function QuitConfirm({ what, onStay, onQuit, stay }: { what: string; stay: string; onStay: () => void; onQuit: () => void }) {
+  return <Confirm title={`Are you sure you want to quit ${what}?`} note="After quitting, all the details you entered will be lost." stay={stay} go="Quit" onStay={onStay} onGo={onQuit} />;
 }

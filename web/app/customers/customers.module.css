@@ -2,10 +2,13 @@
 
 .home {
   display: flex;
+  min-height: calc(100vh - 50px);
   flex-direction: column;
   align-items: center;
   gap: var(--space-8);
-  padding-top: 18vh;
+  margin: calc(-1 * var(--space-7)) calc(-1 * var(--space-9)) calc(-1 * var(--space-9));
+  padding: 28vh var(--space-9) var(--space-9);
+  background: var(--wo-surface);
 }
 
 .homeMark {
@@ -103,13 +106,14 @@
 
 .board {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 272px;
-  align-items: start;
+  grid-template-columns: minmax(0, 1fr) 288px;
   gap: var(--space-8);
+  margin: calc(-1 * var(--space-7)) calc(-1 * var(--space-9)) calc(-1 * var(--space-9)) 0;
 }
 
 .boardMain {
   min-width: 0;
+  padding: var(--space-7) 0 var(--space-9);
 }
 
 .header {
@@ -228,7 +232,7 @@
 
 .listHead a,
 .moreLink,
-.mapPage aside a {
+.mapArea a {
   color: var(--wo-primary);
   font-size: var(--text-md);
   font-weight: 600;
@@ -237,7 +241,7 @@
 
 .listHead a:hover,
 .moreLink:hover,
-.mapPage aside a:hover {
+.mapArea a:hover {
   text-decoration: underline;
 }
 
@@ -292,14 +296,61 @@
   color: var(--wo-ink-soft);
 }
 
-.table a {
-  color: var(--wo-primary);
-  font-weight: 600;
-  text-decoration: none;
+
+
+.table td > a {
+  color: var(--wo-ink);
+  text-decoration: underline;
+  text-underline-offset: 2px;
 }
 
-.table a:hover {
-  text-decoration: underline;
+.table td > a:hover {
+  color: var(--wo-primary);
+}
+
+.table tbody tr:hover > td {
+  background: var(--wo-surface-muted);
+}
+
+/* A table inside a white card: its own border and a gray head. */
+.bordered {
+  border: 1px solid var(--wo-line-soft);
+  border-radius: 6px;
+}
+
+.bordered {
+  border-spacing: 0;
+  border-collapse: separate;
+}
+
+.bordered > thead th {
+  background: var(--wo-canvas);
+}
+
+.bordered > thead th:first-child {
+  border-top-left-radius: 5px;
+}
+
+.bordered > thead th:last-child {
+  border-top-right-radius: 5px;
+}
+
+/* A date, a name or an interval on one line. */
+.short {
+  white-space: nowrap;
+}
+
+.withIcon {
+  white-space: nowrap;
+}
+
+.withIcon svg {
+  margin-right: var(--space-3);
+  vertical-align: -3px;
+}
+
+.credit {
+  color: var(--wo-danger);
 }
 
 .codeLine {
@@ -340,9 +391,11 @@
 
 .column {
   display: grid;
+  min-height: calc(100vh - 50px);
+  align-content: start;
   gap: var(--space-8);
-  padding: var(--space-6);
-  border-radius: var(--wo-radius-panel);
+  padding: var(--space-7);
+  border-left: 1px solid var(--wo-line-soft);
   background: var(--wo-surface);
 }
 
@@ -352,9 +405,23 @@
 
 .lists {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
-  align-items: start;
   gap: var(--space-9);
+}
+
+.lists .listHead h2 {
+  color: var(--wo-ink);
+  font-size: var(--text-3xl);
+  font-weight: 400;
+}
+
+.lists .card {
+  padding: var(--space-7);
+  border: 0;
+  border-radius: var(--wo-radius-panel);
+}
+
+.lists .card .facts {
+  margin: 0 0 var(--space-6);
 }
 
 .cards {
@@ -453,12 +520,14 @@
 }
 
 .facts dt {
-  color: var(--wo-muted);
-  font-size: var(--text-xs);
+  color: var(--wo-ink);
+  font-size: var(--text-lg);
 }
 
 .facts dd {
   margin: var(--space-1) 0 0;
+  color: var(--wo-ink-soft);
+  font-size: var(--text-md);
   overflow-wrap: anywhere;
 }
 
@@ -490,34 +559,47 @@
 }
 
 .neighbour {
-  width: 16px;
-  height: 16px;
+  width: 22px;
+  height: 28px;
   padding: 0;
-  border: 2px solid #ffffff;
-  border-radius: 50%;
-  background: #c2185b;
-  box-shadow: 0 1px 4px rgba(24, 25, 25, 0.4);
+  border: 0;
+  background: none;
+  --pin: #c2185b;
   cursor: pointer;
+}
+
+/* A pin with its point at the address. The map moves the button itself, so the shape is turned inside it. */
+.neighbour::before {
+  position: absolute;
+  top: 1px;
+  left: 1px;
+  width: 20px;
+  height: 20px;
+  box-sizing: border-box;
+  border: 2px solid #ffffff;
+  border-radius: 50% 50% 50% 0;
+  background: radial-gradient(circle, #ffffff 0 3px, var(--pin) 3.5px);
+  box-shadow: 0 1px 4px rgba(24, 25, 25, 0.4);
+  content: "";
+  transform: rotate(-45deg);
+}
+
+.neighbour[data-selected]::before {
+  outline: 3px solid color-mix(in srgb, var(--pin) 45%, transparent);
 }
 
 .neighbour[data-selected] {
   z-index: 3;
-  outline: 3px solid rgba(194, 24, 91, 0.45);
 }
 
 .mapPage {
-  display: grid;
-  height: calc(100vh - 210px);
-  min-height: 420px;
-  grid-template-columns: 240px minmax(0, 1fr);
+  display: flex;
+  height: calc(100vh - 160px);
+  min-height: 560px;
+  flex-direction: column;
   gap: var(--space-7);
 }
 
-.mapPage aside {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-5);
-}
 
 .panel {
   padding: var(--space-7);
@@ -527,8 +609,8 @@
 
 .panel h2 {
   margin: 0 0 var(--space-3);
-  font-size: var(--text-xl);
-  font-weight: 600;
+  font-size: var(--text-2xl);
+  font-weight: 400;
 }
 
 .panel p {
@@ -536,7 +618,7 @@
 }
 
 .panel .check + p,
-.mapPage aside .panel p + a {
+.mapArea .panel p + a {
   display: inline-block;
   margin-top: var(--space-4);
 }
@@ -579,13 +661,14 @@
 }
 
 .sheet dt {
-  color: var(--wo-muted);
-  font-size: var(--text-xs);
+  color: var(--wo-ink);
+  font-size: var(--text-lg);
 }
 
 .sheet dd {
   margin: var(--space-1) 0 0;
-  font-size: var(--text-lg);
+  color: var(--wo-ink-soft);
+  font-size: var(--text-md);
   overflow-wrap: anywhere;
   white-space: pre-line;
 }
@@ -614,8 +697,18 @@
   gap: var(--space-7);
 }
 
+.details section {
+  min-width: 0;
+}
+
+.details h2 {
+  margin: 0 0 var(--space-4);
+  font-size: var(--text-2xl);
+  font-weight: 400;
+}
+
 .details .facts {
-  grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(168px, 1fr));
 }
 
 .hint {
@@ -649,7 +742,7 @@
 
 .dialog h2 {
   margin: 0;
-  font-size: var(--text-3xl);
+  font-size: var(--text-4xl);
   font-weight: 400;
 }
 
@@ -725,6 +818,27 @@
   outline: 0;
 }
 
+/* An empty field holds its own label, except a date's, which shows its format there. */
+.field:has(> input:placeholder-shown:not(:focus, [type="date"], [type="time"], [type="datetime-local"])) > label,
+.field:has(> textarea:placeholder-shown:not(:focus)) > label {
+  top: 8px;
+  font-size: var(--text-lg);
+  pointer-events: none;
+}
+
+.fieldBox {
+  display: grid;
+  align-content: start;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+.helper {
+  padding-left: var(--space-6);
+  color: var(--wo-ink-soft);
+  font-size: var(--text-xs);
+}
+
 .fieldTall {
   height: auto;
 }
@@ -739,11 +853,16 @@
 
 .noteField {
   display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
   gap: var(--space-1);
 }
 
+.noteField > .field {
+  grid-column: 1 / -1;
+}
+
 .noteField > span {
-  justify-self: end;
+  grid-column: 2;
   color: var(--wo-muted);
   font-size: var(--text-2xs);
 }
@@ -762,27 +881,14 @@
   cursor: pointer;
 }
 
-.check input,
-.boardCards input {
+.check input {
   width: 15px;
   height: 15px;
   margin: 0;
   accent-color: var(--wo-primary);
 }
 
-.taskPart {
-  display: grid;
-  gap: var(--space-7);
-  margin: 0;
-  padding: var(--space-7) var(--space-6);
-  border: 1px solid var(--wo-line);
-  border-radius: 6px;
-}
 
-.taskPart legend {
-  padding: 0 var(--space-2);
-  color: var(--wo-ink-soft);
-}
 
 .error {
   margin: 0;
@@ -802,31 +908,89 @@
   margin-top: var(--space-8);
 }
 
-/* Customize board */
+/* Customize board: which cards, then the board itself in small, to be put in order */
+
+.cardChoices {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: var(--space-5) var(--space-7);
+  margin: var(--space-8) 0 var(--space-7);
+  padding: 0;
+  border: 0;
+}
+
+.cardChoices legend {
+  margin-bottom: var(--space-5);
+  padding: 0;
+  font-size: var(--text-2xl);
+}
+
+.boardPreview {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 200px;
+  gap: var(--space-4);
+  margin: var(--space-5) 0 var(--space-7);
+  padding: var(--space-6);
+  border-radius: 6px;
+  background: var(--wo-canvas);
+}
+
+.boardPreview > p {
+  display: grid;
+  place-items: center;
+  margin: 0;
+  padding: var(--space-5);
+  border-radius: 6px;
+  background: var(--wo-surface);
+  color: var(--wo-ink-soft);
+  font-size: var(--text-lg);
+}
+
+.boardPreview > p:last-child {
+  grid-row: 1 / span 2;
+  grid-column: 2;
+}
 
 .boardCards {
   display: grid;
-  gap: var(--space-3);
-  margin: var(--space-7) 0;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-4);
+  margin: 0;
   padding: 0;
   list-style: none;
 }
 
 .boardCards li {
   display: flex;
+  min-height: 46px;
   align-items: center;
   gap: var(--space-3);
   padding: var(--space-3) var(--space-5);
   border: 1px dashed var(--wo-rail-active);
   border-radius: 6px;
-  background: var(--wo-canvas);
+  background: var(--wo-surface);
+  font-size: var(--text-lg);
   cursor: grab;
 }
 
+.boardCards li[data-wide] {
+  grid-column: 1 / -1;
+}
+
+.boardCards li > span {
+  flex: 1 1 auto;
+}
+
 .boardCards li[data-hidden] {
+  min-height: 0;
   border-color: var(--wo-line-field);
-  background: var(--wo-surface);
+  background: transparent;
   color: var(--wo-muted);
+}
+
+.boardCards small {
+  margin-left: var(--space-4);
+  font-size: var(--text-xs);
 }
 
 .boardCards li[data-dragged] {
@@ -837,44 +1001,51 @@
   color: var(--wo-quiet);
 }
 
-.boardCards label {
-  display: flex;
-  flex: 1 1 auto;
-  align-items: center;
-  gap: var(--space-4);
-  font-size: var(--text-lg);
-  cursor: pointer;
-}
-
 /* Notes in the corner */
 
 .noticeArea {
   position: fixed;
-  right: var(--space-8);
-  bottom: var(--space-8);
-  z-index: 50;
+  top: 62px;
+  right: var(--space-9);
+  z-index: 70;
 }
 
 .notice {
   display: flex;
   align-items: center;
   gap: var(--space-4);
-  padding: var(--space-4) var(--space-5) var(--space-4) var(--space-6);
-  border-radius: 6px;
-  background: var(--wo-surface);
+  padding: var(--space-5) var(--space-5) var(--space-5) var(--space-7);
+  border-radius: 4px;
+  background: #2f3033;
   box-shadow: var(--wo-shadow-popover);
-  font-size: var(--text-lg);
+  color: #ffffff;
+  font-size: var(--text-md);
 }
 
 .notice > svg {
-  color: var(--wo-status-completed);
+  order: 1;
+  color: #6fcf74;
+}
+
+.notice > button {
+  order: 2;
+  margin-left: var(--space-5);
+  color: #ffffff;
 }
 
 @media (max-width: 1100px) {
   .board,
-  .mapPage {
+  .mapCards {
     height: auto;
     grid-template-columns: minmax(0, 1fr);
+  }
+
+  .boardMain {
+    padding-right: var(--space-9);
+  }
+
+  .mapPage {
+    height: auto;
   }
 
   .mapPage .map {
@@ -885,6 +1056,7 @@
 @media print {
   .crumbs,
   .headerActions,
+  .sheetBar,
   .stepper,
   .noticeArea {
     display: none;
@@ -917,21 +1089,22 @@
   gap: var(--space-8);
 }
 
-.sections h2,
+.sections h2 {
+  margin: 0;
+  font-size: var(--text-3xl);
+  font-weight: 400;
+}
+
 .valueSections h2 {
   margin: 0;
-  font-size: var(--text-xl);
-  font-weight: 600;
+  color: var(--wo-ink-soft);
+  font-size: var(--text-lg);
+  font-weight: 400;
 }
 
 .valueSections {
   gap: var(--space-8);
   padding-top: var(--space-7);
-}
-
-.valueSections section + section {
-  padding-top: var(--space-7);
-  border-top: 1px solid var(--wo-line-soft);
 }
 
 .panel > .facts:first-child {
@@ -992,8 +1165,9 @@
 }
 
 .facts a {
-  color: var(--wo-primary);
-  font-weight: 600;
+  color: var(--wo-ink);
+  text-decoration: underline;
+  text-underline-offset: 2px;
 }
 
 .panel .sum,
@@ -1004,9 +1178,9 @@
 }
 
 .sheetHeading {
-  margin: var(--space-8) 0 var(--space-3);
-  font-size: var(--text-xl);
-  font-weight: 600;
+  margin: var(--space-8) 0 var(--space-4);
+  font-size: var(--text-2xl);
+  font-weight: 400;
 }
 
 .sheet .totals {
@@ -1031,8 +1205,8 @@
 }
 
 .filters {
-  display: grid;
-  grid-template-columns: 150px minmax(180px, 280px) 150px 150px auto;
+  display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: var(--space-6);
   margin-bottom: var(--space-7);
@@ -1045,41 +1219,94 @@
   cursor: pointer;
 }
 
-.filters .error {
-  grid-column: 1 / -1;
+.filters > div {
+  width: 210px;
 }
 
-.outlinedLink {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-3);
-  color: var(--wo-primary);
-  font-weight: 600;
-  text-decoration: none;
+.filters > .filterDates {
+  display: flex;
+  width: auto;
+  gap: var(--space-6);
+  margin-left: auto;
 }
+
+.filterDates > div {
+  width: 150px;
+}
+
+.filters .error {
+  flex: 1 0 100%;
+}
+
 
 .equipmentCards {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(330px, 1fr));
   gap: var(--space-7);
 }
 
 .equipmentCards .facts {
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-3);
+}
+
+.equipmentCards > .panel {
+  overflow: hidden;
+  padding: 0;
+}
+
+.equipmentCards .facts > div {
+  display: grid;
+  grid-template-columns: 150px minmax(0, 1fr);
+}
+
+.equipmentCards .facts dd {
+  margin: 0;
+}
+
+.equipmentBody {
+  padding: var(--space-6) var(--space-7) var(--space-7);
+}
+
+.equipmentName {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-2) var(--space-5);
+  margin-top: var(--space-3);
+}
+
+.equipmentName h2 {
+  margin: 0;
+}
+
+.iconToggle a {
+  gap: 0;
+  font-size: 0;
 }
 
 .equipmentMark {
   display: grid;
   place-items: center;
-  height: 96px;
-  margin-bottom: var(--space-6);
-  border-radius: var(--wo-radius-panel);
+  height: 128px;
   background: var(--wo-line-soft);
   color: var(--wo-muted);
 }
 
 .breaks {
+  position: relative;
   text-align: right;
+}
+
+.breaks table {
+  position: absolute;
+  top: calc(100% + var(--space-3));
+  right: 0;
+  z-index: 5;
+  border-radius: 6px;
+  background: var(--wo-surface);
+  box-shadow: var(--wo-shadow-popover);
 }
 
 .breaks summary {
@@ -1089,8 +1316,9 @@
 }
 
 .mapKinds {
-  display: grid;
-  gap: var(--space-4);
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-4) var(--space-9);
   margin: 0;
   padding: 0;
   border: 0;
@@ -1101,29 +1329,80 @@
 }
 
 .mapKinds legend {
+  margin-bottom: var(--space-6);
   padding: 0;
-  margin-bottom: var(--space-4);
-  font-weight: 600;
+  font-size: var(--text-lg);
 }
 
 .neighbour[data-kind="RENTAL"] {
-  background: #6a3ab2;
+  --pin: #6a3ab2;
 }
 
 .neighbour[data-kind="EQUIPMENT"] {
-  background: #00796b;
+  --pin: #e65100;
 }
 
-.mapKinds [data-kind="DELIVERY"] input {
-  accent-color: #c2185b;
+/* Switches: a checkbox still, drawn as a track and a knob in the color of its pins. */
+.mapKinds input {
+  position: relative;
+  width: 30px;
+  height: 16px;
+  border-radius: var(--wo-radius-pill);
+  appearance: none;
+  background: var(--wo-line-field);
 }
 
-.mapKinds [data-kind="RENTAL"] input {
-  accent-color: #6a3ab2;
+.mapKinds input::before {
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: #ffffff;
+  content: "";
+  transition: transform 120ms ease;
 }
 
-.mapKinds [data-kind="EQUIPMENT"] input {
-  accent-color: #00796b;
+.mapKinds input:checked {
+  background: var(--pin, var(--wo-primary));
+}
+
+.mapKinds input:checked::before {
+  transform: translateX(14px);
+}
+
+.mapKinds [data-kind="DELIVERY"] {
+  --pin: #c2185b;
+}
+
+.mapKinds [data-kind="RENTAL"] {
+  --pin: #6a3ab2;
+}
+
+.mapKinds [data-kind="EQUIPMENT"] {
+  --pin: #e65100;
+}
+
+.mapCards {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
+  gap: var(--space-7);
+}
+
+.mapArea {
+  position: relative;
+  min-height: 0;
+  flex: 1 1 auto;
+}
+
+.mapArea > .panel {
+  position: absolute;
+  bottom: var(--space-7);
+  left: var(--space-7);
+  z-index: 4;
+  max-width: 280px;
+  box-shadow: var(--wo-shadow-popover);
 }
 
 @media print {
@@ -1472,20 +1751,22 @@
 
 .recurring {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 248px;
-  align-items: start;
-  gap: var(--space-8);
+  grid-template-columns: minmax(0, 1fr) 272px;
+  margin: 0 calc(-1 * var(--space-9));
+  border: solid var(--wo-line-soft);
+  border-width: 1px 0;
 }
 
 .recurring > div {
   display: grid;
+  align-content: start;
   gap: var(--space-8);
   min-width: 0;
+  padding: var(--space-8) var(--space-9);
 }
 
 .plan {
-  padding: var(--space-7);
-  border-radius: var(--wo-radius-panel);
+  padding: var(--space-8) var(--space-7);
   background: var(--wo-canvas);
 }
 
@@ -1604,4 +1885,301 @@
   .recurring {
     grid-template-columns: minmax(0, 1fr);
   }
+}
+
+/* A form's last line: what is still needed, or what will be saved, at the left of its buttons. */
+.formSummary {
+  margin: 0 auto 0 0;
+  color: var(--wo-ink-soft);
+  font-size: var(--text-md);
+}
+
+/* The portal's empty state on a panel's own white: flat, its icon in a pale circle. */
+.panelEmpty > div {
+  padding-inline: var(--space-7);
+  background: transparent;
+  box-shadow: none;
+}
+
+.panelEmpty > div svg {
+  box-sizing: content-box;
+  padding: var(--space-6);
+  border-radius: 50%;
+  background: var(--wo-primary-wash);
+  color: var(--wo-primary);
+}
+
+.panelEmpty > div button svg {
+  padding: 0;
+  background: none;
+  color: inherit;
+}
+
+/* A page's actions, and those over a sheet: blue text split by thin lines. */
+.headerActions {
+  gap: 0;
+}
+
+.headerActions > :is(a, button) {
+  height: auto;
+  min-height: 0;
+  padding: 0 var(--space-6);
+  border: 0;
+  border-radius: 0;
+  background: none;
+  box-shadow: none;
+  color: var(--wo-primary);
+  font-size: var(--text-xl);
+  font-weight: 500;
+  line-height: 1.4;
+  text-decoration: none;
+}
+
+.headerActions > :is(a, button) ~ :is(a, button),
+.listHead .cardActions > button ~ a {
+  border-left: 1px solid var(--wo-line);
+}
+
+.headerActions > :is(a, button):hover:not(:disabled) {
+  background: none;
+  text-decoration: underline;
+}
+
+.headerActions > :disabled {
+  color: var(--wo-muted);
+}
+
+.listHead .cardActions > button ~ a {
+  padding-left: var(--space-6);
+}
+
+.titleRule {
+  margin: 0 var(--space-2);
+  color: var(--wo-line-field);
+  font-weight: 300;
+}
+
+.miniFacts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-8);
+  margin: 0;
+}
+
+.miniFacts dt {
+  color: var(--wo-muted);
+  font-size: var(--text-xs);
+}
+
+.miniFacts dd {
+  margin: 0;
+}
+
+/* Gray shapes while a customer's page is read. */
+.loading {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-8);
+}
+
+.loading i {
+  height: 168px;
+  border-radius: var(--wo-radius-panel);
+  background: var(--wo-line-soft);
+}
+
+.loading i:nth-child(1) {
+  width: 240px;
+  height: 26px;
+  grid-column: 1 / -1;
+}
+
+.loading i:nth-child(2) {
+  height: 120px;
+  grid-column: 1 / -1;
+}
+
+/* One work order or invoice */
+.sheetBar {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: center;
+  gap: var(--space-7);
+  margin: var(--space-6) 0;
+}
+
+.sheetBar a {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  color: var(--wo-primary);
+  font-weight: 500;
+  text-decoration: none;
+}
+
+.sheetBar nav {
+  display: flex;
+  align-items: center;
+  gap: var(--space-6);
+}
+
+.sheetBar strong {
+  font-size: var(--text-xl);
+  font-weight: 500;
+}
+
+.sheetBar .headerActions {
+  justify-content: flex-end;
+}
+
+.sheetHead {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--space-2) var(--space-7);
+  margin-bottom: var(--space-7);
+  padding-bottom: var(--space-7);
+  border-bottom: 1px solid var(--wo-line-soft);
+}
+
+.sheetHead > div {
+  display: flex;
+  align-items: center;
+  gap: var(--space-6);
+}
+
+.sheetHead h1 {
+  margin: 0;
+  font-size: var(--text-4xl);
+  font-weight: 400;
+}
+
+.sheetHead p {
+  margin: 0;
+  color: var(--wo-ink-soft);
+  font-size: var(--text-lg);
+}
+
+.sheet .sheetPair {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
+}
+
+.sheet .totals > div[data-total] :is(dt, dd) {
+  color: var(--wo-ink);
+  font-size: var(--text-2xl);
+}
+
+.tabPanel > .tabs {
+  margin-bottom: var(--space-7);
+}
+
+.productsHead {
+  margin: 0 0 var(--space-4);
+  font-size: var(--text-lg);
+  font-weight: 500;
+}
+
+.panel .grandSum strong,
+.items .grandSum strong {
+  margin-left: var(--space-4);
+  font-size: var(--text-2xl);
+  font-weight: 500;
+}
+
+.addRow {
+  display: flex;
+  justify-content: center;
+  margin-top: var(--space-4);
+  border: solid var(--wo-line-soft);
+  border-width: 1px 0;
+}
+
+.createdOn {
+  margin: 0;
+  color: var(--wo-ink-soft);
+  font-size: var(--text-md);
+  text-align: right;
+}
+
+/* Services */
+.valueSections .facts {
+  grid-template-columns: repeat(auto-fill, minmax(168px, 1fr));
+}
+
+.general {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: var(--space-7);
+}
+
+.general > section {
+  flex: 1 1 480px;
+}
+
+.valueSections .general > .grayBox {
+  flex: 0 1 380px;
+  padding: var(--space-6) var(--space-7);
+  border: 0;
+  border-radius: 6px;
+  background: var(--wo-canvas);
+}
+
+.valueSections > * + * {
+  padding-top: var(--space-7);
+  border-top: 1px solid var(--wo-line-soft);
+}
+
+.split {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: start;
+  gap: var(--space-7);
+}
+
+.split h3 {
+  margin: var(--space-4) 0 var(--space-5);
+  font-size: var(--text-lg);
+  font-weight: 500;
+}
+
+.emailCalendar {
+  display: grid;
+  max-width: 420px;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--space-4) var(--space-6);
+  margin-top: var(--space-7);
+}
+
+.emailCalendar .hint {
+  margin: 0;
+}
+
+@media (max-width: 1100px) {
+  .split {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* A card whose heading is as small as a label */
+.smallHead h2,
+.mapCards h2 {
+  font-size: var(--text-lg);
+}
+
+/* An action in a row stands on the row's own line. */
+.table td > .cardActions {
+  display: inline;
+}
+
+/* The foot of a long window stays in sight while its form scrolls. */
+.recurring ~ .formActions {
+  position: sticky;
+  bottom: calc(-1 * var(--space-9));
+  z-index: 6;
+  margin: calc(-1 * var(--space-7)) calc(-1 * var(--space-9)) calc(-1 * var(--space-9));
+  padding: var(--space-6) var(--space-9);
+  border-top: 1px solid var(--wo-line-soft);
+  background: var(--wo-surface);
 }

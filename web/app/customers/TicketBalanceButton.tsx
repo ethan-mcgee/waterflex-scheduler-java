@@ -22,5 +22,5 @@ export default function TicketBalanceButton({ accountNumber, jobId, shown }: { a
     } catch (cause) { tell(errorMessage(cause, "The ticket could not be changed. Try again.")); }
     finally { setBusy(false); }
   }
-  return <><Button variant="outlined" onClick={() => void toggle()} disabled={busy}>{shown ? "Hide Balance on Ticket" : "Show Balance on Ticket"}</Button>{note}</>;
+  return <><Button variant="text" onClick={() => void toggle()} disabled={busy}>{shown ? "Hide Balance on Ticket" : "Show Balance on Ticket"}</Button>{note}</>;
 }
