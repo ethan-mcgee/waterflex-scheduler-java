@@ -103,6 +103,31 @@
   grid-template-columns: repeat(3, minmax(0, 1fr));
 }
 
+/* A tab that needs something else saved first */
+
+.gate {
+  display: grid;
+  justify-items: start;
+  gap: var(--space-5);
+  padding: var(--space-8);
+  border-radius: var(--wo-radius-panel);
+  background: var(--wo-surface);
+}
+
+.gate > h2 {
+  margin: 0;
+  font-size: var(--text-xl);
+  font-weight: 600;
+}
+
+.gate > p {
+  max-width: 88ch;
+  margin: 0;
+  color: var(--wo-ink-soft);
+  font-size: var(--text-lg);
+  text-wrap: pretty;
+}
+
 /* An example's frame */
 
 .graphic {
@@ -261,6 +286,11 @@
 
 .choice[data-on] {
   border-color: var(--wo-primary-soft);
+}
+
+.choice[data-off] {
+  cursor: not-allowed;
+  opacity: 0.55;
 }
 
 .choice:has(input:focus-visible) {
@@ -885,18 +915,26 @@
   }
 }
 
-/* Booking fits its window: the calendar takes the height that is left, so no choice on the page adds a scroll bar. */
+/* Booking and Lunch Break fit their window: the calendars take the height that is left, so no choice on the page adds a scroll bar. */
 @media (min-width: 1280px) {
   .page[data-fit-screen] {
     min-height: 0;
     flex: 1 1 0;
   }
 
-  .page > .booking:not([hidden]) {
+  .page > .booking:not([hidden]),
+  .page > .lunch:not([hidden]) {
     display: flex;
     min-height: 0;
     flex: 0 1 auto;
     flex-direction: column;
+  }
+
+  /* The lunch examples share what is left, down to the height their hours can still be read at. */
+  .lunch > div {
+    min-height: 0;
+    flex: 0 1 auto;
+    grid-template-rows: auto minmax(0, auto);
   }
 
   /* As tall as a large monitor needs, and shorter where the window is, with the save bar right under it. */

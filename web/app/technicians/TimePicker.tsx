@@ -2,7 +2,7 @@
 
 import { Clock } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
-import { formatTime12, parseTimeText } from "./format";
+import { formatTime12, parseTimeText } from "@/lib/timeText";
 import styles from "./technicians.module.css";
 
 const SLOT_MINUTES = 15;

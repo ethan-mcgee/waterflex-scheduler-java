@@ -121,6 +121,12 @@ export function formatUsDate(isoDate: string): string {
   return `${isoDate.slice(5, 7)}/${isoDate.slice(8, 10)}/${isoDate.slice(0, 4)}`;
 }
 
+/** A date where there is little room, "12/14/26", as momentText writes the day of a moment. */
+export function shortUsDate(isoDate: string): string {
+  dateContract.parse(isoDate);
+  return `${isoDate.slice(5, 7)}/${isoDate.slice(8, 10)}/${isoDate.slice(2, 4)}`;
+}
+
 // Returns YYYY-MM-DD for a real calendar date typed as MM/DD/YYYY, otherwise null.
 export function parseUsDate(input: string): string | null {
   const match = /^(\d{2})\/(\d{2})\/(\d{4})$/.exec(input.trim());

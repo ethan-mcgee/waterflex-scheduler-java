@@ -3,7 +3,7 @@ import { createPrismaClient } from "../lib/portalDatabase";
 import { DEFAULT_CLIENT_ID } from "../lib/clients";
 import { addCalendarDays, todayInTz } from "../lib/date";
 import { initialAvailability } from "../lib/technicianAvailability";
-import { keepSettings, openOptimizer, saveBooking, saveRouting } from "./optimizerPage";
+import { keepLunch, keepSettings, openOptimizer, saveBooking, saveLunch, saveRouting } from "./optimizerPage";
 
 // Every portal page follows changes made elsewhere while it is open (AGENTS.md, live updates). Each test changes the
 // database directly, as another dispatcher, the public API or an import would, and expects the open page to show it
@@ -230,20 +230,21 @@ test.describe("Optimizer Settings", () => {
     } finally { await restore(); }
   });
 
-  test("a lunch rule change made elsewhere shows in the Lunch Break section", async ({ page }) => {
-    const effectiveDate = new Date("2099-01-05T00:00:00Z");
-    const branch = await branchFixture("lunch");
+  test("a lunch change made elsewhere shows on the open Lunch Break tab", async ({ page }) => {
+    const branch = await branchFixture("lunch"), restore = await keepLunch(prisma);
     try {
+      await saveLunch(prisma, { enabled: false });
       await openOptimizer(page, "lunch");
-      const lunch = page.getByRole("region", { name: "Lunch Break" });
-      await expect(lunch).toBeVisible();
+      const lunch = page.getByRole("switch", { name: "Lunch Break" });
+      await expect(lunch).not.toBeChecked();
       await markDocument(page);
-      await prisma.clientLunchRule.create({ data: { clientId: DEFAULT_CLIENT_ID, effectiveDate, enabled: true, durationMinutes: 30,
-        earliestStartMinute: 660, latestEndMinute: 840, order: "LUNCH_THEN_DRIVE" } });
-      await expect(lunch.getByText("From Mon, Jan 5")).toBeVisible(PUSHED);
+      await saveLunch(prisma, { latestEndMinute: 840 }, "2099-01-05");
+      await expect(page.getByText("Lunch starts Mon, Jan 5. Until then, lunch is off.")).toBeVisible(PUSHED);
+      await expect(lunch).toBeChecked();
+      await expect(page.getByLabel("Latest End")).toHaveValue("2:00 PM");
       expect(await documentKept(page)).toBe(true);
     } finally {
-      await prisma.clientLunchRule.deleteMany({ where: { clientId: DEFAULT_CLIENT_ID, effectiveDate } });
+      await restore();
       await branch.cleanup();
     }
   });

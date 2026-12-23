@@ -1,0 +1,669 @@
+/* Lunch Break: when a lunch can be, where on a route it is taken, and the window that checks a change to either. */
+
+/* Two groups side by side, their examples in one row */
+
+.sections {
+  display: grid;
+  grid-template-columns: minmax(350px, 353fr) minmax(0, 811fr);
+  grid-template-rows: auto auto;
+  column-gap: var(--space-7);
+}
+
+.sections > section {
+  display: grid;
+  min-width: 0;
+  min-height: 0;
+  grid-row: span 2;
+  grid-template-rows: subgrid;
+  border-radius: var(--wo-radius-panel);
+  background: var(--wo-surface);
+}
+
+.form {
+  min-width: 0;
+  padding: var(--pad) var(--space-8) var(--space-6);
+}
+
+.shown {
+  display: flex;
+  min-width: 0;
+  min-height: 0;
+  flex-direction: column;
+  padding: 0 var(--space-8) var(--pad);
+}
+
+.onOff {
+  display: flex;
+  min-height: 34px;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-6);
+  margin-bottom: var(--pad);
+}
+
+.onOff strong {
+  display: block;
+  font-size: var(--text-lg);
+  font-weight: 600;
+}
+
+.onOff small {
+  color: var(--wo-ink-soft);
+  font-size: var(--text-md);
+}
+
+/* A field in a narrow column has its whole name, over its line. */
+.form [data-field] label {
+  left: var(--space-2);
+  max-width: calc(100% - 8px);
+  padding-right: 2px;
+  padding-left: 2px;
+}
+
+.orders {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-6);
+}
+
+/* Two cards beside each other: each has its note under its name, however short the window is. */
+.orders > label > span {
+  grid-template-columns: 15px auto minmax(0, 1fr);
+}
+
+.orders > label > span > small {
+  grid-row: 2;
+  grid-column: 2 / -1;
+  overflow: visible;
+  white-space: normal;
+}
+
+.orders > label > span > em {
+  grid-column: 3;
+}
+
+/* A day as the Schedule draws one, made to fill the height it is given */
+
+.day {
+  --column-head-height: 36px;
+  display: grid;
+  min-height: 0;
+  flex: 0 1 338px;
+  grid-template-columns: 58px minmax(0, 1fr);
+  grid-template-rows: var(--column-head-height) minmax(0, 1fr);
+  overflow: hidden;
+  border: 1px solid var(--wo-line);
+  border-radius: 6px;
+}
+
+.heads,
+.columns {
+  display: grid;
+  min-width: 0;
+  min-height: 0;
+  grid-template-columns: repeat(var(--columns), minmax(0, 1fr));
+}
+
+.heads > div {
+  box-sizing: border-box;
+}
+
+.columns > div {
+  background: var(--wo-surface);
+}
+
+/* The lunch window, behind the cards of the day */
+.window {
+  position: absolute;
+  right: 0;
+  left: 0;
+  border: 0 dashed var(--wo-primary-soft);
+  border-width: 1px 0;
+  background: color-mix(in srgb, var(--wo-primary-wash) 60%, transparent);
+}
+
+/* The time and the name of a card share its middle. */
+.visit {
+  padding-top: 0;
+  padding-bottom: 0;
+}
+
+.day [data-line] {
+  flex-direction: row;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 5px;
+  padding-top: 0;
+  padding-bottom: 0;
+}
+
+/* A lunch's two lines are as tall as an appointment's, so that a short one has room for both. */
+.day [data-meal] > * {
+  margin: 0;
+  line-height: 13px;
+}
+
+.day [data-side="first"] {
+  right: calc(50% + 1px);
+}
+
+.day [data-side="second"] {
+  left: calc(50% + 1px);
+}
+
+.between {
+  position: absolute;
+  right: 0;
+  left: 0;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-3);
+  color: var(--wo-primary-strong);
+  font-size: var(--text-xs);
+}
+
+/* The window that checks a change */
+
+.title {
+  display: flex;
+  height: 32px;
+  align-items: center;
+  gap: var(--space-4);
+}
+
+.mark {
+  display: grid;
+  width: 18px;
+  height: 18px;
+  flex: 0 0 auto;
+  place-items: center;
+  border-radius: 50%;
+  background: var(--success);
+  color: #ffffff;
+  font-size: var(--text-lg);
+  font-weight: 700;
+  line-height: 1;
+}
+
+.mark[data-kind="wait"] {
+  background: var(--wo-primary);
+}
+
+.mark[data-kind="stuck"] {
+  background: var(--wo-danger);
+}
+
+.check {
+  --no: var(--wo-danger);
+  --no-wash: color-mix(in srgb, var(--no) 9%, var(--wo-surface));
+  padding: var(--space-3) 0 var(--space-7);
+}
+
+.check > p {
+  min-height: 36px;
+  margin: 0;
+  color: var(--wo-ink-soft);
+  font-size: var(--text-lg);
+  line-height: 18px;
+}
+
+.check > .error {
+  min-height: 0;
+  margin-top: var(--space-5);
+  color: var(--wo-danger);
+}
+
+/* The booked days, and the lunch on its way along them */
+
+.strip {
+  margin-top: var(--space-7);
+}
+
+/* A strip longer than the window ends at its edges, with room there for half of the fork. */
+.strip[data-long] {
+  margin-right: -16px;
+  margin-left: -16px;
+  padding: 0 16px;
+  overflow: hidden;
+}
+
+.strip > div {
+  position: relative;
+  height: 100px;
+}
+
+.lane {
+  position: absolute;
+  top: 12px;
+  right: 0;
+  left: 0;
+  height: 6px;
+  border-radius: 3px;
+  background: var(--wo-chip);
+}
+
+.lane > i {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  border-radius: 3px;
+  background: var(--wo-primary);
+}
+
+.fork {
+  position: absolute;
+  z-index: 3;
+  top: 0;
+  display: grid;
+  box-sizing: border-box;
+  width: 30px;
+  height: 30px;
+  place-items: center;
+  margin-left: -15px;
+  border: 3px solid var(--wo-surface);
+  border-radius: 50%;
+  background: var(--wo-primary);
+  color: #ffffff;
+}
+
+.stop {
+  position: absolute;
+  z-index: 2;
+  top: 42px;
+  display: grid;
+  width: 42px;
+  justify-items: center;
+  margin-left: -21px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--wo-ink-soft);
+  font-size: var(--text-xs);
+  line-height: 14px;
+  text-align: center;
+}
+
+.stop > i {
+  display: grid;
+  box-sizing: border-box;
+  width: 22px;
+  height: 22px;
+  place-items: center;
+  margin-bottom: 7px;
+  border: 2px solid var(--wo-line-strong);
+  border-radius: 50%;
+  background: var(--wo-surface);
+}
+
+/* A day past either end of a long strip */
+.stop[data-out] {
+  opacity: 0;
+  visibility: hidden;
+}
+
+.stop > strong {
+  color: var(--wo-ink);
+  font-size: var(--text-lg);
+  font-weight: 600;
+  line-height: 16px;
+}
+
+.stop[data-state="done"] > i {
+  border-color: var(--success);
+  background: var(--success);
+  color: #ffffff;
+}
+
+.stop[data-state="missed"] > i {
+  border-color: var(--no);
+  background: var(--no);
+  color: #ffffff;
+}
+
+.stop[data-state="missed"],
+.stop[data-state="missed"] > strong {
+  color: var(--no);
+}
+
+.stop[data-state="now"] > i {
+  border-color: var(--wo-primary);
+}
+
+.stop[data-state="now"],
+.stop[data-state="now"] > strong {
+  color: var(--wo-primary);
+  font-weight: 700;
+}
+
+button.stop {
+  cursor: pointer;
+}
+
+button.stop:hover > i {
+  box-shadow: 0 0 0 3px var(--no-wash);
+}
+
+button.stop:focus-visible {
+  border-radius: 6px;
+  outline: 2px solid var(--wo-primary);
+  outline-offset: 3px;
+}
+
+/* Who has no room, by day. The newest day is in sight while the check runs, and the bar always shows that there is more. */
+
+.list {
+  display: flex;
+  min-height: 88px;
+  max-height: max(130px, min(266px, calc(100vh - 436px)));
+  flex-direction: column-reverse;
+  margin: var(--space-5) -14px 0 0;
+  padding-right: 6px;
+  overflow: hidden auto;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
+}
+
+.list:focus-visible {
+  outline: 2px solid var(--wo-primary);
+  outline-offset: 2px;
+}
+
+.list::-webkit-scrollbar {
+  width: 8px;
+}
+
+.list::-webkit-scrollbar-thumb {
+  border-radius: 4px;
+  background: var(--wo-line-strong);
+}
+
+.check:not([data-phase="running"]) > .list {
+  min-height: 0;
+}
+
+.rows {
+  flex: 0 0 auto;
+  margin-bottom: auto;
+}
+
+.listHead {
+  position: sticky;
+  z-index: 3;
+  top: 0;
+  display: grid;
+  box-sizing: border-box;
+  height: 28px;
+  grid-template-columns: 96px 138px minmax(0, 1fr) 100px;
+  align-items: end;
+  padding-bottom: var(--space-3);
+  background: var(--wo-surface);
+  color: var(--wo-ink-soft);
+  font-size: var(--text-xs);
+  font-weight: 600;
+  line-height: 14px;
+}
+
+.listHead > :last-child,
+.free {
+  text-align: right;
+}
+
+.axis {
+  position: relative;
+  height: 14px;
+  font-weight: 400;
+}
+
+.axis > span {
+  position: absolute;
+  bottom: 0;
+  white-space: nowrap;
+  transform: translateX(-50%);
+}
+
+.axis > [data-side="start"] {
+  transform: none;
+}
+
+.axis > [data-side="end"] {
+  transform: translateX(-100%);
+}
+
+.listDay {
+  display: grid;
+  grid-template-columns: 96px minmax(0, 1fr);
+  border-top: 1px solid var(--wo-line-soft);
+}
+
+.listDay > strong {
+  font-size: var(--text-md);
+  font-weight: 600;
+  line-height: 34px;
+}
+
+.listDay > strong > span {
+  position: sticky;
+  top: 28px;
+  display: block;
+}
+
+.row {
+  position: relative;
+  display: grid;
+  height: 34px;
+  grid-template-columns: 138px minmax(0, 1fr) 100px;
+  align-items: center;
+  font-size: var(--text-md);
+}
+
+.who {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: var(--space-4);
+  padding-right: var(--space-4);
+}
+
+.who > :last-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.line {
+  position: relative;
+  height: 20px;
+  overflow: hidden;
+  border-radius: 4px;
+  background: var(--wo-line-soft);
+}
+
+.line > i {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  box-sizing: border-box;
+}
+
+.line > i[data-kind="visit"] {
+  border-radius: 3px;
+  background: color-mix(in srgb, var(--svc) 34%, var(--wo-surface));
+}
+
+.line > i[data-kind="drive"] {
+  background: color-mix(in srgb, var(--svc) 12%, var(--wo-surface));
+}
+
+.line > i[data-kind="free"] {
+  border: 1.5px dashed var(--no);
+  border-radius: 3px;
+  background: var(--no-wash);
+}
+
+.free,
+.reason {
+  color: var(--no);
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.reason {
+  grid-column: 2 / -1;
+}
+
+.key {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3) var(--space-6);
+  color: var(--wo-ink-soft);
+  font-size: var(--text-xs);
+}
+
+.key > span {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-3);
+  white-space: nowrap;
+}
+
+.key i {
+  box-sizing: border-box;
+  width: 14px;
+  height: 10px;
+  border-radius: 2px;
+}
+
+.key i[data-kind="visit"] {
+  background: color-mix(in srgb, var(--wo-ink) 30%, var(--wo-surface));
+}
+
+.key i[data-kind="drive"] {
+  background: color-mix(in srgb, var(--wo-ink) 10%, var(--wo-surface));
+}
+
+.key i[data-kind="free"] {
+  border: 1.5px dashed var(--wo-danger);
+  background: color-mix(in srgb, var(--wo-danger) 9%, var(--wo-surface));
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .moves {
+    transition: top 0.55s var(--spring), height 0.55s var(--spring), right 0.3s ease, left 0.3s ease;
+  }
+
+  .window {
+    transition: top 0.55s var(--spring), height 0.55s var(--spring);
+  }
+
+  .strip > div {
+    transition: transform 0.3s ease;
+  }
+
+  .fork {
+    transition: left 0.15s linear;
+  }
+
+  .lane > i {
+    transition: left 0.15s linear, width 0.15s linear;
+  }
+
+  /* The answer in, the lunch goes back to the day it can start on. */
+  .strip[data-answered] .fork {
+    transition: left 0.6s cubic-bezier(0.3, 0.7, 0.2, 1);
+  }
+
+  .strip[data-answered] .lane > i {
+    transition: left 0.6s cubic-bezier(0.3, 0.7, 0.2, 1), width 0.6s cubic-bezier(0.3, 0.7, 0.2, 1);
+  }
+
+  .strip[data-long] .stop {
+    transition: opacity 0.2s ease, visibility 0.2s ease;
+  }
+
+  .stop > i {
+    transition: background 0.25s ease, border-color 0.25s ease;
+  }
+
+  .row {
+    animation: rowIn 0.3s ease;
+  }
+}
+
+@keyframes rowIn {
+  from {
+    transform: translateY(6px);
+  }
+}
+
+/* A laptop's window, where three fields and two notes have less room across */
+@media (min-width: 1280px) and (max-width: 1480px) {
+  .form,
+  .shown {
+    padding-right: var(--space-7);
+    padding-left: var(--space-7);
+  }
+
+  .form [data-field] input {
+    padding-left: var(--space-4);
+  }
+
+  .form [data-field] {
+    margin: 0 -2px;
+  }
+}
+
+@media (max-width: 1279px) {
+  .sections {
+    grid-template-columns: minmax(0, 1fr);
+    row-gap: var(--space-7);
+  }
+
+  .sections > section {
+    grid-template-rows: auto auto;
+  }
+
+  .day {
+    height: 338px;
+    flex: 0 0 auto;
+  }
+}
+
+@media (max-width: 656px) {
+  .orders {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  /* Three columns leave a route room for its name; its color is over it. */
+  .heads [data-head] {
+    display: none;
+  }
+
+  .listHead,
+  .listDay {
+    grid-template-columns: 72px minmax(0, 1fr);
+  }
+
+  .listHead > :not(:first-child, :last-child) {
+    display: none;
+  }
+
+  .row {
+    height: auto;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: var(--space-2);
+    padding: var(--space-3) 0;
+  }
+
+  .line {
+    grid-row: 2;
+    grid-column: 1 / -1;
+  }
+
+  .stop {
+    width: 24px;
+    margin-left: -12px;
+  }
+}

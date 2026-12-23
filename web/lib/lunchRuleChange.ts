@@ -3,7 +3,7 @@ import { prisma } from "./prisma";
 import { assembleSnapshot, loadSnapshotFacts } from "./clientSnapshot";
 import { clientTimeZone } from "./clientTimeZone";
 import { DispatchRefused, refusedFor } from "./apiDispatch";
-import { required } from "./contracts";
+import { drawnStretches } from "./apiScheduleDriveCore";
 import { ChangeRefused } from "./apiMasterDataCore";
 import { currentLastModified } from "./apiReceipt";
 import { bookedDays } from "./apiRetime";
@@ -11,17 +11,22 @@ import { frozen } from "./apiTimeOffCore";
 import { todayInTz } from "./date";
 import { lunchRuleColumns, lunchRuleOn, lunchRuleValues, sameLunchRule, storedLunchVersion, validateLunchVersions,
   type LunchRule, type LunchRuleVersion } from "./lunchBreak";
+import type { BlockedTechnician, LunchCheckLine } from "./lunchCheck";
+import { lunchLine } from "./lunchRoomCore";
 import { affectedDays, cancelledVersions, changedDates, currentAndUpcoming, immediateDate, proposedVersions, ruleKey, soonestSafeDate,
   type AffectedDay } from "./lunchRuleChangeCore";
-import { evaluateRoutes, type RouteEvaluation } from "./schedulerApi";
+import type { PublicSnapshot } from "./publicApi";
+import { drawRoutes, evaluateRoutes, SchedulerApiError, type RouteEvaluation } from "./schedulerApi";
+import { photoUrl } from "./technicianPhotoCore";
 
 /**
  * Changing a client's dated lunch rule. Every booked technician-day whose rule a change moves is evaluated by the
  * scheduler at its planned starts (POST /api/v1/routes/evaluate with keepPlannedStarts) under the rule in effect and
  * under the change; a day that holds now and would not is affected. Applied now, a change with any affected day is
- * refused; applied from the soonest safe date, it starts the day after the last one. The
- * save finds the same booked days, versions and technician-day changes again inside its transaction, so a booking or
- * edit made meanwhile refuses it rather than slipping past the check.
+ * refused; applied from the soonest safe date, it starts the day after the last one. A check and a save go through the
+ * booked days with the same generator, so they cannot disagree; the check passes each day on as it is answered. The save
+ * finds the same booked days, versions and technician-day changes again inside its transaction, so a booking or edit
+ * made meanwhile refuses it rather than slipping past the check.
  */
 
 const CHANGED = "The schedule or the lunch rule changed while this change was checked. Check it again.";
@@ -38,6 +43,8 @@ export class LunchRuleRefused extends ChangeRefused {
 }
 
 export interface NamedAffectedDay extends AffectedDay { technicianName: string }
+/** What the check draws a technician with. */
+interface Look { color: string; photo: string | null }
 
 /** A version as the page shows it. */
 export interface LunchRuleVersionView { effectiveDate: string; rule: LunchRule }
@@ -49,16 +56,6 @@ export interface LunchRuleState {
   upcoming: LunchRuleVersionView[];
   /** Today before the 6 a.m. freeze, otherwise tomorrow: where an immediate change starts. */
   immediateDate: string;
-}
-
-/**
- * What a change would do applied now, and the soonest date it breaks no booked day. `soonest.date` is `now.date` when
- * nothing is affected, otherwise the day after the last affected day. `unchanged` is true when it moves no date's rule.
- */
-export interface LunchRuleCheck {
-  now: { date: string; affected: NamedAffectedDay[] };
-  soonest: { date: string };
-  unchanged: boolean;
 }
 
 /**
@@ -97,85 +94,140 @@ export async function lunchRuleState(clientId: string, now = new Date()): Promis
   return { today: times.today, current: view(current), upcoming: upcoming.map(view), immediateDate: times.immediate };
 }
 
-interface Evaluated {
-  /** The affected technician-days of each proposal, in the order given. */
-  affected: AffectedDay[][];
-  /** Every booked technician-day on or after the start, by date, as the check found them. */
-  booked: Map<string, string[]>;
-  /** The change time of every technician-day the check evaluated, as exact text. */
-  checked: Map<string, string>;
-}
-
 async function technicianIds(db: Prisma.TransactionClient, clientId: string): Promise<string[]> {
   return (await db.technician.findMany({ where: { clientId }, select: { id: true }, orderBy: { id: "asc" } })).map(row => row.id);
 }
 
-/**
- * Evaluates every booked technician-day from `from` whose rule a proposal moves, once under the rules in effect and once
- * under each distinct proposed rule, metro by metro.
- */
-async function evaluate(clientId: string, current: readonly LunchRuleVersion[], proposals: readonly LunchRuleVersion[][], from: string): Promise<Evaluated> {
+/** One booked day under a change: the technician-days it breaks, with the snapshot of the metro each works in. */
+interface EvaluatedDay { serviceDate: string; metros: Array<{ snapshot: PublicSnapshot; affected: AffectedDay[] }> }
+const affectedOn = (day: EvaluatedDay) => day.metros.flatMap(metro => metro.affected);
+
+/** The booked days a change moves the rule of, in order, and every booked technician-day as the check found them. */
+interface MovedDays { booked: Map<string, string[]>; dates: string[] }
+async function movedDays(clientId: string, current: readonly LunchRuleVersion[], proposal: readonly LunchRuleVersion[], from: string): Promise<MovedDays> {
   const booked = await bookedDays(prisma, await technicianIds(prisma, clientId), from);
-  const dates = [...new Set(proposals.flatMap(proposal => changedDates(current, proposal, booked.keys())))].sort();
-  const affected = proposals.map(() => [] as AffectedDay[]);
-  const checked = new Map<string, string>();
-  if (dates.length === 0) return { affected, booked, checked };
-  const metros = await prisma.depot.findMany({ where: { dealership: { clientId } }, select: { metroId: true }, distinct: ["metroId"], orderBy: { metroId: "asc" } });
+  return { booked, dates: changedDates(current, proposal, booked.keys()) };
+}
+
+/**
+ * Evaluates `dates` one after another under the change, and under the rules in effect wherever the change leaves
+ * someone out. The metros' facts are read once, so every day is answered from the same moment. `checked` takes the change
+ * time of every technician-day looked at, as exact text.
+ */
+async function* evaluateDays(clientId: string, current: readonly LunchRuleVersion[], proposal: readonly LunchRuleVersion[], dates: readonly string[],
+  checked: Map<string, string>): AsyncGenerator<EvaluatedDay> {
+  if (dates.length === 0) return;
   try {
-    for (const { metroId } of metros) {
-      const facts = await loadSnapshotFacts(clientId, metroId, dates);
-      const timed = new Map<string, RouteEvaluation>();
-      const timedUnder = async (date: string, versions: readonly LunchRuleVersion[]): Promise<RouteEvaluation | null> => {
-        const snapshot = assembleSnapshot({ ...facts, lunchRules: [...versions], dates: [date] });
-        if (!snapshot.appointments.some(item => item.serviceDate === date)) return null;
-        for (const day of snapshot.technicianDays) checked.set(`${day.technicianId}|${day.serviceDate}`, day.lastModified);
-        const key = `${date}|${ruleKey(lunchRuleOn(versions, date))}`;
-        const known = timed.get(key);
-        if (known !== undefined) return known;
-        const evaluation = await evaluateRoutes(clientId, { serviceDate: date, snapshot, keepPlannedStarts: true });
-        timed.set(key, evaluation);
-        return evaluation;
-      };
-      for (const date of dates) {
-        const before = await timedUnder(date, current);
-        if (before === null) continue;
-        for (const [index, proposal] of proposals.entries()) {
-          if (sameLunchRule(lunchRuleOn(current, date), lunchRuleOn(proposal, date))) continue;
-          const after = await timedUnder(date, proposal);
-          if (after === null) throw new Error(`The booked day ${date} lost its appointments between two evaluations`);
-          affected[index]?.push(...affectedDays(date, before, after));
-        }
+    const metros = await prisma.depot.findMany({ where: { dealership: { clientId } }, select: { metroId: true }, distinct: ["metroId"], orderBy: { metroId: "asc" } });
+    const facts = [];
+    for (const { metroId } of metros) facts.push(await loadSnapshotFacts(clientId, metroId, [...dates]));
+    for (const serviceDate of dates) {
+      const day: EvaluatedDay = { serviceDate, metros: [] };
+      for (const metro of facts) {
+        const under = (versions: readonly LunchRuleVersion[]) => assembleSnapshot({ ...metro, lunchRules: [...versions], dates: [serviceDate] });
+        const evaluate = (snapshot: PublicSnapshot): Promise<RouteEvaluation> => evaluateRoutes(clientId, { serviceDate, snapshot, keepPlannedStarts: true });
+        const snapshot = under(proposal);
+        if (!snapshot.appointments.some(item => item.serviceDate === serviceDate)) continue;
+        for (const each of snapshot.technicianDays) checked.set(`${each.technicianId}|${each.serviceDate}`, each.lastModified);
+        const after = await evaluate(snapshot);
+        // A day that holds whole under the change is not broken by it, whatever it does now.
+        const before = after.unheldTechnicianDays?.length === 0 ? after : await evaluate(under(current));
+        day.metros.push({ snapshot, affected: affectedDays(serviceDate, before, after) });
       }
+      yield day;
     }
   } catch (error) {
     if (error instanceof ChangeRefused) throw error;
     try { refusedFor(error); }
     catch (refused) { if (refused instanceof DispatchRefused) throw new ChangeRefused(refused.status, refused.message); throw refused; }
   }
-  return { affected, booked, checked };
 }
 
-async function named(clientId: string, days: readonly AffectedDay[]): Promise<NamedAffectedDay[]> {
+async function named(clientId: string, days: readonly AffectedDay[]): Promise<Array<NamedAffectedDay & Look>> {
   const ids = [...new Set(days.map(day => day.technicianId))];
-  const rows = ids.length === 0 ? [] : await prisma.technician.findMany({ where: { clientId, id: { in: ids } }, select: { id: true, name: true } });
-  const names = new Map(rows.map(row => [row.id, row.name]));
+  const rows = ids.length === 0 ? [] : await prisma.technician.findMany({ where: { clientId, id: { in: ids } }, select: { id: true, name: true, color: true, photo: { select: { updatedAt: true } } } });
+  const technicians = new Map(rows.map(row => [row.id, row]));
   return days.map(day => {
-    const technicianName = names.get(day.technicianId);
-    if (technicianName === undefined) throw new Error(`Technician ${day.technicianId} is not the client's`);
-    return { ...day, technicianName };
+    const technician = technicians.get(day.technicianId);
+    if (technician === undefined) throw new Error(`Technician ${day.technicianId} is not the client's`);
+    return { ...day, technicianName: technician.name, color: technician.color, photo: photoUrl(technician.id, technician.photo?.updatedAt ?? null) };
   }).sort((a, b) => a.serviceDate.localeCompare(b.serviceDate) || a.technicianName.localeCompare(b.technicianName));
 }
 
-/** What `rule` would break applied now, and the soonest date it breaks nothing. Reads only. */
-export async function checkLunchRule(clientId: string, rule: LunchRule, now = new Date()): Promise<LunchRuleCheck> {
-  const times = await clock(clientId, now);
-  const current = await loadVersions(prisma, clientId);
-  currentAndUpcoming(current, times.today);
-  const immediate = proposedVersions(current, times.today, times.immediate, rule);
-  const affected = required((await evaluate(clientId, current, [immediate], times.today)).affected[0], "The immediate change's affected days");
-  // Every later start puts the same rule on the dates from it on, so one comparison with the rule in effect answers both.
-  return { now: { date: times.immediate, affected: await named(clientId, affected) },
-    soonest: { date: soonestSafeDate(times.immediate, affected) }, unchanged: sameVersions(immediate, current) };
+/** The rule as the page showed it, against the rule as it stands. A page that sends none is not held to one. */
+function refuseUnseen(current: readonly LunchRuleVersion[], today: string, seen: readonly LunchRuleVersionView[] | undefined): void {
+  if (seen === undefined) return;
+  const shown = currentAndUpcoming(current, today);
+  const key = (version: LunchRuleVersionView) => `${version.effectiveDate}|${ruleKey(version.rule)}`;
+  if ([shown.current, ...shown.upcoming].map(version => key(view(version))).join(",") !== seen.map(key).join(",")) throw new ChangeRefused(409, SEEN_CHANGED);
+}
+
+/** A change to check: a rule from the immediate date on, or cancelling the last change still to come. */
+export type LunchRuleChange = { kind: "RULE"; rule: LunchRule } | { kind: "CANCEL" };
+
+function versionsAfter(change: LunchRuleChange, current: readonly LunchRuleVersion[], times: Clock): LunchRuleVersion[] {
+  try { return change.kind === "CANCEL" ? cancelledVersions(current, times.today) : proposedVersions(current, times.today, times.immediate, change.rule); }
+  catch (error) { throw new ChangeRefused(409, error instanceof Error ? error.message : "This lunch rule change cannot be made"); }
+}
+
+/** The part of a day the check shows: the lunch window it tries, or the ones it takes lunch out of. */
+function axisOf(current: readonly LunchRuleVersion[], proposal: readonly LunchRuleVersion[], dates: readonly string[], immediate: string): { start: number; end: number } {
+  const over = dates.length > 0 ? dates : [immediate], next = over.map(date => lunchRuleOn(proposal, date)).filter(rule => rule.enabled);
+  const rules = next.length > 0 ? next : over.map(date => lunchRuleOn(current, date));
+  return { start: Math.min(...rules.map(rule => rule.earliestStartMinute)), end: Math.max(...rules.map(rule => rule.latestEndMinute)) };
+}
+
+/** Each blocked technician by name, with their day drawn around lunch where the scheduler can draw it. */
+async function blockedOn(clientId: string, day: EvaluatedDay, proposal: readonly LunchRuleVersion[], axis: { start: number; end: number }): Promise<BlockedTechnician[]> {
+  const { serviceDate } = day, days = await named(clientId, affectedOn(day)), { order } = lunchRuleOn(proposal, serviceDate);
+  const lines = new Map<string, BlockedTechnician["line"]>();
+  for (const { snapshot, affected } of day.metros) {
+    if (affected.length === 0) continue;
+    let drawn;
+    try { drawn = await drawRoutes(clientId, { serviceDate, snapshot }); }
+    catch (error) {
+      // The day's answer stands without its picture, which the page then leaves out.
+      if (!(error instanceof SchedulerApiError)) throw error;
+      console.error("Lunch check could not draw a day", serviceDate, error.code, error.message);
+      continue;
+    }
+    const stretches = drawnStretches(serviceDate, snapshot, drawn);
+    for (const { technicianId, reason } of affected) {
+      const own = stretches.get(technicianId);
+      if (own !== undefined) lines.set(technicianId, lunchLine(snapshot, technicianId, serviceDate, own, reason, order, axis));
+    }
+  }
+  return days.map(({ technicianId, technicianName, color, photo, reason }) => ({ technicianId, name: technicianName, color, photoUrl: photo, reason, line: lines.get(technicianId) ?? null }));
+}
+
+/**
+ * Checks a change against every booked day it moves, and says each line of the check as it is known. Reads only. What
+ * refuses a check before it starts is thrown from here; what stops it on the way is its last line. It stops between two
+ * days once `stopped` is.
+ */
+export async function startLunchCheck(clientId: string, change: LunchRuleChange, seen: readonly LunchRuleVersionView[] | undefined, stopped: AbortSignal, now = new Date()): Promise<AsyncGenerator<LunchCheckLine>> {
+  const times = await clock(clientId, now), current = await loadVersions(prisma, clientId);
+  refuseUnseen(current, times.today, seen);
+  const proposal = versionsAfter(change, current, times), { dates } = await movedDays(clientId, current, proposal, times.today);
+  const axis = axisOf(current, proposal, dates, times.immediate);
+  return (async function* () {
+    yield { kind: "start", today: times.today, immediateDate: times.immediate, dates, axis };
+    const affected: AffectedDay[] = [];
+    try {
+      for await (const day of evaluateDays(clientId, current, proposal, dates, new Map())) {
+        if (stopped.aborted) return;
+        affected.push(...affectedOn(day));
+        yield { kind: "day", serviceDate: day.serviceDate, blocked: affectedOn(day).length === 0 ? [] : await blockedOn(clientId, day, proposal, axis) };
+        if (stopped.aborted) return;
+      }
+    } catch (error) {
+      if (!(error instanceof ChangeRefused)) throw error;
+      yield { kind: "refused", message: error.message, busy: error.status === 429 };
+      return;
+    }
+    // Every later start puts the same rule on the dates from it on, so one comparison with the rule in effect answers both.
+    yield { kind: "done", startDate: soonestSafeDate(times.immediate, affected) };
+  })();
 }
 
 function sameVersions(left: readonly LunchRuleVersion[], right: readonly LunchRuleVersion[]): boolean {
@@ -205,29 +257,20 @@ function sameBooked(left: ReadonlyMap<string, readonly string[]>, right: Readonl
 export async function saveLunchRule(clientId: string, change: LunchRuleSave, now = new Date()): Promise<LunchRuleState> {
   const times = await clock(clientId, now);
   const current = await loadVersions(prisma, clientId);
-  if (change.seen !== undefined) {
-    // The transaction below refuses a save if the rule moves after this read, so comparing here covers the whole span.
-    const shown = currentAndUpcoming(current, times.today);
-    const key = (version: LunchRuleVersionView) => `${version.effectiveDate}|${ruleKey(version.rule)}`;
-    if ([shown.current, ...shown.upcoming].map(version => key(view(version))).join(",") !== change.seen.map(key).join(","))
-      throw new ChangeRefused(409, SEEN_CHANGED);
-  }
-  let proposal: LunchRuleVersion[];
-  try {
-    proposal = change.kind === "CANCEL" ? cancelledVersions(current, times.today) : proposedVersions(current, times.today, times.immediate, change.rule);
-  } catch (error) {
-    throw new ChangeRefused(409, error instanceof Error ? error.message : "This lunch rule change cannot be made");
-  }
-  const result = await evaluate(clientId, current, [proposal], times.today);
-  const affected = required(result.affected[0], "The change's affected days");
+  // The transaction below refuses a save if the rule moves after this read, so comparing here covers the whole span.
+  refuseUnseen(current, times.today, change.seen);
+  let proposal = versionsAfter(change.kind === "CANCEL" ? change : { kind: "RULE", rule: change.rule }, current, times);
+  const { booked, dates } = await movedDays(clientId, current, proposal, times.today), checked = new Map<string, string>(), affected: AffectedDay[] = [];
+  for await (const day of evaluateDays(clientId, current, proposal, dates, checked)) affected.push(...affectedOn(day));
   if (change.kind === "SOONEST") {
     // The days a later start breaks are these, from it on (soonestSafeDate), so the soonest start breaks none and the
     // evaluation above already holds every booked day and change time the save must find unchanged.
     const soonest = soonestSafeDate(times.immediate, affected);
     if (soonest !== change.date) throw new ChangeRefused(409, CHANGED);
     proposal = proposedVersions(current, times.today, soonest, change.rule);
-  } else if (affected.length > 0) throw new LunchRuleRefused(await named(clientId, affected));
-  const checkedDays = [...result.checked.keys()].map(key => {
+  } else if (affected.length > 0)
+    throw new LunchRuleRefused((await named(clientId, affected)).map(({ technicianId, technicianName, serviceDate, reason }) => ({ technicianId, technicianName, serviceDate, reason })));
+  const checkedDays = [...checked.keys()].map(key => {
     const [technicianId, serviceDate] = key.split("|");
     if (technicianId === undefined || serviceDate === undefined) throw new Error(`Invalid technician-day key ${key}`);
     return { technicianId, serviceDate };
@@ -238,9 +281,9 @@ export async function saveLunchRule(clientId: string, change: LunchRuleSave, now
         SELECT "clientId" FROM client_solver_settings WHERE "clientId" = ${clientId} FOR UPDATE`);
       if (locked.length !== 1) throw new ChangeRefused(409, "This client has no optimizer settings; save them first");
       if (!sameVersions(await loadVersions(tx, clientId), current)) throw new ChangeRefused(409, CHANGED);
-      if (!sameBooked(await bookedDays(tx, await technicianIds(tx, clientId), times.today), result.booked)) throw new ChangeRefused(409, CHANGED);
+      if (!sameBooked(await bookedDays(tx, await technicianIds(tx, clientId), times.today), booked)) throw new ChangeRefused(409, CHANGED);
       const changes = await currentLastModified(tx, checkedDays);
-      for (const [key, lastModified] of result.checked) if (changes.get(key) !== lastModified) throw new ChangeRefused(409, CHANGED);
+      for (const [key, lastModified] of checked) if (changes.get(key) !== lastModified) throw new ChangeRefused(409, CHANGED);
       const kept = new Set(proposal.map(version => `${dateOf(version)}|${ruleKey(version.rule)}`));
       const existing = new Set(current.map(version => `${dateOf(version)}|${ruleKey(version.rule)}`));
       const removed = current.filter(version => !kept.has(`${dateOf(version)}|${ruleKey(version.rule)}`)).map(version => version.effectiveDate);

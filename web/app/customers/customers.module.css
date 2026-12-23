@@ -901,6 +901,23 @@
   width: min(448px, calc(100vw - 32px));
 }
 
+/* As wide as a day's hours need beside a technician's name. */
+.windowMedium {
+  width: min(760px, calc(100vw - 32px));
+}
+
+.windowMedium > .windowCorner {
+  position: absolute;
+  top: 40px;
+  right: 40px;
+  width: 30px;
+  height: 30px;
+}
+
+.windowMedium > .windowHead > div {
+  padding-right: 40px;
+}
+
 .windowWide {
   --pad: 26px;
   width: min(986px, calc(100vw - 32px));

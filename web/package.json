@@ -31,6 +31,7 @@
     "test:api-placement:integration": "tsx scripts/smoke-api-placement.ts",
     "test:shared-metro:integration": "tsx scripts/smoke-shared-metro.ts",
     "test:portal-overnight:integration": "tsx scripts/smoke-portal-overnight.ts",
+    "test:lunch-check:integration": "tsx scripts/smoke-lunch-check.ts",
     "test:live-changes:integration": "tsx scripts/smoke-live-changes.ts",
     "test:api-master-data:integration": "tsx scripts/smoke-api-master-data.ts",
     "test:api-cancel-geometry:integration": "tsx scripts/smoke-api-cancel-geometry.ts",
