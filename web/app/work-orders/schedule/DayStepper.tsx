@@ -19,18 +19,19 @@ export function dayHeading(date: string): string {
 
 /**
  * The day on screen and the ways to change it: a day back or forward, a date from the picker, or today in the metro's
- * time zone. The day keeps the width of the longest one, so the arrows stay where they are.
+ * time zone. The day keeps the width of the longest one, so the arrows stay where they are. With an `earliest` day there
+ * is no going before it, and no Today: a window that books from tomorrow on has no use for it.
  */
-export function DaySteps({ date, timezone, onDate, level: Title = "h2" }: { date: string; timezone: string; onDate: (date: string) => void; level?: "h2" | "h3" }) {
+export function DaySteps({ date, timezone, onDate, level: Title = "h2", earliest }: { date: string; timezone: string; onDate: (date: string) => void; level?: "h2" | "h3"; earliest?: string }) {
   // The day a click asked for. The page may take a moment to follow, so a second click before it does counts from the
   // first click's day rather than from the one still on screen; quick clicks add up instead of repeating.
   const target = useRef(date);
   useEffect(() => { target.current = date; }, [date]);
-  const go = (next: string) => { target.current = next; onDate(next); };
+  const go = (next: string) => { if (earliest !== undefined && next < earliest) return; target.current = next; onDate(next); };
 
   return (
     <div className={styles.dayStepper}>
-      <button type="button" className={styles.stepButton} aria-label="Previous day" title="Previous day"
+      <button type="button" className={styles.stepButton} aria-label="Previous day" title="Previous day" disabled={earliest !== undefined && date <= earliest}
         onClick={() => go(addCalendarDays(target.current, -1))}><ChevronLeft size={16} aria-hidden /></button>
       <Title className={styles.dayTitle} data-schedule-date={date}>{dayHeading(date)}</Title>
       <button type="button" className={styles.stepButton} aria-label="Next day" title="Next day"
@@ -39,11 +40,11 @@ export function DaySteps({ date, timezone, onDate, level: Title = "h2" }: { date
       <label className={styles.pickDate} title="Go to date">
         <CalendarDays size={14} aria-hidden />
         <span className={styles.srOnly}>Go to date</span>
-        <input type="date" value={date}
+        <input type="date" value={date} min={earliest}
           onClick={event => { try { event.currentTarget.showPicker(); } catch { /* Older browsers open it themselves. */ } }}
           onChange={event => { if (DATE_KEY.test(event.target.value)) go(event.target.value); }} />
       </label>
-      <button type="button" className={styles.todayButton} onClick={() => go(todayInTz(timezone))}>Today</button>
+      {earliest === undefined && <button type="button" className={styles.todayButton} onClick={() => go(todayInTz(timezone))}>Today</button>}
     </div>
   );
 }

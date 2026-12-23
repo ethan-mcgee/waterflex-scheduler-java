@@ -1,6 +1,6 @@
 "use client";
 
-import { MAX_DURATION_MIN, MIN_DURATION_MIN } from "@/lib/reasonCodesCore";
+import { codeMinutes, MAX_DURATION_MIN, MIN_DURATION_MIN, plannedMinutes, TOO_LONG, type ReasonCodeTime } from "@/lib/reasonCodesCore";
 import { CheckField, InputField, NoteField } from "@/app/portal/ui/fields";
 import ReasonCodePicker, { type ReasonCodeOption } from "./ReasonCodePicker";
 import styles from "./workOrderForm.module.css";
@@ -9,7 +9,7 @@ import styles from "./workOrderForm.module.css";
 export interface WorkOrderDraft {
   /** The reason codes in order; "" is a place not chosen yet. */
   reasonCodes: string[];
-  /** The dispatcher's time allotted as typed, or null to follow the codes' suggestion. */
+  /** The dispatcher's time allotted as typed, or null to follow the codes' minutes. */
   allotted: string | null;
   workOrderType: string;
   purchaseOrder: string;
@@ -22,21 +22,22 @@ export interface WorkOrderDraft {
 /** The time allotted the form would send, or why it cannot be sent; null while no reason code is chosen. */
 export type Allotted = { minutes: number; overridden: boolean } | { problem: string } | null;
 
-export function allottedTime(draft: WorkOrderDraft, suggested: number | null): Allotted {
+/** `codes` are the ones chosen, whose buffer the scheduler adds to the minutes: it is never shown, but the day must hold both. */
+export function allottedTime(draft: Pick<WorkOrderDraft, "allotted">, codes: readonly ReasonCodeTime[]): Allotted {
+  const plain = codeMinutes(codes), tooLong = (minutes: number) => (plannedMinutes(codes, minutes) ?? minutes) > MAX_DURATION_MIN;
   if (draft.allotted === null) {
-    if (suggested === null) return null;
-    if (suggested > MAX_DURATION_MIN) return { problem: `These reason codes add up to ${suggested} minutes, more than a day can hold. Enter a shorter time allotted.` };
-    return { minutes: suggested, overridden: false };
+    if (plain === null) return null;
+    return tooLong(plain) ? { problem: TOO_LONG.codes(plain) } : { minutes: plain, overridden: false };
   }
   const minutes = /^\d+$/.test(draft.allotted.trim()) ? Number(draft.allotted.trim()) : Number.NaN;
   if (!Number.isSafeInteger(minutes) || minutes < MIN_DURATION_MIN || minutes > MAX_DURATION_MIN)
     return { problem: `Time allotted must be a whole number of minutes from ${MIN_DURATION_MIN} to ${MAX_DURATION_MIN}.` };
-  return { minutes, overridden: true };
+  return tooLong(minutes) ? { problem: TOO_LONG.typed } : { minutes, overridden: minutes !== plain };
 }
 
 type Change = <K extends keyof WorkOrderDraft>(field: K, value: WorkOrderDraft[K]) => void;
 
-/** The second column: reason codes, the time they suggest or the one allotted, type, purchase order and call first. */
+/** The second column: reason codes, their minutes or the ones allotted instead, type, purchase order and call first. */
 export function WorkOrderColumn({ fieldId, services, draft, suggested, allotted, locked, onChange }: {
   fieldId: string; services: ReasonCodeOption[]; draft: WorkOrderDraft; suggested: number | null; allotted: Allotted; locked: boolean; onChange: Change;
 }) {

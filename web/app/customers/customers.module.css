@@ -912,11 +912,11 @@
 
 /*
  * A window that fills the screen, for a form beside the day of the Schedule it books on: the wider it is, the more of a
- * visit each technician's column says. Its title and customer share one line, so the room goes to the two below it. The
- * window itself does not scroll: the form does when the screen is short.
+ * visit each technician's column says. Its title and customer share one line, so the room goes to the two below it, which
+ * run to its edges. The window itself does not scroll: the form does when the screen is short.
  */
 .windowFull {
-  --pad: 26px;
+  --pad: var(--space-8);
   width: min(1640px, calc(100vw - 32px));
   height: calc(100vh - 32px);
   max-height: none;
@@ -952,14 +952,6 @@
   margin: 0;
   color: var(--wo-muted);
   font-size: var(--text-md);
-}
-
-/* It keeps its height when a place picked is named in it, so the calendar over it does not move. */
-.windowFull > .windowFoot {
-  flex: 0 0 auto;
-  min-height: 57px;
-  padding: var(--space-4) var(--pad);
-  border-top: 1px solid var(--wo-line);
 }
 
 /* A wide work order window: lines under its title and over its buttons, and a gray panel at its right. */
@@ -1545,8 +1537,7 @@
 }
 
 .fieldTrio .hint,
-.items .hint,
-.order .hint {
+.items .hint {
   margin: 0;
 }
 
@@ -1634,73 +1625,357 @@
   cursor: default;
 }
 
+/* A work order beside the day it is booked on: the form, its times and its buttons in one column, the calendar in the rest. */
 .order {
-  --gap: var(--space-7);
   display: grid;
   min-height: 0;
   flex: 1 1 0;
-  grid-template-columns: 400px minmax(0, 1fr);
+  grid-template-columns: 380px minmax(0, 1fr);
   grid-template-rows: minmax(0, 1fr);
-  gap: var(--space-8);
+  margin: 0 calc(-1 * var(--pad));
 }
 
-/* The room at its left edge is for a field's focus ring, which the scrolling would cut off. */
-.orderForm {
-  display: grid;
-  align-content: start;
-  gap: var(--space-6);
+.orderPane {
+  display: flex;
   min-width: 0;
-  margin-left: calc(-1 * var(--space-2));
-  padding: var(--space-6) var(--space-2) var(--space-6);
+  min-height: 0;
+  flex-direction: column;
+  border-right: 1px solid var(--wo-line);
+}
+
+.orderForm {
+  min-height: 0;
+  flex: 1 1 0;
+  padding: var(--space-3) var(--space-8) var(--space-6);
   overflow-y: auto;
 }
 
-.orderTimes {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-4);
-  min-width: 0;
-  min-height: 0;
-  padding: var(--space-6) 0;
+.orderForm .error,
+.orderFoot .error {
+  margin: 0;
+  line-height: 1.4;
 }
 
-/* The form's parts come from the schedule's own window, where they sit in three columns; here they are stacked. */
-.order .orderForm > * {
-  grid-column: 1;
+.orderForm .error {
+  padding: var(--space-3) 0;
+}
+
+/* It stays in sight: Cancel at the left, and at the right the one thing to do next. */
+.orderFoot {
+  display: flex;
+  flex: 0 0 auto;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-4) var(--space-5);
+  padding: var(--space-6) var(--space-8);
+  border-top: 1px solid var(--wo-line);
+}
+
+.orderFoot .error {
+  flex: 1 0 100%;
+}
+
+.orderFoot > button:first-of-type {
+  margin-left: calc(-1 * var(--space-4));
+}
+
+.orderFoot > button:last-of-type {
+  flex: 0 1 210px;
+}
+
+/* The form in rows. A row that is no field of the kit is drawn as one: a name at the left, a thin line under it. */
+.rows,
+.orderRequest {
   min-width: 0;
   margin: 0;
   padding: 0;
   border: 0;
 }
 
-/* Each part of the form stands apart from the one before it. */
-.order .orderForm > fieldset:not(:first-child) {
-  margin-top: var(--space-5);
+.contactRow,
+.tickRow {
+  display: grid;
+  grid-template-columns: 108px minmax(0, 1fr);
+  border-bottom: 1px solid var(--wo-line-soft);
+  font-size: var(--text-lg);
 }
 
-.order .orderForm textarea {
+.contactRow > span,
+.tickRow > span:first-child {
+  color: var(--wo-muted);
+  font-size: var(--text-md);
+}
+
+.contactRow {
+  position: relative;
+  padding: var(--space-4) 0;
+  line-height: 18px;
+}
+
+.contactRow div {
+  display: grid;
+  min-width: 0;
+}
+
+/* Only the name leaves room for Edit; an email is read in full, on a second line when it is long. */
+.contactRow strong {
+  padding-right: 40px;
+  font-weight: 500;
+}
+
+.contactRow div span {
+  color: var(--wo-ink-soft);
+  font-size: var(--text-md);
+  overflow-wrap: anywhere;
+}
+
+.tickRow {
+  min-height: 34px;
+  align-items: center;
+  cursor: pointer;
+}
+
+.tickRow > span:last-child {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+}
+
+.tickRow input {
+  width: 15px;
+  height: 15px;
+  flex: 0 0 auto;
+  margin: 0;
+  accent-color: var(--wo-rail-active);
+  cursor: inherit;
+}
+
+.tickRow small {
+  color: var(--wo-muted);
+  font-size: var(--text-md);
+}
+
+.orderForm > .tickRow {
+  border-bottom: 0;
+}
+
+.contactRow button,
+.underRow,
+.times header button {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--wo-primary);
+  font: inherit;
+  font-size: var(--text-md);
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.contactRow button {
+  position: absolute;
+  top: var(--space-4);
+  right: 0;
+  line-height: 18px;
+}
+
+.contactRow button:hover,
+.underRow:hover,
+.times header button:hover {
+  text-decoration: underline;
+}
+
+/* What can be done about the row above it, under its value. */
+.underRow {
+  display: block;
+  margin-left: 108px;
+  padding: var(--space-3) 0;
+}
+
+.minutes {
+  display: flex;
+  height: 100%;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.minutes input {
+  box-sizing: content-box;
+  height: 100%;
+  min-width: 1ch;
+  max-width: 5ch;
+  padding: 0;
+  border: 0;
+  outline: 0;
+  background: none;
+  color: var(--wo-ink);
+  font: inherit;
+  font-size: var(--text-lg);
+  font-variant-numeric: tabular-nums;
+  font-weight: 500;
+}
+
+.minutes input::placeholder,
+.orderRequest [data-field] textarea::placeholder {
+  color: var(--wo-muted);
+  font-weight: 400;
+}
+
+/* The unit reads on from the number, and a click on it or beyond it goes to the number. */
+.minutes label {
+  display: flex;
+  height: 100%;
+  flex: 1 1 auto;
+  align-items: center;
+  font-size: var(--text-lg);
+  font-weight: 500;
+  cursor: text;
+}
+
+.minutes button {
+  display: grid;
+  width: 24px;
+  height: 24px;
+  flex: 0 0 auto;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: none;
+  color: var(--wo-primary);
+  cursor: pointer;
+}
+
+.minutes button:hover {
+  background: var(--wo-primary-wash);
+}
+
+.minutes button:disabled {
+  background: none;
+  color: var(--wo-line-field);
+  cursor: not-allowed;
+}
+
+.orderRequest {
+  padding: var(--space-7) 0 var(--space-2);
+}
+
+.orderRequest [data-field] [data-tall] textarea {
+  min-height: 60px;
   font-family: inherit;
 }
 
-.timesHead {
+/* The times found, under the day each falls on. */
+.times {
+  margin: var(--space-3) calc(-1 * var(--space-8)) 0;
+  padding: var(--space-5) var(--space-8) 0;
+  border-top: 1px solid var(--wo-line);
+}
+
+.times header,
+.times nav {
   display: flex;
-  flex: 0 0 auto;
-  flex-wrap: wrap;
   align-items: baseline;
-  gap: var(--space-1) var(--space-5);
+  gap: var(--space-6);
 }
 
-.timesHead p {
+.times header {
+  justify-content: space-between;
+}
+
+.times h3,
+.times h4 {
   margin: 0;
+  font-weight: 600;
 }
 
-/* The work order to place, and the days it could go on. */
-.timesBar {
+.times h3 {
+  font-size: var(--text-lg);
+}
+
+.times h4 {
+  margin: var(--space-5) 0 var(--space-2);
+  color: var(--wo-ink-soft);
+  font-size: var(--text-md);
+}
+
+.times > p,
+.without {
+  margin: var(--space-4) 0 0;
+  color: var(--wo-ink-soft);
+  font-size: var(--text-md);
+  line-height: 1.45;
+}
+
+.times > p:empty {
+  display: none;
+}
+
+.timeChoice {
   display: flex;
-  flex: 0 0 auto;
-  flex-wrap: wrap;
+  min-height: 48px;
   align-items: center;
-  gap: var(--space-4) var(--space-5);
+  gap: var(--space-5);
+  margin-top: var(--space-2);
+  padding: var(--space-1) var(--space-6);
+  border-radius: 8px;
+  box-shadow: inset 0 0 0 1px var(--wo-line);
+  cursor: pointer;
+}
+
+.timeChoice:hover {
+  box-shadow: inset 0 0 0 1px var(--wo-line-field);
+}
+
+.timeChoice:has(:checked) {
+  background: var(--svc-tint);
+  box-shadow: inset 0 0 0 2px var(--svc);
+}
+
+.timeChoice:has(:focus-visible) {
+  outline: 3px solid rgba(12, 89, 179, 0.3);
+  outline-offset: 1px;
+}
+
+.timeChoice input {
+  width: 16px;
+  height: 16px;
+  flex: 0 0 auto;
+  margin: 0;
+  outline: 0;
+  accent-color: var(--svc);
+  cursor: inherit;
+}
+
+.timeChoice span {
+  min-width: 0;
+}
+
+.timeChoice strong,
+.timeChoice small {
+  display: block;
+}
+
+.timeChoice strong {
+  font-size: var(--text-xl);
+  font-weight: 700;
+}
+
+.timeChoice em {
+  margin-left: var(--space-2);
+  padding: 1px var(--space-3);
+  border-radius: var(--wo-radius-pill);
+  background: var(--svc);
+  color: var(--wo-surface);
+  font-size: var(--text-2xs);
+  font-style: normal;
+  vertical-align: 1px;
+}
+
+.timeChoice small {
+  color: var(--wo-ink-soft);
+  font-size: var(--text-md);
 }
 
 /* The work order as it is picked up: its category's color, at the tint its visit will have. */
@@ -1749,41 +2024,6 @@
   font-size: var(--text-xs);
 }
 
-.timeDays {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-4);
-}
-
-.timeDays button {
-  height: 29px;
-  padding: 0 var(--space-6);
-  border: 1px solid var(--wo-line-field);
-  border-radius: var(--wo-radius-pill);
-  background: var(--wo-surface);
-  color: var(--wo-ink);
-  font: inherit;
-  font-size: var(--text-md);
-  font-weight: 500;
-  cursor: pointer;
-}
-
-.timeDays button:hover {
-  background: var(--wo-primary-wash);
-}
-
-.timeDays button[aria-pressed="true"] {
-  border-color: var(--wo-primary);
-  background: var(--wo-primary-tint);
-  color: var(--wo-primary-strong);
-}
-
-.timeDays span {
-  margin-left: var(--space-3);
-  color: var(--wo-ink-soft);
-  font-weight: 400;
-}
-
 /* A day of the Schedule in a window: the calendar's own sizes (.wrap in the Schedule's calendar.module.css), in the room that is left. */
 .day {
   --column-head-height: 36px;
@@ -1791,21 +2031,23 @@
   display: flex;
   min-width: 0;
   min-height: 0;
-  flex: 1 1 0;
   flex-direction: column;
   overflow: hidden;
-  border: 1px solid var(--wo-line);
-  border-radius: var(--wo-radius-panel);
 }
 
 .dayHead {
   display: flex;
   flex: 0 0 auto;
   align-items: center;
-  justify-content: space-between;
   gap: var(--space-5);
-  padding: 0 var(--space-6) 0 var(--space-3);
+  min-height: 46px;
+  padding: 0 var(--space-7) 0 var(--space-3);
   border-bottom: 1px solid var(--wo-line);
+}
+
+/* The day's name and arrows keep to the left; the work order to drag and the branch's name stand at the right. */
+.dayHead > :first-child {
+  margin-right: auto;
 }
 
 .dayNote {
@@ -1842,34 +2084,6 @@
   }
 }
 
-/* Why the work order cannot be booked where it was dropped. */
-.cannotHold {
-  color: var(--danger);
-}
-
-/* A place on today, whose route is out: its tick stands beside the buttons, as Book Appointment waits for it. */
-.sameDay {
-  color: var(--danger);
-  font-size: var(--text-md);
-  line-height: 1.4;
-}
-
-.sameDay span,
-.sameDay label {
-  display: block;
-}
-
-.sameDay label {
-  color: var(--wo-ink);
-  font-weight: 500;
-  cursor: pointer;
-}
-
-.sameDay input {
-  margin: 0 var(--space-3) 0 0;
-  vertical-align: -2px;
-}
-
 /* Too narrow for the form and the day side by side, or too short for either: they stack, and the window scrolls. */
 @media (max-width: 860px), (max-height: 520px) {
   .windowFull {
@@ -1885,13 +2099,18 @@
     grid-template-rows: none;
   }
 
+  .orderPane {
+    border-right: 0;
+    border-bottom: 1px solid var(--wo-line);
+  }
+
   .orderForm {
+    flex: none;
     overflow: visible;
   }
 
   .day {
     height: 560px;
-    flex: none;
   }
 }
 

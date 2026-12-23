@@ -5,6 +5,7 @@ import { neighbours, shortDate, visitText, WORK_ORDER_STATES } from "@/lib/custo
 import { customerWorkOrders } from "@/lib/customers";
 import { formatTimeRange } from "@/lib/date";
 import { money } from "@/lib/moneyCore";
+import { shownMinutes } from "@/lib/reasonCodesCore";
 import { finishedReview } from "@/lib/workOrderReviews";
 import { Button, EmptyState, OrderKind } from "@/app/portal/ui";
 import { CodeLines } from "@/app/work-orders/WorkOrderList";
@@ -62,7 +63,7 @@ export default async function CustomerWorkOrderPage({ params }: { params: Promis
         <Row label="Promised Window">{visit === null ? "Not scheduled" : formatTimeRange(visit.windowStart, visit.windowEnd, zone, "en-US")}</Row>
         <Row label="Technician">{visit === null ? "Not assigned" : visit.technicianName}</Row>
         <Row label="PO Number">{workOrder.purchaseOrder}</Row>
-        <Row label="Time Allotted">{workOrder.durationMin} min</Row>
+        <Row label="Time Allotted">{shownMinutes(workOrder)} min</Row>
         <Row label="Message to Technician" span="3">{workOrder.technicianMessage}</Row>
         <Row label="Service Address" span="2">{customer.line1}{customer.line2 !== null && `, ${customer.line2}`}, {customer.city}, {customer.state} {customer.postalCode}</Row>
         <Row label="Call First">{workOrder.callFirst === null ? null : workOrder.callFirst ? "Yes" : "No"}</Row>

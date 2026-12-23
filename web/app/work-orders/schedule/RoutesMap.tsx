@@ -9,6 +9,7 @@ import MapLegend from "@/app/dispatch/MapLegend";
 import type { BoardAppointment, BoardTechnician } from "@/app/dispatch/types";
 import { serviceColor } from "@/lib/categoryColors";
 import { leadCategory } from "@/lib/reasonCodeCategories";
+import { shownMinutes } from "@/lib/reasonCodesCore";
 import {
   workOrderLabel,
   clockLabel, durationLabel, routeOf, type WaitingWorkOrder, type WorkOrderCard, type WorkOrderTechnician, type WorkOrdersDay,
@@ -32,7 +33,7 @@ function boardTechnician(tech: WorkOrderTechnician): BoardTechnician {
 function boardAppointment(card: WorkOrderCard): BoardAppointment {
   return { id: card.appointmentId, technicianId: card.technicianId, sequence: card.sequence, windowStart: card.windowStart, windowEnd: card.windowEnd,
     plannedStart: card.plannedStart, plannedEnd: card.plannedEnd, customerName: card.customerName, serviceName: workOrderLabel(card.workOrder), category: leadCategory(card.workOrder.reasonCodes),
-    addressLine: `${card.street}, ${card.place}`, lat: card.lat, lng: card.lng, durationMin: card.durationMin,
+    addressLine: `${card.street}, ${card.place}`, lat: card.lat, lng: card.lng, allottedMin: shownMinutes(card.workOrder),
     geocodePrecision: card.geocodePrecision, pinConfirmedAt: card.pinConfirmedAt, jobStatus: card.jobStatus };
 }
 
@@ -78,7 +79,7 @@ function UnassignedList({ waiting, metroId, date }: { waiting: readonly WaitingW
       <ol className={styles.stops}>
         {waiting.map(order => <li key={order.jobId}>
           <span className={styles.stopUnassigned} aria-hidden>?</span>
-          <span className={styles.stopBody}><span>{order.place}</span><small>{workOrderLabel(order.workOrder)} · {durationLabel(order.durationMin)}</small></span>
+          <span className={styles.stopBody}><span>{order.place}</span><small>{workOrderLabel(order.workOrder)} · {durationLabel(shownMinutes(order.workOrder))}</small></span>
           <Link className={styles.assign} href={`/work-orders/schedule?${new URLSearchParams({ metroId, date, placeJob: order.jobId }).toString()}`}
             title="Opens the day calendar with this work order being placed">Assign</Link>
         </li>)}

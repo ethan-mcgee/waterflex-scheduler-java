@@ -12,7 +12,7 @@ export async function nearestMetro(clientId: string, place: { lat: number; lng: 
 
 /**
  * One day of the schedule nearest a customer, as the Schedule itself draws it. A technician the metro does not have that
- * day is left out, since the window it is shown in has less room than the Schedule.
+ * day is left out, since the window it is shown in has less room than the Schedule; `names` still has them.
  */
 export async function loadCustomerDay(clientId: string, place: { lat: number; lng: number } | null, date: string): Promise<CustomerDay | null> {
   const metro = await nearestMetro(clientId, place);
@@ -24,5 +24,6 @@ export async function loadCustomerDay(clientId: string, place: { lat: number; ln
   });
   const shown = new Set(technicians.map(technician => technician.id));
   const here = (item: { technicianId: string; date: string }) => item.date === date && shown.has(item.technicianId);
-  return { metro, date, version: calendar.version, technicians, appointments: calendar.appointments.filter(here), absences: calendar.absences.filter(here) };
+  const names = Object.fromEntries(calendar.technicians.map(technician => [technician.id, technician.name]));
+  return { metro, date, version: calendar.version, names, technicians, appointments: calendar.appointments.filter(here), absences: calendar.absences.filter(here) };
 }

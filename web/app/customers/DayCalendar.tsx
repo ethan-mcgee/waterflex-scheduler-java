@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState, type CSSProperties, type PointerEvent as ReactPointerEvent } from "react";
+import { useCallback, useEffect, useState, type CSSProperties, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 import { GripVertical } from "lucide-react";
 import { errorMessage, readResponse } from "@/lib/contracts";
 import { customerDay, type CustomerDay } from "@/lib/customerContracts";
@@ -45,19 +45,21 @@ const COLUMN_PX = 104;
 
 /**
  * The day of the Schedule a work order is placed on, drawn by the Schedule's own grid: every visit with its drive, the
- * lunches and time off, the striped places the work order could go, and the place picked. Only the work order moves:
+ * lunches and time off, the striped places the work order could go, and the place picked. It goes back no further than the
+ * `earliest` day that can be booked, and `card` is the work order to drag from its head. Only the work order moves:
  * other customers' visits are looked at, never picked up. While something is saving (`locked`) nothing on it can be used.
  */
-export function DayCalendar({ date, monday, loaded, timezone, drive, overlay, locked, timingError, onDate, onChange }: {
+export function DayCalendar({ date, monday, loaded, timezone, drive, overlay, locked, timingError, earliest, card, onDate, onChange }: {
   date: string; monday: string; loaded: LoadedDay | null; timezone: string; drive: DriveState; overlay: ReturnType<typeof usePlacementOverlay>; locked: boolean;
   /** Why the day's visits could not be timed around the work order, when they could not. */
   timingError: string | null;
+  earliest: string; card: ReactNode;
   onDate: (date: string) => void; onChange: () => void;
 }) {
   const current = loaded !== null && loaded.date === date ? loaded : null;
   const day = current !== null && "day" in current ? current.day : null;
   return <section className={styles.day} aria-label="Schedule" data-day={date} data-day-ready={day !== null} inert={locked}>
-    <div className={styles.dayHead}><DaySteps date={date} timezone={timezone} onDate={onDate} level="h3" />{day !== null && <span className={styles.quiet}>{day.metro.name}</span>}</div>
+    <div className={styles.dayHead}><DaySteps date={date} timezone={timezone} onDate={onDate} level="h3" earliest={earliest} />{card}{day !== null && <span className={styles.quiet}>{day.metro.name}</span>}</div>
     {day === null || day.technicians.length === 0 ? <p className={styles.dayNote} role="status">{day !== null ? `No technician works from ${day.metro.name} on this day.` : current !== null && "error" in current ? current.error : "Loading the day..."}</p>
       : <>
         <DayGrid date={date} technicians={day.technicians} byCell={visitsByCell(day.appointments)} absences={day.absences} {...timelineHours(day.technicians, date)} timezone={timezone} onSelect={null}
@@ -72,9 +74,9 @@ export function DayCalendar({ date, monday, loaded, timezone, drive, overlay, lo
 }
 
 /** The work order waiting to be placed, in its category's color, as its visit will be: dragged from here onto a technician. */
-export function PlacingCard({ job, service, onPress }: { job: DragJob; /** Its reason codes, as its visit will name them. */ service: string; onPress: (event: ReactPointerEvent) => void }) {
+export function PlacingCard({ job, onPress }: { job: DragJob; onPress: (event: ReactPointerEvent) => void }) {
   const tint: CSSProperties & Record<"--svc", string> = { "--svc": job.serviceColor.color, color: job.serviceColor.text };
   return <div className={styles.placingCard} style={tint} onPointerDown={onPress} title="Drag onto a technician" data-placing-card={job.id}>
-    <GripVertical size={14} aria-hidden /><span><strong>{job.customerName}</strong><small>{service}, {job.durationMin} min</small></span>
+    <GripVertical size={14} aria-hidden /><span><strong>{job.customerName}</strong><small>{job.serviceName}, {job.shownMin} min</small></span>
   </div>;
 }

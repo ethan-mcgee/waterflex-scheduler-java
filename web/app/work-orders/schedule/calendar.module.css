@@ -1237,6 +1237,23 @@
   background: var(--svc-drive);
 }
 
+/* A picked place drawn as the visit it will be, where it is booked with its customer: solid, and over the drives beside it. */
+.ghostVisit {
+  border-style: solid;
+  box-shadow: 0 2px 10px color-mix(in srgb, var(--svc, var(--brand)) 30%, transparent);
+}
+
+.ghostVisit .ghostBody {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+}
+
+.ghostVisit .cardService {
+  color: inherit;
+  font-weight: 400;
+}
+
 /* The chosen place, picked up again to try another until Save or Cancel. */
 .ghostMovable {
   pointer-events: auto;

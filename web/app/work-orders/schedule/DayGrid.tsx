@@ -7,6 +7,7 @@ import type { ServiceColor } from "@/lib/categoryColors";
 import { UNHELD_REASON_TEXT, type LunchOrder, type UnheldReason } from "@/lib/lunchBreak";
 import { msToNextMinute, nowMinute } from "@/lib/nowLineCore";
 import type { Spot } from "@/lib/placementRules";
+import { shownMinutes } from "@/lib/reasonCodesCore";
 import { attachedDrive, driveLabel, lunchSplit, type LunchSplit, type VisitDrive } from "@/lib/scheduleDrive";
 import { laneLayout, type LaneItem, type LanePlace } from "@/lib/scheduleLanes";
 import { hourMarks } from "@/lib/timeAxisCore";
@@ -163,11 +164,18 @@ function TimelineCell({
       bottom: px(Math.max(ghost.startMinute, timelineStart)) + CARD_INSET_PX + Math.max(minCardPx(hourPx), (ghost.durationMinutes / 60) * hourPx - 2 * CARD_INSET_PX) }
     : { top: px(Math.max(ghost.startMinute - (ghost.bands.before?.minutes ?? 0), timelineStart)),
       bottom: px(Math.min(ghost.startMinute + ghost.durationMinutes + (ghost.bands.after?.minutes ?? 0), timelineEnd)) };
+  // A visit booked with its customer is read out from its place, so it has the column's width, over the drives beside it.
+  // It shares the column only with a visit booked at the same time, which it must not hide.
+  const ghostVisit = ghost === null ? null : { top: px(ghost.startMinute), bottom: px(ghost.startMinute + ghost.durationMinutes) };
+  const ghostWide = overlay?.forCustomer === true && ghost !== null && !ghost.hover && ghostVisit !== null && !cards.some(({ timelineStyle, bodyPx, block }) => {
+    const top = timelineStyle.top + (block?.before?.px ?? 0);
+    return top < ghostVisit.bottom && top + bodyPx > ghostVisit.top;
+  });
   // While places are shown, what overlaps shares the column in lanes, calendar style; otherwise every shape is full width.
   const lanes = windowBoxes.length === 0 && (ghostBox === null || ghost?.hover !== false) ? new Map<string, LanePlace>() : laneLayout([
     ...cards.map(({ appointment, timelineStyle }): LaneItem => ({ id: appointment.id, top: timelineStyle.top, bottom: timelineStyle.top + timelineStyle.height })),
     ...windowBoxes.map(({ window, top, height }): LaneItem => ({ id: `window:${window.key}`, top, bottom: top + height })),
-    ...(ghostBox === null || ghost?.hover !== false ? [] : [{ id: GHOST_ID, top: ghostBox.top, bottom: ghostBox.bottom }]),
+    ...(ghostBox === null || ghost?.hover !== false || ghostWide ? [] : [{ id: GHOST_ID, top: ghostBox.top, bottom: ghostBox.bottom }]),
   ]);
   const windowTint: Partial<Record<"--place" | "--place-text" | "--place-soft", string>> = overlay?.colors == null ? {}
     : { "--place": overlay.colors.color, "--place-text": overlay.colors.text, "--place-soft": overlay.colors.border };
@@ -253,7 +261,8 @@ function TimelineCell({
         const subject = overlay !== undefined && overlay.subjectId === appointment.id;
         return (
           <Fragment key={appointment.id}>
-          {detached !== null && <span className={styles.detachedDrive} data-drive={detached.edge} data-drive-detached={appointment.id}
+          {/* A drive on the far side of the lunch stands apart from its visit, and dims with it. */}
+          {detached !== null && <span className={`${styles.detachedDrive} ${emphasisOf(appointment.id).emphasis === "dimmed" ? styles.dimmedCard ?? "" : ""}`} data-drive={detached.edge} data-drive-detached={appointment.id}
             data-drive-minutes={detached.band.minutes} title={detached.band.label}
             style={{ "--svc": colors.color, top: detached.top, height: detached.band.px } as CSSProperties & Record<"--svc", string>}>
             <span className={styles.driveLabel} style={{ color: colors.text }}>{detached.band.minutes} min</span>
@@ -285,16 +294,18 @@ function TimelineCell({
       {windowBoxes.map(({ window, top, height }) => {
         // Shaded in the subject's reason code color, so its places read as its own; without one, in the brand color.
         const lane = lanes.get(`window:${window.key}`);
-        // A move's window says its time, Best on the best one, and the drive it adds; a job's says it against the best.
-        if (overlay?.moving === true) return (
+        // A move's window says its time, Best on the best one, and the drive it adds; so does one offered to a customer, with
+        // the arrival it promises. A job's on the Schedule says its drive against the best.
+        if (overlay?.moving === true || window.arrival !== null) return (
           <button key={window.key} type="button" data-place-window={window.key} data-place-best={window.best ? "true" : undefined}
             data-place-changes={window.changesWindow ? "true" : undefined}
             className={`${styles.placeWindow} ${styles.placeWindowStack} ${window.best ? styles.placeWindowBest : ""} ${window.changesWindow ? styles.placeWindowChanges : ""}`}
-            {...laneData(lane)} style={{ top, height, ...laneStyle(lane), ...windowTint }} onClick={() => overlay.onChoose(window.spot, window.plannedStart)}
-            title={`${window.time} ${window.drive}`} aria-label={`${window.time}, ${window.best ? "best, " : ""}${window.drive}${window.changesWindow ? ", changes the window" : ""}, on ${technician.name}'s route`}>
+            {...laneData(lane)} style={{ top, height, ...laneStyle(lane), ...windowTint }} onClick={() => overlay?.onChoose(window.spot, window.plannedStart)}
+            title={[window.time, window.arrival, window.drive].filter(Boolean).join(", ")} aria-label={`${window.time}, ${window.best ? "best, " : ""}${window.arrival === null ? "" : `${window.arrival}, `}${window.drive}${window.changesWindow ? ", changes the window" : ""}, on ${technician.name}'s route`}>
             <span className={styles.placeWindowLine}>
               <span className={styles.placeWindowTime}>{window.time}</span>{window.best && <> <span className={styles.placeWindowTag}>Best</span></>}
             </span>{" "}
+            {window.arrival !== null && <><span>{window.arrival}</span>{" "}</>}
             <span>{window.drive}</span>
             {window.changesWindow && <> <span className={styles.placeWindowNote}>Changes the Window</span></>}
           </button>
@@ -313,10 +324,12 @@ function TimelineCell({
         const kinds = ghost.hover ? { "data-hover-ghost": ghost.kind } : { "data-placement-ghost": ghost.kind };
         // A picked place is drawn in the subject's service color, as it would be booked; one that cannot hold stays red.
         const service = ghost.colors !== null && ghost.ok ? ghost.colors : null;
-        const classes = `${styles.placementGhost} ${ghost.hover ? styles.hoverGhost : ""} ${ghost.ok ? "" : styles.placementGhostProblem} ${ghost.onPress === null ? "" : styles.ghostMovable} ${service === null ? "" : styles.ghostService}`;
+        const classes = `${styles.placementGhost} ${ghost.hover ? styles.hoverGhost : ""} ${ghost.ok ? "" : styles.placementGhostProblem} ${ghost.onPress === null ? "" : styles.ghostMovable} ${service === null ? "" : styles.ghostService} ${ghost.visit === null ? "" : styles.ghostVisit}`;
         const tint: Partial<Record<"--svc" | "--svc-tint" | "--svc-text" | "--svc-drive", string>> = service === null ? {}
           : { "--svc": service.color, "--svc-tint": service.tint, "--svc-text": service.text, "--svc-drive": service.drive };
-        const detail = ghost.detail === null ? null : <span className={styles.ghostDetail}>{ghost.detail}</span>;
+        const says = ghost.visit !== null ? <>
+          <span className={styles.cardTime}>{ghost.visit.time}</span><span className={styles.cardCustomer}>{ghost.visit.customer}</span><span className={styles.cardService}>{ghost.visit.service}</span>
+        </> : <>{ghost.detail !== null && <span className={styles.ghostDetail}>{ghost.detail}</span>}{ghost.label}</>;
         // The chosen place can be picked up and dropped again, as often as needed, until Save or Cancel.
         const grab = ghost.onPress === null ? {} : { onPointerDown: ghost.onPress, title: "Drag to try another place" };
         // The preview of a picked place shares the column with what it overlaps. The one under the pointer is drawn on top,
@@ -337,7 +350,7 @@ function TimelineCell({
         if (bands === null) return (<>
           <div className={classes} {...kinds} {...grab} {...laneData(lane)}
             style={{ top: ghostBox.top, height: ghostBox.bottom - ghostBox.top, ...laneStyle(lane), ...tint }}>
-            {detail}{ghost.label}
+            {says}
           </div>
           {inside}
           {foot}
@@ -351,7 +364,7 @@ function TimelineCell({
             {bands.before !== null && <span className={styles.ghostDrive} style={{ height: Math.max(0, visitTop - top) }} data-drive="before">
               <span className={styles.driveLabel}>{bands.before.label}</span>
             </span>}
-            <span className={styles.ghostBody}>{detail}{ghost.label}</span>
+            <span className={styles.ghostBody}>{says}</span>
             {bands.after !== null && <span className={styles.ghostDrive} style={{ height: Math.max(0, bottom - visitBottom) }} data-drive="after">
               <span className={styles.driveLabel}>{bands.after.label}</span>
             </span>}
@@ -434,6 +447,8 @@ export interface PlaceWindow {
   key: string; spot: Spot; plannedStart: string; startMinute: number; durationMinutes: number;
   /** The start as the window says it, and how it compares with the best place ("Best, +9 min", "+5 min vs best"). */
   time: string; label: string; best: boolean;
+  /** "Arrival 12 to 4 PM", where a visit is booked with its customer; null on the Schedule, which says `label` instead. */
+  arrival: string | null;
   /** The drive the place adds ("+9 min drive"), and whether its start leaves the promised window: what a move's window says. */
   drive: string; changesWindow: boolean;
 }
@@ -445,13 +460,18 @@ export interface CellOverlay {
   windows: PlaceWindow[];
   /** Whether a visit is being moved: its windows, its picked place's Save and its warnings are drawn here, not in the sidebar. */
   moving: boolean;
+  /** Whether a visit is being booked with its customer: a picked place is drawn as the visit it will be, across its column. */
+  forCustomer: boolean;
   /**
    * The chosen start's preview, or while dragging, where a drop under the pointer would land (`hover`, with `detail`
    * saying the start and the drive). `bands` are the drive in and on the lunch order draws with it, null with no road route;
    * `onPress` picks the chosen place up again.
    */
   ghost: { startMinute: number; durationMinutes: number; label: string; kind: string; ok: boolean; bands: GhostBands | null;
-    hover: boolean; detail: string | null; onPress: ((event: ReactPointerEvent) => void) | null;
+    hover: boolean; detail: string | null;
+    /** What the picked place says as the visit it will be; null draws it as a preview named by its `label`. */
+    visit: { time: string; customer: string; service: string } | null;
+    onPress: ((event: ReactPointerEvent) => void) | null;
     /** The subject's service color, which a picked place is drawn in; null draws it in the brand color. */
     colors: ServiceColor | null;
     /** A moved visit's picked place: its warnings and Save, drawn under it. Null while dragging, and for a job. */
@@ -482,7 +502,7 @@ export type CardDrag = { press: (appointment: ScheduleAppointment, event: ReactP
 export interface GhostBands { before: { minutes: number; label: string } | null; after: { minutes: number; label: string } | null }
 
 /** The parts of a waiting job its card in the hand and its places are drawn from. */
-export type DragJob = Pick<ScheduleJob, "id" | "customerName" | "serviceName" | "serviceColor" | "durationMin">;
+export type DragJob = Pick<ScheduleJob, "id" | "customerName" | "serviceName" | "serviceColor" | "durationMin" | "shownMin">;
 
 /** What a drag carries: an appointment to move, or a job waiting for the calendar. */
 export type DragItem = { kind: "appointment"; appointment: ScheduleAppointment } | { kind: "job"; job: DragJob };
@@ -669,7 +689,7 @@ export function DayGrid({
 const ACTS = "button, a, input, select, textarea, label, [data-placement-ghost], [data-hover-ghost]";
 
 /**
- * The card in the user's hand while it is dragged: small, with the customer and how long the visit takes, so the places
+ * The card in the user's hand while it is dragged: small, with the customer and the time allotted, so the places
  * under it stay in view; the place under the pointer says where a drop would land. It takes no pointer events, so the
  * cell under it is found.
  */
@@ -679,8 +699,7 @@ export function HandCard({ item, x, y, grip }: { item: DragItem; x: number; y: n
   const left = x - Math.min(grip?.dx ?? 12, 16);
   const top = y - Math.min(grip?.dy ?? 12, 16);
   const colors = item.kind === "appointment" ? item.appointment.serviceColor : item.job.serviceColor;
-  const minutes = item.kind === "appointment"
-    ? Math.round((Date.parse(item.appointment.plannedEnd) - Date.parse(item.appointment.plannedStart)) / 60000) : item.job.durationMin;
+  const minutes = item.kind === "appointment" ? shownMinutes(item.appointment.workOrder) : item.job.shownMin;
   const style: CSSProperties & Record<"--svc", string> = { left, top, width, "--svc": colors.color, color: colors.text };
   return (
     <div className={styles.handCard} style={style} aria-hidden="true" data-hand-card>

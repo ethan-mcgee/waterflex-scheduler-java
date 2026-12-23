@@ -215,7 +215,16 @@ test("a visit is booked for a customer from the page, filled in from their plan"
   await fromMenu(page, cycle, "Book Visit for Customer");
   const dialog = page.getByRole("dialog", { name: "Book Visit for Customer" });
   await expect(dialog).toContainText(`Filter Change, due ${shortDate(soon)}.`);
-  await expect(dialog.getByLabel("First Name")).toHaveValue("Tara");
+  await expect(dialog.getByRole("group", { name: "Contact" })).toContainText("Tara");
+  // It opens on the day the visit is due. As from the customer's page, tomorrow is the first day it can be booked on.
+  const day = dialog.locator("[data-day]");
+  await expect(day).toHaveAttribute("data-day", soon);
+  await dialog.getByLabel("Go to date").fill(addCalendarDays(today, 1));
+  await expect(day).toHaveAttribute("data-day", addCalendarDays(today, 1));
+  await expect(dialog.getByRole("button", { name: "Previous day" })).toBeDisabled();
+  await dialog.getByLabel("Go to date").fill(today);
+  await expect(day).toHaveAttribute("data-day", addCalendarDays(today, 1));
+  await expect(dialog.getByRole("button", { name: "Today", exact: true })).toHaveCount(0);
   await expect(dialog.getByRole("combobox", { name: "Reason Code", exact: true })).toHaveValue(/Filter Change/);
   await expect(dialog.getByLabel("Customer Request")).toHaveValue("Replace the filters");
   await press(dialog, "Request Follow-Up");

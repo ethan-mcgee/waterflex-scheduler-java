@@ -6,6 +6,7 @@ import { resolveWeeklyDay, validateVersions } from "@/lib/technicianAvailability
 import { serviceColor } from "@/lib/categoryColors";
 import { leadCategory } from "@/lib/reasonCodeCategories";
 import { reasonCodeOptions } from "@/lib/reasonCodeOptions";
+import { shownMinutes } from "@/lib/reasonCodesCore";
 import { placeLine, workOrderStatus } from "@/lib/workOrdersDayCore";
 import { WORK_ORDER_INCLUDE, workOrderFields } from "@/lib/workOrderFields";
 import type { ScheduleAbsence, ScheduleAppointment, ScheduleJob, ScheduleService, ScheduleTechnician } from "./types";
@@ -73,7 +74,7 @@ export async function loadCalendar(clientId: string, metro: CalendarMetro, date:
   ]);
   const colorOf = (job: Parameters<typeof workOrderFields>[0]) => serviceColor(leadCategory(workOrderFields(job).reasonCodes));
   const jobs: ScheduleJob[] = pendingJobs.map(job => ({ id: job.id, customerName: `${job.customer.firstName} ${job.customer.lastName}`,
-    serviceCode: job.service.code, serviceName: job.service.name, serviceColor: colorOf(job), durationMin: job.durationMin,
+    serviceCode: job.service.code, serviceName: job.service.name, serviceColor: colorOf(job), durationMin: job.durationMin, shownMin: shownMinutes(job),
     workOrder: workOrderFields(job),
     addressLine: `${job.address.line1}, ${job.address.city}, ${job.address.state}`, place: placeLine(job.address.city, job.address.state, job.address.postalCode),
     located: job.address.lat !== null && job.address.lng !== null, followUp: job.manualFollowUpStatus }));

@@ -64,12 +64,14 @@ const typed = z.string().nullable();
  * schedule version, read before the rest, so the page can tell when any of it changed.
  */
 export const customerDay = z.object({ metro: customerMetro, date, version: text,
+  /** Every technician the metro has that week, by ID: a time found on another day may be with one this day is without. */
+  names: z.record(text, text),
   technicians: z.array(z.object({ id: text, name: text, color: text, photoUrl: text.nullable(), shiftStartMin: dayMinute, shiftEndMin: dayMinute,
     days: z.record(date, z.object({ member: z.boolean(), available: z.boolean(), shiftStartMin: dayMinute.nullable(), shiftEndMin: dayMinute.nullable() }).strict()) }).strict()),
   appointments: z.array(z.object({ id: text, jobId: text, technicianId: text, technicianName: text, date, customerName: text, accountNumber: text.nullable(), serviceCode: text, serviceName: text,
     serviceColor: z.object({ color: text, tint: text, border: text, text, drive: text }).strict(), status: z.enum(["SCHEDULED", "COMPLETED"]).nullable(),
     workOrder: z.object({ reasonCodes: z.array(z.object({ code: text, name: text, category: codeCategoryRef.nullable() }).strict()).min(1), workOrderType: typed, purchaseOrder: typed, technicianMessage: typed, customerRequest: typed,
-      callFirst: z.boolean().nullable(), durationMin: z.int().positive(), suggestedDurationMin: z.int().positive().nullable(), durationOverridden: z.boolean() }).strict(),
+      callFirst: z.boolean().nullable(), durationMin: z.int().positive(), allottedMin: z.int().positive().nullable(), suggestedDurationMin: z.int().positive().nullable(), durationOverridden: z.boolean() }).strict(),
     addressLine: z.string(), place: z.string(), postalCode: z.string(), windowStart: instant, windowEnd: instant, plannedStart: instant, plannedEnd: instant }).strict()),
   absences: z.array(z.object({ technicianId: text, date, startMin: dayMinute, endMin: dayMinute }).strict()) }).strict();
 export type CustomerDay = z.infer<typeof customerDay>;

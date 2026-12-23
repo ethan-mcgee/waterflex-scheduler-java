@@ -31,7 +31,7 @@ async function seed(): Promise<Fixture> {
   const address = await prisma.address.create({ data: { customerId: customer.id, line1: "1 Panel St", city: "Omaha", state: "NE", postalCode: "68102",
     lat: 41.27, lng: -95.9, geocodePrecision: "ROOFTOP" } });
   const visitJob = await prisma.job.create({ data: { customerId: customer.id, addressId: address.id, serviceId: leak.id, durationMin: 50,
-    suggestedDurationMin: 50, durationOverridden: false, callFirst: true, workOrderType: "Repair", status: "SCHEDULED" } });
+    allottedMin: 45, suggestedDurationMin: 50, durationOverridden: false, callFirst: true, workOrderType: "Repair", status: "SCHEDULED" } });
   const visit = await prisma.appointment.create({ data: { jobId: visitJob.id, technicianId: technician.id, serviceDate: new Date(`${DATE}T00:00:00Z`),
     windowStart: new Date(utc(15)), windowEnd: new Date(utc(17)), plannedStart: new Date(utc(15)), plannedEnd: new Date(utc(16)), sequence: 0 } });
   const waitingJob = await prisma.job.create({ data: { customerId: customer.id, addressId: address.id, serviceId: salt.id, durationMin: 40, status: "PENDING",
@@ -68,7 +68,7 @@ test.describe("the work order panel", () => {
     const dialog = page.getByRole("dialog");
     const workOrder = dialog.locator(`[data-work-order="${fixture.visitJob}"]`);
     await expect(workOrder).toContainText("Panel leak (UI_PANEL_LEAK)");
-    await expect(workOrder).toContainText("50 min, suggested by the reason codes");
+    await expect(workOrder).toContainText("45 min, from the reason codes");
     await expect(workOrder).toContainText("Repair");
     await expect(workOrder.locator("dt", { hasText: "Call First" }).locator("+ dd")).toHaveText("Yes");
     await expect(workOrder.locator("dt", { hasText: "Purchase Order" }).locator("+ dd")).toHaveText("None");
@@ -124,14 +124,14 @@ test.describe("the work order panel", () => {
     await expect(popup.getByLabel("Street address")).toHaveValue("1 Panel St");
     await expect(popup.getByLabel("Street address")).toBeDisabled();
     await expect(popup.getByRole("group", { name: "Service Location" }).getByLabel("Service location map")).toBeVisible();
-    // A job taken in before reason codes offers its code's suggestion, not its old time; call first was never said.
+    // A job taken in before reason codes offers its code's minutes, not its old time; call first was never said.
     await expect(popup.getByLabel("Reason Code", { exact: true })).toHaveValue("Panel salt bridge (UI_PANEL_SALT), 30 min");
     await expect(popup.getByLabel("Time Allotted (min)")).toHaveValue("30");
     await expect(popup.getByLabel("Call First")).not.toBeChecked();
     await expect(popup.getByRole("button", { name: "Save Changes" })).toBeDisabled();
     await popup.getByRole("button", { name: "Add Another Reason Code" }).click();
     await chooseReasonCode(popup, "UI_PANEL_LEAK", "Second Reason Code");
-    await expect(popup.getByLabel("Time Allotted (min)")).toHaveValue("80");
+    await expect(popup.getByLabel("Time Allotted (min)")).toHaveValue("75");
     await popup.getByLabel("Time Allotted (min)").fill("90");
     await popup.getByRole("button", { name: "Save Changes" }).click();
 
@@ -139,7 +139,7 @@ test.describe("the work order panel", () => {
     await expect(panel(page).locator(`[data-job-id="${fixture.waitingJob}"]`)).toContainText("Panel salt bridge +1 more, 90 min");
     const job = required(await prisma.job.findUnique({ where: { id: fixture.waitingJob }, include: { reasonCodes: true } }), "the waiting job");
     // Call first stays unsaid, and the message to the technician the popup does not ask for is kept.
-    expect(job).toMatchObject({ serviceId: fixture.salt, durationMin: 90, suggestedDurationMin: 80, durationOverridden: true, callFirst: null,
+    expect(job).toMatchObject({ serviceId: fixture.salt, durationMin: 95, allottedMin: 90, suggestedDurationMin: 80, durationOverridden: true, callFirst: null,
       technicianMessage: "Old gate code 99" });
     expect(job.reasonCodes.map(item => item.position)).toEqual([2]);
   });

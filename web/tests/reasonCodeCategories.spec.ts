@@ -102,7 +102,7 @@ for (const [label, catalog] of Object.entries(CATALOGS)) test(`a code has one co
   const made = await dealership(label.replace(/[^a-z]+/g, "-"), catalog), entry = required(catalog.codes.find(item => item.code === catalog.shown), catalog.shown);
   const category = required(entry.category ?? undefined, "category"), color = required(catalog.categories[category], category), serviceId = required(made.codes.get(entry.code), entry.code);
   await as(page, made, baseURL);
-  const now = await visit(made, entry.code, today, 9), outstanding = await visit(made, entry.code, addCalendarDays(today, -2), 9), done = await visit(made, entry.code, addCalendarDays(today, -3), 9, "COMPLETED");
+  const now = await visit(made, entry.code, today, 9), next = await visit(made, entry.code, addCalendarDays(today, 1), 9), outstanding = await visit(made, entry.code, addCalendarDays(today, -2), 9), done = await visit(made, entry.code, addCalendarDays(today, -3), 9, "COMPLETED");
   const plan = { workOrderType: "Maintenance", intervalUnit: "MONTH" as const, intervalCount: 6 };
   await prisma.recurringTemplate.create({ data: { clientId: made.clientId, name: "Half Yearly", serviceId, ...plan, callFirst: false, showBalance: false, source: "PORTAL" } });
   await prisma.recurringSeries.create({ data: { clientId: made.clientId, accountId: made.accountId, serviceId, ...plan, startDate: midnight(addCalendarDays(today, 3)) } });
@@ -124,11 +124,11 @@ for (const [label, catalog] of Object.entries(CATALOGS)) test(`a code has one co
     await tagIn(other.locator(inside).first(), where);
   }
 
-  // The same color in the calendar beside Add Work Order.
+  // The same color in the calendar beside Add Work Order, which opens on tomorrow.
   const third = await context.newPage();
   await third.goto(customerHref("C-1", "work-orders"));
   await expect(async () => { await press(third, "Add Work Order"); await expect(third.getByRole("dialog", { name: "Add Work Order" })).toBeVisible({ timeout: 1_000 }); }).toPass();
-  const small = third.getByRole("dialog").locator(`[data-appointment-id="${required(now.appointment?.id, "visit")}"]`);
+  const small = third.getByRole("dialog").locator(`[data-appointment-id="${required(next.appointment?.id, "visit")}"]`);
   await expect(small).toHaveCSS("color", drawnIn(color));
 
   // A new color reaches all three without loading them again.

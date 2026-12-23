@@ -11,6 +11,7 @@ import { overnightReview } from "@/lib/overnightReview";
 import { frozen } from "@/lib/apiTimeOffCore";
 import { activeRun } from "@/lib/overnight";
 import { CATEGORY_SELECT, categoryRef } from "@/lib/reasonCodeCategories";
+import { shownMinutes } from "@/lib/reasonCodesCore";
 import { loadSolverSettings } from "@/lib/clientSettingsStore";
 import { MapPinOff } from "lucide-react";
 import DispatchBoard from "@/app/dispatch/DispatchBoard";
@@ -116,7 +117,7 @@ export default async function OptimizePage({
       addressLine: [a.job.address.line1, a.job.address.line2, a.job.address.city].filter(Boolean).join(", "),
       lat: a.job.address.lat,
       lng: a.job.address.lng,
-      durationMin: a.job.durationMin,
+      allottedMin: shownMinutes(a.job),
       geocodePrecision: a.job.address.geocodePrecision,
       pinConfirmedAt: a.job.address.pinConfirmedAt?.toISOString() ?? null,
       jobStatus: a.job.status,

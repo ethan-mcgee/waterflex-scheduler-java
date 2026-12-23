@@ -11,7 +11,7 @@ import { initialAvailability } from "../lib/technicianAvailability";
 const prisma = createPrismaClient();
 const run = `${Date.now()}`, ZONE = "America/Chicago", mine = `layout-${run}`, SOURCE = "browser-test-layout";
 const today = todayInTz(ZONE), midnight = (date: string) => new Date(`${date}T00:00:00.000Z`);
-const FORM = 26, WORK = 17, FIELD = 32;
+const FORM = 26, WORK = 17, FIELD = 32, ROW = 34;
 
 test.beforeAll(async () => {
   await prisma.client.create({ data: { id: mine, name: mine } });
@@ -145,7 +145,7 @@ test("work orders and recurring work orders", async ({ page }) => {
   await check(page, "Edit Recurring Work Order", WORK);
   await page.goto(customer("work-orders"));
   await press(page, "Add Work Order");
-  await check(page, "Add Work Order", WORK);
+  await check(page, "Add Work Order", WORK, ROW);
   await page.goto("/work-orders/recurring/templates");
   await press(page, "New Template");
   await check(page, "New Template", WORK);

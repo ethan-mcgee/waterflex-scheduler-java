@@ -4,7 +4,7 @@ import { useCallback, useEffect, useId, useMemo, useRef, useState, type FormEven
 import type { z } from "zod";
 import { errorMessage, readResponse, workOrderContact, workOrderSaved } from "@/lib/contracts";
 import { formatStoredPhone } from "@/lib/phone";
-import { suggestedMinutes } from "@/lib/reasonCodesCore";
+import { codeMinutes, shownMinutes } from "@/lib/reasonCodesCore";
 import { InputField } from "@/app/portal/ui/fields";
 import { useAbortOnUnmount } from "@/app/portal/useAbortOnUnmount";
 import AddressPinMap, { type MapFocus, type MapStatus } from "./AddressPinMap";
@@ -18,7 +18,7 @@ type Contact = z.infer<typeof workOrderContact>;
 /** The work order's draft as it was saved, so the window starts from it and can tell what changed. */
 function savedDraft(job: ScheduleJob): WorkOrderDraft {
   const { workOrder } = job;
-  return { reasonCodes: workOrder.reasonCodes.map(code => code.code), allotted: workOrder.durationOverridden ? String(workOrder.durationMin) : null,
+  return { reasonCodes: workOrder.reasonCodes.map(code => code.code), allotted: workOrder.durationOverridden ? String(shownMinutes(workOrder)) : null,
     workOrderType: workOrder.workOrderType ?? "", purchaseOrder: workOrder.purchaseOrder ?? "", customerRequest: workOrder.customerRequest ?? "",
     callFirst: workOrder.callFirst };
 }
@@ -60,8 +60,9 @@ export default function EditWorkOrderDialog({ job, services, onClose, onSaved }:
   const chosen = useMemo(() => draft.reasonCodes.filter(code => code !== "").map(code => services.find(item => item.code === code))
     .filter(item => item !== undefined), [services, draft.reasonCodes]);
   // A code no longer offered (retired since) gives no suggestion rather than a partial one.
-  const suggested = chosen.length > 0 && chosen.length === draft.reasonCodes.length ? suggestedMinutes(chosen) : null;
-  const allotted = allottedTime(draft, suggested);
+  const timed = chosen.length === draft.reasonCodes.length ? chosen : [];
+  const suggested = codeMinutes(timed);
+  const allotted = allottedTime(draft, timed);
   const ready = allotted !== null && "minutes" in allotted ? allotted : null;
   const changed = JSON.stringify(draft) !== JSON.stringify(original);
   const canSave = changed && !saving && ready !== null && draft.reasonCodes.every(code => code !== "");
@@ -97,7 +98,7 @@ export default function EditWorkOrderDialog({ job, services, onClose, onSaved }:
         signal: controller.signal, method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
       });
       await readResponse(response, workOrderSaved);
-      const before = timingOf(original, workOrder.durationOverridden ? workOrder.durationMin : null);
+      const before = timingOf(original, workOrder.durationOverridden ? shownMinutes(workOrder) : null);
       onSaved(timingOf(draft, ready.overridden ? ready.minutes : null) !== before);
     } catch (failure) {
       if (!controller.signal.aborted) setError(errorMessage(failure, "The work order could not be saved. Try again."));

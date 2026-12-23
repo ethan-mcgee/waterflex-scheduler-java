@@ -34,4 +34,7 @@ test("the suggested time is the chosen codes', and nothing before one is chosen"
   assert.equal(suggestedTime({ reasonCodes: ["FEC", "FCK"] }, codes), 45);
   assert.equal(suggestedTime({ reasonCodes: [""] }, codes), null);
   assert.equal(suggestedTime({ reasonCodes: ["GONE"] }, codes), null);
+  // Their buffer is never shown, but a visit no day can hold with it has no time to suggest.
+  assert.equal(suggestedTime({ reasonCodes: ["S06"] }, [{ code: "S06", estDurationMin: 60, bufferPct: 0.15 }]), 60);
+  assert.equal(suggestedTime({ reasonCodes: ["LONG"] }, [{ code: "LONG", estDurationMin: 700, bufferPct: 0.15 }]), null);
 });

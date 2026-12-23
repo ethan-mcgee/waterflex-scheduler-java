@@ -340,3 +340,51 @@
   color: var(--wo-primary);
   font-weight: 600;
 }
+
+/*
+ * A form in rows, for a narrow column beside something else: each label at the left of its value, a thin line under
+ * both. Set data-fields="rows" on the group; the fields in it are the same ones.
+ */
+[data-fields="rows"] .box {
+  gap: 0;
+}
+
+[data-fields="rows"] .field {
+  --field-h: 34px;
+  display: grid;
+  grid-template-columns: var(--row-label, 108px) minmax(0, 1fr);
+  border: 0;
+  border-bottom: 1px solid var(--wo-line-soft);
+  border-radius: 0;
+  background: none;
+}
+
+[data-fields="rows"] .field:focus-within {
+  border-bottom-color: var(--wo-primary);
+  box-shadow: inset 0 -1px 0 var(--wo-primary);
+}
+
+[data-fields="rows"] .field.field.field > label {
+  position: static;
+  max-width: none;
+  padding: 0 var(--space-3) 0 0;
+  overflow: visible;
+  transform: none;
+  background: none;
+  color: var(--wo-muted);
+  font-size: var(--text-md);
+  line-height: 1.2;
+  opacity: 1;
+  transition: none;
+  white-space: normal;
+}
+
+[data-fields="rows"] .field > input {
+  padding-left: 0;
+  font-weight: 500;
+}
+
+[data-fields="rows"] .field > input::placeholder {
+  color: var(--wo-muted);
+  font-weight: 400;
+}

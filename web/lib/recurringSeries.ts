@@ -4,7 +4,7 @@ import { prisma } from "./prisma";
 import { dayOf } from "./customerDataCore";
 import { nextDue, type Recurrence } from "./recurrenceCore";
 import { NEVER, ownFields, planEnded, PREFERRED_TIMES, visitText, type PlanEnd, type PreferredTime, type VisitDetails } from "./recurringPlanCore";
-import { suggestedMinutes } from "./reasonCodesCore";
+import { codeMinutes } from "./reasonCodesCore";
 import { Refused, written, type Failure } from "./refusedWrite";
 import { CATEGORY_SELECT, REASON_CODE_SELECT, reasonCodeRef, type ReasonCodeRef } from "./reasonCodeCategories";
 
@@ -67,7 +67,7 @@ export interface CustomerSeries extends VisitDetails, PlanEnd {
 export function customerSeriesOf(row: StoredSeries): CustomerSeries {
   const codes = [row.service, ...row.reasonCodes.map(item => item.reasonCode)], details = visitDetailsOf(row), end = endOf(row), recurrence = recurrenceOf(row), time = preferredTime(row.preferredTime);
   return { id: row.id, ...details, ...end, template: row.template === null ? null : { id: row.template.id, name: row.template.name }, codes: codes.map(reasonCodeRef),
-    minutes: row.durationMin ?? suggestedMinutes(codes), purchaseOrder: row.purchaseOrder, firstVisitDate: recurrence.startDate, lastVisitDate: recurrence.lastVisitDate, skippedDue: recurrence.skippedDue ?? null, dueDate: nextDue(recurrence), running: isRunning(row),
+    minutes: row.durationMin ?? codeMinutes(codes), purchaseOrder: row.purchaseOrder, firstVisitDate: recurrence.startDate, lastVisitDate: recurrence.lastVisitDate, skippedDue: recurrence.skippedDue ?? null, dueDate: nextDue(recurrence), running: isRunning(row),
     preferredTechnician: row.preferredTechnician === null ? null : { id: row.preferredTechnician.id, name: row.preferredTechnician.name }, preferredTime: time,
     revision: JSON.stringify([row.active, row.templateId, visitText(details), row.purchaseOrder, recurrence.startDate, end.endDate, end.endAfterVisits, row.preferredTechnicianId, time]) };
 }

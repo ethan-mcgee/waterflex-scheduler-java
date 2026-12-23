@@ -16,7 +16,7 @@ const technician = (shift: WorkOrderTechnician["shift"]): WorkOrderTechnician =>
 /** Work order fields for a test item: its codes (the first being its type code) and its work order type. */
 function fields(first: string, workOrderType: string | null, ...extra: string[]): WorkOrderFields {
   return { reasonCodes: [first, ...extra].map(code => ({ code, name: code, category: null })), workOrderType, purchaseOrder: null, technicianMessage: null,
-    customerRequest: null, callFirst: null, durationMin: 45, suggestedDurationMin: null, durationOverridden: false };
+    customerRequest: null, callFirst: null, durationMin: 45, allottedMin: null, suggestedDurationMin: null, durationOverridden: false };
 }
 const waiting: WaitingWorkOrder = { jobId: "j9", typeCode: "REPAIR", typeName: "Repair", workOrder: fields("REPAIR", "Repair", "SALT"), customerName: "Bo Li", place: "Bellevue, NE 68005", durationMin: 45, located: true };
 

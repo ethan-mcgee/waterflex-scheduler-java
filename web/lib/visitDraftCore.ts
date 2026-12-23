@@ -1,4 +1,4 @@
-import { MAX_DURATION_MIN, MIN_DURATION_MIN, suggestedMinutes, type ReasonCodeTime } from "./reasonCodesCore";
+import { codeMinutes, MAX_DURATION_MIN, MIN_DURATION_MIN, suggestedMinutes, type ReasonCodeTime } from "./reasonCodesCore";
 import type { RecurrenceUnit } from "./recurrenceCore";
 import type { VisitDetails } from "./recurringPlanCore";
 
@@ -26,10 +26,11 @@ export const NEW_VISIT: VisitDraft = { workOrderType: "", reasonCodes: [""], all
 export const visitDraftOf = (details: VisitDetails): VisitDraft => ({ workOrderType: details.workOrderType ?? "", reasonCodes: [...details.reasonCodes], allotted: details.durationMin === null ? null : String(details.durationMin),
   customerRequest: details.customerRequest ?? "", callFirst: details.callFirst, showBalance: details.showBalance, intervalUnit: details.intervalUnit, interval: String(details.intervalCount) });
 
-/** The time the chosen codes suggest; null while none is chosen, or when one gives no usable time. */
+/** The chosen codes' minutes; null while none is chosen, when one gives no usable time, or when they make a visit no day can hold. */
 export function suggestedTime(draft: Pick<VisitDraft, "reasonCodes">, codes: readonly (ReasonCodeTime & { code: string })[]): number | null {
   const chosen = draft.reasonCodes.flatMap(code => codes.find(item => item.code === code) ?? []);
-  return chosen.length === 0 ? null : suggestedMinutes(chosen);
+  const planned = suggestedMinutes(chosen);
+  return planned === null || planned > MAX_DURATION_MIN ? null : codeMinutes(chosen);
 }
 
 /** An optional text as it is sent: null for blank. */

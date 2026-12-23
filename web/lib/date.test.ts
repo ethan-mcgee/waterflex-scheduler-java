@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { formatTimeRange } from "./date";
+import { arrivalText, formatTimeRange } from "./date";
 
 const plain = (text: string) => text.replace(/\s/g, " ");
 
@@ -19,4 +19,11 @@ test("a 24-hour locale shows both times whole", () => {
 
 test("an unreadable time is an error, not a made-up time", () => {
   assert.throws(() => formatTimeRange("not a time", "2026-10-07T20:30:00.000Z", "America/Chicago", "en-US"), /unreadable time/);
+});
+
+test("an arrival window is said as it is to a customer: AM or PM once when it is shared, and minutes only when there are any", () => {
+  const said = (start: string, end: string) => arrivalText({ start: `2026-10-07T${start}:00.000Z`, end: `2026-10-07T${end}:00.000Z` }, "America/Chicago");
+  assert.equal(said("17:00", "21:00"), "12 to 4 PM");
+  assert.equal(said("13:00", "17:00"), "8 AM to 12 PM");
+  assert.equal(said("14:30", "16:00"), "9:30 to 11 AM");
 });
