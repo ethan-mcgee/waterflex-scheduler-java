@@ -60,7 +60,7 @@ export function currentVerdict(placement: PlacementState | null): Verdict | null
 
 /**
  * The booking service's recommended times for a waiting job: the same search the booking page runs, under the dealer's
- * solver settings and from tomorrow on, each time held for a few minutes. Booking one writes the appointment; dragging
+ * booking settings and from tomorrow on, each time held for a few minutes. Booking one writes the appointment; dragging
  * the job onto a technician stays open the whole time, for today and for a search that finds nothing.
  */
 function RecommendedTimes({ offers, now, timezone, onBook, onSearch }: {

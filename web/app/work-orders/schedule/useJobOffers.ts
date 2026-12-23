@@ -23,7 +23,7 @@ const post = (path: string, body: unknown, signal?: AbortSignal) =>
 
 /**
  * Asks the booking service for a waiting job's recommended times, the same search the booking page runs under the
- * dealer's solver settings (offer count, window length, horizon from tomorrow). Booking one selects and confirms its
+ * dealer's booking settings (offer count, window length, horizon from tomorrow). Booking one selects and confirms its
  * hold; releasing gives every held time back. A newer search for any job replaces the one still waiting.
  */
 export function useJobOffers() {

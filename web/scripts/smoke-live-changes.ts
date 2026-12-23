@@ -9,14 +9,14 @@ import { prisma } from "../lib/prisma";
 import { portalConnection } from "../lib/portalDatabase";
 import { LIVE_CHANNEL, listenedSchema, parseLiveChange, type LiveChange } from "../lib/liveChangesCore";
 import { liveVersion } from "../lib/liveVersion";
-import { storeSolverSettings } from "../lib/clientSettingsStore";
+import { createSolverSettings } from "../lib/clientSettingsStore";
 
 const run = randomUUID().slice(0, 8);
 const one = `live-it-${run}`, other = `live-it-other-${run}`;
 const DAY = new Date("2031-03-03T00:00:00Z");
-/** Valid solver settings, as scripts/smoke-client-settings.ts saves them. */
+/** Valid optimizer settings, as scripts/smoke-client-settings.ts saves them. */
 const settings = { regularHourly: "30", overtimeHourly: "45", mileagePerMile: "0.67", travelBufferPercent: "20",
-  travelBufferMinutes: 5, arrivalBufferPercent: 25, arrivalBufferMinMinutes: 15, arrivalBufferMaxMinutes: 60, fairnessBudgetPercent: "2", offerLimit: 4, windowHours: 4, bookingHorizonWeekdays: 10, horizonMode: "FIXED" as const, horizonLeadWeekdays: 2, horizonFullPercent: 85, dailySearch: "TABU_KOPT" as const, costSearchSeconds: 10, fairnessSearchSeconds: 5, unimprovedSearchSeconds: null, bookingDeadlineMs: 5000, regularWindowThreshold: 2 };
+  travelBufferMinutes: 5, arrivalBufferPercent: 25, arrivalBufferMinMinutes: 15, arrivalBufferMaxMinutes: 60, fairnessBudgetPercent: "2", offerLimit: 4, windowHours: 4, bookingHorizonWeekdays: 10, horizonMode: "FIXED" as const, horizonLeadWeekdays: 2, horizonFullPercent: 85, dailySearch: "TABU_KOPT" as const, costSearchSeconds: 10, fairnessSearchSeconds: 5, unimprovedSearchSeconds: null, regularWindowThreshold: 2 };
 const settle = () => new Promise(resolve => setTimeout(resolve, 150));
 
 async function main() {
@@ -59,7 +59,7 @@ async function main() {
     const service = await prisma.serviceCatalog.create({ data: { clientId: one, code: `LV${run}`, name: "Live service", estDurationMin: 30 } });
     await expect("a reason code renamed", () => prisma.serviceCatalog.update({ where: { id: service.id }, data: { name: "Live service 2" } }), ["reason_codes"]);
     await expect("an overnight run time added", () => prisma.clientOvernightTime.create({ data: { clientId: one, localMinute: 120 } }), ["settings"]);
-    await expect("solver settings saved", async () => { assert.ok("saved" in await storeSolverSettings(one, null, settings)); }, ["settings"]);
+    await expect("optimizer settings saved", async () => { assert.ok("saved" in await createSolverSettings(one, settings)); }, ["settings"]);
     await expect("a lunch rule added", () => prisma.clientLunchRule.create({ data: { clientId: one, effectiveDate: DAY, enabled: true, durationMinutes: 30,
       earliestStartMinute: 660, latestEndMinute: 840, order: "LUNCH_THEN_DRIVE" } }), ["settings"]);
     const account = await prisma.account.create({ data: { clientId: one, accountNumber: `A${run}`, line1: "1 Main", city: "Omaha", state: "NE",

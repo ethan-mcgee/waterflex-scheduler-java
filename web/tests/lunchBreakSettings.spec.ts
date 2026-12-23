@@ -39,7 +39,7 @@ test("a change that breaks no booked day applies from the immediate date, is rep
   const { today, immediateDate, current } = await lunchState(page);
   // Before the 6 a.m. freeze a change starts today and is in effect at once; after it, it waits for tomorrow.
   const pending = immediateDate > today;
-  await page.goto("/settings/solver");
+  await page.goto("/settings/optimizer?tab=lunch");
   const lunch = section(page);
   // Every client starts with lunch off and the owner's example rule ready: one hour between 10:30 and 13:30, eaten
   // after a job before the drive on.
@@ -115,7 +115,7 @@ test("a change that would break booked days lists them, and applies from the day
     return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ today: "2026-12-08",
       current: { effectiveDate: "1900-01-01", rule: INITIAL_LUNCH_RULE }, upcoming: [{ effectiveDate: "2026-12-12", rule }], immediateDate: "2026-12-09" }) });
   });
-  await page.goto("/settings/solver");
+  await page.goto("/settings/optimizer?tab=lunch");
   const lunch = section(page);
   await lunch.getByLabel("Lunch Order").selectOption("DRIVE_THEN_LUNCH");
   await lunch.getByRole("button", { name: "Check Change" }).click();
@@ -138,7 +138,7 @@ test("a save the server refuses for a day booked meanwhile names that day", asyn
   await page.route(url => url.pathname === "/api/clients/lunch-rule", route => route.request().method() !== "PUT" ? route.fallback()
     : route.fulfill({ status: 409, contentType: "application/json", body: JSON.stringify({ error: "1 booked technician-day would not hold under this lunch rule.",
       affected: [{ technicianId: "tech-1", technicianName: "Sam Ortiz", serviceDate: "2026-12-09", reason: "NO_ROOM_FOR_LUNCH" }] }) }));
-  await page.goto("/settings/solver");
+  await page.goto("/settings/optimizer?tab=lunch");
   const lunch = section(page);
   await lunch.getByLabel("Lunch Order").selectOption("DRIVE_THEN_LUNCH");
   await lunch.getByRole("button", { name: "Check Change" }).click();

@@ -74,7 +74,7 @@ interface Clock { now: Date; today: string; immediate: string }
 async function clock(clientId: string, now: Date): Promise<Clock> {
   // The save locks the settings row, so a client without one cannot change its lunch rule.
   const settings = await prisma.clientSolverSettings.findUnique({ where: { clientId }, select: { clientId: true } });
-  if (settings === null) throw new ChangeRefused(409, "This client has no solver settings; save them first");
+  if (settings === null) throw new ChangeRefused(409, "This client has no optimizer settings; save them first");
   // Lunch minutes are the client's wall clock, and its dates turn over at the client's midnight.
   const zone = await clientTimeZone(clientId);
   if (zone === null) throw new ChangeRefused(409, "This client has no branch yet, so its time zone is unknown; add a branch first");
@@ -236,7 +236,7 @@ export async function saveLunchRule(clientId: string, change: LunchRuleSave, now
     await prisma.$transaction(async tx => {
       const locked = await tx.$queryRaw<Array<{ clientId: string }>>(Prisma.sql`
         SELECT "clientId" FROM client_solver_settings WHERE "clientId" = ${clientId} FOR UPDATE`);
-      if (locked.length !== 1) throw new ChangeRefused(409, "This client has no solver settings; save them first");
+      if (locked.length !== 1) throw new ChangeRefused(409, "This client has no optimizer settings; save them first");
       if (!sameVersions(await loadVersions(tx, clientId), current)) throw new ChangeRefused(409, CHANGED);
       if (!sameBooked(await bookedDays(tx, await technicianIds(tx, clientId), times.today), result.booked)) throw new ChangeRefused(409, CHANGED);
       const changes = await currentLastModified(tx, checkedDays);

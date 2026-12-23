@@ -7,8 +7,9 @@ import { buildClientSnapshot } from "./clientSnapshot";
 export type ClientHorizon = { mode: "FIXED"; dates: string[] } | ({ mode: "DYNAMIC"; lastBookedDate: string | null } & HorizonDecision);
 
 export async function clientHorizon(clientId: string, metroId: string, today: string, settings: StoredSolverSettings): Promise<ClientHorizon> {
-  const { mode, rule } = storedHorizon(settings);
-  if (mode === "FIXED") return { mode, dates: bookingHorizon(today, rule.capWeekdays) };
+  const horizon = storedHorizon(settings);
+  if (horizon.mode === "FIXED") return { mode: horizon.mode, dates: bookingHorizon(today, horizon.weekdays) };
+  const { mode, rule } = horizon;
   const scan = await buildClientSnapshot(clientId, metroId, scanWindow(today, rule));
   return { mode, ...dynamicHorizon(today, scan, rule), lastBookedDate: lastBookedDate(scan) };
 }

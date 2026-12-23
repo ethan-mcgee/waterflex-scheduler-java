@@ -65,13 +65,13 @@ async function seed(runDir: string, firstDate: string, coldDays: number) {
     if (existingMetro === null) await prisma.metro.create({ data: { id: TIMING_METRO_ID, name: "Omaha", timezone: ZONE, stateCode: "NE" } });
     const hadSettings = (await prisma.clientSolverSettings.findUnique({ where: { clientId: TIMING_CLIENT_ID } })) !== null;
     if (!hadSettings) {
-      const { storeSolverSettings } = await import("../lib/clientSettingsStore");
-      const saved = await storeSolverSettings(TIMING_CLIENT_ID, null, { regularHourly: "30", overtimeHourly: "45", mileagePerMile: "0.67",
+      const { createSolverSettings } = await import("../lib/clientSettingsStore");
+      const saved = await createSolverSettings(TIMING_CLIENT_ID, { regularHourly: "30", overtimeHourly: "45", mileagePerMile: "0.67",
         travelBufferPercent: "20", travelBufferMinutes: 5, arrivalBufferPercent: 25, arrivalBufferMinMinutes: 15, arrivalBufferMaxMinutes: 60,
         fairnessBudgetPercent: "2", offerLimit: 4, windowHours: 2, bookingHorizonWeekdays: 3, horizonMode: "FIXED", horizonLeadWeekdays: 2,
         horizonFullPercent: 85, dailySearch: "TABU_KOPT", costSearchSeconds: 10, fairnessSearchSeconds: 5, unimprovedSearchSeconds: null,
-        bookingDeadlineMs: 5000, regularWindowThreshold: 2 });
-      if (!("saved" in saved)) throw new Error("The timing client's solver settings were refused");
+        regularWindowThreshold: 2 });
+      if (!("saved" in saved)) throw new Error("The timing client's optimizer settings were refused");
     }
     const at = (offset: readonly [number, number], extra: number) => ({ lat: 41.22 + offset[0] + extra, lng: -96.05 + offset[1] + extra });
     const dealership = await prisma.dealership.create({ data: { clientId: TIMING_CLIENT_ID, name: `Timing dealership ${runId}` } });

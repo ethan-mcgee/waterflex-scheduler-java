@@ -455,3 +455,134 @@
   border: 0;
   border-top: 1px solid var(--wo-line-soft);
 }
+
+/* A page's tabs, drawn as a customer's are. The dot of unsaved changes stands in the gap, so it moves no other tab. */
+
+.tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-7);
+  border-bottom: 1px solid var(--wo-line-soft);
+}
+
+.tabs > button {
+  position: relative;
+  margin-bottom: -1px;
+  padding: var(--space-4) var(--space-2);
+  border: 0;
+  border-bottom: 2px solid transparent;
+  background: none;
+  color: var(--wo-ink-soft);
+  font-size: var(--text-lg);
+  font-weight: 600;
+  line-height: 1.35;
+  cursor: pointer;
+}
+
+.tabs > button:hover,
+.tabs > button[aria-selected="true"] {
+  color: var(--wo-primary);
+}
+
+.tabs > button[aria-selected="true"] {
+  border-bottom-color: var(--wo-primary);
+}
+
+.tabDot {
+  position: absolute;
+  top: calc(50% - 3px);
+  right: -7px;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--wo-primary);
+}
+
+.tabPanel {
+  min-width: 0;
+}
+
+.tabPanel[hidden] {
+  display: none;
+}
+
+/* The circled i beside a heading, and what it opens */
+
+.info {
+  display: grid;
+  flex: 0 0 auto;
+  place-items: center;
+  padding: var(--space-2);
+  border: 0;
+  border-radius: 50%;
+  background: none;
+  color: var(--wo-muted);
+  cursor: pointer;
+}
+
+.info:hover,
+.info:has(+ :popover-open) {
+  background: var(--wo-primary-wash);
+  color: var(--wo-primary);
+}
+
+.infoPopup {
+  position: fixed;
+  inset: auto;
+  box-sizing: border-box;
+  width: min(340px, calc(100vw - 16px));
+  max-height: calc(100dvh - 16px);
+  margin: 0;
+  overflow-y: auto;
+  padding: var(--space-6) var(--space-7) var(--space-7);
+  border: 0;
+  border-radius: var(--wo-radius-panel);
+  background: var(--wo-surface);
+  box-shadow: var(--wo-shadow-popover);
+  color: var(--wo-ink);
+  font-size: var(--text-md);
+}
+
+.infoPopup > header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: var(--space-3);
+}
+
+.infoPopup h3 {
+  margin: 0;
+  font-size: var(--text-lg);
+  font-weight: 600;
+}
+
+.infoPopup > p {
+  margin: 0 0 var(--space-5);
+  color: var(--wo-ink-soft);
+  line-height: 1.4;
+}
+
+.infoPopup dl {
+  display: grid;
+  gap: var(--space-5);
+  margin: 0;
+}
+
+.infoPopup dt {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--space-5);
+  font-weight: 600;
+}
+
+.infoPopup dt > span {
+  color: var(--wo-muted);
+  font-weight: 400;
+  white-space: nowrap;
+}
+
+.infoPopup dd {
+  margin: var(--space-1) 0 0;
+  color: var(--wo-ink-soft);
+  line-height: 1.4;
+}

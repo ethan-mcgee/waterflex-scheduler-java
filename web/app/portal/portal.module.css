@@ -20,7 +20,7 @@
 }
 
 .frame[data-section="settings"] {
-  --menu-width: 160px;
+  --menu-width: 168px;
 }
 
 .frame:is([data-section="branches"], [data-section="testing"]) {
@@ -396,6 +396,17 @@ button.railItem:hover {
   min-height: 0;
   flex-direction: column;
   padding-bottom: var(--space-7);
+}
+
+/* Optimizer Settings fits too, down to the height its fields and calendar need. In a narrow window its parts stack, and it scrolls. */
+.frame:has([data-fit-screen="settings"]) {
+  min-height: 720px;
+}
+
+@media (max-width: 1279px) {
+  .frame:has([data-fit-screen="settings"]) {
+    height: auto;
+  }
 }
 
 /* A page that needs every pixel for its map (the dispatch board, marked data-tight-page) keeps narrower margins. */

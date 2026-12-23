@@ -34,7 +34,7 @@ export const PORTAL_SECTIONS: readonly PortalSection[] = [
   ] },
   { key: "technicians", label: "Technicians", links: [{ href: "/technicians", label: "Roster" }, { href: "/technicians/time-off", label: "Time Off" }] },
   { key: "branches", label: "Branches", links: [{ href: "/branches", label: "Dealerships and Depots" }] },
-  { key: "settings", label: "Settings", links: [{ href: "/settings/solver", label: "Solver Settings" },
+  { key: "settings", label: "Settings", links: [{ href: "/settings/optimizer", label: "Optimizer Settings" },
     { href: "/settings/reason-codes", label: "Reason Codes" }, { href: "/settings/result-codes", label: "Result Codes" }, { href: "/settings/accounts", label: "Accounts" }] },
   { key: "testing", label: "Booking Test", links: [{ href: "/dispatch/testing", label: "Sequential Booking Test" }], testingOnly: true },
   // Drawn at the foot of the rail, apart from the others.

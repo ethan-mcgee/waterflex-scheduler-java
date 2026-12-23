@@ -3,6 +3,7 @@ import { createPrismaClient } from "../lib/portalDatabase";
 import { DEFAULT_CLIENT_ID } from "../lib/clients";
 import { addCalendarDays, todayInTz } from "../lib/date";
 import { initialAvailability } from "../lib/technicianAvailability";
+import { keepSettings, openOptimizer, saveBooking, saveRouting } from "./optimizerPage";
 
 // Every portal page follows changes made elsewhere while it is open (AGENTS.md, live updates). Each test changes the
 // database directly, as another dispatcher, the public API or an import would, and expects the open page to show it
@@ -192,44 +193,48 @@ test.describe("Time Off", () => {
   });
 });
 
-test.describe("Solver Settings", () => {
-  test("an untouched form takes settings saved elsewhere; an edited one keeps its values and offers theirs", async ({ page }) => {
-    const stored = await prisma.clientSolverSettings.findUnique({ where: { clientId: DEFAULT_CLIENT_ID }, select: { offerLimit: true } });
-    if (stored === null) throw new Error("The test client has no solver settings");
-    const original = stored.offerLimit;
-    const values = [1, 2, 3, 4].filter(value => value !== original);
-    const [elsewhere, typed, again] = values;
-    if (elsewhere === undefined || typed === undefined || again === undefined) throw new Error("Three other offer limits are needed");
-    const save = (offerLimit: number) => prisma.clientSolverSettings.update({ where: { clientId: DEFAULT_CLIENT_ID },
-      data: { offerLimit, version: { increment: 1 } } });
+test.describe("Optimizer Settings", () => {
+  test("an open tab takes settings saved elsewhere; an edited one keeps its values and offers theirs; the other tab's draft is left alone", async ({ page }) => {
+    const restore = await keepSettings(prisma);
     try {
-      await page.goto("/settings/solver");
-      const offers = page.getByLabel("Offers per Search");
-      await expect(offers).toHaveValue(String(original));
+      await saveBooking(prisma);
+      await saveRouting(prisma);
+      await openOptimizer(page);
       await markDocument(page);
+      const offers = page.getByLabel("Offers per Search"), save = page.getByRole("button", { name: "Save Changes" }), theirs = page.getByRole("button", { name: "Load Their Changes" });
+      await saveBooking(prisma, { offerLimit: 2, horizonMode: "DYNAMIC" });
+      await expect(offers).toHaveValue("2", PUSHED);
+      await expect(page.getByRole("radio", { name: "Dynamic" })).toBeChecked();
 
-      await save(elsewhere);
-      await expect(offers).toHaveValue(String(elsewhere), PUSHED);
+      await offers.selectOption("1");
+      // A save on the other tab is no change to this one.
+      await saveRouting(prisma, { regularHourly: "41" });
+      await page.getByRole("tab", { name: "Routing and Costs" }).click();
+      await expect(page.getByLabel("Regular Pay")).toHaveValue("$41.00", PUSHED);
+      await page.getByRole("tab", { name: "Booking" }).click();
+      await expect(offers).toHaveValue("1");
+      await expect(theirs).toHaveCount(0);
+      await expect(save).toBeEnabled();
 
-      await offers.selectOption(String(typed));
-      await save(again);
+      await saveBooking(prisma, { offerLimit: 3 });
       await expect(page.getByText("These settings changed elsewhere.")).toBeVisible(PUSHED);
-      await expect(offers).toHaveValue(String(typed));
-      await expect(page.getByRole("button", { name: "Save Settings" })).toBeDisabled();
-      await page.getByRole("button", { name: "Load Their Changes" }).click();
-      await expect(offers).toHaveValue(String(again));
-      await expect(page.getByRole("button", { name: "Save Settings" })).toBeEnabled();
+      await expect(offers).toHaveValue("1");
+      await expect(save).toBeDisabled();
+      await theirs.click();
+      await expect(offers).toHaveValue("3");
+      // Loaded, they are the saved values: there is nothing to save until one is changed.
+      await expect(save).toBeDisabled();
+      await offers.selectOption("2");
+      await expect(save).toBeEnabled();
       expect(await documentKept(page)).toBe(true);
-    } finally {
-      await save(original);
-    }
+    } finally { await restore(); }
   });
 
   test("a lunch rule change made elsewhere shows in the Lunch Break section", async ({ page }) => {
     const effectiveDate = new Date("2099-01-05T00:00:00Z");
     const branch = await branchFixture("lunch");
     try {
-      await page.goto("/settings/solver");
+      await openOptimizer(page, "lunch");
       const lunch = page.getByRole("region", { name: "Lunch Break" });
       await expect(lunch).toBeVisible();
       await markDocument(page);

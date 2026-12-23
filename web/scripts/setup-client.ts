@@ -1,5 +1,5 @@
 // Sets up a client from a committed spec (scripts/clients/<id>.json): the client, its metro, one dealership with its
-// depots and their endpoint policy, its technicians, and solver settings and a lunch rule copied from another client so
+// depots and their endpoint policy, its technicians, and optimizer settings and a lunch rule copied from another client so
 // it can be scheduled at once. It can be run again: rows are matched by their IDs (technicians by external ID) and
 // brought back to the spec, and nothing the spec does not name is changed.
 //   npx tsx scripts/setup-client.ts --spec scripts/clients/hurst-water.json
@@ -13,8 +13,8 @@ import { timeZoneAt } from "../lib/timeZone";
 import { clientTimeZone } from "../lib/clientTimeZone";
 import { technicianColor } from "../lib/technicianColor";
 import { initialAvailability } from "../lib/technicianAvailability";
-import { solverSettingsInput, toView } from "../lib/clientSettings";
-import { storeSolverSettings } from "../lib/clientSettingsStore";
+import { bookingSettingsOf, routingSettingsOf, solverSettingsInput } from "../lib/clientSettings";
+import { createSolverSettings } from "../lib/clientSettingsStore";
 import { FIRST_LUNCH_RULE_DATE } from "../lib/lunchBreak";
 
 const prisma = createPrismaClient();
@@ -56,13 +56,12 @@ function zoneOf(input: Spec): string {
 async function setUpSettings(clientId: string, from: string): Promise<string> {
   if ((await prisma.clientSolverSettings.findUnique({ where: { clientId }, select: { clientId: true } })) !== null) return "kept";
   const source = await prisma.clientSolverSettings.findUnique({ where: { clientId: from } });
-  if (source === null) throw new Error(`Client ${from} has no solver settings to copy`);
-  const { version: _version, updatedAt: _updatedAt, ...view } = toView(source);
-  const input = solverSettingsInput.parse(view);
+  if (source === null) throw new Error(`Client ${from} has no optimizer settings to copy`);
+  const input = solverSettingsInput.parse({ ...bookingSettingsOf(source), ...routingSettingsOf(source) });
   // The lunch rule the source client has in effect now becomes the new client's first (and only) rule.
   const lunch = await prisma.clientLunchRule.findFirst({ where: { clientId: from, effectiveDate: { lte: new Date() } }, orderBy: { effectiveDate: "desc" } });
   if (lunch === null) throw new Error(`Client ${from} has no lunch rule in effect to copy`);
-  const saved = await storeSolverSettings(clientId, null, input);
+  const saved = await createSolverSettings(clientId, input);
   if (!("saved" in saved)) throw new Error("Another save created this client's settings first; run again");
   await prisma.clientLunchRule.update({ where: { clientId_effectiveDate: { clientId, effectiveDate: FIRST_LUNCH_RULE_DATE } }, data: {
     enabled: lunch.enabled, durationMinutes: lunch.durationMinutes, earliestStartMinute: lunch.earliestStartMinute,

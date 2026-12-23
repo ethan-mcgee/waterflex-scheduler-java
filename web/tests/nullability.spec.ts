@@ -396,7 +396,7 @@ test("a queued overnight run with no worker says so, is cancelled in place, and 
     status = "CANCELLED";
     await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ run: { ...run, status, finishedAt: "2026-12-18T20:30:00.000Z" } }) });
   });
-  await page.goto("/settings/solver");
+  await page.goto("/settings/optimizer?tab=overnight");
   const card = page.getByRole("region", { name: "Overnight Optimization" });
   await expect(card.getByRole("alert")).toHaveText("Lost contact with the portal. Retrying.");
   await expect(card.getByText("Failed to fetch")).toHaveCount(0);

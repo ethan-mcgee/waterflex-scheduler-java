@@ -200,13 +200,13 @@ test("weekly edits reject malformed payloads and conflicts with an appointment",
   }
 });
 
-test("a weekly edit for a client without solver settings is refused, since its booking horizon is unknown", async ({ request }) => {
+test("a weekly edit for a client without optimizer settings is refused, since its booking horizon is unknown", async ({ request }) => {
   const client = await prisma.client.create({ data: { id: `no-settings-${Date.now()}`, name: "No settings fixture" } });
   try {
     const response = await request.put("/api/technicians/no-such-technician/standard-availability",
       { headers: { Cookie: `wf_client=${client.id}` }, data: { days: initialAvailability(480, 1020).create.days.create } });
     expect(response.status()).toBe(409);
-    expect(z.object({ error: z.string() }).parse(await response.json()).error).toMatch(/no solver settings/);
+    expect(z.object({ error: z.string() }).parse(await response.json()).error).toMatch(/no optimizer settings/);
   } finally {
     await prisma.client.delete({ where: { id: client.id } });
   }
