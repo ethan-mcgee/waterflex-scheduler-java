@@ -215,7 +215,7 @@ test("a visit is booked for a customer from the page, filled in from their plan"
   await fromMenu(page, cycle, "Book Visit for Customer");
   const dialog = page.getByRole("dialog", { name: "Book Visit for Customer" });
   await expect(dialog).toContainText(`Filter Change, due ${shortDate(soon)}.`);
-  await expect(dialog.getByRole("group", { name: "Contact" })).toContainText("Tara");
+  await expect(dialog.locator('[data-step="done"]')).toContainText("Tara");
   // It opens on the day the visit is due. As from the customer's page, tomorrow is the first day it can be booked on.
   const day = dialog.locator("[data-day]");
   await expect(day).toHaveAttribute("data-day", soon);
@@ -227,6 +227,7 @@ test("a visit is booked for a customer from the page, filled in from their plan"
   await expect(dialog.getByRole("button", { name: "Today", exact: true })).toHaveCount(0);
   await expect(dialog.getByRole("combobox", { name: "Reason Code", exact: true })).toHaveValue(/Filter Change/);
   await expect(dialog.getByLabel("Customer Request")).toHaveValue("Replace the filters");
+  await expect(dialog.getByRole("combobox", { name: "Work Order Type" })).toHaveValue("Maintenance");
   await press(dialog, "Request Follow-Up");
   await expect(row(page, cycle)).toHaveCount(0, PUSHED);
   await tabCount(page, "Booked").click();
@@ -234,6 +235,24 @@ test("a visit is booked for a customer from the page, filled in from their plan"
   await expect(row(page, cycle).getByRole("link", { name: "Open Follow-Up" })).toBeVisible();
   const job = await prisma.job.findFirstOrThrow({ where: { customer: { clientId: mine } }, include: { outreachCycles: true } });
   expect([job.workOrderType, job.durationMin, job.callFirst, job.outreachCycles[0]?.seriesId]).toEqual(["Maintenance", 45, true, cycle.seriesId]);
+});
+
+test("a plan's own time is kept without being shown, until the visit is for other reason codes", async ({ page }) => {
+  for (const [other, minutes] of [[null, 90], ["CHECK", 45]] as const) {
+    const cycle = await series("T-3");
+    await prisma.recurringSeries.update({ where: { id: cycle.seriesId }, data: { durationMin: 90 } });
+    await page.goto(outreach());
+    await fromMenu(page, cycle, "Book Visit for Customer");
+    const dialog = page.getByRole("dialog", { name: "Book Visit for Customer" }), code = dialog.getByRole("combobox", { name: "Reason Code", exact: true });
+    await expect(code).toHaveValue(/Filter Change/);
+    await expect(dialog.getByLabel(/Time Allotted/)).toHaveCount(0);
+    if (other !== null) { await code.fill(other); await dialog.getByRole("option").filter({ hasText: other }).click(); }
+    await press(dialog, "Request Follow-Up");
+    await expect(dialog).toHaveCount(0);
+    const job = await prisma.job.findFirstOrThrow({ where: { customer: { clientId: mine }, outreachCycles: { some: { seriesId: cycle.seriesId } } } });
+    expect([job.allottedMin, job.durationMin, job.durationOverridden]).toEqual([minutes, minutes, minutes === 90]);
+    await prisma.recurringSeries.delete({ where: { id: cycle.seriesId } });
+  }
 });
 
 test("a due visit is booked once, shows its day once it is placed, and is due again when it is cancelled", async ({ page }) => {

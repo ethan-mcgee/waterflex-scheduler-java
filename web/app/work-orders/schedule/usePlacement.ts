@@ -37,7 +37,7 @@ export type PlacementState = {
     pickGone: boolean }
 );
 
-/** Turns a drop into a chosen place once the answer is known. */
+/** Turns a drop into a chosen place once the answer is known; null leaves the place picked before as it is. */
 export type DropResolver = (preview: PlacementPreview) => Chosen | null;
 
 /** Why nothing can be placed for a dealership that has no branch, and so no schedule. */
@@ -115,9 +115,9 @@ export function usePlacement(metroId: string | null, monday: string, shown: read
         if (controller.signal.aborted) return;
         const resolve = pendingDrop.current;
         pendingDrop.current = null;
+        const dropped = resolve === null ? null : resolve(preview);
         setStored(current => {
           if (current === null || current.subject.id !== subject.id) return current;
-          const dropped = resolve === null ? null : resolve(preview);
           // A visit dropped back where it is booked is put back: no place is picked.
           const home = dropped !== null && putsBack(preview.answer, preview.original, dropped.spot, dropped.plannedStart);
           return { ...current, monday: week, chosen: home ? null : dropped ?? current.chosen, status: "ready", preview, saving: false, saveError: null,

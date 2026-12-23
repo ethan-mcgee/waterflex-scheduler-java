@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useMemo, type PointerEvent as ReactPointerEvent } from "react";
+import { useCallback, useEffect, useMemo, useState, type PointerEvent as ReactPointerEvent } from "react";
 import type { PlacementPreview } from "@/lib/contracts";
 import { arrivalText, formatTimeRange, todayInTz } from "@/lib/date";
 import type { InsertionGap } from "@/lib/insertionContract";
@@ -11,7 +11,7 @@ import type { CardDrag, CellOverlay, DragItem, GhostBands, GhostPick, PlaceWindo
 import { addedDriveText, currentVerdict } from "./PlacementPanel";
 import type { ScheduleAppointment, ScheduleTechnician } from "./types";
 import { useAppointmentDrag, type DropCell } from "./useAppointmentDrag";
-import type { PlacementSubject, usePlacement } from "./usePlacement";
+import type { Chosen, PlacementSubject, usePlacement } from "./usePlacement";
 import type { DriveState } from "./useScheduleDrive";
 
 /** What a gap says against the recommendation; a gap with no road route or no start says so instead. */
@@ -31,8 +31,22 @@ interface Hover {
   plannedStart: string | null;
 }
 
-// Dragging and dropping is never refused: a place that cannot hold is explained and cannot be saved.
+// Any cell takes a drop: a place that cannot hold is explained and cannot be saved. Where a visit is booked with its
+// customer the drop goes back instead, and says why (`RefusedDrop`).
 const canDrop = () => true;
+
+/** A drop that went back because nothing holds there: where it was let go of, and why. */
+export interface RefusedDrop {
+  technicianId: string; date: string;
+  /** Null when the cell could not say what time the pointer was at. */
+  startMinute: number | null;
+  durationMinutes: number; reason: string;
+  /** The place it went back to; null when none was picked yet. */
+  kept: Chosen | null;
+}
+
+/** How long a drop that went back is shown and explained. The next pick or drag ends it sooner. */
+const REFUSED_MS = 8_000;
 
 /**
  * What the calendar draws over its visits while a job is placed or a visit is moved, and the drag that does it: the
@@ -57,12 +71,18 @@ export function usePlacementOverlay({ places, technicians, appointments, timezon
   onDetails: (() => void) | null;
   /**
    * Set where a visit is booked with its customer, null on the Schedule itself. Nothing is offered before `earliest`;
-   * every place says the arrival window it promises and the drive it adds, the best like the others; and the one picked
-   * is drawn as the visit it will be.
+   * every place says the arrival window it promises and the drive it adds, the best like the others; the one picked is
+   * drawn as the visit it will be; and a drop where nothing holds goes back to the place picked before.
    */
   forCustomer?: { earliest: string } | null;
 }) {
   const { placement, choose, unchoose } = places;
+  const [lastRefused, setLastRefused] = useState<RefusedDrop | null>(null);
+  useEffect(() => {
+    if (lastRefused === null) return;
+    const timer = setTimeout(() => setLastRefused(null), REFUSED_MS);
+    return () => clearTimeout(timer);
+  }, [lastRefused]);
   // The metro's today: its places rank after every later day's, and saving one there needs the dispatcher's word.
   const today = todayInTz(timezone);
 
@@ -106,9 +126,22 @@ export function usePlacementOverlay({ places, technicians, appointments, timezon
     // A drop before the answer arrives lands as soon as it does.
     onDrop: (_item, cell) => {
       if (overOldSlot(cell) !== null) { unchoose(); return; }
-      places.drop(preview => landing(preview.answer, cell));
+      const kept = placement?.chosen ?? null;
+      places.drop(preview => {
+        const landed = landing(preview.answer, cell);
+        if (forCustomer === null) return landed;
+        const decided = verdict(preview.answer, preview.original, landed.spot, landed.plannedStart);
+        const reason = decided.kind === "CANNOT_HOLD" ? decided.reason
+          : landed.spot.serviceDate < forCustomer.earliest ? "Visits are booked from tomorrow on." : null;
+        if (reason === null) return landed;
+        setLastRefused({ technicianId: cell.technicianId, date: cell.date, durationMinutes: preview.job.durationMinutes, reason, kept,
+          startMinute: landed.plannedStart !== null ? minuteOfDay(landed.plannedStart, timezone) : cell.minute === null ? null : Math.round(cell.minute / 30) * 30 });
+        return null;
+      });
     },
   });
+  /** Said only while the visit is still where it went back to. */
+  const refused = lastRefused !== null && drag === null && placement !== null && placement.chosen === lastRefused.kept ? lastRefused : null;
 
   const chosenVerdict = currentVerdict(placement);
   /** A moved visit's picked place is where it is booked (its own slot, picked from the sidebar): the same as none. */
@@ -278,7 +311,9 @@ export function usePlacementOverlay({ places, technicians, appointments, timezon
     const subjectId = placement.subject.kind === "appointment" ? placement.subject.id : null;
     const moving = subjectId !== null;
     const picked = settledSpot !== null;
-    const shared = { moving, forCustomer: forCustomer !== null, subjectId, picked, holding, caption: subjectCaption, onDetails, onChoose: choose };
+    const shared = { moving, forCustomer: forCustomer !== null, subjectId, picked, holding, caption: subjectCaption, onDetails, onChoose: choose,
+      refused: refused === null || refused.startMinute === null || refused.technicianId !== technicianId || refused.date !== date ? null
+        : { startMinute: refused.startMinute, durationMinutes: refused.durationMinutes } };
     const item = subjectItem;
     const colors = item === null ? null : item.kind === "appointment" ? item.appointment.serviceColor : item.job.serviceColor;
     // While dragging, the only preview is where a drop under the pointer would land, in the subject's reason code color
@@ -313,5 +348,5 @@ export function usePlacementOverlay({ places, technicians, appointments, timezon
     return { ...shared, windows, ghost, colors };
   };
 
-  return { today, drag, press, clickSuppressed, cancelDrag, cardDrag, dropState, overlay, ifSaved, placeOptions, chosenVerdict, pickedHome, holding, holds };
+  return { today, drag, press, clickSuppressed, cancelDrag, cardDrag, dropState, overlay, refused, ifSaved, placeOptions, chosenVerdict, pickedHome, holding, holds };
 }

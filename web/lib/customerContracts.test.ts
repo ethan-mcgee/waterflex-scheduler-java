@@ -31,9 +31,10 @@ test("a customer's day without its branch, its version or a visit's times is ref
 });
 
 test("a due visit's window says when the dealership has no branch, and never leaves it out", () => {
-  const order = { accountNumber: "T-1", who: "Tara, Account T-1", contact: { firstName: "Tara", lastName: "", phone: "", email: "" }, located: true, metro: null, services: [], zone: "America/Chicago", balance: null };
+  const order = { accountNumber: "T-1", who: "Tara, Account T-1", contact: { firstName: "Tara", lastName: "", phone: "", email: "" }, located: true, metro: null, services: [], types: ["Rental"], zone: "America/Chicago", balance: null };
   const visit = { seriesId: "series-1", dueDate: DATE, service: "Filter Change", prefers: null, draft: { reasonCodes: [""], allotted: null, workOrderType: "", purchaseOrder: "", customerRequest: "", callFirst: false, showBalance: false } };
   assert.equal(visitStart.parse({ order, visit }).order.metro, null);
   assert.deepEqual(visitStart.parse({ order: { ...order, metro }, visit }).order.metro, metro);
   assert.equal(visitStart.safeParse({ order: { ...order, metro: undefined }, visit }).success, false);
+  assert.equal(visitStart.safeParse({ order: { ...order, types: undefined }, visit }).success, false, "Nor the types to choose from");
 });

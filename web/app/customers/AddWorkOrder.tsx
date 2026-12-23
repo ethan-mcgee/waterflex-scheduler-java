@@ -11,7 +11,7 @@ import { addCalendarDays, arrivalText, mondayOfWeek, todayInTz } from "@/lib/dat
 import { visitTaken, type VisitStart } from "@/lib/outreachContracts";
 import { tenDigitPhone } from "@/lib/phone";
 import { findGap, placeKey, recommendation, saveGate, type Spot } from "@/lib/placementRules";
-import { plannedMinutes, reasonCodesLabel } from "@/lib/reasonCodesCore";
+import { orderTime, plannedMinutes, reasonCodesLabel } from "@/lib/reasonCodesCore";
 import { sameDraft } from "@/lib/syncedDraftCore";
 import { useLiveHold, useLiveRefresh } from "@/app/portal/LiveChanges";
 import { Button } from "@/app/portal/ui";
@@ -23,12 +23,11 @@ import type { ReasonCodeOption } from "@/app/work-orders/schedule/ReasonCodePick
 import { usePlacement, type PlacementSubject } from "@/app/work-orders/schedule/usePlacement";
 import { usePlacementOverlay } from "@/app/work-orders/schedule/usePlacementOverlay";
 import { useScheduleDrive } from "@/app/work-orders/schedule/useScheduleDrive";
-import { allottedTime } from "@/app/work-orders/schedule/WorkOrderColumns";
 import { customerApi, send, staffName } from "./browser";
-import { DayCalendar, PlacingCard, useCustomerDay } from "./DayCalendar";
+import { DayCalendar, useCustomerDay } from "./DayCalendar";
 import { Modal, QuitConfirm, WindowFoot } from "./Modal";
-import { contactProblem, OrderForm, type OrderDraft } from "./OrderForm";
-import { TimesByDay, type TimeChoice } from "./TimesByDay";
+import { contactProblem, OrderForm, Step, type OrderDraft } from "./OrderForm";
+import { PlacingCard, TimesByDay, type TimeChoice } from "./TimesByDay";
 import { useNotice } from "./useNotice";
 import styles from "./customers.module.css";
 
@@ -42,6 +41,8 @@ export interface WorkOrderFor {
   /** The metro whose schedule their work orders are placed on; null for a dealership with no branch, where none can be. */
   metro: CustomerMetro | null;
   services: ReasonCodeOption[];
+  /** The work order types to choose from. */
+  types: string[];
   zone: string;
   /** What the customer owes, as a ticket would show it; null when it was not imported. */
   balance: string | null;
@@ -61,16 +62,18 @@ const subjectFor = (job: Pick<DragJob, "id" | "customerName" | "serviceName">): 
   ({ kind: "job", id: job.id, label: `${job.customerName}, ${job.serviceName}`, customerName: job.customerName });
 
 /**
- * Takes a work order in for the customer whose page is open, beside the day of the Schedule it goes on. "Find Times"
- * saves it and finds its places the way the Schedule does: striped on the technicians' routes, each with the drive it
- * adds, and listed under the form by the day they fall on. One is chosen there or clicked, or the work order is dragged
- * onto a route, as often as needed; only Book Appointment books it. Nothing is held meanwhile, so booking checks the place
+ * Takes a work order in for the customer whose page is open, in three steps beside the day of the Schedule it goes on:
+ * the customer, the work order, and its appointment time. "Find Times" saves it and finds its places the way the Schedule
+ * does: striped on the technicians' routes, each with the drive it adds, and listed in the third step by date. One is
+ * chosen there or clicked, or the work order is dragged onto a route, as often as needed; only Book Appointment books it.
+ * Dropped where nothing holds, it goes back to the place it had. Nothing is held meanwhile, so booking checks the place
  * again. A visit is booked from tomorrow on: today's routes are out, and are changed on the Schedule. Closed once saved,
  * it asks whether to keep the job waiting.
- * With a `visit` it books that due visit of a recurring work order, filled in as its plan has it.
+ * How long it takes is never typed here: the reason codes say. With a `visit` it books that due visit of a recurring work
+ * order, filled in as its plan has it, and the plan's own time holds for as long as its reason codes do.
  */
-export function WorkOrderDialog({ accountNumber, who, contact, located, metro, services, zone, balance, visit, onClose, onDone }: WorkOrderFor & { visit?: VisitStart["visit"]; onClose: () => void; onDone: (message: string) => void }) {
-  const [first] = useState<OrderDraft>({ ...contact, reasonCodes: [""], allotted: null, workOrderType: "", purchaseOrder: "", customerRequest: "", callFirst: false, showBalance: false, ...visit?.draft });
+export function WorkOrderDialog({ accountNumber, who, contact, located, metro, services, types, zone, balance, visit, onClose, onDone }: WorkOrderFor & { visit?: VisitStart["visit"]; onClose: () => void; onDone: (message: string) => void }) {
+  const [first] = useState<OrderDraft>({ ...contact, reasonCodes: [""], workOrderType: "", purchaseOrder: "", customerRequest: "", callFirst: false, showBalance: false, ...visit?.draft });
   const [draft, setDraft] = useState(first);
   // The same request sent again, after an answer that was lost, returns the job it made; an edit makes a new one.
   const [requestId, setRequestId] = useState(() => crypto.randomUUID());
@@ -89,8 +92,9 @@ export function WorkOrderDialog({ accountNumber, who, contact, located, metro, s
 
   const codes = draft.reasonCodes.filter(code => code !== "");
   const chosen = codes.flatMap(code => services.find(item => item.code === code) ?? []);
-  const allotted = allottedTime(draft, chosen);
-  const ready = allotted !== null && "minutes" in allotted ? allotted : null;
+  const asPlanned = visit !== undefined && JSON.stringify(visit.draft.reasonCodes.filter(code => code !== "")) === JSON.stringify(codes);
+  const time = orderTime(chosen, asPlanned ? visit.draft.allotted : null);
+  const ready = time !== null && "minutes" in time ? time : null;
   const timing = JSON.stringify([codes, ready?.minutes ?? null]);
 
   const { loaded, reload } = useCustomerDay(accountNumber, date);
@@ -118,7 +122,7 @@ export function WorkOrderDialog({ accountNumber, who, contact, located, metro, s
     // Only the work order is ever dragged here.
     subjectOf: item => { if (item.kind !== "job") throw new Error("Only the work order can be dragged from this window"); return subjectFor(item.job); },
     onStart: () => { seeking.current = null; } });
-  const { drag, cancelDrag, chosenVerdict, placeOptions } = overlay;
+  const { drag, cancelDrag, chosenVerdict, placeOptions, refused } = overlay;
 
   // The place picked, once it is one that holds: what is booked is always what is read here.
   const spot = placement?.status === "ready" && placement.chosen !== null && placement.chosen.plannedStart !== null ? placement.chosen.spot : null;
@@ -151,12 +155,12 @@ export function WorkOrderDialog({ accountNumber, who, contact, located, metro, s
 
   const set = (changed: Partial<OrderDraft>) => {
     const next = { ...draft, ...changed };
-    // Places found for other codes or another length no longer hold.
-    if (saved !== null && ("reasonCodes" in changed || "allotted" in changed)) { seeking.current = null; places.cancel(); }
+    // Places found for other codes, which take another time, no longer hold.
+    if (saved !== null && "reasonCodes" in changed) { seeking.current = null; places.cancel(); }
     setDraft(next); setRequestId(crypto.randomUUID()); setError(null);
   };
 
-  const problem = contactProblem(draft) ?? (codes.length === 0 ? "Choose a reason code." : allotted !== null && "problem" in allotted ? allotted.problem : ready === null ? "Enter the time allotted." : null);
+  const problem = contactProblem(draft) ?? (codes.length === 0 ? "Choose a reason code." : time === null ? "A reason code chosen here is no longer offered. Choose another." : "problem" in time ? time.problem : null);
 
   /** Saves the work order as it is now, taking it in the first time; the saved job, or null when it was refused. */
   async function save(followUp = false): Promise<Saved | null> {
@@ -226,13 +230,17 @@ export function WorkOrderDialog({ accountNumber, who, contact, located, metro, s
   // A place the work order was dragged to is one more time of its day.
   const times = pick === null || offered.some(time => time.key === pick.key) ? offered : [...offered, timeOf(pick.spot, pick.start, pick.drive, false)];
   const found = placement?.status === "ready";
-  const note = placement === null ? null : placement.status === "loading" ? "Finding times..." : placement.status === "error" ? null
-    : placement.pickGone ? placement.notice
-      : times.length === 0 ? "Nothing fits this week without breaking an arrival window, a shift or the paid limit. Try another week." : null;
-  /** Why no time can be found at all, or why the ones found are gone. */
-  const without = !located ? "WaterFlex has no location for this account, so it can only be sent to follow-up."
+  /** What is said with the times, or in their place: why there are none yet, none at all, or none any more. */
+  const note = !located ? "WaterFlex has no location for this account, so it can only be sent to follow-up."
     : metro === null ? "This dealership has no branch yet, so there is no schedule to find a time on."
-      : saved !== null && placement === null && busy === null ? "The work order changed since these times were found. Find times again." : null;
+      : placement === null ? saved !== null && busy === null ? "The work order changed since these times were found. Find times again." : "No Times Yet"
+        : placement.status === "loading" ? "Finding times..." : placement.status === "error" ? "No Times Yet"
+          : placement.pickGone ? placement.notice
+            : times.length === 0 ? "Nothing fits this week without breaking an arrival window, a shift or the paid limit. Try another week." : null;
+  const step = contactProblem(draft) !== null ? 1 : placement === null || placement.status === "error" ? 2 : 3;
+  /** Where the visit is on the calendar, and its day when that is not the one on screen. */
+  const placedAt = pick === null ? null : { day: pick.date === date ? null : dayText(pick.date), time: formatTime(pick.start.plannedStart, timezone), who: technicianName(pick.spot.technicianId) };
+  const withWho = placedAt === null || placedAt.who === null ? "" : ` with ${placedAt.who}`;
   // Found under a long form or on a short screen, the times are brought into view.
   const list = useRef<HTMLElement>(null);
   useEffect(() => { if (found) list.current?.scrollIntoView({ block: "nearest" }); }, [found]);
@@ -243,16 +251,17 @@ export function WorkOrderDialog({ accountNumber, who, contact, located, metro, s
     <div className={styles.order}>
       <div className={styles.orderPane}>
         <div className={styles.orderForm}>
-          <OrderForm draft={draft} services={services} codes={chosen} allotted={allotted} balance={balance} locked={locked} saved={saved !== null} onChange={set} />
-          {placement !== null && placement.status !== "error" && <TimesByDay ref={list} color={serviceColor(lead?.category ?? null)} times={times} note={note} locked={locked} onPick={pickTime}
-            weeks={found && <nav aria-label="Weeks">
-              {monday > mondayOfWeek(earliest) && <button type="button" disabled={locked} onClick={() => lookIn(addCalendarDays(monday, -7))}>Previous Week</button>}
-              <button type="button" disabled={locked} onClick={() => lookIn(addCalendarDays(monday, 7))}>Look at Next Week</button></nav>} />}
-          {without !== null && <p className={styles.without} role="status">{without}</p>}
+          <OrderForm draft={draft} services={services} types={types} balance={balance} now={step} locked={locked} saved={saved !== null} onChange={set} />
+          <Step ref={list} step={3} now={step} name="Appointment Times" action={found && <nav aria-label="Weeks">
+            {monday > mondayOfWeek(earliest) && <button type="button" disabled={locked} onClick={() => lookIn(addCalendarDays(monday, -7))}>Previous Week</button>}
+            <button type="button" disabled={locked} onClick={() => lookIn(addCalendarDays(monday, 7))}>Next Week</button></nav>}>
+            <TimesByDay color={serviceColor(lead?.category ?? null)} times={times} note={note} locked={locked} onPick={pickTime} onDay={goTo}
+              card={job !== null && placement?.status !== "error" && <PlacingCard job={job} placed={placedAt === null ? null : `${placedAt.day === null ? "" : `${placedAt.day} at `}${placedAt.time}${withWho}`}
+                onPress={event => { if (!locked) overlay.press({ kind: "job", job }, event); }} />} />
+          </Step>
         </div>
         <footer className={styles.orderFoot}>
           {wrong !== null && <p className={styles.error} role="alert">{wrong}</p>}
-          {wrong === null && chosenVerdict?.kind === "CANNOT_HOLD" && <p className={styles.error} role="alert">{chosenVerdict.reason} Pick another place.</p>}
           <Button variant="text" onClick={leave} disabled={locked}>Cancel</Button>
           {!located ? <Button onClick={() => void followUp()} disabled={locked}>{busy === "followUp" ? "Sending..." : "Request Follow-Up"}</Button>
             : found ? <Button onClick={() => void bookTime()} disabled={locked || !savable}>{booking ? "Booking..." : busy === "saving" ? "Saving..." : pick === null ? "Choose a Time" : "Book Appointment"}</Button>
@@ -260,8 +269,7 @@ export function WorkOrderDialog({ accountNumber, who, contact, located, metro, s
         </footer>
       </div>
       <DayCalendar date={date} monday={monday} loaded={loaded} timezone={timezone} drive={drive} overlay={overlay} locked={locked} earliest={earliest} timingError={placement?.status === "ready" ? placement.timingError : null}
-        // The place picked is itself what is dragged on, unless another day is looked at.
-        card={job !== null && pick?.date !== date && <PlacingCard job={job} onPress={event => { if (!locked) overlay.press({ kind: "job", job }, event); }} />}
+        said={refused === null ? null : <>{refused.reason} <strong>{placedAt === null ? "The visit is back where you picked it up." : `The visit is back ${placedAt.day === null ? "" : `on ${placedAt.day} `}at ${placedAt.time}${withWho}.`}</strong></>}
         onDate={goTo} onChange={() => { reload(); places.refresh(); }} />
     </div>
     {drag !== null && <HandCard item={drag.item} x={drag.x} y={drag.y} grip={drag.grip} />}

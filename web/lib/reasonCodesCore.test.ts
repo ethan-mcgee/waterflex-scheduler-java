@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { allotTime, codeMinutes, plannedMinutes, reasonCodesLabel, shownMinutes, suggestedMinutes } from "./reasonCodesCore";
+import { allotTime, codeMinutes, orderTime, plannedMinutes, reasonCodesLabel, shownMinutes, suggestedMinutes } from "./reasonCodesCore";
 
 test("the suggestion sums each code's minutes and buffer and rounds once; one code suggests what one service did", () => {
   assert.equal(suggestedMinutes([{ estDurationMin: 60, bufferPct: 0.15 }]), 69);
@@ -58,4 +58,24 @@ test("a card names the first code and counts the rest", () => {
   assert.equal(reasonCodesLabel([]), null);
   assert.equal(reasonCodesLabel(["Leaking pipe at the tank"]), "Leaking pipe at the tank");
   assert.equal(reasonCodesLabel(["Leaking pipe at the tank", "Salt bridge", "Low pressure"]), "Leaking pipe at the tank +2 more");
+});
+
+test("where no time is typed, the reason codes' minutes are the time, or the recurring plan's own", () => {
+  const hour = { estDurationMin: 60, bufferPct: 0.15 }, half = { estDurationMin: 30, bufferPct: 0 };
+  assert.equal(orderTime([], null), null, "No code is chosen yet");
+  assert.deepEqual(orderTime([hour], null), { minutes: 60, overridden: false }, "The buffer is never part of it");
+  assert.deepEqual(orderTime([hour, half], null), { minutes: 90, overridden: false });
+  assert.deepEqual(orderTime([hour], "45"), { minutes: 45, overridden: true });
+  assert.deepEqual(orderTime([hour], "60"), { minutes: 60, overridden: false }, "A plan that says the codes' own time follows them");
+});
+
+test("a time that cannot be planned says what can be changed, as there is no field to type another in", () => {
+  const long = { estDurationMin: 480, bufferPct: 0 }, longest = { estDurationMin: 720, bufferPct: 0 };
+  assert.deepEqual(orderTime([longest], null), { minutes: 720, overridden: false });
+  assert.deepEqual(orderTime([long, long], null), { problem: "These reason codes add up to 960 minutes, more than a day can hold. Remove one." });
+  // The buffer counts toward what a day holds, though it is not said.
+  assert.deepEqual(orderTime([{ ...longest, bufferPct: 0.1 }], null), { problem: "This reason code takes 720 minutes, more than a day can hold. Choose another." });
+  assert.deepEqual(orderTime([{ estDurationMin: 0, bufferPct: 0 }], null), { problem: "A reason code chosen here has no usable time. Set its time under Settings, Reason Codes, or choose another." });
+  for (const planned of ["", "0", "-5", "45.5", "soon", "721", "99999"])
+    assert.deepEqual(orderTime([long], planned), { problem: "The time allotted on the recurring work order cannot be planned. Change it there, then book this visit." }, planned);
 });

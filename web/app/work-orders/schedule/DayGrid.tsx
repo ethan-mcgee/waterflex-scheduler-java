@@ -319,6 +319,13 @@ function TimelineCell({
           </button>
         );
       })}
+      {overlay != null && overlay.refused !== null && (() => {
+        // Whole on the day, where the visit was let go of; the window's message says why it went back.
+        const { startMinute, durationMinutes } = overlay.refused;
+        const start = Math.max(timelineStart, Math.min(startMinute, timelineEnd - durationMinutes));
+        return <div className={styles.refusedDrop} data-refused-drop aria-hidden="true"
+          style={{ top: px(start), height: Math.max(minCardPx(hourPx), px(Math.min(start + durationMinutes, timelineEnd)) - px(start)) }}>Can&apos;t Go Here</div>;
+      })()}
       {overlay?.ghost != null && ghostBox !== null && (() => {
         const ghost = overlay.ghost;
         const kinds = ghost.hover ? { "data-hover-ghost": ghost.kind } : { "data-placement-ghost": ghost.kind };
@@ -357,16 +364,18 @@ function TimelineCell({
         </>);
         // With its road legs, the preview is drawn like a booked visit: the visit with the legs the lunch order draws with it.
         const { top, bottom } = ghostBox;
+        // As the visit it will be, it says its drives as the booked visits around it do: the minutes, and the rest on hover.
+        const driveOf = (band: NonNullable<GhostBands["before"]>) => <span className={styles.driveLabel} title={ghost.visit === null ? undefined : band.label}>{ghost.visit === null ? band.label : `${band.minutes} min`}</span>;
         const visitTop = px(ghost.startMinute), visitBottom = px(ghost.startMinute + ghost.durationMinutes);
         return (<>
           <div className={`${classes} ${styles.ghostBlock}`} {...kinds} {...grab} {...laneData(lane)}
             style={{ top, height: Math.max(bottom - top, 0), ...laneStyle(lane), ...tint }}>
             {bands.before !== null && <span className={styles.ghostDrive} style={{ height: Math.max(0, visitTop - top) }} data-drive="before">
-              <span className={styles.driveLabel}>{bands.before.label}</span>
+              {driveOf(bands.before)}
             </span>}
             <span className={styles.ghostBody}>{says}</span>
             {bands.after !== null && <span className={styles.ghostDrive} style={{ height: Math.max(0, bottom - visitBottom) }} data-drive="after">
-              <span className={styles.driveLabel}>{bands.after.label}</span>
+              {driveOf(bands.after)}
             </span>}
           </div>
           {inside}
@@ -462,6 +471,8 @@ export interface CellOverlay {
   moving: boolean;
   /** Whether a visit is being booked with its customer: a picked place is drawn as the visit it will be, across its column. */
   forCustomer: boolean;
+  /** Where a visit booked with its customer was just let go of and went back from, since nothing holds there; null otherwise. */
+  refused: { startMinute: number; durationMinutes: number } | null;
   /**
    * The chosen start's preview, or while dragging, where a drop under the pointer would land (`hover`, with `detail`
    * saying the start and the drive). `bands` are the drive in and on the lunch order draws with it, null with no road route;

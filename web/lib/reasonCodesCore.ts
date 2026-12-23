@@ -62,6 +62,25 @@ export const TOO_LONG = {
   typed: "That is more than a day can hold. Enter a shorter time allotted.",
 };
 
+/** The time a window plans with where staff type none, or why it has none; null while no reason code is chosen. */
+export type OrderTime = { minutes: number; /** Whether these are not the codes' own minutes. */ overridden: boolean } | { problem: string } | null;
+
+/**
+ * The time of a work order taken in where no time is typed: what its recurring plan allots a visit (`planned`, as it is
+ * stored), otherwise its codes' own minutes. There is no field to correct, so each problem names what can be changed.
+ */
+export function orderTime(codes: readonly ReasonCodeTime[], planned: string | null): OrderTime {
+  if (codes.length === 0) return null;
+  const plain = codeMinutes(codes);
+  if (plain === null) return { problem: "A reason code chosen here has no usable time. Set its time under Settings, Reason Codes, or choose another." };
+  const minutes = planned === null ? plain : /^\d{1,4}$/.test(planned) ? Number(planned) : 0;
+  const held = minutes < MIN_DURATION_MIN ? null : plannedMinutes(codes, minutes);
+  if (held !== null && held <= MAX_DURATION_MIN) return { minutes, overridden: minutes !== plain };
+  if (planned !== null) return { problem: "The time allotted on the recurring work order cannot be planned. Change it there, then book this visit." };
+  return { problem: codes.length > 1 ? `These reason codes add up to ${plain} minutes, more than a day can hold. Remove one.`
+    : `This reason code takes ${plain} minutes, more than a day can hold. Choose another.` };
+}
+
 export type Allotment =
   | { /** What the scheduler plans with. */ durationMin: number; /** What staff read. */ allottedMin: number; /** What it would plan with for the codes alone. */ suggestedMin: number; overridden: boolean }
   | { refusal: { status: number; error: string } };

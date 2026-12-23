@@ -33,7 +33,7 @@ export const visitTaken = z.object({ jobId: text }).strict();
 const typed = z.string();
 export const visitStart = z.object({
   order: z.object({ accountNumber: text, who: text, contact: z.object({ firstName: typed, lastName: typed, phone: typed, email: typed }).strict(), located: z.boolean(), metro: customerMetro.nullable(),
-    services: z.array(z.object({ code: text, name: text, category: codeCategoryRef.nullable(), estDurationMin: z.number(), bufferPct: z.number() }).strict()), zone: text, balance: text.nullable() }).strict(),
+    services: z.array(z.object({ code: text, name: text, category: codeCategoryRef.nullable(), estDurationMin: z.number(), bufferPct: z.number() }).strict()), types: z.array(text), zone: text, balance: text.nullable() }).strict(),
   visit: z.object({ ...cycle, service: text, prefers: text.nullable(), draft: z.object({ reasonCodes: z.array(typed).min(1), allotted: typed.nullable(), workOrderType: typed, purchaseOrder: typed, customerRequest: typed,
     callFirst: z.boolean(), showBalance: z.boolean() }).strict() }).strict(),
 }).strict();

@@ -101,9 +101,9 @@ export type SeriesChoices = Awaited<ReturnType<typeof seriesChoices>>;
 /** The work order types the client already uses, to suggest while one is typed. */
 export async function workOrderTypes(clientId: string): Promise<string[]> {
   const [jobs, series, templates] = await Promise.all([
-    prisma.job.findMany({ where: { customer: { clientId }, workOrderType: { not: null } }, distinct: ["workOrderType"], select: { workOrderType: true } }),
-    prisma.recurringSeries.findMany({ where: { clientId, workOrderType: { not: null } }, distinct: ["workOrderType"], select: { workOrderType: true } }),
-    prisma.recurringTemplate.findMany({ where: { clientId }, distinct: ["workOrderType"], select: { workOrderType: true } })]);
+    prisma.job.groupBy({ by: ["workOrderType"], where: { customer: { clientId }, workOrderType: { not: null } } }),
+    prisma.recurringSeries.groupBy({ by: ["workOrderType"], where: { clientId, workOrderType: { not: null } } }),
+    prisma.recurringTemplate.groupBy({ by: ["workOrderType"], where: { clientId } })]);
   return [...new Set([...jobs, ...series, ...templates].flatMap(row => row.workOrderType === null ? [] : [row.workOrderType]))].sort((a, b) => a.localeCompare(b));
 }
 

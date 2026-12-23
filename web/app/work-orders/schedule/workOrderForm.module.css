@@ -15,22 +15,6 @@
   margin-top: var(--space-2);
 }
 
-/* In a form of rows the codes are rows too, and what adds or removes one stands under their values. */
-[data-fields="rows"] .codes {
-  gap: 0;
-}
-
-[data-fields="rows"] .codes .linkButton {
-  display: block;
-  margin: 0 0 0 var(--row-label, 108px);
-  padding: var(--space-3) 0;
-}
-
-[data-fields="rows"] .codes > .linkButton {
-  width: calc(100% - var(--row-label, 108px));
-  text-align: left;
-}
-
 .row {
   display: grid;
   grid-template-columns: 1fr 1fr;
