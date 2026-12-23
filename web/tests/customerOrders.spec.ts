@@ -545,7 +545,7 @@ test.describe("Add Work Order", () => {
       await dialog.getByRole("button", { name: "Remove Second Reason Code" }).click();
       await expect(dialog.getByRole("alert")).toHaveCount(0);
       await dialog.getByLabel("Purchase Order").fill("PO-9");
-      await dialog.getByRole("button", { name: "Cancel" }).click();
+      await dialog.getByRole("button", { name: "Close" }).click();
       await page.getByRole("dialog", { name: "Keep this work order?" }).getByRole("button", { name: "Keep in Unassigned" }).click();
       await expect(page.getByText("The work order is waiting in Unassigned.")).toBeVisible();
       expect((await jobsOf(MAIN)).at(-1)).toMatchObject({ id: job?.id, purchaseOrder: "PO-9", durationMin: 69, allottedMin: 60 });
@@ -626,7 +626,7 @@ test.describe("Add Work Order", () => {
       const asking = page.getByRole("dialog", { name: "Keep this work order?" });
       await asking.getByRole("button", { name: "Go Back" }).click();
       await expect(places).toHaveCount(2);
-      await dialog.getByRole("button", { name: "Cancel" }).click();
+      await dialog.getByRole("button", { name: "Close" }).click();
       await asking.getByRole("button", { name: "Discard Work Order" }).click();
       await expect(page.getByText("The work order was discarded.")).toBeVisible();
       await expect(page.getByRole("dialog")).toHaveCount(0);
@@ -638,10 +638,48 @@ test.describe("Add Work Order", () => {
     }
   });
 
+  test("the X closes the window as Escape does, asking first once something is typed", async ({ page }) => {
+    await mockSchedule(page);
+    const before = (await jobsOf(MAIN)).length;
+    await open(page, MAIN);
+    const quit = page.getByRole("dialog", { name: "Are you sure you want to quit adding this work order?" });
+    const ways = (dialog: Locator) => [() => dialog.getByRole("button", { name: "Close" }).click(), () => page.keyboard.press("Escape")];
+    for (const way of [0, 1]) {
+      const dialog = await openDialog(page, "Add New Work Order", "Add Work Order"), x = dialog.getByRole("button", { name: "Close" });
+      // It is never where the window opens, as Enter pressed twice would close it again.
+      await expect(x).not.toBeFocused();
+      await ways(dialog)[way]?.();
+      await expect(page.getByRole("dialog")).toHaveCount(0);
+    }
+    const dialog = await openDialog(page, "Add New Work Order", "Add Work Order"), x = dialog.getByRole("button", { name: "Close" });
+    await dialog.getByLabel("Purchase Order").fill("PO-7");
+    for (const leave of ways(dialog)) {
+      await leave();
+      await quit.getByRole("button", { name: "Continue Adding Work Order" }).click();
+      await expect(page.getByRole("dialog")).toHaveCount(1);
+      await expect(dialog.getByLabel("Purchase Order")).toHaveValue("PO-7");
+    }
+    // There is no Cancel, and the one button is as wide as the steps above it.
+    await expect(dialog.getByRole("button", { name: "Cancel" })).toHaveCount(0);
+    const widthOf = async (item: Locator) => { const box = await item.boundingBox(); if (box === null) throw new Error("Not on screen"); return { left: Math.round(box.x), right: Math.round(box.x + box.width), top: Math.round(box.y) }; };
+    const steps = await widthOf(stepOf(dialog, "Work Order")), next = await widthOf(dialog.getByRole("button", { name: "Find Times" }));
+    expect([next.left, next.right]).toEqual([steps.left, steps.right]);
+    // Where the window scrolls, the X stays in sight.
+    await page.setViewportSize({ width: 800, height: 700 });
+    const top = (await widthOf(x)).top;
+    await dialog.evaluate(element => element.scrollTo(0, element.scrollHeight));
+    expect(await dialog.evaluate(element => element.scrollTop)).toBeGreaterThan(100);
+    expect((await widthOf(x)).top).toBe(top);
+    await x.click();
+    await quit.getByRole("button", { name: "Quit" }).click();
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    expect((await jobsOf(MAIN)).length).toBe(before);
+  });
+
   test("kept, it waits in Unassigned", async ({ page }) => {
     await mockSchedule(page);
     const { dialog } = await findTimes(page);
-    await dialog.getByRole("button", { name: "Cancel" }).click();
+    await dialog.getByRole("button", { name: "Close" }).click();
     await page.getByRole("dialog", { name: "Keep this work order?" }).getByRole("button", { name: "Keep in Unassigned" }).click();
     await expect(page.getByText("The work order is waiting in Unassigned.")).toBeVisible();
     const kept = (await jobsOf(MAIN)).at(-1);

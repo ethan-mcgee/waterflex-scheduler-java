@@ -934,8 +934,18 @@
   align-items: baseline;
   gap: var(--space-5);
   margin: 0 calc(-1 * var(--pad));
-  padding: var(--space-5) var(--pad);
+  padding: var(--space-5) calc(var(--pad) + 32px) var(--space-5) var(--pad);
   border-bottom: 1px solid var(--wo-line);
+}
+
+/* The X of a window without a Cancel, on its title's line. */
+.windowFull > .windowCorner {
+  position: absolute;
+  top: 6px;
+  right: 10px;
+  z-index: 3;
+  width: 30px;
+  height: 30px;
 }
 
 .windowFull > .windowHead > div {
@@ -1652,30 +1662,19 @@
   overflow-y: auto;
 }
 
-/* It stays in sight: Cancel at the left, and at the right the one thing to do next. */
+/* It stays in sight: the one thing to do next, as wide as the steps above it. */
 .orderFoot {
   display: flex;
   flex: 0 0 auto;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-4) var(--space-5);
-  padding: var(--space-6) var(--space-8);
+  flex-direction: column;
+  gap: var(--space-4);
+  padding: var(--space-6) var(--space-8) var(--space-6) var(--space-7);
   border-top: 1px solid var(--wo-line);
 }
 
 .orderFoot .error {
-  flex: 1 0 100%;
   margin: 0;
   line-height: 1.4;
-}
-
-.orderFoot > button:first-of-type {
-  margin-left: calc(-1 * var(--space-4));
-}
-
-.orderFoot > button:last-of-type {
-  flex: 0 1 210px;
 }
 
 /* A step: its number at the left, joined to the next one's by a line, and its heading and fields beside it. */
@@ -2132,6 +2131,21 @@
 
   .windowFull[open] {
     display: block;
+  }
+
+  /* The way out stays in sight as the window scrolls, which stands 16px inside the screen. */
+  .windowFull > .windowHead {
+    position: sticky;
+    top: 0;
+    z-index: 20;
+    background: var(--wo-surface);
+  }
+
+  .windowFull > .windowCorner {
+    position: fixed;
+    top: 22px;
+    right: 26px;
+    z-index: 21;
   }
 
   .order {

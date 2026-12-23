@@ -67,8 +67,8 @@ const subjectFor = (job: Pick<DragJob, "id" | "customerName" | "serviceName">): 
  * does: striped on the technicians' routes, each with the drive it adds, and listed in the third step by date. One is
  * chosen there or clicked, or the work order is dragged onto a route, as often as needed; only Book Appointment books it.
  * Dropped where nothing holds, it goes back to the place it had. Nothing is held meanwhile, so booking checks the place
- * again. A visit is booked from tomorrow on: today's routes are out, and are changed on the Schedule. Closed once saved,
- * it asks whether to keep the job waiting.
+ * again. A visit is booked from tomorrow on: today's routes are out, and are changed on the Schedule. Escape and the X
+ * close it: with something typed it asks first, and once saved it asks whether to keep the job waiting.
  * How long it takes is never typed here: the reason codes say. With a `visit` it books that due visit of a recurring work
  * order, filled in as its plan has it, and the plan's own time holds for as long as its reason codes do.
  */
@@ -247,7 +247,7 @@ export function WorkOrderDialog({ accountNumber, who, contact, located, metro, s
   const wrong = closing ? null : error ?? (placement?.status === "error" ? placement.message : placement?.status === "ready" ? placement.saveError : null);
 
   const about = visit === undefined ? who : <>{who}. {visit.service}, due {shortDate(visit.dueDate)}.{visit.prefers !== null && ` Prefers ${visit.prefers}.`}</>;
-  return <Modal title={visit === undefined ? "Add Work Order" : "Book Visit for Customer"} note={about} onClose={leave} size="full">
+  return <Modal title={visit === undefined ? "Add Work Order" : "Book Visit for Customer"} note={about} onClose={leave} size="full" corner={{ disabled: locked }}>
     <div className={styles.order}>
       <div className={styles.orderPane}>
         <div className={styles.orderForm}>
@@ -262,7 +262,6 @@ export function WorkOrderDialog({ accountNumber, who, contact, located, metro, s
         </div>
         <footer className={styles.orderFoot}>
           {wrong !== null && <p className={styles.error} role="alert">{wrong}</p>}
-          <Button variant="text" onClick={leave} disabled={locked}>Cancel</Button>
           {!located ? <Button onClick={() => void followUp()} disabled={locked}>{busy === "followUp" ? "Sending..." : "Request Follow-Up"}</Button>
             : found ? <Button onClick={() => void bookTime()} disabled={locked || !savable}>{booking ? "Booking..." : busy === "saving" ? "Saving..." : pick === null ? "Choose a Time" : "Book Appointment"}</Button>
               : <Button onClick={() => void findTimes()} disabled={locked || metro === null || placement?.status === "loading"}>{busy === "saving" ? "Saving..." : placement?.status === "loading" ? "Finding Times..." : "Find Times"}</Button>}

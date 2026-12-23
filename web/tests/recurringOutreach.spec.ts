@@ -228,6 +228,12 @@ test("a visit is booked for a customer from the page, filled in from their plan"
   await expect(dialog.getByRole("combobox", { name: "Reason Code", exact: true })).toHaveValue(/Filter Change/);
   await expect(dialog.getByLabel("Customer Request")).toHaveValue("Replace the filters");
   await expect(dialog.getByRole("combobox", { name: "Work Order Type" })).toHaveValue("Maintenance");
+  // The X is its way out too, and asks as Escape does.
+  await dialog.getByLabel("Purchase Order").fill("PO-1");
+  await press(dialog, "Close");
+  await press(page.getByRole("dialog", { name: "Are you sure you want to quit booking this visit?" }), "Continue Booking Visit");
+  await dialog.getByLabel("Purchase Order").fill("");
+  await expect(dialog.getByRole("button", { name: "Cancel" })).toHaveCount(0);
   await press(dialog, "Request Follow-Up");
   await expect(row(page, cycle)).toHaveCount(0, PUSHED);
   await tabCount(page, "Booked").click();
