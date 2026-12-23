@@ -138,7 +138,7 @@ export function exampleCalendar(today: string, horizon: ExampleHorizon): Example
       if (kind === undefined || percent === undefined) return { date, day, today: date === today, kind: date > today && weekday(date) ? "beyond" : "off", percent: null, added: 0 };
       return { date, day, today: false, kind, percent: index < on.end ? percent : null, added: kind === "added" ? index - on.lastFull : 0 };
     }));
-  return { weeks, line: `With this example schedule, customers can book through ${dayText(last)}.` };
+  return { weeks, line: `In this example, customers can book through ${dayText(last)}.` };
 }
 
 /** A rate with every digit the settings keep, and always its cents: "$32.00", "$0.6725". */

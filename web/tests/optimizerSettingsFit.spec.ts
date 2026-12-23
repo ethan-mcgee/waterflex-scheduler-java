@@ -40,7 +40,7 @@ test("choosing 1 to 4 offers and going from fixed to dynamic moves nothing and n
       await page.setViewportSize({ width, height });
       await openOptimizer(page);
       await expect(page.locator("[data-example-calendar]")).toBeVisible();
-      const saved = await places(page);
+      const saved = await places(page), savedWider = await widerText(page, () => places(page));
       expect(saved.weeks.length, at).toBeGreaterThan(3);
       for (const offers of ["1", "2", "3", "4"]) {
         await page.getByLabel("Offers per Search").selectOption(offers);
@@ -51,6 +51,7 @@ test("choosing 1 to 4 offers and going from fixed to dynamic moves nothing and n
           expect(await cutOff(page), state).toEqual([]);
           expect(await widerText(page, () => scrolls(page)), `${state}, wider text`).toEqual(NO_SCROLL);
           expect(await places(page), state).toEqual(saved);
+          expect(await widerText(page, () => places(page)), `${state}, wider text`).toEqual(savedWider);
         }
       }
       await horizon(page, "Dynamic");
@@ -69,7 +70,11 @@ test("the notes on changed fields, a problem and a change made elsewhere take no
   for (const [width, height] of [[1280, 720], [1512, 792]] as const) {
     await page.setViewportSize({ width, height });
     await openOptimizer(page);
-    const saved = await places(page), at = `${width}x${height}`;
+    const saved = await places(page), savedWider = await widerText(page, () => places(page)), at = `${width}x${height}`;
+    const still = async () => {
+      expect(await places(page), at).toEqual(saved);
+      expect(await widerText(page, () => places(page)), `${at}, wider text`).toEqual(savedWider);
+    };
     await page.getByLabel("Arrival Window").selectOption("8");
     await page.getByLabel("Window Threshold").fill("1000");
     await page.getByLabel("Weekdays Added").fill("1");
@@ -77,16 +82,36 @@ test("the notes on changed fields, a problem and a change made elsewhere take no
     await expect(page.getByText("Was 2 weekdays")).toBeVisible();
     expect(await cutOff(page), at).toEqual([]);
     expect(await covered(page), at).toEqual([]);
-    expect(await places(page), at).toEqual(saved);
+    await still();
     await page.getByLabel("Booked Out At").fill("5");
     await expect(page.getByText("Booked Out At must be 50 to 100.")).toBeVisible();
-    expect(await places(page), at).toEqual(saved);
+    await still();
     await saveBooking(prisma, { horizonMode: "DYNAMIC", offerLimit: 2 });
     await expect(page.getByRole("button", { name: "Load Their Changes" })).toBeVisible({ timeout: 5_000 });
     expect(await cutOff(page), at).toEqual([]);
     expect(await scrolls(page), at).toEqual(NO_SCROLL);
-    expect(await places(page), at).toEqual(saved);
+    await still();
     await saveBooking(prisma, { horizonMode: "DYNAMIC" });
+  }
+});
+
+test("the sentence over the calendar keeps to one line whatever day it names", async ({ page }) => {
+  await saveBooking(prisma);
+  for (const [width, height] of SIZES) {
+    await page.setViewportSize({ width, height });
+    await openOptimizer(page);
+    const line = page.getByText(/^In this example, customers can book through /);
+    await expect(line).toBeVisible();
+    const tall = await widerText(page, () => line.evaluate(sentence => {
+      const named = sentence.textContent ?? "", tallest: string[] = [];
+      for (const day of ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday"]) for (const date of ["1st", "22nd", "23rd", "28th", "30th"]) {
+        sentence.textContent = named.replace(/through .*$/, `through ${day} the ${date}.`);
+        if (sentence.getBoundingClientRect().height > 18) tallest.push(sentence.textContent);
+      }
+      sentence.textContent = named;
+      return tallest;
+    }));
+    expect(tall, `${width}x${height}`).toEqual([]);
   }
 });
 

@@ -96,7 +96,7 @@ test("the example's dynamic horizon ends where the booking horizon's own rule en
       const { days, line } = calendarOf(WEDNESDAY, { mode: "DYNAMIC", weekdays: capWeekdays, leadWeekdays, fullPercent });
       assert.ok(last !== undefined);
       assert.equal(days.findLast(day => ["booked", "open", "added"].includes(day.kind))?.date, last, JSON.stringify(rule));
-      assert.equal(line, `With this example schedule, customers can book through ${dayText(last)}.`);
+      assert.equal(line, `In this example, customers can book through ${dayText(last)}.`);
       compared++;
     }
   }
@@ -116,7 +116,7 @@ test("a dynamic horizon whose rule is not chosen yet has no example, never one f
     assert.ok(exampleStrips(unchosen).every(strip => strip.days === null && strip.boxes.every(kind => kind === "beyond")));
   }
   // A fixed horizon needs neither to have a length.
-  assert.equal(calendarOf(WEDNESDAY, { ...FIXED, leadWeekdays: null, fullPercent: null }).line, "With this example schedule, customers can book through Wednesday the 6th.");
+  assert.equal(calendarOf(WEDNESDAY, { ...FIXED, leadWeekdays: null, fullPercent: null }).line, "In this example, customers can book through Wednesday the 6th.");
 });
 
 test("a day is said without its month, with the right ending", () => {

@@ -602,6 +602,16 @@
   padding-left: 2px;
 }
 
+/* What an amount is for takes less of it, so "$499.99" stands whole beside "per hour". */
+.columns [data-money] > input {
+  padding-right: 2px;
+}
+
+.columns [data-money] > span[aria-hidden] {
+  padding-right: var(--space-3);
+  font-size: var(--text-xs);
+}
+
 .columns [data-field] [data-empty="label"]:not(:focus-within, :has(> select)) > label {
   max-width: calc(100% - 10px);
   font-size: var(--text-md);
@@ -998,9 +1008,9 @@
   }
 }
 
-@media (min-width: 1280px) and (max-width: 1400px) {
+@media (min-width: 1280px) and (max-width: 1480px) {
   .columns {
-    grid-template-columns: minmax(0, 1.02fr) minmax(0, 1.1fr) minmax(0, 1.35fr);
+    grid-template-columns: minmax(0, 1.06fr) minmax(0, 1.08fr) minmax(0, 1.33fr);
     column-gap: var(--space-6);
   }
 
@@ -1027,6 +1037,13 @@
     column-gap: var(--space-3);
   }
 
+  /* "Optimization Time" is longer than the names beside it. */
+  .column:last-child .fieldRow[data-columns="3"] {
+    grid-template-columns: minmax(0, 1.18fr) repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (min-width: 1280px) and (max-width: 1400px) {
   /* The horizon's three fields and its cards' notes need more of a narrow window than the calendar does. */
   .section:has(> .shown) {
     grid-template-columns: minmax(0, 10fr) minmax(0, 11fr);
@@ -1039,8 +1056,22 @@
     font-size: var(--text-md);
   }
 
+  .booking .graphic > div {
+    padding-right: var(--space-5);
+    padding-left: var(--space-5);
+  }
+
+  .offers {
+    column-gap: var(--space-4);
+  }
+
   .offers b {
     font-size: var(--text-xs);
+  }
+
+  /* The key too: a second line would push the fields under it out of the window. */
+  .key {
+    column-gap: var(--space-5);
   }
 }
 

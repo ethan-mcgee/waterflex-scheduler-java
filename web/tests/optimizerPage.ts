@@ -91,8 +91,9 @@ const cut = (page: Page) => page.evaluate(() => {
 });
 
 /**
- * What `look` finds while the page's text is 8% wider than its font says. Linux draws it up to 6% wider than macOS does,
- * so a text that fits one computer with nothing to spare is cut off on another; this adds only what is missing of it.
+ * What `look` finds while the page's text is wider than its font says: 12% up to 11 px, and 8% above. Linux moves each
+ * letter to a whole pixel, which draws text up to 6% wider than macOS does and the smallest up to 9%, so a text that fits
+ * one computer with nothing to spare is cut off or takes a second line on another; this adds only what is missing of it.
  */
 export async function widerText<T>(page: Page, look: () => Promise<T>): Promise<T> {
   await page.evaluate(() => {
@@ -104,7 +105,7 @@ export async function widerText<T>(page: Page, look: () => Promise<T>): Promise<
       const { fontStyle, fontWeight, fontSize, fontFamily } = getComputedStyle(part);
       drawing.font = `${fontStyle} ${fontWeight} ${fontSize} ${fontFamily}`;
       const width = (rendering: CanvasTextRendering) => { drawing.textRendering = rendering; return drawing.measureText(text).width; };
-      part.style.letterSpacing = `${Math.max(0, width("geometricPrecision") * 1.08 - width("auto")) / text.length}px`;
+      part.style.letterSpacing = `${Math.max(0, width("geometricPrecision") * (parseFloat(fontSize) > 11 ? 1.08 : 1.12) - width("auto")) / text.length}px`;
       part.dataset.widerText = "";
     }
   });
