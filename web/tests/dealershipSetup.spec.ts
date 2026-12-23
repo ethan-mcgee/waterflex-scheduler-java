@@ -88,6 +88,14 @@ test("depot counts and policy history stay visible under the dealership", async 
     expect(depotPosition).not.toBeNull();
     const depotIndent = await page.getByText("Current browser depot", { exact: true }).evaluate(element => Number.parseFloat(getComputedStyle(element).paddingLeft));
     if (dealerPosition && depotPosition) expect(depotPosition.x + depotIndent).toBeGreaterThan(dealerPosition.x);
+    // The last two headings stand apart, measured by their words rather than their columns.
+    const words = (heading: string) => page.getByText(heading, { exact: true }).evaluate(element => {
+      const range = document.createRange();
+      range.selectNodeContents(element);
+      const { left, right } = range.getBoundingClientRect();
+      return { left, right };
+    });
+    expect((await words("Today Return")).left - (await words("Today Departure")).right).toBeGreaterThanOrEqual(8);
     await page.getByRole("button", { name: "Edit Policy" }).first().click();
     await expect(page.getByText("Current policy from 1900-01-01", { exact: false })).toBeVisible();
     await expect(page.getByText(`Scheduled for ${next.toISOString().slice(0, 10)}`, { exact: false })).toBeVisible();

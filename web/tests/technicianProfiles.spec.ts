@@ -256,3 +256,30 @@ test("a technician is qualified for a whole reason code category from one chip, 
     await prisma.metro.delete({ where: { id: metro.id } });
   }
 });
+
+test("a new technician's hours are shown whole, with their AM and PM", async ({ page }) => {
+  // The form opens only for a client with a branch.
+  const metro = await prisma.metro.create({ data: { name: "Hours browser metro", timezone: "America/Chicago" } });
+  const dealer = await prisma.dealership.create({ data: { clientId: DEFAULT_CLIENT_ID, name: "Hours browser dealer" } });
+  const depot = await prisma.depot.create({ data: { name: "Hours browser depot", metroId: metro.id, dealershipId: dealer.id, lat: 41.16, lng: -96.01 } });
+  try {
+    await page.goto("/technicians");
+    await page.getByRole("button", { name: "+ Add Technician" }).click();
+    for (const label of ["Mon start", "Mon end"]) {
+      const room = await page.getByLabel(label, { exact: true }).evaluate(box => {
+        const free = box.cloneNode();
+        if (!(free instanceof HTMLInputElement) || box.parentElement === null) throw new Error("Not a time box");
+        free.style.cssText = "position: absolute; width: auto; visibility: hidden";
+        box.parentElement.append(free);
+        const needed = free.getBoundingClientRect().width;
+        free.remove();
+        return box.getBoundingClientRect().width - needed;
+      });
+      expect(room, label).toBeGreaterThanOrEqual(0);
+    }
+  } finally {
+    await prisma.depot.delete({ where: { id: depot.id } });
+    await prisma.dealership.delete({ where: { id: dealer.id } });
+    await prisma.metro.delete({ where: { id: metro.id } });
+  }
+});

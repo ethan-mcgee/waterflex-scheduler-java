@@ -387,7 +387,16 @@ test.describe("Add Work Order", () => {
     // An import gives the balance, and the open ticket follows it. Then the balance is taken off again.
     await prisma.accountBalance.create({ data: { clientId: DEFAULT_CLIENT_ID, accountId: await accountId(MAIN), source: SOURCE, period: "CURRENT_BALANCE", amount: "82.15" } });
     await expect(balance).toContainText("$82.15", PUSHED);
+    // A save that fails says so by the button and stays there, never in the note that says something was saved.
+    const saving = (url: URL) => url.pathname.endsWith(`/work-orders/${job?.id}`), failure = page.getByRole("main").getByRole("alert");
+    await page.route(saving, route => route.fulfill({ status: 503, json: { error: "The ticket could not be saved." } }));
     await page.getByRole("button", { name: "Hide Balance on Ticket" }).click();
+    await expect(failure).toHaveText("The ticket could not be saved.");
+    await expect(page.getByRole("button", { name: "Close the note" })).toHaveCount(0);
+    await expect(balance).toContainText("$82.15");
+    await page.unroute(saving);
+    await page.getByRole("button", { name: "Hide Balance on Ticket" }).click();
+    await expect(failure).toHaveCount(0);
     await expect(page.getByText("The ticket no longer shows the balance.")).toBeVisible();
     await expect(balance).toHaveCount(0);
     await page.getByRole("button", { name: "Show Balance on Ticket" }).click();

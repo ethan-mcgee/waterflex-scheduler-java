@@ -10,7 +10,11 @@ const VARIANTS: Record<string, { className: string; label: string }> = {
   REMOVED: { className: styles.pillNeutral ?? "", label: "Removed" },
 };
 
+/** A status as the portal words it, where it is told without its pill. */
+export function statusLabel(status: string): string {
+  return VARIANTS[status]?.label ?? status;
+}
+
 export default function StatusPill({ status }: { status: string }) {
-  const variant = VARIANTS[status] ?? { className: styles.pillNeutral ?? "", label: status };
-  return <span className={`${styles.pill} ${variant.className}`}>{variant.label}</span>;
+  return <span className={`${styles.pill} ${VARIANTS[status]?.className ?? styles.pillNeutral ?? ""}`}>{statusLabel(status)}</span>;
 }
