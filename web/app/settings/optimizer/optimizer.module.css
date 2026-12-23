@@ -527,6 +527,8 @@
   font-size: var(--text-md);
   font-variant-numeric: tabular-nums;
   font-weight: 600;
+  /* Placed exactly: a letter moved to a whole pixel would leave the circle's middle. */
+  text-rendering: geometricPrecision;
 }
 
 .added {
@@ -592,7 +594,14 @@
   font-size: var(--text-md);
 }
 
-/* An empty field's whole name fits a narrow column. */
+/* A field in a narrow column has its whole name, over its line and inside it while it is empty. */
+.columns [data-field] label {
+  left: var(--space-2);
+  max-width: calc(100% - 8px);
+  padding-right: 2px;
+  padding-left: 2px;
+}
+
 .columns [data-field] [data-empty="label"]:not(:focus-within, :has(> select)) > label {
   max-width: calc(100% - 10px);
   font-size: var(--text-md);
@@ -932,8 +941,13 @@
 
 /* The note and what the choice was share a narrow card's first line. */
 @media (max-height: 880px) and (max-width: 1360px) {
+  .choice {
+    padding-right: var(--space-4);
+    padding-left: var(--space-4);
+  }
+
   .choiceHead {
-    column-gap: var(--space-4);
+    column-gap: var(--space-3);
   }
 
   .choiceHead > small {
@@ -941,7 +955,7 @@
   }
 
   .strips {
-    margin-left: 23px;
+    margin-left: 21px;
   }
 }
 
@@ -986,30 +1000,36 @@
 
 @media (min-width: 1280px) and (max-width: 1400px) {
   .columns {
-    grid-template-columns: minmax(0, 1.03fr) minmax(0, 1.1fr) minmax(0, 1.31fr);
+    grid-template-columns: minmax(0, 1.02fr) minmax(0, 1.1fr) minmax(0, 1.35fr);
     column-gap: var(--space-6);
   }
 
   .column > .form,
   .column > .shown {
-    padding-right: var(--space-6);
-    padding-left: var(--space-6);
+    padding-right: var(--space-5);
+    padding-left: var(--space-5);
   }
 
   .column .graphic > div {
-    padding-right: var(--space-6);
-    padding-left: var(--space-6);
+    padding-right: var(--space-4);
+    padding-left: var(--space-4);
+  }
+
+  .columns .parts li {
+    column-gap: var(--space-2);
+  }
+
+  .columns [data-field] input {
+    padding-left: var(--space-4);
   }
 
   .columns .fieldRow {
-    column-gap: var(--space-4);
+    column-gap: var(--space-3);
   }
 
-  .columns [data-field] label {
-    left: var(--space-2);
-    max-width: calc(100% - 8px);
-    padding-right: 2px;
-    padding-left: 2px;
+  /* The horizon's three fields and its cards' notes need more of a narrow window than the calendar does. */
+  .section:has(> .shown) {
+    grid-template-columns: minmax(0, 10fr) minmax(0, 11fr);
   }
 }
 
@@ -1017,6 +1037,10 @@
 @media (min-width: 1280px) and (max-width: 1360px) {
   .booking .lead {
     font-size: var(--text-md);
+  }
+
+  .offers b {
+    font-size: var(--text-xs);
   }
 }
 
@@ -1061,10 +1085,25 @@
 
   .week > div {
     padding-right: var(--space-2);
-    padding-left: var(--space-2);
+    padding-left: var(--space-3);
+  }
+
+  /* A day too narrow for both has its share under its number. */
+  .dayHead {
+    height: auto;
+    flex-direction: column;
+    align-items: flex-start;
   }
 
   .dayHead small {
     font-size: var(--text-2xs);
+    line-height: 12px;
+  }
+
+  .added {
+    right: 7px;
+    bottom: 7px;
+    width: 16px;
+    height: 16px;
   }
 }

@@ -20,7 +20,7 @@
 }
 
 .frame[data-section="settings"] {
-  --menu-width: 168px;
+  --menu-width: 174px;
 }
 
 .frame:is([data-section="branches"], [data-section="testing"]) {

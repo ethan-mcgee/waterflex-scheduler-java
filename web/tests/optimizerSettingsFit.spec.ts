@@ -1,6 +1,6 @@
 import { test, expect, type Page } from "./portalTest";
 import { createPrismaClient } from "../lib/portalDatabase";
-import { covered, cutOff, fill, keepSettings, NO_SCROLL, openOptimizer, saveBooking, saveRouting, scrolls } from "./optimizerPage";
+import { covered, cutOff, fill, keepSettings, NO_SCROLL, openOptimizer, saveBooking, saveRouting, scrolls, widerText } from "./optimizerPage";
 
 // Booking and Routing and Costs fit the window at every common size (owner's rule, 2026-12-23): no choice on them adds a
 // scroll bar, cuts a text off or moves anything, and the calendar takes the height that is left.
@@ -49,6 +49,7 @@ test("choosing 1 to 4 offers and going from fixed to dynamic moves nothing and n
           const state = `${at}, ${offers} offers, ${mode}`;
           expect(await scrolls(page), state).toEqual(NO_SCROLL);
           expect(await cutOff(page), state).toEqual([]);
+          expect(await widerText(page, () => scrolls(page)), `${state}, wider text`).toEqual(NO_SCROLL);
           expect(await places(page), state).toEqual(saved);
         }
       }
@@ -118,6 +119,7 @@ test("Routing and Costs shows its three sections without a scroll bar at any com
     expect(await cutOff(page), `${at}, changed`).toEqual([]);
     expect(await covered(page), `${at}, changed`).toEqual([]);
     expect(await scrolls(page), `${at}, changed`).toEqual(NO_SCROLL);
+    expect(await widerText(page, () => scrolls(page)), `${at}, changed, wider text`).toEqual(NO_SCROLL);
   }
 });
 

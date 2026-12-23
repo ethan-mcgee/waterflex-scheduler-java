@@ -57,9 +57,14 @@ export const covered = (page: Page) => page.evaluate(() => [...document.querySel
 
 /**
  * The texts and fields a page cuts off: a text wider than a box that hides what runs over it, a bar or a card that is
- * shorter than its text, a field's text that runs past the field, and anything that leaves its section.
+ * shorter than its text, a field's text that runs past the field, and anything that leaves its section. It looks at the
+ * page as it is and with wider text, so what it finds does not depend on the computer.
  */
-export const cutOff = (page: Page) => page.evaluate(() => {
+export async function cutOff(page: Page): Promise<string[]> {
+  const asDrawn = await cut(page), wider = await widerText(page, () => cut(page));
+  return [...new Set([...asDrawn, ...wider])];
+}
+const cut = (page: Page) => page.evaluate(() => {
   const main = document.querySelector("main");
   if (main === null) throw new Error("Expected the page's main part");
   const cut = new Set<string>(), shown = (part: Element) => part.closest(".sr-only, [popover], option") === null && part.checkVisibility({ visibilityProperty: true });
@@ -84,3 +89,27 @@ export const cutOff = (page: Page) => page.evaluate(() => {
   }
   return [...cut];
 });
+
+/**
+ * What `look` finds while the page's text is 8% wider than its font says. Linux draws it up to 6% wider than macOS does,
+ * so a text that fits one computer with nothing to spare is cut off on another; this adds only what is missing of it.
+ */
+export async function widerText<T>(page: Page, look: () => Promise<T>): Promise<T> {
+  await page.evaluate(() => {
+    const drawing = document.createElement("canvas").getContext("2d");
+    if (drawing === null) throw new Error("Expected a canvas to measure text with");
+    for (const part of document.querySelectorAll<HTMLElement>("main :not(svg, svg *), [data-section-menu] a")) {
+      const text = part instanceof HTMLInputElement ? part.value : [...part.childNodes].filter(node => node.nodeType === Node.TEXT_NODE).map(node => node.textContent ?? "").join("").trim();
+      if (text === "") continue;
+      const { fontStyle, fontWeight, fontSize, fontFamily } = getComputedStyle(part);
+      drawing.font = `${fontStyle} ${fontWeight} ${fontSize} ${fontFamily}`;
+      const width = (rendering: CanvasTextRendering) => { drawing.textRendering = rendering; return drawing.measureText(text).width; };
+      part.style.letterSpacing = `${Math.max(0, width("geometricPrecision") * 1.08 - width("auto")) / text.length}px`;
+      part.dataset.widerText = "";
+    }
+  });
+  try { return await look(); }
+  finally {
+    await page.evaluate(() => { for (const part of document.querySelectorAll<HTMLElement>("[data-wider-text]")) { part.style.removeProperty("letter-spacing"); if (part.getAttribute("style") === "") part.removeAttribute("style"); delete part.dataset.widerText; } });
+  }
+}
