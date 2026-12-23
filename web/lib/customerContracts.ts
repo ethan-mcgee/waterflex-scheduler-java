@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { date, text } from "./contracts";
+import { codeCategoryRef, date, instant, text } from "./contracts";
 import { MAX_DELIVERY_MESSAGE, MAX_ITEM_NAME, MAX_ITEMS, parseItemPrice, parseQuantity } from "./deliveryCore";
 import { isValidPhone } from "./phone";
 import { MATCH_KINDS } from "./customerSearchCore";
@@ -52,10 +52,26 @@ export const deliveryRemoved = z.object({ removed: z.literal(true) }).strict();
 /** Whether a work order's ticket shows what the customer owes. */
 export const ticketBalance = z.object({ showBalance: z.boolean() }).strict();
 
-/** One day of the customer's own metro, to look at while a work order is taken in. Times are minutes of the metro's day. */
+/** The dealership's metro whose branch serves a customer, whose schedule their work orders are placed on. */
+export const customerMetro = z.object({ id: text, name: text, timezone: text }).strict();
+export type CustomerMetro = z.infer<typeof customerMetro>;
+
 const dayMinute = z.int().min(0).max(1440);
-export const customerDay = z.object({ metro: z.object({ id: text, name: text, timezone: text }).strict(), date,
-  technicians: z.array(z.object({ id: text, name: text, color: text, photoUrl: text.nullable(), shift: z.object({ startMin: dayMinute, endMin: dayMinute }).strict().nullable() }).strict()),
-  visits: z.array(z.object({ id: text, technicianId: text, startMin: dayMinute, endMin: dayMinute, time: text, customerName: text, accountNumber: text.nullable(), label: text, postalCode: text, request: text.nullable(), color: text, text }).strict()),
-  absences: z.array(z.object({ technicianId: text, startMin: dayMinute, endMin: dayMinute }).strict()) }).strict();
+const typed = z.string().nullable();
+/**
+ * One day of the customer's own metro, to place a work order on: its technicians, visits and time off in the shapes the
+ * Schedule draws them from (app/work-orders/schedule/types.ts). Minutes are of the metro's day. `version` is the week's
+ * schedule version, read before the rest, so the page can tell when any of it changed.
+ */
+export const customerDay = z.object({ metro: customerMetro, date, version: text,
+  /** Every technician the metro has that week, by ID: a time found on another day may be with one this day is without. */
+  names: z.record(text, text),
+  technicians: z.array(z.object({ id: text, name: text, color: text, photoUrl: text.nullable(), shiftStartMin: dayMinute, shiftEndMin: dayMinute,
+    days: z.record(date, z.object({ member: z.boolean(), available: z.boolean(), shiftStartMin: dayMinute.nullable(), shiftEndMin: dayMinute.nullable() }).strict()) }).strict()),
+  appointments: z.array(z.object({ id: text, jobId: text, technicianId: text, technicianName: text, date, customerName: text, accountNumber: text.nullable(), serviceCode: text, serviceName: text,
+    serviceColor: z.object({ color: text, tint: text, border: text, text, drive: text }).strict(), status: z.enum(["SCHEDULED", "COMPLETED"]).nullable(),
+    workOrder: z.object({ reasonCodes: z.array(z.object({ code: text, name: text, category: codeCategoryRef.nullable() }).strict()).min(1), workOrderType: typed, purchaseOrder: typed, technicianMessage: typed, customerRequest: typed,
+      callFirst: z.boolean().nullable(), durationMin: z.int().positive(), allottedMin: z.int().positive().nullable(), suggestedDurationMin: z.int().positive().nullable(), durationOverridden: z.boolean() }).strict(),
+    addressLine: z.string(), place: z.string(), postalCode: z.string(), windowStart: instant, windowEnd: instant, plannedStart: instant, plannedEnd: instant }).strict()),
+  absences: z.array(z.object({ technicianId: text, date, startMin: dayMinute, endMin: dayMinute }).strict()) }).strict();
 export type CustomerDay = z.infer<typeof customerDay>;

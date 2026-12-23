@@ -404,7 +404,9 @@ model Job {
   address                   Address         @relation(fields: [addressId], references: [id])
   serviceId                 String // the first reason code; the second and third are in reasonCodes
   service                   ServiceCatalog  @relation(fields: [serviceId], references: [id])
-  durationMin               Int // the time allotted, which the scheduler plans with: the suggestion, or the dispatcher's override
+  durationMin               Int // what the scheduler plans with: the time allotted plus the codes' buffer
+  // The time allotted as staff read it: the codes' minutes, or the dispatcher's own. Null when it was not kept.
+  allottedMin               Int?
   // The codes' minutes plus buffers when the job was taken in; null for jobs taken in before reason codes.
   suggestedDurationMin      Int?
   durationOverridden        Boolean         @default(false)

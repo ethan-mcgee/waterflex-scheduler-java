@@ -32,11 +32,16 @@ export type PlacementState = {
     /** Why a day paged to could not be timed; its visits keep their booked times. */
     timingError: string | null;
     /** Said after the schedule changed under the placement and its places were asked again. */
-    notice: string | null }
+    notice: string | null;
+    /** Whether that change took the place that was picked, which is then no longer chosen. */
+    pickGone: boolean }
 );
 
-/** Turns a drop into a chosen place once the answer is known. */
+/** Turns a drop into a chosen place once the answer is known; null leaves the place picked before as it is. */
 export type DropResolver = (preview: PlacementPreview) => Chosen | null;
+
+/** Why nothing can be placed for a dealership that has no branch, and so no schedule. */
+export const NO_BRANCH = "This dealership has no branch yet, so it has no schedule.";
 
 const subjectBody = (subject: PlacementSubject) => subject.kind === "job" ? { jobId: subject.id } : { appointmentId: subject.id };
 const keyOf = (subject: PlacementSubject, week: string, timed: readonly string[]) => `${subject.kind}:${subject.id}|${week}|${timed.join(",")}`;
@@ -65,9 +70,12 @@ interface Prefetch { key: string; controller: AbortController; promise: Promise<
  * with timed stops, which is most of an answer's size; a day paged to later is asked for alone and joined in.
  * Saving asks the portal to check again with fresh facts and write. State changes only from events and from the
  * answers, never directly in an effect.
+ *
+ * `metroId` is null for a dealership with no branch: nothing can be placed, and asking says so. `onAnswer` runs when a
+ * week that was asked for comes in, on starting or on turning to another week, but not when it is only brought up to date.
  */
-export function usePlacement(metroId: string, monday: string, shown: readonly string[],
-  onSaved: (saved: PlacementSaved, subject: PlacementSubject) => void) {
+export function usePlacement(metroId: string | null, monday: string, shown: readonly string[],
+  onSaved: (saved: PlacementSaved, subject: PlacementSubject) => void, onAnswer?: (preview: PlacementPreview, monday: string) => void) {
   const [stored, setStored] = useState<PlacementState | null>(null);
   const inFlight = useRef<AbortController | null>(null);
   /** A preview asked on a press; the click or drag it becomes takes it over instead of asking again. */
@@ -78,12 +86,15 @@ export function usePlacement(metroId: string, monday: string, shown: readonly st
   const pendingDrop = useRef<DropResolver | null>(null);
   const savedHandler = useRef(onSaved);
   useEffect(() => { savedHandler.current = onSaved; }, [onSaved]);
+  const answerHandler = useRef(onAnswer);
+  useEffect(() => { answerHandler.current = onAnswer; }, [onAnswer]);
   // The dates on screen, stable while they stay the same days.
   const shownKey = shown.join(",");
   const shownDates = useMemo(() => shownKey.split(","), [shownKey]);
 
   const send = useCallback((subject: PlacementSubject, week: string, timedDates: readonly string[], withRestOfWeek: boolean, signal: AbortSignal) =>
-    postJson("/api/schedule/placement", { metroId, monday: week, ...subjectBody(subject), timedDates, withRestOfWeek }, placementPreview, signal),
+    metroId === null ? Promise.reject(new Error(NO_BRANCH))
+      : postJson("/api/schedule/placement", { metroId, monday: week, ...subjectBody(subject), timedDates, withRestOfWeek }, placementPreview, signal),
   [metroId]);
 
   /** Asks for a week's answer, or takes over the one a press already asked; the state changes only when it arrives. */
@@ -104,14 +115,15 @@ export function usePlacement(metroId: string, monday: string, shown: readonly st
         if (controller.signal.aborted) return;
         const resolve = pendingDrop.current;
         pendingDrop.current = null;
+        const dropped = resolve === null ? null : resolve(preview);
         setStored(current => {
           if (current === null || current.subject.id !== subject.id) return current;
-          const dropped = resolve === null ? null : resolve(preview);
           // A visit dropped back where it is booked is put back: no place is picked.
           const home = dropped !== null && putsBack(preview.answer, preview.original, dropped.spot, dropped.plannedStart);
           return { ...current, monday: week, chosen: home ? null : dropped ?? current.chosen, status: "ready", preview, saving: false, saveError: null,
-            timedDates: [...timedDates], timingError: null, notice: null };
+            timedDates: [...timedDates], timingError: null, notice: null, pickGone: false };
         });
+        answerHandler.current?.(preview, week);
       })
       .catch((error: unknown) => {
         if (controller.signal.aborted) return;
@@ -206,14 +218,14 @@ export function usePlacement(metroId: string, monday: string, shown: readonly st
 
   const choose = useCallback((spot: Spot, plannedStart: string | null) => {
     setStored(current => current === null ? current : { ...current, chosen: { spot, plannedStart }, acknowledged: false, sameDayAcknowledged: false,
-      ...(current.status === "ready" ? { saveError: null, notice: null } : {}) });
+      ...(current.status === "ready" ? { saveError: null, notice: null, pickGone: false } : {}) });
   }, []);
 
   /** Lets go of the picked place: the subject is selected where it is booked again, with every place to pick from. */
   const unchoose = useCallback(() => {
     pendingDrop.current = null;
     setStored(current => current === null || current.chosen === null ? current : { ...current, chosen: null, acknowledged: false, sameDayAcknowledged: false,
-      ...(current.status === "ready" ? { saveError: null, notice: null } : {}) });
+      ...(current.status === "ready" ? { saveError: null, notice: null, pickGone: false } : {}) });
   }, []);
 
   /**
@@ -239,6 +251,7 @@ export function usePlacement(metroId: string, monday: string, shown: readonly st
           const holds = chosen !== null && found !== undefined && (chosen.plannedStart === null || findStart(found.gap, chosen.plannedStart) !== undefined);
           return { ...current, preview, timedDates: [...shownDates], timingError: null, chosen: holds ? chosen : null,
             acknowledged: holds && current.acknowledged, sameDayAcknowledged: holds && current.sameDayAcknowledged, saveError: null,
+            pickGone: chosen !== null && !holds,
             notice: chosen !== null && !holds ? "The schedule changed and that place is gone. Pick again." : "The schedule changed. These places are up to date." };
         });
       })
@@ -283,7 +296,7 @@ export function usePlacement(metroId: string, monday: string, shown: readonly st
   const cancel = useCallback(() => { abortAll(); pendingDrop.current = null; setStored(null); }, [abortAll]);
 
   const save = useCallback(() => {
-    if (placement === null || placement.status !== "ready" || placement.chosen === null || placement.chosen.plannedStart === null) return;
+    if (metroId === null || placement === null || placement.status !== "ready" || placement.chosen === null || placement.chosen.plannedStart === null) return;
     const { subject, chosen, acknowledged, sameDayAcknowledged } = placement;
     setStored({ ...placement, saving: true, saveError: null });
     postJson("/api/schedule/placement/save", { metroId, ...subjectBody(subject), spot: chosen.spot, plannedStart: chosen.plannedStart, acknowledged,

@@ -262,13 +262,13 @@ async function ensureJob(request: Awaited<ReturnType<typeof readTestRun>>["reque
         lat: account.lat, lng: account.lng };
       const address = await tx.address.findFirst({ where: { customerId: customer.id, ...place } })
         ?? await tx.address.create({ data: { customerId: customer.id, ...place, geocodePrecision: "WATERFLEX_ACCOUNT", geocodedAt: account.importedAt } });
-      return tx.job.create({ data: { id: request.id, customerId: customer.id, addressId: address.id, serviceId: service.id, durationMin,
+      return tx.job.create({ data: { id: request.id, customerId: customer.id, addressId: address.id, serviceId: service.id, durationMin, allottedMin: service.estDurationMin,
         bookingRequestId: request.id, externalId: request.id } });
     }
     const customer = await tx.customer.create({ data: { id: request.id, clientId, externalId: request.id, ...synthetic, phone: "402-555-0100" } });
     const { line1, city, state, postalCode, lat, lng } = input.location;
     await tx.address.create({ data: { id: request.id, customerId: customer.id, line1, city, state, postalCode, lat, lng, geocodePrecision: "OSM_HOUSE", geocodedAt: new Date() } });
-    return tx.job.create({ data: { id: request.id, customerId: customer.id, addressId: request.id, serviceId: service.id, durationMin,
+    return tx.job.create({ data: { id: request.id, customerId: customer.id, addressId: request.id, serviceId: service.id, durationMin, allottedMin: service.estDurationMin,
       bookingRequestId: request.id, externalId: request.id } });
   });
 }

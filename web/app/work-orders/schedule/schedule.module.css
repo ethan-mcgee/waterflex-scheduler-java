@@ -92,7 +92,12 @@
   cursor: pointer;
 }
 
-.stepButton:hover,
+.stepButton:disabled {
+  color: var(--wo-line-field);
+  cursor: not-allowed;
+}
+
+.stepButton:not(:disabled):hover,
 .pickDate:hover {
   background: var(--wo-primary-wash);
 }

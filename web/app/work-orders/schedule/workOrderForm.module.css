@@ -473,7 +473,10 @@
   cursor: pointer;
 }
 
-/* A reason code found by typing: its matches open in a list under the field, over whatever follows. */
+/*
+ * A reason code found by typing: its matches open in a list under the field, over whatever follows. It scrolls by wheel,
+ * touch and the arrow keys without drawing a scroll bar; the row cut off at its foot says there is more.
+ */
 .comboList {
   position: absolute;
   top: calc(100% + 2px);
@@ -489,6 +492,11 @@
   background: var(--surface);
   box-shadow: var(--shadow);
   list-style: none;
+  scrollbar-width: none;
+}
+
+.comboList::-webkit-scrollbar {
+  display: none;
 }
 
 .comboOption,

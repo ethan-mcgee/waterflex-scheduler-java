@@ -31,8 +31,8 @@ function matching(options: readonly ReasonCodeOption[], query: string): ReasonCo
  * move through them, Enter or a click chooses one, and Escape closes the list. Leaving the field without choosing keeps
  * the code chosen before.
  */
-function ReasonCodeField({ id, label, options, value, onChoose, disabled }: {
-  id: string; label: string; options: readonly ReasonCodeOption[]; value: string; onChoose: (code: string) => void; disabled: boolean;
+function ReasonCodeField({ id, label, options, value, onChoose, disabled, compact }: {
+  id: string; label: string; options: readonly ReasonCodeOption[]; value: string; onChoose: (code: string) => void; disabled: boolean; compact: boolean;
 }) {
   const chosen = options.find(option => option.code === value) ?? null;
   // What is typed while searching; null shows the chosen code.
@@ -67,7 +67,7 @@ function ReasonCodeField({ id, label, options, value, onChoose, disabled }: {
     <input id={id} type="text" role="combobox" aria-expanded={open} aria-controls={listId} aria-autocomplete="list"
       aria-activedescendant={open && activeOption !== undefined ? `${id}-${activeOption.code}` : undefined} autoComplete="off"
       placeholder={open ? "Type to search reason codes" : "Select reason code"} disabled={disabled}
-      value={query ?? (chosen === null ? "" : reasonCodeText(chosen))}
+      value={query ?? (chosen === null ? "" : compact ? `${chosen.name} (${chosen.code})` : reasonCodeText(chosen))}
       onFocus={event => { setQuery(""); setActive(0); event.currentTarget.select(); }}
       onChange={event => { setQuery(event.target.value); setActive(0); }}
       onBlur={() => setQuery(null)} onKeyDown={onKey} />
@@ -86,29 +86,33 @@ function ReasonCodeField({ id, label, options, value, onChoose, disabled }: {
   </FieldFrame>;
 }
 
+/** Whether a work order with these codes can have one more: every place is chosen, and there are fewer than three. */
+export const canAddCode = (value: readonly string[]) => value.length < MAX_REASON_CODES && value.every(code => code !== "");
+
 /**
  * One to three reason codes, the first required. A code chosen in one place is not offered in another, and a second
  * or third code can be removed again.
  */
-export default function ReasonCodePicker({ options, value, onChange, disabled }: {
+export default function ReasonCodePicker({ options, value, onChange, disabled, compact = false }: {
   options: readonly ReasonCodeOption[];
   /** The codes in order; "" is a place not chosen yet. */
   value: readonly string[];
   onChange: (codes: string[]) => void;
   disabled: boolean;
+  /** For a narrow form: the code chosen is shown without its minutes, and the form itself offers to add another (`canAddCode`). */
+  compact?: boolean;
 }) {
   const id = useId();
   const set = (index: number, code: string) => onChange(value.map((item, at) => at === index ? code : item));
-  const canAdd = value.length < MAX_REASON_CODES && value.every(code => code !== "");
   return <div className={styles.codes}>
     {options.length === 0 && <div className={styles.error}>No reason codes are active. Add them under Settings, Reason Codes.</div>}
     {value.map((code, index) => <div key={index}>
-      <ReasonCodeField id={`${id}-${index}`} label={LABELS[index] ?? `Reason Code ${index + 1}`} value={code} disabled={disabled}
+      <ReasonCodeField id={`${id}-${index}`} label={LABELS[index] ?? `Reason Code ${index + 1}`} value={code} disabled={disabled} compact={compact}
         options={options.filter(option => option.code === code || !value.includes(option.code))} onChoose={next => set(index, next)} />
       {index > 0 && <button type="button" className={styles.linkButton} disabled={disabled}
         onClick={() => onChange(value.filter((_, at) => at !== index))}>Remove {LABELS[index] ?? "Code"}</button>}
     </div>)}
-    {canAdd && <button type="button" className={styles.linkButton} disabled={disabled} onClick={() => onChange([...value, ""])}>
+    {!compact && canAddCode(value) && <button type="button" className={styles.linkButton} disabled={disabled} onClick={() => onChange([...value, ""])}>
       Add Another Reason Code
     </button>}
   </div>;

@@ -32,9 +32,11 @@ export interface WorkOrderFields {
   customerRequest: string | null;
   /** Null when the work order did not say (jobs taken in before the field existed). */
   callFirst: boolean | null;
-  /** The time allotted, which the scheduler plans with. */
+  /** What the scheduler plans with: the time allotted and the codes' buffer. Never shown; see `shownMinutes`. */
   durationMin: number;
-  /** The codes' suggestion when the job was taken in; null for jobs taken in before reason codes. */
+  /** The time allotted as staff read it, without the buffer; null for a job taken in before it was kept. */
+  allottedMin: number | null;
+  /** What the codes alone would be planned with, when the job was taken in; null for jobs taken in before reason codes. */
   suggestedDurationMin: number | null;
   durationOverridden: boolean;
 }

@@ -340,3 +340,61 @@
   color: var(--wo-primary);
   font-weight: 600;
 }
+
+/*
+ * A form of plain boxes: each label stands over its box, whose edge is dark enough to show where to type. Set
+ * data-fields="boxes" on the group; the fields in it are the same ones.
+ */
+[data-fields="boxes"] .box {
+  padding-top: 19px;
+}
+
+[data-fields="boxes"] .field {
+  --field-h: 34px;
+  border-color: var(--wo-line-strong);
+  border-radius: 5px;
+}
+
+[data-fields="boxes"] .field:focus-within {
+  border-color: var(--wo-primary);
+  box-shadow: 0 0 0 3px rgba(12, 89, 179, 0.16);
+}
+
+[data-fields="boxes"] .field:has(> :disabled) {
+  border-color: var(--wo-line-field);
+}
+
+[data-fields="boxes"] .field.field.field > label {
+  top: -19px;
+  left: 0;
+  max-width: 100%;
+  padding: 0;
+  transform: none;
+  background: none;
+  color: var(--wo-ink);
+  font-size: var(--text-md);
+  font-weight: 600;
+  line-height: 16px;
+  opacity: 1;
+  transition: none;
+}
+
+[data-fields="boxes"] .field > :is(input, select, textarea) {
+  padding-left: var(--space-5);
+  font-weight: 500;
+}
+
+[data-fields="boxes"] .field > :is(input, textarea)::placeholder {
+  color: var(--wo-muted);
+  font-weight: 400;
+}
+
+[data-fields="boxes"] .field[data-arrow] > input {
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23181919' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E") right 9px center / 15px no-repeat;
+}
+
+[data-fields="boxes"] .field[data-tall] > textarea {
+  min-height: 52px;
+  padding: 7px var(--space-5);
+  line-height: 18px;
+}

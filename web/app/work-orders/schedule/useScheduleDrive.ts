@@ -14,13 +14,13 @@ export type DriveState =
 /**
  * Loads the drive around every visit of the day on screen, again whenever the day's visits change (`version`). Until
  * the answer for the current day arrives the state is loading, worked out from the key rather than set, so an older
- * day's answer is never drawn on a newer day.
+ * day's answer is never drawn on a newer day. Without a metro there is nothing to ask, so it is off.
  */
-export function useScheduleDrive(metroId: string, date: string, enabled: boolean, version: string): DriveState {
+export function useScheduleDrive(metroId: string | null, date: string, enabled: boolean, version: string): DriveState {
   const key = `${metroId}|${date}|${version}`;
   const [stored, setStored] = useState<{ key: string; state: DriveState } | null>(null);
   useEffect(() => {
-    if (!enabled) return;
+    if (!enabled || metroId === null) return;
     const controller = new AbortController();
     fetch(`/api/schedule/drive?metroId=${encodeURIComponent(metroId)}&date=${encodeURIComponent(date)}`, { signal: controller.signal })
       .then(async response => {
@@ -37,6 +37,6 @@ export function useScheduleDrive(metroId: string, date: string, enabled: boolean
       });
     return () => controller.abort();
   }, [enabled, key, metroId, date]);
-  if (!enabled) return { status: "off" };
+  if (!enabled || metroId === null) return { status: "off" };
   return stored !== null && stored.key === key ? stored.state : { status: "loading" };
 }

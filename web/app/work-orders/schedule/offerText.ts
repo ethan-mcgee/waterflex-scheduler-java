@@ -11,6 +11,12 @@ export function dayText(dateKey: string): string {
   return new Date(`${dateKey}T12:00:00Z`).toLocaleDateString(undefined, { timeZone: "UTC", weekday: "short", month: "short", day: "numeric" });
 }
 
+/** A service date in the three parts of a date tile: "Wed", "16" and "Dec". */
+export function dayParts(dateKey: string): { weekday: string; day: string; month: string } {
+  const part = (options: Intl.DateTimeFormatOptions) => new Date(`${dateKey}T12:00:00Z`).toLocaleDateString(undefined, { timeZone: "UTC", ...options });
+  return { weekday: part({ weekday: "short" }), day: part({ day: "numeric" }), month: part({ month: "short" }) };
+}
+
 function time(value: string, timezone: string): string {
   return new Date(value).toLocaleTimeString(undefined, { timeZone: timezone, hour: "numeric", minute: "2-digit" });
 }

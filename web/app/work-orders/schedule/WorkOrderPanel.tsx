@@ -2,17 +2,18 @@
 
 import { useId, useState, type FormEvent } from "react";
 import { errorMessage, readResponse, workOrderSaved } from "@/lib/contracts";
-import { MAX_DURATION_MIN, MAX_REASON_CODES, MIN_DURATION_MIN, suggestedMinutes } from "@/lib/reasonCodesCore";
+import { codeMinutes, MAX_REASON_CODES, shownMinutes } from "@/lib/reasonCodesCore";
 import type { WorkOrderFields } from "@/lib/workOrdersDayCore";
+import { allottedTime } from "./WorkOrderColumns";
 import styles from "./calendar.module.css";
 
 export interface ReasonCodeChoice { code: string; name: string; estDurationMin: number; bufferPct: number }
 
-/** The time allotted as the panel says it: who set it, and the suggestion when there was one. */
+/** The time allotted as the panel says it, and who set it. The buffer planned with it is not said here. */
 function allottedLine(workOrder: WorkOrderFields): string {
-  if (workOrder.suggestedDurationMin === null) return `${workOrder.durationMin} min (taken in before reason codes)`;
-  if (workOrder.durationOverridden) return `${workOrder.durationMin} min, set by the dispatcher (suggested ${workOrder.suggestedDurationMin} min)`;
-  return `${workOrder.durationMin} min, suggested by the reason codes`;
+  const minutes = `${shownMinutes(workOrder)} min`;
+  if (workOrder.suggestedDurationMin === null) return `${minutes} (taken in before reason codes)`;
+  return `${minutes}, ${workOrder.durationOverridden ? "set by the dispatcher" : "from the reason codes"}`;
 }
 
 const callFirstText = (value: boolean | null) => value === null ? "Not Recorded" : value ? "Yes" : "No";
@@ -73,17 +74,14 @@ function WorkOrderForm({ jobId, workOrder, codeOptions, onSaved, onCancel }: Wor
   const [message, setMessage] = useState(workOrder.technicianMessage ?? "");
   const [callFirst, setCallFirst] = useState<"" | "yes" | "no">(workOrder.callFirst === null ? "" : workOrder.callFirst ? "yes" : "no");
   const [codes, setCodes] = useState<string[]>(workOrder.reasonCodes.map(code => code.code));
-  const [allotted, setAllotted] = useState<string | null>(workOrder.durationOverridden ? String(workOrder.durationMin) : null);
+  const [allotted, setAllotted] = useState<string | null>(workOrder.durationOverridden ? String(shownMinutes(workOrder)) : null);
 
   const chosen = codeOptions === null ? [] : codes.flatMap(code => codeOptions.find(option => option.code === code) ?? []);
-  const suggested = chosen.length > 0 && chosen.length === codes.length ? suggestedMinutes(chosen) : null;
-  const typedMinutes = allotted !== null && /^\d+$/.test(allotted.trim()) ? Number(allotted.trim()) : null;
+  const timed = chosen.length === codes.length ? chosen : [];
+  const suggested = codeMinutes(timed), time = allottedTime({ allotted }, timed);
   const timingProblem = codeOptions === null ? null
     : codes.some(code => code === "") ? "Choose each reason code, or remove it."
-    : allotted !== null && (typedMinutes === null || typedMinutes < MIN_DURATION_MIN || typedMinutes > MAX_DURATION_MIN)
-      ? `Time allotted must be a whole number of minutes from ${MIN_DURATION_MIN} to ${MAX_DURATION_MIN}.`
-    : allotted === null && suggested !== null && suggested > MAX_DURATION_MIN ? `These reason codes add up to ${suggested} minutes. Enter a shorter time allotted.`
-    : null;
+    : time !== null && "problem" in time ? time.problem : null;
 
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -91,7 +89,7 @@ function WorkOrderForm({ jobId, workOrder, codeOptions, onSaved, onCancel }: Wor
     const text = (value: string) => value.trim() === "" ? null : value.trim();
     const body = { workOrderType: text(type), purchaseOrder: text(purchaseOrder), customerRequest: text(request), technicianMessage: text(message),
       callFirst: callFirst === "" ? null : callFirst === "yes",
-      ...(codeOptions === null ? {} : { timing: { reasonCodes: codes, durationMin: allotted === null ? null : typedMinutes } }) };
+      ...(codeOptions === null ? {} : { timing: { reasonCodes: codes, durationMin: time !== null && "minutes" in time && time.overridden ? time.minutes : null } }) };
     setSaving(true); setError(null);
     try {
       await readResponse(await fetch(`/api/work-orders/${encodeURIComponent(jobId)}`, { method: "PATCH", headers: { "Content-Type": "application/json" },

@@ -1086,6 +1086,26 @@
   color: var(--danger);
 }
 
+/* Where a visit booked with its customer was let go of and cannot be. It hides what is under it, so it can be read. */
+.refusedDrop {
+  position: absolute;
+  right: 3px;
+  left: 3px;
+  z-index: 5;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  border: 2px dashed var(--danger);
+  border-radius: 6px;
+  background: #fdeeee;
+  color: #8e1b1b;
+  font-size: var(--text-md);
+  font-weight: 700;
+  line-height: 1.2;
+  text-align: center;
+  pointer-events: none;
+}
+
 /*
  * A visit and its driving as one block: the drive from the start point (first visit of a stretch only), the visit, and
  * the drive after it, in the service's color made lighter. Waiting for a window is the empty space between blocks.
@@ -1205,6 +1225,13 @@
   background: rgba(37, 99, 235, 0.18);
 }
 
+/* In a narrow column its minutes still show, and the end of the label is cut instead of its start. */
+.ghostDrive .driveLabel {
+  max-width: calc(100% - 6px);
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 /* Where a drop under the pointer would land, drawn above the cards while dragging. */
 .hoverGhost {
   z-index: 5;
@@ -1228,6 +1255,39 @@
 
 .ghostService .ghostDrive {
   background: var(--svc-drive);
+}
+
+/* A picked place drawn as the visit it will be, where it is booked with its customer: solid, and over the drives beside it. */
+.ghostVisit {
+  border-style: solid;
+  background: color-mix(in srgb, var(--svc, var(--brand)) 12%, var(--surface));
+  box-shadow: 0 2px 10px color-mix(in srgb, var(--svc, var(--brand)) 30%, transparent);
+  overflow: hidden;
+}
+
+/* Colored as a booked visit is: the visit at its tint, and the drives beside it lighter, with only their minutes. */
+.ghostVisit .ghostDrive {
+  background: none;
+}
+
+.ghostVisit .driveLabel {
+  right: 5px;
+  padding: 0;
+  background: transparent;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.ghostVisit .ghostBody {
+  background: color-mix(in srgb, var(--svc, var(--brand)) 32%, var(--surface));
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+}
+
+.ghostVisit .cardService {
+  color: inherit;
+  font-weight: 400;
 }
 
 /* The chosen place, picked up again to try another until Save or Cancel. */
@@ -1263,6 +1323,15 @@
 .visitBlock:hover {
   z-index: 4;
   box-shadow: 0 2px 10px color-mix(in srgb, var(--svc) 30%, transparent);
+}
+/* A visit that is only looked at, where another is being booked around it: nothing happens when it is pointed at. */
+.readOnlyCard {
+  cursor: default;
+}
+.readOnlyCard:hover {
+  z-index: 3;
+  outline: 0;
+  box-shadow: none;
 }
 .visitBlock .cardBody {
   display: flex;

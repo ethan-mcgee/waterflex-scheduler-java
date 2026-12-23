@@ -8,13 +8,14 @@ import { bookingServiceArea, resolveMetroForLocation } from "./serviceArea";
 import { ownsJob } from "./clientScope";
 import { bookingFingerprint } from "./bookingIdentity";
 import { findAccount, type WaterFlexAccount } from "./accountLookup";
-import { allotTime, suggestedMinutes } from "./reasonCodesCore";
+import { allotTime } from "./reasonCodesCore";
 import { activeReasonCodes } from "./reasonCodes";
 
 /**
  * Taking in a work order: the customer, the address and a PENDING job, under the request's retry key. Shared by the
  * New work order page and the schedule page's new-job form, so the rules live in one place:
- * - its reason codes must be active, and their minutes give the suggested time unless the dispatcher allots another;
+ * - its reason codes must be active, and their minutes give its time unless the dispatcher allots another, with their
+ *   buffer added to either;
  * - a WaterFlex account brings its own address and WaterFlex's coordinates, which must be inside the client's service
  *   area; an account without coordinates can only be a follow-up;
  * - a typed address needs a rooftop match or a pin the caller explicitly confirmed, inside the service area, or it is
@@ -87,7 +88,7 @@ export async function intakeJob(clientId: string, input: WorkOrderInput): Promis
   const { codes } = found;
   const [first, ...extra] = codes;
   if (first === undefined) return refuse(400, "A work order needs a reason code.");
-  const allotted = allotTime(suggestedMinutes(codes), input.durationMin);
+  const allotted = allotTime(codes, input.durationMin);
   if ("refusal" in allotted) return refuse(allotted.refusal.status, allotted.refusal.error);
 
   const located = input.accountNumber !== undefined ? await accountLocation(clientId, input) : await typedLocation(clientId, input);
@@ -123,7 +124,7 @@ export async function intakeJob(clientId: string, input: WorkOrderInput): Promis
         customerId = customer.id; addressId = address.id;
       }
       return tx.job.create({ data: { customerId, addressId, serviceId: first.id, durationMin: allotted.durationMin,
-        suggestedDurationMin: allotted.suggestedMin, durationOverridden: allotted.overridden, ...details,
+        allottedMin: allotted.allottedMin, suggestedDurationMin: allotted.suggestedMin, durationOverridden: allotted.overridden, ...details,
         reasonCodes: { create: extra.map((code, index) => ({ position: index + 2, reasonCodeId: code.id })) },
         status: "PENDING", bookingRequestId: input.requestId, bookingRequestFingerprint: fingerprint,
         manualFollowUpStatus: followUp ? "PENDING" : null,

@@ -10,6 +10,7 @@ import { customerHref } from "@/lib/customerSections";
 import { repeatText } from "@/lib/customerTasksCore";
 import { shortDate } from "@/lib/customerWorkOrdersCore";
 import type { CustomerActivity, CustomerTask } from "@/lib/customers";
+import { useKeptOpen } from "../CustomerPlace";
 import { useNotice } from "../useNotice";
 import { AddActivityDialog, AddTaskDialog, FinishTaskDialog } from "./TaskDialogs";
 import styles from "../customers.module.css";
@@ -90,6 +91,7 @@ export default function TasksAndActivities({ accountNumber, who, tasks, activiti
   accountNumber: string; who: string; tasks: CustomerTask[]; activities: CustomerActivity[]; today: string; zone: string; placement: "column" | "page";
 }) {
   const [open, setOpen] = useState<Open>(null);
+  const [finishedOpen, setFinishedOpen] = useKeptOpen("finished-tasks", false);
   const { tell, note } = useNotice();
   const full = placement === "page";
   const close = () => setOpen(null);
@@ -106,7 +108,7 @@ export default function TasksAndActivities({ accountNumber, who, tasks, activiti
           {!full && <Button onClick={() => setOpen({ kind: "task" })} title="Add a task"><Plus size={13} aria-hidden />Add<span className="sr-only"> Task</span></Button>}</div>
         {todo.length === 0 ? <p className={styles.nothing}>No tasks to do.</p> : <ul className={styles.cards}>{cut(todo).map(card)}</ul>}
         {more(todo.length, "tasks")}
-        {full && done.length > 0 && <details className={styles.finished}><summary>Finished Tasks ({done.length})</summary><ul className={styles.cards}>{done.map(card)}</ul></details>}
+        {full && done.length > 0 && <details className={styles.finished} open={finishedOpen} onToggle={event => setFinishedOpen(event.currentTarget.open)}><summary>Finished Tasks ({done.length})</summary><ul className={styles.cards}>{done.map(card)}</ul></details>}
       </section>
       <section aria-label="Activity Log">
         <div className={styles.listHead}><h2>Activity Log</h2>

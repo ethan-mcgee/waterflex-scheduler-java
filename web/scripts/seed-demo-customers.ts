@@ -183,7 +183,7 @@ async function seed(clientId: string) {
     await tx.address.createMany({ data: booked.map(({ id, line1, city, state, postalCode, location }) => ({ id: `${id}-address`, customerId: `${id}-customer`, line1, city, state, postalCode,
       ...required(location, `${id} location`), geocodePrecision: "WATERFLEX_ACCOUNT", geocodedAt: new Date() })) });
     await tx.job.createMany({ data: visits.map(({ customer, visit }) => ({ id: visit.id, customerId: `${customer.id}-customer`, addressId: `${customer.id}-address`, serviceId: serviceOf(visit.code),
-      durationMin: visit.durationMin, suggestedDurationMin: visit.durationMin, status: visit.status, callFirst: visit.callFirst, createdAt: at(visit.requestedOn, 600) })) });
+      durationMin: visit.durationMin, allottedMin: visit.durationMin, suggestedDurationMin: visit.durationMin, status: visit.status, callFirst: visit.callFirst, createdAt: at(visit.requestedOn, 600) })) });
     await tx.appointment.createMany({ data: visits.map(({ visit }) => ({ id: `${visit.id}-visit`, jobId: visit.id, technicianId: visit.technicianId, serviceDate: utcDay(visit.date),
       windowStart: at(visit.date, visit.windowStartMin), windowEnd: at(visit.date, visit.windowEndMin), plannedStart: at(visit.date, visit.startMin),
       plannedEnd: at(visit.date, visit.startMin + visit.durationMin), sequence: visit.sequence, createdAt: at(visit.requestedOn, 605),

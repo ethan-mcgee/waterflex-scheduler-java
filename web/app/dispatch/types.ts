@@ -27,7 +27,8 @@ export interface BoardAppointment {
   addressLine: string;
   lat: number | null;
   lng: number | null;
-  durationMin: number;
+  /** The time allotted as staff read it, without the buffer planned with it. */
+  allottedMin: number;
   /** How the address was located, or null when it has not been geocoded. */
   geocodePrecision: string | null;
   /** When a person confirmed the map pin, or null when nobody has. */

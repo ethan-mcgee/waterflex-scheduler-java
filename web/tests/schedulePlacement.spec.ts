@@ -7,14 +7,14 @@ import { placementPreview, placementPreviewRequest, placementSaveRequest, select
 import { addCalendarDays, todayInTz } from "../lib/date";
 import { mockBookingLocation } from "./bookingLocationFixture";
 import { chooseReasonCode } from "./newWorkOrderPage";
-import { settledBox } from "./scheduleGrid";
+import { gap, totals } from "./placementAnswers";
+import { DAY_START_MINUTE, dragTo as dragOnto, hourPx, pointAt as pointOver, settledBox } from "./scheduleGrid";
 
 const prisma = createPrismaClient();
 test.afterAll(async () => { await prisma.$disconnect(); });
 
 const DATE = "2026-10-05"; // a Monday; America/Chicago is UTC-5, so 15:00 UTC is 10 AM
 const utc = (hour: number, minute = 0) => `${DATE}T${String(hour).padStart(2, "0")}:${String(minute).padStart(2, "0")}:00.000Z`;
-const LOCAL_START_MINUTE = 8 * 60; // the timeline starts at the 8 AM shift start
 
 const rgb = (hex: string) => `rgb(${[1, 3, 5].map(start => Number.parseInt(hex.slice(start, start + 2), 16)).join(", ")})`;
 /** The shades of the category a visit is drawn in, which has no edge to read its color from. */
@@ -80,13 +80,8 @@ async function seed(): Promise<Fixture> {
     } };
 }
 
-const totals = (driveMinutes: number, costCents: number) => ({ driveMinutes, meters: driveMinutes * 1000, paidMinutes: 480, costCents, bufferSeconds: 0 });
-const leg = (minutes: number) => ({ seconds: minutes * 50, meters: minutes * 900, bufferedMinutes: minutes });
 const start = (hour: number, minute: number, timed: ReturnType<typeof totals>, windowHour = hour, keepsWindow?: boolean) => ({ plannedStart: utc(hour, minute),
   window: { start: utc(windowHour), end: utc(windowHour + 2) }, timed, ...(keepsWindow === undefined ? {} : { keepsWindow }) });
-const gap = (after: string | undefined, before: string | undefined, added: number, starts: ReturnType<typeof start>[], replaced = true) => ({
-  ...(after === undefined ? {} : { afterAppointmentId: after }), ...(before === undefined ? {} : { beforeAppointmentId: before }), routable: true,
-  toJob: leg(added), fromJob: leg(8), ...(replaced ? { replaced: leg(8) } : {}), addedSeconds: added * 50, addedMeters: added * 900, addedBufferedMinutes: added, starts });
 
 /** The week's answer for the waiting job: nothing fits before North, two starts between North and South, one after South, one on the second route. */
 function jobPreview(fixture: Fixture): PlacementPreview {
@@ -207,32 +202,15 @@ const breaksPromise = (page: Page) => foot(page).getByRole("alert").filter({ has
 /** The Details button on the card of the visit being moved. */
 const details = (page: Page) => grid(page).getByRole("button", { name: /^Details for / });
 
-/** The hour height the day grid chose to fit its space. */
-async function hourPx(page: Page): Promise<number> {
-  const value = Number(await grid(page).getAttribute("data-hour-px"));
-  if (!Number.isFinite(value) || value <= 0) throw new Error("The day grid gives no hour height");
-  return value;
-}
-
-/** Moves the pressed pointer over a technician's timeline at a local minute of the day. */
-async function pointAt(page: Page, technicianId: string, localMinute: number, steps = 6) {
-  const target = await settledBox(page, cell(page, technicianId));
-  await page.mouse.move(target.x + target.width / 2, target.y + ((localMinute - LOCAL_START_MINUTE) / 60) * await hourPx(page), { steps });
-}
-
-/** A real mouse drag from a card to a technician's timeline at a local minute of the day. */
 /** Takes the keyboard focus off whatever was clicked last, so a key goes to the page itself. */
 async function blur(page: Page) {
   await page.evaluate(() => { const active = document.activeElement; if (active instanceof HTMLElement) active.blur(); });
 }
 
-async function dragTo(page: Page, from: ReturnType<Page["locator"]>, technicianId: string, localMinute: number) {
-  const source = await settledBox(page, from);
-  await page.mouse.move(source.x + source.width / 2, source.y + source.height / 2);
-  await page.mouse.down();
-  await pointAt(page, technicianId, localMinute, 12);
-  await page.mouse.up();
-}
+/** Moves the pressed pointer over a technician's timeline at a local minute of the day. */
+const pointAt = (page: Page, technicianId: string, localMinute: number, steps?: number) => pointOver(page, cell(page, technicianId), localMinute, steps);
+/** A real mouse drag from a card to a technician's timeline at a local minute of the day. */
+const dragTo = (page: Page, from: Locator, technicianId: string, localMinute: number) => dragOnto(page, from, cell(page, technicianId), localMinute);
 
 test.describe("placing and moving on the schedule", () => {
   let fixture: Fixture;
@@ -651,7 +629,7 @@ test.describe("placing and moving on the schedule", () => {
     // Empty space on the second route at 4 PM, well clear of its 1 PM window.
     const clickEmpty = async () => {
       const box = await settledBox(page, cell(page, fixture.second));
-      await page.mouse.click(box.x + box.width / 2, box.y + ((16 * 60 - LOCAL_START_MINUTE) / 60) * await hourPx(page));
+      await page.mouse.click(box.x + box.width / 2, box.y + ((16 * 60 - DAY_START_MINUTE) / 60) * await hourPx(page));
     };
     await south.click();
     const best = place(page, fixture.second, undefined, undefined, utc(18));

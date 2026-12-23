@@ -45,7 +45,7 @@ export default function StopDetail({ appointment, placement, timezone, onClose }
       <div className={styles.stack}>
         <span className={styles.eyebrow}>Stop {placement.stopNumber} of {placement.stopCount} · {placement.technicianName}{placement.plan === "proposal" ? " · Optimized Plan" : ""}</span>
         <h2 id="stop-detail-heading" className={styles.stopDetailTitle}>{appointment.customerName}</h2>
-        <span className={styles.inkSoft}>{appointment.serviceName} · {appointment.durationMin} min</span>
+        <span className={styles.inkSoft}>{appointment.serviceName} · {appointment.allottedMin} min</span>
         <span><CategoryTag category={appointment.category} /></span>
       </div>
       <button type="button" aria-label="Close stop details" className={styles.iconButton} onClick={onClose}>

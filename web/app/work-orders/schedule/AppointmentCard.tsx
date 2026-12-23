@@ -47,7 +47,8 @@ export function AppointmentCard({
 }: {
   appointment: ScheduleAppointment;
   timezone: string;
-  onSelect: (appointment: ScheduleAppointment) => void;
+  /** Null where the visit is only looked at: its card is then no button, and cannot be pressed, dragged or tabbed to. */
+  onSelect: ((appointment: ScheduleAppointment) => void) | null;
   timelineStyle?: CSSProperties;
   /**
    * On the timeline: how tall the visit itself is drawn, which decides the lines the card has room for. Absent in the
@@ -90,28 +91,33 @@ export function AppointmentCard({
   );
   // Drawn from the category's color: the visit solid, its drive the same color, lighter.
   const blockStyle: CSSProperties & Record<"--svc", string> = { "--svc": colors.color, color: colors.text, ...timelineStyle };
-  return (
-    <button
-      className={`${styles.card} ${styles.visitBlock} ${timelineStyle ? styles.timelineCard : ""} ${emphasis === undefined ? "" : EMPHASIS_CLASS[emphasis] ?? ""} ${ifSaved === undefined ? "" : styles.retimedCard} ${stand === undefined ? "" : STAND_CLASS[stand] ?? ""}`}
-      style={blockStyle}
-      title={stand === "returns" ? `Put ${appointment.customerName} back where it is now`
-        : stand === "held" ? `${appointment.customerName}, ${workOrderLabel(appointment.workOrder)}. Put the moving visit back, save or cancel it to pick this one.`
-        : `${appointment.customerName}, ${workOrderLabel(appointment.workOrder)}`}
-      type="button"
-      data-appointment-id={appointment.id}
-      data-emphasis={emphasis}
-      data-retimed={ifSaved === undefined ? undefined : "true"}
-      data-stand={stand}
-      {...laneData(lane)}
-      onPointerDown={drag ? (event) => drag.press(appointment, event) : undefined}
-      onClick={() => { if (!drag?.clickSuppressed()) onSelect(appointment); }}
-    >
+  const shared = {
+    className: `${styles.card} ${styles.visitBlock} ${timelineStyle ? styles.timelineCard : ""} ${emphasis === undefined ? "" : EMPHASIS_CLASS[emphasis] ?? ""} ${ifSaved === undefined ? "" : styles.retimedCard} ${stand === undefined ? "" : STAND_CLASS[stand] ?? ""} ${onSelect === null ? styles.readOnlyCard : ""}`,
+    style: blockStyle,
+    title: stand === "returns" ? `Put ${appointment.customerName} back where it is now`
+      : stand === "held" ? `${appointment.customerName}, ${label}. Put the moving visit back, save or cancel it to pick this one.`
+      : `${appointment.customerName}, ${label}`,
+    "data-appointment-id": appointment.id,
+    "data-emphasis": emphasis,
+    "data-retimed": ifSaved === undefined ? undefined : "true",
+    "data-stand": stand,
+    ...laneData(lane),
+  };
+  const content = (
+    <>
       {drive?.before && band(drive.before, "before")}
       {/* The time a picked place would give the visit takes the account line, so the card stays its booked height. */}
       <VisitLines layout={layout} visit={{ time, customerName: appointment.customerName, accountNumber: appointment.accountNumber, label, postalCode: appointment.postalCode, request: appointment.workOrder.customerRequest }}
         note={caption !== undefined ? <span className={`${styles.cardWas} ${styles.visitWas}`} data-subject-caption>{caption}</span>
           : ifSaved !== undefined ? <span className={`${styles.cardWas} ${styles.visitWas}`}>{ifSaved} if saved</span> : null} />
       {drive?.after && band(drive.after, "after")}
+    </>
+  );
+  if (onSelect === null) return <div {...shared}>{content}</div>;
+  return (
+    <button {...shared} type="button" onPointerDown={drag ? (event) => drag.press(appointment, event) : undefined}
+      onClick={() => { if (!drag?.clickSuppressed()) onSelect(appointment); }}>
+      {content}
     </button>
   );
 }

@@ -144,3 +144,14 @@ export function formatTimeRange(start: string, end: string, timeZone: string, lo
   const startText = shared ? startParts.filter(part => part.type !== "dayPeriod").map(part => part.value).join("").trim() : format.format(startDate);
   return `${startText} - ${format.format(endDate)}`;
 }
+
+/** "12 to 4 PM", "8 AM to 12 PM" or "9:30 to 11:30 AM": a window as it is said to a customer, in the metro's time. */
+export function arrivalText(window: { start: string; end: string }, timezone: string): string {
+  const said = (value: string) => {
+    const parts = new Intl.DateTimeFormat("en-US", { timeZone: timezone, hour: "numeric", minute: "2-digit" }).formatToParts(new Date(value));
+    const of = (type: Intl.DateTimeFormatPartTypes) => parts.find(part => part.type === type)?.value ?? "";
+    return { clock: of("minute") === "00" ? of("hour") : `${of("hour")}:${of("minute")}`, half: of("dayPeriod") };
+  };
+  const start = said(window.start), end = said(window.end);
+  return `${start.clock}${start.half === end.half ? "" : ` ${start.half}`} to ${end.clock} ${end.half}`;
+}

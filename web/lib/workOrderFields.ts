@@ -15,7 +15,7 @@ export function workOrderFields(job: JobWithWorkOrder): WorkOrderFields {
   return {
     reasonCodes: [job.service, ...job.reasonCodes.map(item => item.reasonCode)].map(reasonCodeRef),
     workOrderType: job.workOrderType, purchaseOrder: job.purchaseOrder, technicianMessage: job.technicianMessage,
-    customerRequest: job.customerRequest, callFirst: job.callFirst, durationMin: job.durationMin,
+    customerRequest: job.customerRequest, callFirst: job.callFirst, durationMin: job.durationMin, allottedMin: job.allottedMin,
     suggestedDurationMin: job.suggestedDurationMin, durationOverridden: job.durationOverridden,
   };
 }

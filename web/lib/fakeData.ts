@@ -30,7 +30,7 @@ import { prisma } from "./prisma";
 const CONFIRM_ATTEMPTS = 4;
 
 interface OmahaConfiguration {
-  services: Map<FakeServiceCode, { id: string; name: string; durationMin: number }>;
+  services: Map<FakeServiceCode, { id: string; name: string; allottedMin: number; durationMin: number }>;
 }
 
 export interface FakeDataSummary {
@@ -71,6 +71,7 @@ async function loadOmahaConfiguration(clientId: string): Promise<OmahaConfigurat
       {
         id: service.id,
         name: service.name,
+        allottedMin: service.estDurationMin,
         durationMin: Math.round(service.estDurationMin * (1 + service.bufferPct)),
       },
     ])
@@ -173,7 +174,7 @@ async function createPendingJob(
   externalId: string,
   identity: { firstName: string; lastName: string; email: string; phone: string },
   location: FakeLocation,
-  service: { id: string; durationMin: number }
+  service: { id: string; allottedMin: number; durationMin: number }
 ) {
   const customer = await tx.customer.create({ data: { clientId, externalId, ...identity } });
   const address = await tx.address.create({
@@ -197,6 +198,7 @@ async function createPendingJob(
       addressId: address.id,
       serviceId: service.id,
       durationMin: service.durationMin,
+      allottedMin: service.allottedMin,
       status: "PENDING",
     },
   });
@@ -247,7 +249,7 @@ async function tryBookDate(args: {
   plan: ReturnType<typeof buildCallPlans>[number];
   dateAttempt: number;
   location: FakeLocation;
-  service: { id: string; durationMin: number };
+  service: { id: string; allottedMin: number; durationMin: number };
   random: () => number;
 }): Promise<boolean> {
   const externalId = fakeExternalId(args.date, args.seed, args.plan.ordinal, args.dateAttempt);

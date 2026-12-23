@@ -85,7 +85,7 @@ test.describe("a work order for a WaterFlex account", () => {
     expect(fieldBox !== null && listBox !== null && listBox.y >= fieldBox.y + fieldBox.height).toBe(true);
     await page.keyboard.press("Enter");
     await expect(search).toHaveValue(/^Leaking pipe at the tank \(UI_LEAK\)/);
-    await expect(drawer.getByLabel("Time Allotted (min)")).toHaveValue("50");
+    await expect(drawer.getByLabel("Time Allotted (min)")).toHaveValue("45");
     await page.getByRole("button", { name: "Add Another Reason Code" }).click();
     // A code already chosen is not offered again.
     const second = drawer.getByRole("combobox", { name: "Second Reason Code" });
@@ -93,8 +93,8 @@ test.describe("a work order for a WaterFlex account", () => {
     await second.fill("UI_LEAK");
     await expect(drawer.getByRole("listbox", { name: "Second Reason Code options" })).toHaveText("No reason code matches.");
     await chooseReasonCode(drawer, "UI_SALT", "Second Reason Code");
-    await expect(drawer.getByLabel("Time Allotted (min)")).toHaveValue("83");
-    await expect(page.getByText("Suggested from the reason codes: 83 min.")).toBeVisible();
+    await expect(drawer.getByLabel("Time Allotted (min)")).toHaveValue("75");
+    await expect(page.getByText("Suggested from the reason codes: 75 min.")).toBeVisible();
     await drawer.getByLabel("Time Allotted (min)").fill("721");
     await expect(drawer.getByRole("alert")).toContainText("from 1 to 720");
     await expect(drawer.getByRole("button", { name: "Find Times" })).toBeDisabled();
@@ -127,7 +127,7 @@ test.describe("a work order for a WaterFlex account", () => {
 
     const job = required(await prisma.job.findFirst({ where: { customer: { accountId: fixture.located } },
       include: { reasonCodes: true, address: true, customer: true } }), "the account's job");
-    expect(job).toMatchObject({ serviceId: fixture.leak, durationMin: 100, suggestedDurationMin: 83, durationOverridden: true, workOrderType: "Repair",
+    expect(job).toMatchObject({ serviceId: fixture.leak, durationMin: 110, allottedMin: 100, suggestedDurationMin: 83, durationOverridden: true, workOrderType: "Repair",
       purchaseOrder: "PO-77", callFirst: true, customerRequest: "Mornings, please. Gate code 1234", technicianMessage: null, manualFollowUpStatus: null });
     expect(job.reasonCodes.map(item => [item.position, item.reasonCodeId])).toEqual([[2, fixture.salt]]);
     expect(job.address).toMatchObject({ line1: "12 Account St", lat: 41.26, lng: -95.94, geocodePrecision: "WATERFLEX_ACCOUNT" });
@@ -198,7 +198,7 @@ test.describe("a work order for a WaterFlex account", () => {
     await expect(page.locator("[data-placement-saved]")).toContainText("Ana Ruiz's work order has been sent to follow-up.");
 
     const job = required(await prisma.job.findFirst({ where: { customer: { accountId: fixture.unlocated } }, include: { address: true } }), "the follow-up job");
-    expect(job).toMatchObject({ manualFollowUpStatus: "PENDING", manualFollowUpReason: "ACCOUNT_UNLOCATED", durationMin: 33, suggestedDurationMin: 33,
+    expect(job).toMatchObject({ manualFollowUpStatus: "PENDING", manualFollowUpReason: "ACCOUNT_UNLOCATED", durationMin: 33, allottedMin: 30, suggestedDurationMin: 33,
       durationOverridden: false, callFirst: false });
     expect(job.address).toMatchObject({ line1: "Rural Route 4", lat: null, lng: null, geocodePrecision: null });
   });

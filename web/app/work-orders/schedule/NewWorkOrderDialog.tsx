@@ -4,7 +4,7 @@ import { useCallback, useEffect, useId, useMemo, useRef, useState, type FormEven
 import { bookingLocationResponse, errorMessage, newWorkOrderResponse, readResponse, workOrderDiscarded, workOrderSaved } from "@/lib/contracts";
 import { formatTenDigitPhone, tenDigitPhone } from "@/lib/phone";
 import { refillContact, splitAccountName, type AccountContact } from "@/lib/accountName";
-import { suggestedMinutes } from "@/lib/reasonCodesCore";
+import { codeMinutes } from "@/lib/reasonCodesCore";
 import { InputField } from "@/app/portal/ui/fields";
 import { useAbortOnUnmount } from "@/app/portal/useAbortOnUnmount";
 import AccountPicker, { accountAddress, type AccountView } from "./AccountPicker";
@@ -166,8 +166,8 @@ export default function NewWorkOrderDialog({ services, accountsAvailable, timezo
 
   const chosen = useMemo(() => form.reasonCodes.filter(code => code !== "").map(code => services.find(item => item.code === code))
     .filter(item => item !== undefined), [services, form.reasonCodes]);
-  const suggested = chosen.length > 0 ? suggestedMinutes(chosen) : null;
-  const allotted = allottedTime(form, suggested);
+  const suggested = codeMinutes(chosen);
+  const allotted = allottedTime(form, chosen);
   const ready = allotted !== null && "minutes" in allotted ? allotted : null;
   const noCodes = services.length === 0 || form.reasonCodes[0] === "";
   const key = addressKey(form);

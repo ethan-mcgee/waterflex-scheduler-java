@@ -54,7 +54,10 @@ export interface ScheduleJob {
   serviceCode: string;
   serviceName: string;
   serviceColor: ServiceColor;
+  /** What its visit will take, which its places are drawn over; the minutes staff read are the work order's. */
   durationMin: number;
+  /** The time allotted as staff read it. */
+  shownMin: number;
   workOrder: WorkOrderFields;
   addressLine: string;
   /** City, state and ZIP, which the City / ZIP filter searches. */

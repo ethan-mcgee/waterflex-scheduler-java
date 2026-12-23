@@ -18,10 +18,12 @@ const SIZES = { small: styles.windowSmall, wide: styles.windowWide, full: styles
  * behind it inert and gives focus back when it goes. Escape asks `onClose`, which may keep it open to ask first.
  * It is drawn on the portal's frame, which has the colors, so it looks the same from whichever header or card opened it.
  */
-export function Modal({ title, note, onClose, layout = "form", size, step, onBack, children }: {
+export function Modal({ title, note, onClose, layout = "form", size, step, onBack, corner, children }: {
   title: ReactNode; note?: ReactNode; onClose: () => void; layout?: keyof typeof LAYOUTS; size?: keyof typeof SIZES;
   /** Where a window of several steps is, such as "2/2", and the way back to the step before. */
-  step?: string; onBack?: () => void; children: ReactNode;
+  step?: string; onBack?: () => void;
+  /** An X at the window's top right, which asks `onClose` as Escape does; for a window without a Cancel. */
+  corner?: { disabled: boolean }; children: ReactNode;
 }) {
   const titleId = useId();
   const dialog = useRef<HTMLDialogElement>(null);
@@ -42,6 +44,8 @@ export function Modal({ title, note, onClose, layout = "form", size, step, onBac
         {note !== undefined && <p>{note}</p>}
       </header>
       {children}
+      {/* Last, so the window opens on its first field and not on the way out of it. */}
+      {corner !== undefined && <button type="button" className={`${styles.iconButton} ${styles.windowCorner}`} aria-label="Close" disabled={corner.disabled} onClick={onClose}><X size={18} aria-hidden /></button>}
     </dialog>, document.querySelector("[data-portal-frame]") ?? document.body);
 }
 

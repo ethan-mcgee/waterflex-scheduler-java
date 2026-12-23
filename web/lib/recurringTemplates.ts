@@ -5,7 +5,7 @@ import type { TemplateInput } from "./recurringContracts";
 import { visitText, type TemplateField, type VisitDetails } from "./recurringPlanCore";
 import { nextDue } from "./recurrenceCore";
 import { CODES_INCLUDE, isRunning, reasonCodeIds, recurrenceOf, releaseOutdated, templateLock, visitDetailsOf } from "./recurringSeries";
-import { suggestedMinutes } from "./reasonCodesCore";
+import { codeMinutes } from "./reasonCodesCore";
 import { Refused, written, type Failure } from "./refusedWrite";
 import { reasonCodeRef, type ReasonCodeRef } from "./reasonCodeCategories";
 
@@ -37,7 +37,7 @@ export async function recurringTemplates(clientId: string): Promise<TemplateRow[
     series: { select: { id: true, account: { select: { accountNumber: true, name: true } }, active: true, intervalUnit: true, intervalCount: true, startDate: true, lastVisitDate: true, skippedDue: true, endDate: true, endAfterVisits: true, visitsDone: true } } } });
   return rows.map(row => {
     const codes = [row.service, ...row.reasonCodes.map(item => item.reasonCode)], details = visitDetailsOf(row);
-    return { id: row.id, name: row.name, active: row.active, ...details, codes: codes.map(reasonCodeRef), minutes: row.durationMin ?? suggestedMinutes(codes),
+    return { id: row.id, name: row.name, active: row.active, ...details, codes: codes.map(reasonCodeRef), minutes: row.durationMin ?? codeMinutes(codes),
       customers: row.series.filter(isRunning).map(item => ({ seriesId: item.id, accountNumber: item.account.accountNumber, name: item.account.name ?? `Account ${item.account.accountNumber}`, dueDate: nextDue(recurrenceOf(item)) })).sort((a, b) => a.name.localeCompare(b.name) || a.dueDate.localeCompare(b.dueDate)),
       used: row.series.length > 0, revision: revisionOf(row, details) };
   });
