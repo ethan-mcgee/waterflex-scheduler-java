@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef } from "react";
+import { useLayoutEffect, useRef, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { CalendarDays, ChevronLeft, ChevronRight } from "lucide-react";
 import { addCalendarDays, todayInTz } from "@/lib/date";
@@ -20,13 +20,15 @@ export function dayHeading(date: string): string {
 /**
  * The day on screen and the ways to change it: a day back or forward, a date from the picker, or today in the metro's
  * time zone. The day keeps the width of the longest one, so the arrows stay where they are. With an `earliest` day there
- * is no going before it, and no Today: a window that books from tomorrow on has no use for it.
+ * is no going before it, and no Today: a window that books from tomorrow on has no use for it. `moving` says that a day
+ * asked for is still on its way, for a page that takes a moment to follow.
  */
-export function DaySteps({ date, timezone, onDate, level: Title = "h2", earliest }: { date: string; timezone: string; onDate: (date: string) => void; level?: "h2" | "h3"; earliest?: string }) {
+export function DaySteps({ date, timezone, onDate, level: Title = "h2", earliest, moving = false }: { date: string; timezone: string; onDate: (date: string) => void; level?: "h2" | "h3"; earliest?: string; moving?: boolean }) {
   // The day a click asked for. The page may take a moment to follow, so a second click before it does counts from the
-  // first click's day rather than from the one still on screen; quick clicks add up instead of repeating.
+  // first click's day rather than from the one still on screen; quick clicks add up instead of repeating. A day that is
+  // drawn on the way to a later one never sets it back, and it follows the page before another click can fall.
   const target = useRef(date);
-  useEffect(() => { target.current = date; }, [date]);
+  useLayoutEffect(() => { if (!moving) target.current = date; }, [date, moving]);
   const go = (next: string) => { if (earliest !== undefined && next < earliest) return; target.current = next; onDate(next); };
 
   return (
@@ -51,6 +53,6 @@ export function DaySteps({ date, timezone, onDate, level: Title = "h2", earliest
 
 /** The Schedule's day, which is its address. Every view uses it, so the day reads and moves the same way on the calendar, the map and the two side by side. */
 export default function DayStepper({ metroId, view, date, timezone }: { metroId: string; view: ScheduleViewName; date: string; timezone: string }) {
-  const router = useRouter();
-  return <DaySteps date={date} timezone={timezone} onDate={next => router.push(scheduleHref({ metroId, view, date: next }))} />;
+  const router = useRouter(), [moving, startMoving] = useTransition();
+  return <DaySteps date={date} timezone={timezone} moving={moving} onDate={next => startMoving(() => router.push(scheduleHref({ metroId, view, date: next })))} />;
 }
