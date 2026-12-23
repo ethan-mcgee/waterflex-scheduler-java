@@ -456,6 +456,11 @@
   font-size: var(--text-xs);
 }
 
+/* A day is too narrow for a time and the browser's clock icon beside it: the icon cut off AM and PM. */
+.dayCard input[type="time"]::-webkit-calendar-picker-indicator {
+  display: none;
+}
+
 .dayCardOff {
   background: #faf4f4;
 }

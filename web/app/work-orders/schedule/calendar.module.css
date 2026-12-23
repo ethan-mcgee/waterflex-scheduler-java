@@ -805,6 +805,11 @@
   color: inherit;
 }
 
+/* Why a job cannot be placed yet is read whole. */
+.jobCard .jobNeeds {
+  white-space: normal;
+}
+
 .jobCard {
   touch-action: none;
   user-select: none;

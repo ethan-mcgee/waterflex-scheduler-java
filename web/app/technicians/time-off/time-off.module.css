@@ -33,7 +33,8 @@
   cursor: pointer;
 }
 
-.segActive {
+/* Named with its group, since `.seg button` alone would outrank it and leave the chosen filter looking like the rest. */
+.seg .segActive {
   background: var(--brand-highlight);
   color: var(--brand);
   box-shadow: none;

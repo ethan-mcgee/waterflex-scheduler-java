@@ -34,7 +34,7 @@ function JobCard({ job, active, onPlace, onPress, clickSuppressed }: JobCardActi
       <span className={styles.cardCustomer}>{job.customerName}</span>
       <span className={styles.cardService}>{workOrderLabel(job.workOrder)}, {job.shownMin} min</span>
       <span className={styles.cardService}>{job.addressLine}</span>
-      {!job.located && <span className={styles.cardService}>Needs its pin confirmed before it can be placed.</span>}
+      {!job.located && <span className={`${styles.cardService} ${styles.jobNeeds}`}>Needs its pin confirmed before it can be placed.</span>}
       {job.followUp !== null && <span className={styles.cardService}>Follow-up: {job.followUp.toLowerCase()}</span>}
     </button>
   );

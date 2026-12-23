@@ -293,12 +293,9 @@
   width: 96px;
 }
 
-.colDeparture {
-  width: 100px;
-}
-
+.colDeparture,
 .colReturn {
-  width: 140px;
+  width: 120px;
 }
 
 .colActions {

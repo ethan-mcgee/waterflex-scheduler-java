@@ -225,6 +225,8 @@ test.describe("placing and moving on the schedule", () => {
     await page.goto(`/work-orders/schedule?metroId=${fixture.metroId}&date=${DATE}`);
     await expect(panel(page).locator(`[data-job-id="${fixture.unlocated}"]`)).toBeDisabled();
     await expect(panel(page).locator(`[data-job-id="${fixture.unlocated}"]`)).toContainText("Needs its pin confirmed");
+    // The sentence is read whole, on as many lines as it takes.
+    expect(await panel(page).getByText("Needs its pin confirmed before it can be placed.").evaluate(line => line.scrollWidth - line.clientWidth)).toBe(0);
     await panel(page).locator(`[data-job-id="${fixture.job}"]`).click();
 
     // Nothing is chosen for it: the booking service's recommended times lead, and the places a drag can land are

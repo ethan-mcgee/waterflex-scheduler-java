@@ -2495,6 +2495,15 @@
   justify-content: flex-end;
 }
 
+/* What went wrong with one of the actions: a line of its own under them, which never widens their row. */
+.headerActions > .actionError {
+  order: 1;
+  width: 0;
+  min-width: 100%;
+  margin-top: var(--space-3);
+  text-align: right;
+}
+
 .sheetHead {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
