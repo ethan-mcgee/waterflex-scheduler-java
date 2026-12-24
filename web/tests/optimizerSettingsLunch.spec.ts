@@ -123,6 +123,12 @@ test("a check goes day by day, names who has no room, and starts the change afte
   await check.say(...days(4, 10), { kind: "done", startDate: "2026-12-30" });
   await expect(dialog(page).getByRole("heading", { name: "Lunch Can Start Wed, Dec 30" })).toBeVisible();
   await expect(dialog(page)).toContainText("Monday the 28th and Tuesday the 29th have no room for a 60 min lunch. Booked appointments keep their times, so lunch can start after them.");
+  // The lunch comes to rest on the day it can start, and the road is blue from there to the end.
+  const box = async (selector: string) => { const place = await dialog(page).locator(selector).boundingBox(); if (place === null) throw new Error(`Expected ${selector} in the check`); return place; };
+  await expect.poll(async () => {
+    const fork = await box("svg.lucide-utensils"), start = await box("[data-state] >> nth=4"), road = await box('[role="progressbar"] > i'), lane = await box('[role="progressbar"]'), middle = start.x + start.width / 2;
+    return [fork.x + fork.width / 2 - middle, road.x - middle, road.x + road.width - lane.x - lane.width].map(apart => Math.abs(Math.round(apart)));
+  }).toEqual([0, 0, 0]);
   expect(saved).toEqual([]);
   await dialog(page).getByRole("button", { name: "Start Wed, Dec 30" }).click();
   await expect(note(page, "The lunch change was saved. It starts Wed, Dec 30.")).toBeVisible();
