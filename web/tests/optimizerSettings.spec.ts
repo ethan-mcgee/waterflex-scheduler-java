@@ -1,11 +1,14 @@
 import { test, expect, type Page } from "./portalTest";
 import { createPrismaClient } from "../lib/portalDatabase";
 import { DEFAULT_CLIENT_ID } from "../lib/clients";
+import { withDefaultClientClock } from "./clientClockFixture";
 import { fill, keepSettings, openOptimizer, saveBooking, saveRouting } from "./optimizerPage";
 
 // Optimizer Settings: Booking and Routing and Costs are saved apart, so two people on different tabs never block each
 // other, and beside each group of settings an example follows what is typed.
 
+// The Lunch Break tab needs the client's clock, which comes from a branch.
+withDefaultClientClock("Optimizer settings");
 const prisma = createPrismaClient();
 let restore: () => Promise<void>;
 test.beforeEach(async () => { restore = await keepSettings(prisma); await saveBooking(prisma); await saveRouting(prisma); });
@@ -178,7 +181,8 @@ test("the examples follow what is typed, and the arrival buffer follows the wind
 test("each i explains its section's settings, and closes on its X, Escape or a press outside", async ({ page }) => {
   for (const [open, sections] of [["booking", { Offers: ["Offers per Search", "Arrival Window", "Window Threshold"], "Booking Horizon": ["Fixed", "Dynamic", "Horizon Length"] }],
     ["routing", { Costs: ["Regular Pay", "Overtime Pay", "Mileage", "Fairness Budget"], Buffers: ["Travel Buffer", "Plus per Drive", "Arrival Buffer", "At Least", "At Most"],
-      "Search Time": ["Search Method", "Optimization Time", "Fairness Time", "Early Stopping"] }]] as const) {
+      "Search Time": ["Search Method", "Optimization Time", "Fairness Time", "Early Stopping"] }],
+    ["lunch", { "Lunch Window": ["Lunch", "Lunch Length", "Earliest Start", "Latest End"], "Lunch on the Route": ["Lunch, Then Drive", "Drive, Then Lunch"] }]] as const) {
     await openOptimizer(page, open);
     for (const [name, settings] of Object.entries<readonly string[]>(sections)) {
       const about = page.getByRole("button", { name: `About ${name}` }), popup = page.getByRole("dialog", { name: `About ${name}` });
@@ -233,6 +237,12 @@ test("a new client's first save holds both tabs, and nothing is made up for it b
     await fill(page, "Horizon Length", "5");
     await expect(page.locator("[data-example-calendar]")).toBeVisible();
     await expect(save(page)).toBeDisabled();
+    // Lunch is planned with these settings, so its tab says to save them first and leads back; what is typed stays.
+    await tab(page, "Lunch Break").click();
+    await expect(page.getByText("Save Booking and Routing and Costs first. Lunch is planned with them.")).toBeVisible();
+    await expect(page.locator("[data-save-bar]")).toHaveCount(0);
+    await page.getByRole("button", { name: "Open Booking" }).click();
+    await expect(page.getByLabel("Horizon Length")).toHaveValue("5");
     await tab(page, "Routing and Costs").click();
     // The buffer every client was given is filled in; the rest is the client's to choose.
     await expect(page.getByLabel("At Most")).toHaveValue("60");
@@ -244,6 +254,10 @@ test("a new client's first save holds both tabs, and nothing is made up for it b
     await save(page).click();
     await expect(page.getByRole("status").filter({ hasText: "The settings were saved." })).toBeVisible();
     await expect(page.getByText(/^Last saved /)).toBeVisible();
+    // The client still has no branch, and so no clock to put a lunch on.
+    await tab(page, "Lunch Break").click();
+    await expect(page.getByText("Add a branch first. Lunch times are in the client's time zone, which comes from its main branch.")).toBeVisible();
+    await expect(page.getByRole("link", { name: "Open Branches" })).toHaveAttribute("href", "/branches");
     const saved = await prisma.clientSolverSettings.findUniqueOrThrow({ where: { clientId: client.id } });
     // A fixed horizon never asked for the dynamic one's values, so none are stored.
     expect(saved).toMatchObject({ offerLimit: 3, bookingHorizonWeekdays: 5, horizonMode: "FIXED", horizonLeadWeekdays: null, horizonFullPercent: null, unimprovedSearchSeconds: null, bookingVersion: 0, routingVersion: 0 });

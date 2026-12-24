@@ -6,7 +6,7 @@ const NAMED_SEGMENTS: Readonly<Record<string, readonly string[]>> = {
   "work-orders": ["workOrder*.spec.ts", "newWorkOrder.spec.ts", "followUp.spec.ts"],
   customers: ["customer*.spec.ts", "dealership*.spec.ts"],
   "optimize-recurring": ["dispatchBoard.spec.ts", "multiDepot.spec.ts", "repair-overtime.spec.ts", "optimizerSettings*.spec.ts",
-    "lunchBreakSettings.spec.ts", "recurring*.spec.ts"],
+    "recurring*.spec.ts"],
 };
 const OTHER_SEGMENT = "other";
 const ALL_SPECS = "*.spec.ts";

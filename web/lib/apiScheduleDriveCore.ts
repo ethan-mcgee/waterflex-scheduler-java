@@ -24,26 +24,22 @@ export function bufferedMinutes(seconds: number, pct: string, extraMinutes: numb
   return Number((raised + perMinute - 1n) / perMinute) + extraMinutes;
 }
 
+/** A working stretch as the scheduler drew it: its visits in order, and the drive before, between and after them. */
+export type DrawnStretch = ScheduleDrive["technicians"][number]["segments"][number];
+
 /**
- * The schedule's drive times for one day from the scheduler's drawing of it: every technician working the day with the
- * start and end points a placed visit would use, and the stretches of those the scheduler drew. Stops are taken in
- * sequence order and shared out to the stretches in turn, each taking one stop fewer than it has legs. `drawn` is null
- * for a day with no visits, which has nothing to draw. `lunchOrder` is the client's lunch rule's order on `serviceDate`
- * (the rule is dated), which the page draws the day's drive by, with or without a lunch. A drawing that does not match the snapshot is a fault, never something to guess around.
+ * The stretches the scheduler drew for each technician of one day, with the minutes the schedule allows for each drive.
+ * Stops are taken in sequence order and shared out to the stretches in turn, each taking one stop fewer than it has
+ * legs. A drawing that does not match the snapshot is a fault, never something to guess around.
  */
-export function scheduleDriveOf(serviceDate: string, snapshot: PublicSnapshot, drawn: RouteGeometry | null,
-  anchors: (technicianId: string) => { departure: DriveAnchor; returnTo: DriveAnchor }, evaluated: RouteEvaluation | null,
-  lunchOrder: LunchOrder): ScheduleDrive {
-  const { timed: lunches, unheld } = lunchesOf(serviceDate, snapshot, evaluated);
-  for (const [technicianId, lunch] of lunches)
-    if (lunch.order !== lunchOrder) throw new Error(`${technicianId}'s lunch was timed under ${lunch.order}, not the client's ${lunchOrder}`);
+export function drawnStretches(serviceDate: string, snapshot: PublicSnapshot, drawn: RouteGeometry | null): Map<string, DrawnStretch[]> {
   const { travelBufferPct, travelBufferMinutes } = snapshot.rates;
-  const working = snapshot.technicianDays.filter(day => day.serviceDate === serviceDate).map(day => day.technicianId);
-  const stretches = new Map<string, ScheduleDrive["technicians"][number]["segments"]>();
+  const working = new Set(snapshot.technicianDays.filter(day => day.serviceDate === serviceDate).map(day => day.technicianId));
+  const stretches = new Map<string, DrawnStretch[]>();
   for (const route of drawn?.routes ?? []) {
     const { technicianId } = route;
     if (route.serviceDate !== serviceDate) throw new Error(`The scheduler drew ${technicianId} on ${route.serviceDate}, not ${serviceDate}`);
-    if (!working.includes(technicianId)) throw new Error(`The scheduler drew ${technicianId}, who does not work on ${serviceDate} in the snapshot`);
+    if (!working.has(technicianId)) throw new Error(`The scheduler drew ${technicianId}, who does not work on ${serviceDate} in the snapshot`);
     if (route.stops.length === 0) continue;
     const stops = [...route.stops].sort((a, b) => a.sequence - b.sequence).map(stop => stop.appointmentId);
     const bySegment = new Map<number, RouteGeometry["routes"][number]["legs"]>();
@@ -63,6 +59,23 @@ export function scheduleDriveOf(serviceDate: string, snapshot: PublicSnapshot, d
     if (taken !== stops.length) throw new Error(`The scheduler drew ${technicianId} with stops outside every stretch`);
     stretches.set(technicianId, segments);
   }
+  return stretches;
+}
+
+/**
+ * The schedule's drive times for one day from the scheduler's drawing of it: every technician working the day with the
+ * start and end points a placed visit would use, and the stretches of those the scheduler drew. `drawn` is null for a
+ * day with no visits, which has nothing to draw. `lunchOrder` is the client's lunch rule's order on `serviceDate` (the
+ * rule is dated), which the page draws the day's drive by, with or without a lunch.
+ */
+export function scheduleDriveOf(serviceDate: string, snapshot: PublicSnapshot, drawn: RouteGeometry | null,
+  anchors: (technicianId: string) => { departure: DriveAnchor; returnTo: DriveAnchor }, evaluated: RouteEvaluation | null,
+  lunchOrder: LunchOrder): ScheduleDrive {
+  const { timed: lunches, unheld } = lunchesOf(serviceDate, snapshot, evaluated);
+  for (const [technicianId, lunch] of lunches)
+    if (lunch.order !== lunchOrder) throw new Error(`${technicianId}'s lunch was timed under ${lunch.order}, not the client's ${lunchOrder}`);
+  const working = snapshot.technicianDays.filter(day => day.serviceDate === serviceDate).map(day => day.technicianId);
+  const stretches = drawnStretches(serviceDate, snapshot, drawn);
   return { serviceDate, lunchOrder, technicians: working.map(technicianId => ({ technicianId, ...anchors(technicianId), segments: stretches.get(technicianId) ?? [],
     lunch: lunches.get(technicianId) ?? null, unheld: unheld.get(technicianId) ?? null })),
     skipped: (drawn?.skippedTechnicianDays ?? []).filter(day => day.serviceDate === serviceDate)

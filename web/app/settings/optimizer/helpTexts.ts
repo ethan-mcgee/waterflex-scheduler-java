@@ -1,4 +1,5 @@
 import type { InfoItem } from "@/app/portal/ui/InfoPopup";
+import { MAX_LUNCH_MINUTES, MIN_LUNCH_MINUTES } from "@/lib/lunchBreak";
 
 /** What each section's i explains: every setting in it, what it may be, and what changing it does. */
 export interface HelpText { title: string; lead?: string; items: readonly InfoItem[] }
@@ -42,4 +43,17 @@ export const SEARCH_HELP: HelpText = { title: "Search Time", lead: "Optimization
   { name: "Optimization Time", range: "5 to 240 s", text: "Time spent finding the lowest-cost plan for a day. Higher can find cheaper plans, but each one takes longer." },
   { name: "Fairness Time", range: "0 to 240 s", text: "Time then spent sharing the work evenly, within the Fairness Budget. 0 skips it." },
   { name: "Early Stopping", range: "0 s or more", text: "Ends a search once its best plan has not improved for this long. 0 turns it off. It can be at most the Optimization Time." },
+] };
+
+const LUNCH_CHECKED = "Verify Changes checks a change against every booked day first. Booked appointments keep their times, so a change starts after the last day that has no room for it.";
+
+export const LUNCH_WINDOW_HELP: HelpText = { title: "Lunch Window", lead: LUNCH_CHECKED, items: [
+  { name: "Lunch", range: "On or Off", text: "On gives each technician an unpaid lunch on days their shift covers the whole window. Lunch does not count toward overtime." },
+  { name: "Lunch Length", range: `${MIN_LUNCH_MINUTES} to ${MAX_LUNCH_MINUTES} min`, text: "How long each lunch is. Longer leaves less time for visits." },
+  { name: "Earliest Start", text: "The earliest a lunch can start." },
+  { name: "Latest End", text: "The latest a lunch can end. A wider window gives the optimizer more room to fit lunch around visits." },
+] };
+export const LUNCH_ROUTE_HELP: HelpText = { title: "Lunch on the Route", lead: LUNCH_CHECKED, items: [
+  { name: "Lunch, Then Drive", text: "The technician eats at the customer just finished, then drives to the next one." },
+  { name: "Drive, Then Lunch", text: "The technician drives to the next customer, then eats before starting the visit." },
 ] };

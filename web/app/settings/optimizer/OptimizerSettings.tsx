@@ -4,7 +4,10 @@ import { useMemo, useState, useSyncExternalStore, type ReactNode } from "react";
 import { useSearchParams } from "next/navigation";
 import { readResponse } from "@/lib/contracts";
 import { solverSettingsView, type SaveSolverSettings, type SolverSettingsView } from "@/lib/clientSettings";
-import { momentText, todayInTz } from "@/lib/date";
+import { momentText, shortUsDate, todayInTz } from "@/lib/date";
+import { FIRST_LUNCH_RULE_DATE, type LunchRuleStateResponse } from "@/lib/lunchBreak";
+import { shortDay } from "@/lib/lunchCheckText";
+import { changedLunch, lunchProblem, lunchRuleOf } from "@/lib/lunchDraftCore";
 import { bookingDraftOf, bookingInputOf, bookingMissing, bookingProblem, changedBooking, changedRouting, countedBooking, countedRouting, routingDraftOf, routingInputOf, routingMissing,
   routingProblem, shownNumber, type BookingDraft, type RoutingDraft } from "@/lib/optimizerDraftCore";
 import { PortalUnreachable, portalFetch } from "@/lib/portalFetch";
@@ -15,7 +18,11 @@ import { Button, PageHeader } from "@/app/portal/ui";
 import { TabPanel, Tabs } from "@/app/portal/ui/Tabs";
 import { useSyncedDraft, type SyncedDraft } from "@/app/portal/useSyncedDraft";
 import BookingTab from "./BookingTab";
+import { LunchCheck } from "./LunchCheck";
+import LunchTab from "./LunchTab";
 import RoutingTab from "./RoutingTab";
+import { Gate } from "./SettingParts";
+import { useLunchSettings, type LunchSettings } from "./useLunchSettings";
 import { SaveBar, type BarLine } from "./SaveBar";
 import styles from "./optimizer.module.css";
 
@@ -61,18 +68,19 @@ function useZone(client: string | null): string | null {
  * with a version of its own, so two people on different tabs never block each other; a client's first save holds both,
  * since nothing can be booked with only one of them.
  */
-export default function OptimizerSettings({ view, timeZone, today, lunch, overnight }: {
+export default function OptimizerSettings({ view, timeZone, today, lunchRule, overnight }: {
   view: SolverSettingsView | null;
   /** The client's time zone and the date there; null while it has no branch. */
   timeZone: string | null; today: string | null;
-  lunch: ReactNode; overnight: ReactNode;
+  /** The dated lunch rule; null until the client has settings and a branch. */
+  lunchRule: LunchRuleStateResponse | null; overnight: ReactNode;
 }) {
   const [tab, openTab] = useTab(), zone = useZone(timeZone);
   const latest = useMemo(() => ({ booking: bookingOf(view), routing: routingOf(view) }), [view]);
   const booking = useSyncedDraft(latest.booking, latest.booking, countBooking), routing = useSyncedDraft(latest.routing, latest.routing, countRouting);
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState<{ tab: TabKey; text: string } | null>(null);
-  const { tell, note } = useNotice();
+  const { tell, note } = useNotice(), lunch = useLunchSettings(lunchRule, tell);
   const refresh = useLiveRefresh();
   useLiveHold(busy);
 
@@ -115,11 +123,11 @@ export default function OptimizerSettings({ view, timeZone, today, lunch, overni
   const current = onRouting ? routing : booking;
 
   return (
-    <div className={styles.page} data-fit-screen={tab === "booking" ? "settings" : undefined}>
+    <div className={styles.page} data-fit-screen={tab === "booking" || (tab === "lunch" && lunch.state !== null) ? "settings" : undefined}>
       <PageHeader className={styles.header} crumbs={["Settings", "Optimizer Settings"]} title="Optimizer Settings" />
       <Tabs id="optimizer" label="Optimizer settings" selected={tab} onSelect={openTab}
-        items={TAB_KEYS.map(key => ({ key, label: TAB_LABELS[key], unsaved: key === "booking" ? booking.edited : key === "routing" && routing.edited }))} />
-      {/* Only the open one of these two is drawn: their drafts are kept here, and Booking's page fits itself to the window. */}
+        items={TAB_KEYS.map(key => ({ key, label: TAB_LABELS[key], unsaved: { booking: booking.edited, routing: routing.edited, lunch: lunch.state !== null && lunch.draft.edited, overnight: false }[key] }))} />
+      {/* Only the open one of these is drawn: their drafts are kept here, and Booking and Lunch Break fit themselves to the window. */}
       <TabPanel id="optimizer" tab="booking" selected={tab} className={styles.booking}>
         {tab === "booking" && <BookingTab draft={typed.booking} saved={saved.booking} first={first} today={today ?? (zone === null ? null : todayInTz(zone))}
           onChange={changed => { setFailed(null); booking.setDraft(draft => ({ ...draft, values: { ...draft.values, ...changed } })); }} />}
@@ -128,13 +136,43 @@ export default function OptimizerSettings({ view, timeZone, today, lunch, overni
         {tab === "routing" && <RoutingTab draft={typed.routing} saved={saved.routing} first={first} windowHours={shownNumber("windowHours", typed.booking.windowHours, saved.booking.windowHours)}
           onChange={changed => { setFailed(null); routing.setDraft(draft => ({ ...draft, values: { ...draft.values, ...changed } })); }} />}
       </TabPanel>
-      <TabPanel id="optimizer" tab="lunch" selected={tab}>{lunch}</TabPanel>
+      <TabPanel id="optimizer" tab="lunch" selected={tab} className={styles.lunch}>
+        {tab === "lunch" && (lunch.state === null ? <LunchGate settings={view !== null} openBooking={() => openTab("booking")} />
+          : <LunchTab draft={lunch.draft.draft} saved={lunch.draft.base} onChange={changed => lunch.draft.setDraft(draft => ({ ...draft, ...changed }))} />)}
+      </TabPanel>
       <TabPanel id="optimizer" tab="overnight" selected={tab}>{overnight}</TabPanel>
       {(tab === "booking" || tab === "routing") && <SaveBar line={line} theirs={changedElsewhere ? { message: CHANGED, onLoad: () => { setFailed(null); current.loadLatest(); } } : null}>
         {count > 0 && !first && !busy && !changedElsewhere && <Button variant="text" onClick={() => { setFailed(null); if (onRouting) routing.setDraft(() => routing.base); else booking.setDraft(() => booking.base); }}>Discard Changes</Button>}
         <Button disabled={ready === null} onClick={() => { if (ready !== null) void save(ready); }}>{busy ? "Saving" : "Save Changes"}</Button>
       </SaveBar>}
+      {tab === "lunch" && <LunchBar lunch={lunch} />}
+      {lunch.check !== null && lunch.phase !== null && <LunchCheck {...lunch.check} phase={lunch.phase} onClose={lunch.close} onStart={lunch.start} onAgain={lunch.again} />}
       {note}
     </div>
+  );
+}
+
+/** What is missing before a client can have a lunch: its settings, or a branch to take the clock from. */
+function LunchGate({ settings, openBooking }: { settings: boolean; openBooking: () => void }) {
+  return settings ? <Gate title="Lunch Break" text="Add a branch first. Lunch times are in the client's time zone, which comes from its main branch." action={{ label: "Open Branches", href: "/branches" }} />
+    : <Gate title="Lunch Break" text="Save Booking and Routing and Costs first. Lunch is planned with them." action={{ label: "Open Booking", onPress: openBooking }} />;
+}
+
+/** How the lunch break stands. A change to it is not saved from here: Verify Changes checks it first. */
+function LunchBar({ lunch: { state, draft, verify, cancel } }: { lunch: LunchSettings }) {
+  if (state === null) return null;
+  const count = changedLunch(draft.draft, draft.base).length, problem = lunchProblem(draft.draft), rule = lunchRuleOf(draft.draft, draft.base), waiting = state.upcoming.at(-1), { current } = state;
+  // A client's first rule has always been in effect, so it has no date to name.
+  const first = current.effectiveDate === FIRST_LUNCH_RULE_DATE.toISOString().slice(0, 10);
+  const starts = waiting === undefined ? null : !waiting.rule.enabled ? `Lunch stops ${shortDay(waiting.effectiveDate)}. Until then, ${current.rule.enabled ? "today's lunch stays" : "lunch is off"}.`
+    : current.rule.enabled ? `The new lunch starts ${shortDay(waiting.effectiveDate)}. Until then, today's lunch stays.` : `Lunch starts ${shortDay(waiting.effectiveDate)}. Until then, lunch is off.`;
+  const line: BarLine = problem !== null ? { kind: "problem", text: problem.text } : count > 0 ? { kind: "unsaved", text: `${count} Unsaved Change${count === 1 ? "" : "s"}` }
+    : { kind: "saved", text: starts ?? (first ? "" : `In effect since ${shortUsDate(current.effectiveDate)}`) };
+  return (
+    <SaveBar line={line} theirs={draft.changedElsewhere ? { message: "The lunch break changed elsewhere.", onLoad: draft.loadLatest } : null}>
+      {count === 0 && cancel !== null && <Button variant="text" onClick={cancel}>Cancel Change</Button>}
+      {count > 0 && !draft.changedElsewhere && <Button variant="text" onClick={() => draft.setDraft(() => draft.base)}>Discard Changes</Button>}
+      <Button disabled={count === 0 || rule === null || draft.changedElsewhere} onClick={() => { if (rule !== null) verify(rule); }}>Verify Changes</Button>
+    </SaveBar>
   );
 }

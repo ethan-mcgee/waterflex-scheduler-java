@@ -139,6 +139,23 @@ test.describe("the daily schedule", () => {
     await expect(page.locator(`[data-schedule-date="${next}"]`)).toBeVisible();
   });
 
+  test("a press made just as the day before it is drawn still counts", async ({ page }) => {
+    await page.goto(`/work-orders/schedule?metroId=${fixture.metroId}&date=${DATE}`);
+    await expect(card(page, fixture.east)).toBeVisible();
+    // Each time a day is drawn, one press falls before the page has finished with it and one right after: where a quick
+    // hand can land, held to there because the moment is too short to hit by chance.
+    const presses = 9;
+    await page.evaluate(times => {
+      const button = document.querySelector<HTMLButtonElement>("button[aria-label='Next day']"), day = document.querySelector("[data-schedule-date]");
+      if (button === null || day === null) throw new Error("Expected the day and its arrows");
+      let left = times;
+      const press = () => { if (left > 0) { left--; button.click(); } };
+      new MutationObserver(() => { press(); setTimeout(press, 0); }).observe(day, { attributeFilter: ["data-schedule-date"] });
+      press();
+    }, presses);
+    await expect(page.locator(`[data-schedule-date="${addCalendarDays(DATE, presses)}"]`)).toBeVisible();
+  });
+
   test("older week links open the day calendar, since the weekly grid is gone", async ({ page }) => {
     await page.goto(`/work-orders/schedule?metroId=${fixture.metroId}&week=${DATE}`);
     await expect(page.locator(`[data-schedule-date="${DATE}"]`)).toBeVisible();

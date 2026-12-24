@@ -1,14 +1,18 @@
 import { test, expect, type Page } from "./portalTest";
 import { createPrismaClient } from "../lib/portalDatabase";
-import { covered, cutOff, fill, keepSettings, NO_SCROLL, openOptimizer, saveBooking, saveRouting, scrolls, widerText } from "./optimizerPage";
+import { withDefaultClientClock } from "./clientClockFixture";
+import { covered, cutOff, fill, keepLunch, keepSettings, NO_SCROLL, openOptimizer, saveBooking, saveLunch, saveRouting, scrolls, widerText } from "./optimizerPage";
+import { AXIS, fakeCheck, weekdays, withoutRoom } from "./lunchCheckFake";
 
-// Booking and Routing and Costs fit the window at every common size (owner's rule, 2026-12-23): no choice on them adds a
+// Booking, Routing and Costs and Lunch Break fit the window at every common size (owner's rule, 2026-12-23): no choice on them adds a
 // scroll bar, cuts a text off or moves anything, and the calendar takes the height that is left.
 
+// Lunch dates turn over at the client's midnight, so the client needs a branch to have a clock.
+withDefaultClientClock("Optimizer fit");
 const prisma = createPrismaClient();
-let restore: () => Promise<void>;
-test.beforeEach(async () => { restore = await keepSettings(prisma); });
-test.afterEach(async () => { await restore(); });
+let restore: () => Promise<void>, restoreLunch: () => Promise<void>;
+test.beforeEach(async () => { restore = await keepSettings(prisma); restoreLunch = await keepLunch(prisma); });
+test.afterEach(async () => { await restoreLunch(); await restore(); });
 test.afterAll(async () => { await prisma.$disconnect(); });
 
 // The first is the smallest window the page fits.
@@ -148,11 +152,103 @@ test("Routing and Costs shows its three sections without a scroll bar at any com
   }
 });
 
+/** Where everything on the Lunch Break tab stands. The lines inside its two examples move with the settings; their frames do not. */
+const lunchPlaces = (page: Page) => page.evaluate(() => {
+  const boxes = (selector: string) => [...document.querySelectorAll(`main ${selector}`)].filter(part => part.checkVisibility()).map(part => {
+    const { x, y, width, height } = part.getBoundingClientRect();
+    return [x, y, width, height].map(value => Math.round(value * 100) / 100);
+  });
+  return { tabs: boxes("[role=tab]"), sections: boxes("section"), heads: boxes("h2"), info: boxes("button[popovertarget]"), toggle: boxes("[role=switch]"), fields: boxes("[data-field]"), cards: boxes("[role=radiogroup] > label"),
+    names: boxes("[role=radiogroup] strong"), frames: boxes("[role=group]"), titles: boxes("h3"), leads: boxes("[role=group] p"), days: boxes("[data-lunch-day]"), bar: boxes("[data-save-bar]"), verify: boxes("[data-save-bar] button").slice(-1) };
+});
+
+test("Lunch Break fits every common window size, and turning lunch on, changing it and getting it wrong move nothing", async ({ page }) => {
+  await saveLunch(prisma, { enabled: false, durationMinutes: 60, earliestStartMinute: 630 });
+  for (const [width, height] of SIZES) {
+    const at = `${width}x${height}`;
+    await page.setViewportSize({ width, height });
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await openOptimizer(page, "lunch");
+    const saved = await lunchPlaces(page), savedWider = await widerText(page, () => lunchPlaces(page));
+    expect(saved.days, at).toHaveLength(2);
+    const still = async (state: string) => {
+      expect(await scrolls(page), `${at}, ${state}`).toEqual(NO_SCROLL);
+      expect(await widerText(page, () => scrolls(page)), `${at}, ${state}, wider text`).toEqual(NO_SCROLL);
+      expect(await cutOff(page), `${at}, ${state}`).toEqual([]);
+      expect(await covered(page), `${at}, ${state}`).toEqual([]);
+      expect(await lunchPlaces(page), `${at}, ${state}`).toEqual(saved);
+      expect(await widerText(page, () => lunchPlaces(page)), `${at}, ${state}, wider text`).toEqual(savedWider);
+    };
+    await still("off");
+    await page.getByRole("switch", { name: "Lunch Break" }).click();
+    await still("on");
+    await page.getByRole("radio", { name: "Drive, Then Lunch" }).check();
+    await fill(page, "Lunch Length", "180");
+    await fill(page, "Earliest Start", "10:15 AM");
+    await fill(page, "Latest End", "12:45 PM");
+    await expect(page.getByText("The lunch window must be at least as long as lunch.")).toBeVisible();
+    await still("too short a window");
+    await fill(page, "Latest End", "2:45 PM");
+    await expect(page.getByText("5 Unsaved Changes")).toBeVisible();
+    await still("everything changed");
+    await page.screenshot({ path: test.info().outputPath(`lunch-${at}.png`) });
+  }
+});
+
+test("the lunch examples can be read for any lunch that can be set", async ({ page }) => {
+  await saveLunch(prisma);
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  for (const [width, height] of [[1280, 720], [1512, 792]] as const) {
+    await page.setViewportSize({ width, height });
+    await openOptimizer(page, "lunch");
+    for (const order of ["Lunch, Then Drive", "Drive, Then Lunch"]) {
+      await page.getByRole("radio", { name: order }).check();
+      for (const [length, from, to] of [["15", "11:00 AM", "11:15 AM"], ["30", "11:00 AM", "11:45 AM"], ["45", "12:10 PM", "1:35 PM"], ["180", "10:00 AM", "1:00 PM"], ["60", "12:00 AM", "12:00 AM"], ["30", "6:00 AM", "8:00 PM"], ["20", "9:35 PM", "11:55 PM"]] as const) {
+        await fill(page, "Lunch Length", length);
+        await fill(page, "Earliest Start", from);
+        await fill(page, "Latest End", to);
+        const at = `${width}x${height}, ${order}, ${length} min from ${from} to ${to}`;
+        await expect(page.locator("main [role=alert]"), at).toHaveCount(0);
+        expect(await cutOff(page), at).toEqual([]);
+        expect(await scrolls(page), at).toEqual(NO_SCROLL);
+      }
+    }
+  }
+});
+
+test("the window that checks a lunch change fits every common window size with twenty booked days and six technicians on one of them", async ({ page }) => {
+  await saveLunch(prisma);
+  const check = await fakeCheck(page), dates = weekdays("2026-12-24", 20), dialog = page.getByRole("dialog");
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  for (const [width, height] of SIZES) {
+    const at = `${width}x${height}`;
+    await page.setViewportSize({ width, height });
+    await openOptimizer(page, "lunch");
+    await fill(page, "Lunch Length", "180");
+    await fill(page, "Latest End", "2:00 PM");
+    await page.getByRole("button", { name: "Verify Changes" }).click();
+    const fits = async (state: string) => {
+      expect(await cutOff(page, "dialog"), `${at}, ${state}`).toEqual([]);
+      const { box, hidden } = await widerText(page, () => dialog.evaluate(element => { const { left, top, right, bottom } = element.getBoundingClientRect(); return { box: { left, top, right, bottom }, hidden: element.scrollHeight - element.clientHeight }; }));
+      expect(hidden, `${at}, ${state}`).toBeLessThanOrEqual(1);
+      expect(box.left >= 0 && box.top >= 0 && box.right <= width && box.bottom <= height, `${at}, ${state}: ${JSON.stringify(box)}`).toBe(true);
+    };
+    await check.say({ kind: "start", today: "2026-12-23", immediateDate: "2026-12-24", dates, axis: AXIS },
+      ...dates.slice(0, 13).map((serviceDate, index) => ({ kind: "day" as const, serviceDate, blocked: withoutRoom(index === 12 ? 6 : index % 5 === 3 ? 2 : 0, index) })));
+    await expect(dialog.getByRole("progressbar")).toHaveAttribute("aria-valuenow", "13");
+    await fits("checking");
+    await check.say(...dates.slice(13).map(serviceDate => ({ kind: "day" as const, serviceDate, blocked: [] })), { kind: "done", startDate: "2027-01-12" });
+    await expect(dialog.getByRole("button", { name: "Start Tue, Jan 12" })).toBeVisible();
+    await fits("checked");
+    await page.screenshot({ path: test.info().outputPath(`check-${at}.png`) });
+  }
+});
+
 test("a window too small to fit scrolls down, never sideways, and still cuts nothing off", async ({ page }) => {
   await saveBooking(prisma, { horizonMode: "DYNAMIC", bookingHorizonWeekdays: 15 });
   for (const [width, height] of [[1280, 600], [1279, 800], [1000, 800], [768, 1024], [640, 900]] as const) {
     await page.setViewportSize({ width, height });
-    for (const tab of ["booking", "routing"] as const) {
+    for (const tab of ["booking", "routing", "lunch"] as const) {
       await openOptimizer(page, tab);
       const { across, down, inside } = await scrolls(page), at = `${tab} at ${width}x${height}`;
       await page.screenshot({ path: test.info().outputPath(`${tab}-${width}x${height}.png`), fullPage: true });

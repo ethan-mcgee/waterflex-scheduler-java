@@ -1,5 +1,6 @@
 import { useId, type ReactNode } from "react";
 import { InfoPopup } from "@/app/portal/ui/InfoPopup";
+import { Button } from "@/app/portal/ui";
 import { InputField } from "@/app/portal/ui/fields";
 import { numberLabel, unitOf, wasText, type NumberKey } from "@/lib/optimizerDraftCore";
 import type { HorizonMode } from "@/lib/bookingHorizonCore";
@@ -29,17 +30,27 @@ export function NumberField({ field, mode = "", text, saved, changed, invalid, o
 }
 
 /** One of a few ways a setting can work, as a card to press: its name, what it does, and what that looks like. */
-export function ChoiceCard({ name, label, note, was, checked, onChoose, children }: {
-  name: string; label: string; note: string; was: string | null; checked: boolean; onChoose: () => void; children?: ReactNode;
+export function ChoiceCard({ name, label, note, was, checked, onChoose, disabled = false, children }: {
+  name: string; label: string; note: string; was: string | null; checked: boolean; onChoose: () => void; disabled?: boolean; children?: ReactNode;
 }) {
   const id = useId();
   return (
-    <label className={styles.choice} data-on={checked || undefined}>
+    <label className={styles.choice} data-on={checked || undefined} data-off={disabled || undefined}>
       <span className={styles.choiceHead}>
-        <input type="radio" name={name} checked={checked} onChange={onChoose} aria-labelledby={`${id}-name`} aria-describedby={was === null ? `${id}-note` : `${id}-was ${id}-note`} />
+        <input type="radio" name={name} checked={checked} disabled={disabled} onChange={onChoose} aria-labelledby={`${id}-name`} aria-describedby={was === null ? `${id}-note` : `${id}-was ${id}-note`} />
         <strong id={`${id}-name`}>{label}</strong><small id={`${id}-note`}>{note}</small>{was !== null && <em id={`${id}-was`}>{was}</em>}
       </span>
       {children}
     </label>
+  );
+}
+
+/** A tab whose settings cannot be made yet: what is missing first, and the way there. */
+export function Gate({ title, text, action }: { title: string; text: string; action: { label: string; href: string } | { label: string; onPress: () => void } }) {
+  return (
+    <section className={styles.gate} aria-label={title}>
+      <h2>{title}</h2><p>{text}</p>
+      {"href" in action ? <Button variant="outlined" href={action.href}>{action.label}</Button> : <Button variant="outlined" onClick={action.onPress}>{action.label}</Button>}
+    </section>
   );
 }

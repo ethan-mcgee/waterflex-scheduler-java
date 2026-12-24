@@ -11,7 +11,7 @@ import styles from "./customers.module.css";
  * window, under a small bold title and a gray sentence. `confirm` asks one question. `drawer` stands at the page's right.
  */
 const LAYOUTS = { form: undefined, work: styles.windowWork, confirm: styles.windowConfirm, drawer: styles.windowDrawer };
-const SIZES = { small: styles.windowSmall, wide: styles.windowWide, full: styles.windowFull };
+const SIZES = { small: styles.windowSmall, medium: styles.windowMedium, wide: styles.windowWide, full: styles.windowFull };
 
 /**
  * A window over the page. It is the browser's own modal dialog, which keeps the keyboard inside it, makes the page
