@@ -1,0 +1,34 @@
+[workspace]
+resolver = "3"
+members = ["crates/cli", "crates/engine"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.101"
+publish = false
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+missing_docs = "warn"
+
+[workspace.lints.clippy]
+all = { level = "warn", priority = -1 }
+dbg_macro = "warn"
+todo = "warn"
+unwrap_used = "warn"
+
+[workspace.dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+smallvec = "1"
+
+# The search runs for seconds at a time in tests as well, so test code is optimized but keeps its checks.
+[profile.dev]
+opt-level = 1
+
+[profile.release]
+lto = "fat"
+codegen-units = 1
+# Arithmetic past a type's range stops the search instead of wrapping into a wrong plan.
+overflow-checks = true

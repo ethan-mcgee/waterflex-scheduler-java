@@ -31,6 +31,7 @@ The top-level paths and what each holds:
 - **`scheduler-service/`:** Maven module: the Spring Boot service behind `/api/v1`, its Flyway migrations (`src/main/resources/db/migration`) and its admin commands.
 - **`routing-service/`:** Maven module: GraphHopper road matrix, legs and geometry for one metro's prepared map.
 - **`campaign-benchmark/`:** Maven module, built only with `-Pcampaign-benchmark`: the Timefold audit benchmark adapters.
+- **`scheduler-rs/`:** Cargo workspace: the Rust engine that will replace the Timefold search and the Java scheduler. No service runs it yet ([scheduler-rs/README.md](scheduler-rs/README.md)).
 - **`web/`:** The Next.js portal: booking, dispatch, technicians, dealerships, time off and the Optimizer Settings page. Prisma schema and migrations are in `web/prisma`.
 - **`infra/`:** Map preparation and activation scripts, `map-import` image, routing fixture, experiment and study harnesses, CI helpers and their Python tests, and the [host conformance kit](infra/host-conformance/README.md).
 - **`deploy/vm/`:** The production VM's Compose stack, `.env.example` and the local rehearsal override.
@@ -42,6 +43,7 @@ The top-level paths and what each holds:
 
 - Docker Desktop with space for the Nebraska, Iowa and Missouri OSM extracts, the US Census TIGER address file (about 1.9 GB downloaded temporarily per map version; only the ranges near the depots are kept), a GraphHopper graph, Nominatim and PMTiles.
 - Java 25 (LTS) to run Maven outside Docker. The checked-in Maven Wrapper (script only, no jar) downloads Maven 3.10.1. CI (`java-version: '25'`) takes the newest Temurin 25 patch; the images (`eclipse-temurin:25-jdk`/`25-jre`) are pinned by digest and move when Dependabot's weekly update is merged ([docs/operations-runbook.md](docs/operations-runbook.md), "Containers and images").
+- Rust, only to work on `scheduler-rs/`: `rustup` installs the version `scheduler-rs/rust-toolchain.toml` pins.
 - Node 26 (LTS from 2026-10-28) to run portal checks outside Docker. CI, `web/Dockerfile` (`node:26-alpine`) and `web/package.json` (`engines: >=26`) all use it. The conformance kit still supports Node 22 or newer for hosts.
 
 The main components run at these versions:
