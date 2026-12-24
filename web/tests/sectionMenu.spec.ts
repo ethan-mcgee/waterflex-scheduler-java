@@ -2,12 +2,13 @@ import { expect, test, type Page } from "./portalTest";
 import { DEFAULT_CLIENT_ID } from "../lib/clients";
 import { createPrismaClient } from "../lib/portalDatabase";
 import { withDefaultClientClock } from "./clientClockFixture";
+import { widerText } from "./optimizerPage";
 
 const prisma = createPrismaClient();
 
 /** A page of every section, and of an open customer, whose menu has the longest names. */
 const ACCOUNT = `MENU-${Date.now()}`;
-const PAGES = [`/customers/${ACCOUNT}`, "/work-orders/schedule", "/technicians", "/branches", "/settings/solver", "/dispatch/testing"];
+const PAGES = [`/customers/${ACCOUNT}`, "/work-orders/schedule", "/technicians", "/branches", "/settings/optimizer", "/dispatch/testing"];
 const menu = (page: Page) => page.locator("[data-section-menu]");
 
 test.beforeAll(async () => { await prisma.account.create({ data: { clientId: DEFAULT_CLIENT_ID, accountNumber: ACCOUNT, name: "Menu Test", line1: "1 Test St", city: "Omaha", state: "NE", postalCode: "68102", source: "browser-test", importedAt: new Date() } }); });
@@ -19,13 +20,13 @@ test("every menu name stands on one line inside its link", async ({ page }) => {
     await page.goto(path);
     await expect(menu(page).getByRole("link").first()).toBeVisible();
     await page.evaluate(() => document.fonts.ready.then(() => undefined));
-    const broken = await menu(page).getByRole("link").evaluateAll(links => links.filter(link => {
+    // Another system may draw the same name a few percent wider, so it has that much room to spare.
+    const broken = await widerText(page, () => menu(page).getByRole("link").evaluateAll(links => links.filter(link => {
       const text = document.createRange();
       text.selectNodeContents(link);
       const name = text.getBoundingClientRect(), box = link.getBoundingClientRect(), style = getComputedStyle(link);
-      // Another system may draw the same name a few percent wider, so it has that much room to spare.
-      return text.getClientRects().length !== 1 || name.right + name.width * 0.04 > box.right - parseFloat(style.paddingRight);
-    }).map(link => link.textContent));
+      return text.getClientRects().length !== 1 || name.right > box.right - parseFloat(style.paddingRight);
+    }).map(link => link.textContent)));
     expect(broken, path).toEqual([]);
   }
 });

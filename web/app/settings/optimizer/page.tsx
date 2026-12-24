@@ -1,20 +1,22 @@
 import { activeClient } from "@/lib/activeClient";
 import { toView } from "@/lib/clientSettings";
 import { loadSolverSettings } from "@/lib/clientSettingsStore";
+import { clientTimeZone } from "@/lib/clientTimeZone";
+import { todayInTz } from "@/lib/date";
+import { liveVersion } from "@/lib/liveVersion";
+import { lunchRuleState } from "@/lib/lunchRuleChange";
 import { loadRunMinutes } from "@/lib/overnight";
 import { timeOf } from "@/lib/overnightCore";
-import SolverSettingsForm from "./SolverSettingsForm";
-import OvernightSettings from "./OvernightSettings";
-import LunchRuleSettings from "./LunchRuleSettings";
-import { lunchRuleState } from "@/lib/lunchRuleChange";
-import { clientTimeZone } from "@/lib/clientTimeZone";
 import { timeZoneName } from "@/lib/timeZone";
 import { LiveData } from "@/app/portal/LiveChanges";
-import { liveVersion } from "@/lib/liveVersion";
+import LunchRuleSettings from "./LunchRuleSettings";
+import OptimizerSettings from "./OptimizerSettings";
+import OvernightSettings from "./OvernightSettings";
+import styles from "./settings.module.css";
 
 export const dynamic = "force-dynamic";
 
-export default async function SettingsPage() {
+export default async function OptimizerSettingsPage() {
   const client = await activeClient();
   // Read before the settings, so a change made between the two reads reloads the page once rather than being missed.
   const version = await liveVersion(client.id);
@@ -29,8 +31,8 @@ export default async function SettingsPage() {
   // Branches decide the client's clock, which the lunch rule and run times are shown in.
   return <>
     <LiveData topics={["settings", "branches"]} version={version} />
-    <SolverSettingsForm key={client.id} clientName={client.name} initial={stored === null ? null : toView(stored)}
-    lunch={<LunchRuleSettings key={`${client.id}-lunch`} initial={lunch} missing={stored === null ? "SETTINGS" : "BRANCH"} />}
-    overnight={<OvernightSettings key={`${client.id}-overnight`} initialTimes={overnight} zoneLabel={zoneLabel} />} />
+    <OptimizerSettings key={client.id} view={stored === null ? null : toView(stored)} timeZone={zone} today={zone === null ? null : todayInTz(zone)}
+      lunch={<div className={styles.page}><LunchRuleSettings initial={lunch} missing={stored === null ? "SETTINGS" : "BRANCH"} /></div>}
+      overnight={<div className={styles.page}><OvernightSettings initialTimes={overnight} zoneLabel={zoneLabel} /></div>} />
   </>;
 }

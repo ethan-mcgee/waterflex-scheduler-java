@@ -217,7 +217,7 @@ export async function loadSnapshotFacts(clientId: string, metroId: string, dates
       tx.metro.findUnique({ where: { id: metroId }, select: { id: true, timezone: true } }),
       tx.depot.count({ where: { metroId, dealership: { clientId } } }),
     ]);
-    if (settings === null) throw new SnapshotError("NOT_CONFIGURED", `Client ${clientId} has no solver settings yet`);
+    if (settings === null) throw new SnapshotError("NOT_CONFIGURED", `Client ${clientId} has no optimizer settings yet`);
     if (metro === null) throw new SnapshotError("METRO_NOT_FOUND", `Metro ${metroId} does not exist`);
     if (served === 0) throw new SnapshotError("METRO_NOT_SERVED", `Client ${clientId} has no depot in metro ${metroId}`);
     const lastDate = day(required(days.at(-1), "last snapshot date"));

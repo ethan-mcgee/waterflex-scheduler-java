@@ -30,7 +30,7 @@ The load balance head to head (PR J, `research/solver-benchmarks.md`, report `re
 
 Every arrangement uses canonical timing that minimizes overtime, then late-arrival buffer use, then modeled operating cost and avoidable waiting, with the earliest equivalent departure. Forward and backward timing bounds respect exclusive arrival-window ends, returns and absence-separated intervals. Fairness never adds artificial waiting. Each working segment's departure and return are persisted and used by dispatch geometry and timelines.
 
-The late-arrival buffer (spec 1.9.0, `PlanFacts.ArrivalBuffer`) keeps arrivals away from the end of the promised window, so a long repair, a break or a fuel stop does not make the technician late. Each client sets a percentage of the window with a floor and a cap on the solver settings page (portal default 25 percent, at least 15 and at most 60 minutes):
+The late-arrival buffer (spec 1.9.0, `PlanFacts.ArrivalBuffer`) keeps arrivals away from the end of the promised window, so a long repair, a break or a fuel stop does not make the technician late. Each client sets a percentage of the window with a floor and a cap on the Optimizer Settings page (portal default 25 percent, at least 15 and at most 60 minutes):
 
 - **Size:** the buffer is the window's whole minutes times the percentage, rounded down, held between the floor and the cap, and never more than half the window, so the buffered deadline stays after the window opens. A 14:00 to 15:00 window has a 15-minute buffer and a deadline of 14:45; a 4-hour window has a 60-minute buffer.
 - **Use:** an arrival at or after the deadline uses the buffer for its floored seconds past the deadline plus one, the same reading as lateness. Arriving inside the buffer is not a violation: a job that fits only inside its buffer is still planned.
@@ -39,7 +39,7 @@ The late-arrival buffer (spec 1.9.0, `PlanFacts.ArrivalBuffer`) keeps arrivals a
 - **Booking:** a window is offered only when it adds no buffer use over the day's confirmed arrangement.
 - **Absent:** a snapshot without `rates.arrivalBuffer` has no buffer, and timing, scores and acceptance are those of model v3.
 
-The unpaid lunch break (spec 1.13.0, `TechRoute.Lunch`) gives a technician-day a lunch of a set length, taken at a stop on the side of a drive the client chooses, starting no earlier than the window's start and ending no later than its end. Each client sets one rule on the solver settings page (off by default; the owner's example is one hour between 10:30 and 13:30, lunch then drive), and the scheduler picks each technician's own time:
+The unpaid lunch break (spec 1.13.0, `TechRoute.Lunch`) gives a technician-day a lunch of a set length, taken at a stop on the side of a drive the client chooses, starting no earlier than the window's start and ending no later than its end. Each client sets one rule on the Optimizer Settings page (off by default; the owner's example is one hour between 10:30 and 13:30, lunch then drive), and the scheduler picks each technician's own time:
 
 - **Dated rule:** the client's rule is versioned by date (`client_lunch_rule`); each date takes the version in effect on it, and a change starts the day after the booking horizon, or sooner only when no booked day that holds would stop holding (`web/lib/lunchRuleChange.ts`, see [dealerships](dealerships.md#lunch-rule-versions)).
 - **Skip rule:** the portal sends a day's lunch only when the client's rule on that date has it on, the shift contains the whole window and no approved absence overlaps it (touching does not count, `web/lib/lunchBreak.ts`). The scheduler refuses an invalid lunch with a 400 and never drops one silently, except that a repair adding time off over a day's lunch drops it (`PlanCopies.withAbsence`), as the skip rule would.
@@ -131,6 +131,8 @@ Every policy rule is the client's own and arrives in `Snapshot.policy` with each
 | `regularWindowThreshold` | 0 to 1000; distinct regular windows above which the booking refinement is kept short |                     2 |
 | `fairnessBudget`         | 0 to 1; daily fairness phase only, booking uses no allowance                         |                  0.02 |
 | `bookingDeadlineMs`      | 1000 to 5000; booking search and confirm deadline at the scheduler                   |                  5000 |
+
+The portal sends 5000 for every client's `bookingDeadlineMs`, which is not a setting. The other two are on the Optimizer Settings page.
 
 There is no utilization threshold. It only fed the overtime authorization, which the zero-overtime policy always refuses, so it was removed with calculation protocol 3.
 

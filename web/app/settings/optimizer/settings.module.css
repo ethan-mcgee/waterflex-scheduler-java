@@ -1,4 +1,4 @@
-/* Solver settings: one page of white panels, each setting a row with its hint and control. */
+/* The Lunch Break and Overnight forms: white panels, each setting a row with its hint and control. */
 .page { max-width: 760px; }
 .page > section { margin-top: var(--space-6); }
 .page section { padding: var(--space-7) var(--space-7); }

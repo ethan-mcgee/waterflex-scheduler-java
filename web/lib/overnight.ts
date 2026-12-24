@@ -227,8 +227,9 @@ async function runDates(now: Date, clientId: string, metroId: string): Promise<s
   const settings = await loadSolverSettings(clientId);
   if (settings === null) return overnightDates(now, zone);
   const today = todayInTz(zone, now);
-  const { mode, rule } = storedHorizon(settings);
-  if (mode === "FIXED") return overnightDates(now, zone);
+  const horizon = storedHorizon(settings);
+  if (horizon.mode === "FIXED") return overnightDates(now, zone);
+  const { rule } = horizon;
   try {
     const scan = await buildClientSnapshot(clientId, metroId, scanWindow(today, rule));
     const decision = dynamicHorizon(today, scan, rule), booked = lastBookedDate(scan);

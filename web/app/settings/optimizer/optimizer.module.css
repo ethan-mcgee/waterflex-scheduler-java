@@ -1,0 +1,1140 @@
+/*
+ * Optimizer Settings: each group of settings stands beside an example of what it does, which has a blue frame with its
+ * name set into the line (owner's choice, 2026-12-23).
+ */
+
+.page {
+  /* The room around and between the parts. A short window takes less of it, below. */
+  --pad: var(--space-7);
+  --gap: var(--space-6);
+  --offer: 24px;
+  --offer-gap: 6px;
+  --choice-pad: 10px;
+  --box: 14px;
+  --strip-gap: 3px;
+  --key-gap: var(--space-7);
+  /* What a dynamic horizon adds, and the second and third part of a bar */
+  --teal: #0d9488;
+  --teal-ink: #115e59;
+  --teal-wash: color-mix(in srgb, var(--teal) 20%, var(--wo-surface));
+  --violet: #7c3aed;
+  --spring: cubic-bezier(0.3, 1.2, 0.4, 1);
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+}
+
+@supports (transition-timing-function: linear(0, 1)) {
+  .page {
+    --spring: linear(0, 0.063, 0.204, 0.371, 0.533, 0.674, 0.787, 0.873, 0.934, 0.975, 0.999, 1.013, 1.019, 1.02, 1.018, 1.015, 1.012, 1.009, 1.006, 1.004, 1.002, 1.001, 1);
+  }
+}
+
+.page > * {
+  flex: 0 0 auto;
+}
+
+.page > .header,
+.page > [role="tablist"] {
+  margin-bottom: var(--gap);
+}
+
+/* A group of settings and its example: side by side, or three groups in columns with their examples under them */
+
+.section {
+  display: grid;
+  grid-template-columns: minmax(0, 5fr) minmax(0, 6fr);
+  border-radius: var(--wo-radius-panel);
+  background: var(--wo-surface);
+}
+
+.section + .section {
+  margin-top: var(--gap);
+}
+
+.form,
+.shown {
+  display: flex;
+  min-width: 0;
+  min-height: 0;
+  flex-direction: column;
+}
+
+.section > .form {
+  padding: var(--pad) var(--space-8) 0;
+}
+
+.section > .shown {
+  padding: var(--pad) var(--space-9);
+}
+
+.head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin-bottom: calc(var(--pad) - 4px);
+}
+
+.head > h2 {
+  margin: 0;
+  font-size: var(--text-xl);
+  font-weight: 600;
+}
+
+/* The gap under a row holds a changed field's old value, so showing one moves nothing. */
+.fieldRow {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: start;
+  /* A "Was" note stands between two rows, clear of the next field's name. */
+  gap: var(--space-9) var(--space-6);
+  margin-bottom: var(--space-7);
+}
+
+.fieldRow:has(+ .fieldRow) {
+  margin-bottom: var(--space-9);
+}
+
+.fieldRow[data-columns="2"] {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.fieldRow[data-columns="3"] {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+/* An example's frame */
+
+.graphic {
+  position: relative;
+  display: flex;
+  min-width: 0;
+  min-height: 0;
+  flex-direction: column;
+  border: 1.5px solid var(--wo-primary-soft);
+  border-radius: 8px;
+}
+
+.graphic:last-child {
+  flex: 1 1 auto;
+}
+
+.graphic > h3 {
+  position: absolute;
+  top: 0;
+  left: var(--space-6);
+  margin: 0;
+  padding: 0 var(--space-3);
+  background: var(--wo-surface);
+  color: var(--wo-primary);
+  font-size: var(--text-lg);
+  font-weight: 600;
+  line-height: 18px;
+  transform: translateY(-50%);
+}
+
+.graphic > div {
+  display: flex;
+  min-height: 0;
+  flex: 1 1 auto;
+  flex-direction: column;
+  padding: calc(var(--pad) - 1px) var(--space-7) calc(var(--pad) - 4px);
+}
+
+.lead {
+  flex: 0 0 auto;
+  margin: 0 0 var(--space-3);
+  color: var(--wo-ink-soft);
+  font-size: var(--text-lg);
+  line-height: 18px;
+}
+
+.graphicEmpty {
+  display: grid;
+  min-height: 88px;
+  flex: 1 1 auto;
+  place-items: center;
+  margin: 0;
+  padding: var(--space-7);
+  color: var(--wo-ink-soft);
+  text-align: center;
+  text-wrap: balance;
+}
+
+.scale {
+  position: relative;
+  height: 14px;
+  color: var(--wo-ink-soft);
+  font-size: var(--text-xs);
+  line-height: 14px;
+}
+
+.scale > span {
+  position: absolute;
+  white-space: nowrap;
+  transform: translateX(-50%);
+}
+
+.scale > span:first-child {
+  transform: none;
+}
+
+.scale > span:last-child {
+  transform: translateX(-100%);
+}
+
+/* What a search offers: windows on an 8 AM to 5 PM day, with room for four however many there are */
+
+.offers {
+  display: grid;
+  height: calc(4 * var(--offer) + 4 * var(--offer-gap) + 14px);
+  flex: 0 0 auto;
+  grid-template-columns: max-content minmax(0, 1fr);
+  align-content: space-evenly;
+  gap: var(--offer-gap) var(--space-6);
+}
+
+.offers > div {
+  display: contents;
+}
+
+.offers > div > span {
+  align-self: center;
+  font-weight: 500;
+}
+
+.offers > div > div:not(.scale) {
+  position: relative;
+  height: var(--offer);
+  border-radius: 6px;
+  background: repeating-linear-gradient(90deg, var(--wo-line-soft) 0 calc(100% / 9 - 2px), var(--wo-surface) calc(100% / 9 - 2px) calc(100% / 9));
+}
+
+.offers b {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  display: grid;
+  place-items: center;
+  border-radius: 6px;
+  background: var(--wo-primary);
+  color: #ffffff;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+/* An hour's window is shorter than its text, which stands beside it. */
+.offers b[data-beside] > span {
+  position: absolute;
+  color: var(--wo-ink);
+}
+
+.offers b[data-beside="right"] > span {
+  left: calc(100% + 8px);
+}
+
+.offers b[data-beside="left"] > span {
+  right: calc(100% + 8px);
+}
+
+/* The empty example is as tall as a filled one. */
+.booking > .section:first-child .graphicEmpty {
+  min-height: calc(4 * var(--offer) + 4 * var(--offer-gap) + 2 * var(--pad) + 33px);
+  box-sizing: border-box;
+}
+
+/* Fixed or dynamic: a card for each, with what it opens on three schedules. The chosen one has the examples' outline. */
+
+.choices {
+  display: grid;
+  gap: var(--space-4);
+  margin-bottom: var(--gap);
+}
+
+.choice {
+  display: block;
+  padding: var(--choice-pad) var(--space-6);
+  border: 1.5px solid var(--wo-line);
+  border-radius: 8px;
+  cursor: pointer;
+}
+
+.choice[data-on] {
+  border-color: var(--wo-primary-soft);
+}
+
+.choice:has(input:focus-visible) {
+  outline: 3px solid color-mix(in srgb, var(--wo-primary) 30%, transparent);
+  outline-offset: 1px;
+}
+
+.choice input:focus-visible {
+  outline: 0;
+}
+
+.choiceHead {
+  display: grid;
+  grid-template-columns: 15px auto minmax(0, 1fr);
+  align-items: center;
+  column-gap: var(--space-5);
+  font-size: var(--text-lg);
+}
+
+.choiceHead > input {
+  width: 15px;
+  height: 15px;
+  margin: 0;
+  accent-color: var(--wo-primary);
+  cursor: inherit;
+}
+
+.choiceHead > strong {
+  font-weight: 600;
+}
+
+.choiceHead > small {
+  grid-row: 2;
+  grid-column: 2 / -1;
+  color: var(--wo-ink-soft);
+  font-size: var(--text-md);
+  line-height: 1.4;
+}
+
+.choiceHead > em {
+  grid-row: 1;
+  grid-column: 3;
+  margin-left: calc(-1 * var(--space-2));
+  color: var(--wo-primary);
+  font-size: var(--text-xs);
+  font-style: normal;
+  white-space: nowrap;
+}
+
+.strips {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--space-6);
+  margin: calc(var(--strip-gap) + 2px) 0 0 25px;
+  color: var(--wo-ink-soft);
+  font-size: var(--text-xs);
+}
+
+.strips strong {
+  display: block;
+  color: var(--wo-ink);
+  font-weight: 600;
+}
+
+.strips > span > span {
+  display: grid;
+  gap: 2px;
+  margin: var(--strip-gap) 0;
+}
+
+.strips small {
+  display: block;
+  font-size: inherit;
+}
+
+.strips i,
+.key i {
+  border: 1px solid var(--wo-line);
+  border-radius: 2px;
+  background: var(--wo-surface);
+}
+
+.strips i {
+  height: var(--box);
+  transition: background 0.25s ease, border-color 0.25s ease;
+}
+
+.key {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3) var(--space-7);
+  margin: 0 0 var(--key-gap);
+  padding: 0;
+  color: var(--wo-ink-soft);
+  font-size: var(--text-xs);
+  list-style: none;
+}
+
+.key li {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+.key i {
+  width: 10px;
+  height: 10px;
+}
+
+/* A day has one color for its kind, on the cards, in the key and on the calendar. */
+
+.strips i[data-kind="booked"],
+.key i[data-kind="booked"] {
+  border-color: var(--wo-primary);
+  background: var(--wo-primary);
+}
+
+.strips i[data-kind="open"],
+.key i[data-kind="open"] {
+  border-color: var(--wo-primary-soft);
+  background: var(--wo-primary-wash);
+}
+
+.strips i[data-kind="added"],
+.key i[data-kind="added"] {
+  border-color: var(--teal);
+  background: color-mix(in srgb, var(--teal) 45%, var(--wo-surface));
+}
+
+.strips i[data-kind="later"],
+.key i[data-kind="later"] {
+  border-color: var(--wo-line-strong);
+  border-style: dashed;
+}
+
+/* The example calendar. Its weeks share the height the window leaves them. */
+
+.calendar {
+  display: flex;
+  min-height: 0;
+  flex: 1 1 0;
+  flex-direction: column;
+  overflow: hidden;
+  border: 1px solid var(--wo-line);
+  border-radius: 6px;
+}
+
+.weekNames,
+.week {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+}
+
+.weekNames {
+  flex: 0 0 auto;
+  border-bottom: 1px solid var(--wo-line);
+  color: var(--wo-ink-soft);
+  font-size: var(--text-xs);
+  font-weight: 600;
+}
+
+.weekNames > span {
+  padding: var(--space-3) var(--space-5);
+}
+
+.week {
+  min-height: 0;
+  flex: 1 1 0;
+  container-type: size;
+}
+
+.week + .week {
+  border-top: 1px solid var(--wo-line-soft);
+}
+
+.week > div {
+  position: relative;
+  isolation: isolate;
+  min-width: 0;
+  padding: 5px var(--space-5) 0;
+  border-left: 1px solid var(--wo-line-soft);
+}
+
+.week > div:first-child {
+  border-left-color: transparent;
+}
+
+/* The day's tile, behind what the day says */
+.week > div::before {
+  position: absolute;
+  z-index: -1;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  content: "";
+  inset: 4px;
+}
+
+.week > div[data-kind="off"] {
+  background: var(--wo-surface-muted);
+  color: var(--wo-muted);
+}
+
+.week > div[data-kind="beyond"] {
+  color: var(--wo-muted);
+}
+
+.week > div[data-kind="later"] {
+  color: var(--wo-ink-soft);
+}
+
+.week > div[data-kind="later"]::before {
+  border: 1px dashed var(--wo-line-strong);
+}
+
+.week > div:is([data-kind="booked"], [data-kind="open"], [data-kind="added"]) {
+  font-weight: 600;
+}
+
+.week > div[data-kind="booked"] {
+  color: #ffffff;
+}
+
+.week > div[data-kind="booked"]::before {
+  background: var(--wo-primary);
+}
+
+.week > div[data-kind="open"] {
+  color: var(--wo-primary-strong);
+}
+
+.week > div[data-kind="open"]::before {
+  background: var(--wo-primary-wash);
+}
+
+.week > div[data-kind="added"] {
+  color: var(--teal-ink);
+}
+
+.week > div[data-kind="added"]::before {
+  border-color: var(--teal);
+  background: var(--teal-wash);
+}
+
+.dayHead {
+  display: flex;
+  height: 22px;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.dayHead small {
+  font-size: var(--text-xs);
+  font-weight: 400;
+}
+
+.today {
+  display: block;
+  margin-left: -5px;
+  fill: var(--wo-primary);
+}
+
+.today > text {
+  fill: #ffffff;
+  font-size: var(--text-md);
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+  /* Placed exactly: a letter moved to a whole pixel would leave the circle's middle. */
+  text-rendering: geometricPrecision;
+}
+
+.added {
+  position: absolute;
+  right: 9px;
+  bottom: 9px;
+  display: grid;
+  width: 18px;
+  height: 18px;
+  place-items: center;
+  border-radius: 50%;
+  background: var(--teal);
+  color: #ffffff;
+}
+
+/* Fifteen weekdays in a short window: the plus stands under the day's share instead of over it. */
+@container (max-height: 52px) {
+  .added {
+    right: 8px;
+    bottom: 6px;
+    width: 14px;
+    height: 14px;
+  }
+
+  .added > svg {
+    width: 11px;
+    height: 11px;
+  }
+}
+
+/* Costs, buffers and search time, in three columns that keep their examples in one row */
+
+.columns {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr) minmax(0, 1.3fr);
+  grid-template-rows: auto auto;
+  column-gap: var(--space-7);
+}
+
+.column {
+  display: grid;
+  grid-row: span 2;
+  grid-template-rows: subgrid;
+  border-radius: var(--wo-radius-panel);
+  background: var(--wo-surface);
+}
+
+.column > .form {
+  padding: var(--space-8) var(--space-8) var(--space-2);
+}
+
+.column > .shown {
+  gap: var(--space-8);
+  padding: var(--space-7) var(--space-8) var(--space-8);
+}
+
+.column .graphic > div {
+  padding: var(--space-7);
+}
+
+.column .lead {
+  margin-bottom: var(--space-4);
+  font-size: var(--text-md);
+}
+
+/* A field in a narrow column has its whole name, over its line and inside it while it is empty. */
+.columns [data-field] label {
+  left: var(--space-2);
+  max-width: calc(100% - 8px);
+  padding-right: 2px;
+  padding-left: 2px;
+}
+
+/* What an amount is for takes less of it, so "$499.99" stands whole beside "per hour". */
+.columns [data-money] > input {
+  padding-right: 2px;
+}
+
+.columns [data-money] > span[aria-hidden] {
+  padding-right: var(--space-3);
+  font-size: var(--text-xs);
+}
+
+.columns [data-field] [data-empty="label"]:not(:focus-within, :has(> select)) > label {
+  max-width: calc(100% - 10px);
+  font-size: var(--text-md);
+}
+
+/* Totals first, then one bar and what is in it */
+
+.totals {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-6);
+  margin: 0;
+}
+
+.totals > div {
+  display: flex;
+  flex-direction: column-reverse;
+}
+
+.totals dt {
+  color: var(--wo-ink-soft);
+}
+
+.totals dd {
+  margin: 0;
+  font-size: 22px;
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+  line-height: 26px;
+}
+
+.totals dd[data-tone="quiet"] {
+  color: var(--wo-muted);
+}
+
+.totals dd[data-tone="over"] {
+  color: var(--wo-danger);
+}
+
+.bar {
+  position: relative;
+  height: 14px;
+  flex: 0 0 auto;
+  margin: var(--space-6) 0 var(--space-4);
+  overflow: hidden;
+  border-radius: 4px;
+  background: var(--wo-line-soft);
+}
+
+.bar > i {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  box-shadow: 0 0 0 1px var(--wo-surface);
+}
+
+.parts {
+  display: grid;
+  flex: 1 1 auto;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.parts li {
+  display: grid;
+  grid-template-columns: 10px auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-3) 0;
+}
+
+.parts li + li {
+  border-top: 1px solid var(--wo-line-soft);
+}
+
+.parts small {
+  overflow: hidden;
+  color: var(--wo-muted);
+  font-size: var(--text-md);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.parts b {
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+}
+
+.parts i,
+.roadParts i {
+  width: 10px;
+  height: 10px;
+  border-radius: 2px;
+}
+
+.graphic [data-part="first"] {
+  background: var(--wo-primary);
+}
+
+.graphic [data-part="second"] {
+  background: var(--teal);
+}
+
+.graphic [data-part="third"] {
+  background: var(--violet);
+}
+
+.graphic [data-part="drive"] {
+  background: var(--wo-line-strong);
+}
+
+.graphic [data-part="over"] {
+  background: var(--wo-danger);
+}
+
+.graphic [data-part="most"],
+.arrival b[data-kept] {
+  background: repeating-linear-gradient(135deg, var(--wo-primary) 0 2px, var(--wo-primary-wash) 2px 5px);
+}
+
+/* A drive with its buffer */
+
+.road {
+  position: relative;
+  height: 24px;
+  flex: 0 0 auto;
+  margin: var(--space-4) 10px 0;
+}
+
+.road > i {
+  position: absolute;
+  top: 6px;
+  height: 12px;
+}
+
+.road > i + i {
+  box-sizing: border-box;
+  border-left: 1px solid var(--wo-surface);
+}
+
+.road > svg {
+  position: absolute;
+  top: 0;
+  padding: 3px;
+  border-radius: 50%;
+  background: var(--wo-primary);
+  color: #ffffff;
+  transform: translateX(-50%);
+}
+
+.roadParts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-6);
+  margin: var(--space-4) 0 0;
+  padding: 0;
+  color: var(--wo-ink-soft);
+  font-size: var(--text-xs);
+  list-style: none;
+}
+
+.roadParts li {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  white-space: nowrap;
+}
+
+.roadParts b {
+  color: var(--wo-ink);
+  font-weight: 600;
+}
+
+/* A window as the customer hears it, and as it is planned */
+
+.arrival {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  align-items: center;
+  gap: var(--space-2) var(--space-5);
+}
+
+.arrival > span {
+  color: var(--wo-ink-soft);
+}
+
+.arrival > div:not(.scale) {
+  display: flex;
+  height: 28px;
+  overflow: hidden;
+  border-radius: 6px;
+}
+
+.arrival b {
+  display: grid;
+  place-items: center;
+  background: var(--wo-chip);
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.arrival b[data-planned] {
+  background: var(--wo-primary);
+  color: #ffffff;
+  container-type: inline-size;
+}
+
+/* Half of a window is too short for the time on one line. */
+@container (max-width: 122px) {
+  .arrival b[data-planned] > span {
+    font-size: var(--text-xs);
+    line-height: 13px;
+    text-align: center;
+    white-space: normal;
+  }
+}
+
+/* How the settings stand, and what can be done with them */
+
+.saveBar {
+  display: flex;
+  min-height: 53px;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--space-3) var(--space-7);
+  margin-top: var(--gap);
+  padding: 5px var(--space-8);
+  border-radius: var(--wo-radius-panel);
+  background: var(--wo-surface);
+}
+
+.saveBar > p {
+  min-width: 0;
+  margin: 0 auto 0 0;
+  color: var(--wo-muted);
+}
+
+.saveBar > p[data-line="unsaved"] {
+  color: var(--wo-ink);
+  font-weight: 600;
+}
+
+.saveBar > p[data-line="problem"] {
+  color: var(--wo-danger);
+}
+
+/* No taller than the bar is without it */
+.saveBar > [data-changed-elsewhere] {
+  flex: 1 1 auto;
+  padding-top: var(--space-1);
+  padding-bottom: var(--space-1);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .bar > i,
+  .road > i,
+  .arrival b {
+    transition: left 0.4s var(--spring), width 0.4s var(--spring);
+  }
+
+  .added {
+    animation: popIn 0.5s var(--spring) var(--in, 0ms) backwards;
+  }
+}
+
+/* Only its size moves, so a day never looks as if it were not added. */
+@keyframes popIn {
+  from {
+    transform: scale(0.85);
+  }
+}
+
+/* Booking fits its window: the calendar takes the height that is left, so no choice on the page adds a scroll bar. */
+@media (min-width: 1280px) {
+  .page[data-fit-screen] {
+    min-height: 0;
+    flex: 1 1 0;
+  }
+
+  .page > .booking:not([hidden]) {
+    display: flex;
+    min-height: 0;
+    flex: 0 1 auto;
+    flex-direction: column;
+  }
+
+  /* As tall as a large monitor needs, and shorter where the window is, with the save bar right under it. */
+  .booking > .section + .section {
+    min-height: 0;
+    flex: 0 1 660px;
+    grid-template-rows: minmax(0, 1fr);
+  }
+
+  .booking > .section + .section .graphic,
+  .booking > .section + .section .graphic > div {
+    flex: 1 1 0;
+  }
+}
+
+/* A laptop's window */
+@media (max-height: 880px) {
+  .page {
+    --pad: var(--space-6);
+    --gap: var(--space-5);
+    --offer: 18px;
+    --offer-gap: 4px;
+    --choice-pad: 6px;
+    --box: 12px;
+  }
+
+  .choiceHead {
+    grid-template-columns: 15px auto minmax(0, 1fr) auto;
+  }
+
+  .choiceHead > small {
+    grid-row: 1;
+    grid-column: 3;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .choiceHead > em {
+    grid-column: 4;
+  }
+
+  .weekNames > span {
+    padding-top: var(--space-2);
+    padding-bottom: var(--space-2);
+  }
+
+  .saveBar {
+    min-height: 47px;
+  }
+}
+
+/* The note and what the choice was share a narrow card's first line. */
+@media (max-height: 880px) and (max-width: 1360px) {
+  .choice {
+    padding-right: var(--space-4);
+    padding-left: var(--space-4);
+  }
+
+  .choiceHead {
+    column-gap: var(--space-3);
+  }
+
+  .choiceHead > small {
+    font-size: var(--text-xs);
+  }
+
+  .strips {
+    margin-left: 21px;
+  }
+}
+
+/* The shortest window Booking fits: its left side takes all of the height there is. */
+@media (max-height: 767px) {
+  .page {
+    --choice-pad: 5px;
+    --strip-gap: 2px;
+    --key-gap: var(--space-5);
+  }
+
+  .section .head {
+    margin-bottom: var(--space-3);
+  }
+
+  .choices {
+    gap: var(--space-3);
+  }
+}
+
+/* The three columns fit a short window too. */
+@media (max-height: 800px) {
+  .column > .form {
+    padding-top: var(--space-7);
+    padding-bottom: 0;
+  }
+
+  .column .head {
+    margin-bottom: var(--space-6);
+  }
+
+  .column > .shown {
+    gap: var(--space-7);
+    padding-top: var(--space-4);
+    padding-bottom: var(--space-6);
+  }
+
+  .column .graphic > div {
+    padding: var(--space-6) var(--space-6) var(--space-4);
+  }
+}
+
+@media (min-width: 1280px) and (max-width: 1480px) {
+  .columns {
+    grid-template-columns: minmax(0, 1.06fr) minmax(0, 1.08fr) minmax(0, 1.33fr);
+    column-gap: var(--space-6);
+  }
+
+  .column > .form,
+  .column > .shown {
+    padding-right: var(--space-5);
+    padding-left: var(--space-5);
+  }
+
+  .column .graphic > div {
+    padding-right: var(--space-4);
+    padding-left: var(--space-4);
+  }
+
+  .columns .parts li {
+    column-gap: var(--space-2);
+  }
+
+  .columns [data-field] input {
+    padding-left: var(--space-4);
+  }
+
+  .columns .fieldRow {
+    column-gap: var(--space-3);
+  }
+
+  /* "Optimization Time" is longer than the names beside it. */
+  .column:last-child .fieldRow[data-columns="3"] {
+    grid-template-columns: minmax(0, 1.18fr) repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (min-width: 1280px) and (max-width: 1400px) {
+  /* The horizon's three fields and its cards' notes need more of a narrow window than the calendar does. */
+  .section:has(> .shown) {
+    grid-template-columns: minmax(0, 10fr) minmax(0, 11fr);
+  }
+}
+
+/* The sentences over Booking's examples stay on one line, so a longer day never moves the calendar. */
+@media (min-width: 1280px) and (max-width: 1360px) {
+  .booking .lead {
+    font-size: var(--text-md);
+  }
+
+  .booking .graphic > div {
+    padding-right: var(--space-5);
+    padding-left: var(--space-5);
+  }
+
+  .offers {
+    column-gap: var(--space-4);
+  }
+
+  .offers b {
+    font-size: var(--text-xs);
+  }
+
+  /* The key too: a second line would push the fields under it out of the window. */
+  .key {
+    column-gap: var(--space-5);
+  }
+}
+
+/* A narrow window: one thing under another, and the page scrolls */
+@media (max-width: 1279px) {
+  .section,
+  .columns {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .columns {
+    row-gap: var(--space-7);
+  }
+
+  .column {
+    grid-template-rows: auto auto;
+  }
+
+  .week {
+    height: 64px;
+    flex: 0 0 auto;
+  }
+
+  .calendar {
+    flex: 0 0 auto;
+  }
+
+  .saveBar {
+    flex-wrap: wrap;
+  }
+}
+
+@media (max-width: 656px) {
+  .fieldRow[data-columns] {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .strips {
+    margin-left: 0;
+    gap: var(--space-4);
+  }
+
+  .week > div {
+    padding-right: var(--space-2);
+    padding-left: var(--space-3);
+  }
+
+  /* A day too narrow for both has its share under its number. */
+  .dayHead {
+    height: auto;
+    flex-direction: column;
+    align-items: flex-start;
+  }
+
+  .dayHead small {
+    font-size: var(--text-2xs);
+    line-height: 12px;
+  }
+
+  .added {
+    right: 7px;
+    bottom: 7px;
+    width: 16px;
+    height: 16px;
+  }
+}

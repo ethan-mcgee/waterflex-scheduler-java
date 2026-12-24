@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { sameDraft, syncDraft } from "./syncedDraftCore";
+import { keepTyped, sameDraft, syncDraft } from "./syncedDraftCore";
 
 const opened = { name: "North", minutes: "30" };
 
@@ -27,6 +27,20 @@ test("a draft that already equals the new values follows them without a notice",
 test("a record removed elsewhere closes its editor, edited or not", () => {
   assert.equal(syncDraft(opened, opened, null), "removed");
   assert.equal(syncDraft(opened, { ...opened, name: "Typed" }, null), "removed");
+});
+
+test("a form that says what counts is edited only by that part, and still shows a change elsewhere", () => {
+  const minutes = (draft: typeof opened) => Number(draft.minutes);
+  assert.equal(syncDraft(opened, { name: "Hidden text", minutes: "30.0" }, { name: "Renamed", minutes: "45" }, minutes), "follow");
+  assert.equal(syncDraft(opened, { name: "North", minutes: "35" }, { name: "North", minutes: "45" }, minutes), "conflict");
+  assert.equal(syncDraft(opened, { name: "North", minutes: "45.0" }, { name: "North", minutes: "45" }, minutes), "follow", "The same value made elsewhere");
+});
+
+test("what is typed while a save runs stays typed, and the rest becomes what was stored", () => {
+  const sent = { name: "north", minutes: "30" }, stored = { name: "North", minutes: "30" };
+  assert.deepEqual(keepTyped(sent, sent, stored), stored);
+  assert.deepEqual(keepTyped(sent, { name: "north", minutes: "45" }, stored), { name: "North", minutes: "45" });
+  assert.deepEqual(stored, { name: "North", minutes: "30" }, "The stored values are not changed");
 });
 
 test("drafts compare by value", () => {

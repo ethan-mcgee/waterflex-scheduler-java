@@ -9,7 +9,7 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { prisma } from "../lib/prisma";
 import { issueToken } from "./smokeTokens";
-import { storeSolverSettings } from "../lib/clientSettingsStore";
+import { createSolverSettings } from "../lib/clientSettingsStore";
 import { addCalendarDays, todayInTz } from "../lib/date";
 import { localMinute } from "../lib/zonedTime";
 import { assignApiTechnicianDepot, ChangeRefused, setApiDepotDetails, setApiDepotPolicy } from "../lib/apiMasterData";
@@ -80,8 +80,8 @@ async function setUp() {
   await prisma.appointment.create({ data: { id: id("appt"), jobId: id("job"), technicianId: id("tech"), serviceDate: stamp(DATE), sequence: 0,
     windowStart: localMinute(DATE, 480, false, ZONE), windowEnd: localMinute(DATE, 485, true, ZONE),
     plannedStart: localMinute(DATE, 485, false, ZONE), plannedEnd: localMinute(DATE, 530, false, ZONE) } });
-  const saved = await storeSolverSettings(clientId, null, { regularHourly: "30", overtimeHourly: "45", mileagePerMile: "0.67",
-    travelBufferPercent: "0", travelBufferMinutes: 0, arrivalBufferPercent: 25, arrivalBufferMinMinutes: 15, arrivalBufferMaxMinutes: 60, fairnessBudgetPercent: "2", offerLimit: 2, windowHours: 4, bookingHorizonWeekdays: 2, horizonMode: "FIXED", horizonLeadWeekdays: 2, horizonFullPercent: 85, dailySearch: "TABU_KOPT", costSearchSeconds: 10, fairnessSearchSeconds: 5, unimprovedSearchSeconds: null, bookingDeadlineMs: 5000, regularWindowThreshold: 2 });
+  const saved = await createSolverSettings(clientId, { regularHourly: "30", overtimeHourly: "45", mileagePerMile: "0.67",
+    travelBufferPercent: "0", travelBufferMinutes: 0, arrivalBufferPercent: 25, arrivalBufferMinMinutes: 15, arrivalBufferMaxMinutes: 60, fairnessBudgetPercent: "2", offerLimit: 2, windowHours: 4, bookingHorizonWeekdays: 2, horizonMode: "FIXED", horizonLeadWeekdays: 2, horizonFullPercent: 85, dailySearch: "TABU_KOPT", costSearchSeconds: 10, fairnessSearchSeconds: 5, unimprovedSearchSeconds: null, regularWindowThreshold: 2 });
   assert.ok("saved" in saved);
   const { token } = await issueToken(clientId, clientId, "API master smoke");
   process.env.SCHEDULER_API_URL = base;

@@ -11,7 +11,7 @@ import addFormats from "ajv-formats";
 import { prisma } from "../lib/prisma";
 import { buildClientSnapshot, SnapshotError } from "../lib/clientSnapshot";
 import { initialAvailability } from "../lib/technicianAvailability";
-import { storeSolverSettings } from "../lib/clientSettingsStore";
+import { createSolverSettings } from "../lib/clientSettingsStore";
 
 const run = randomUUID().slice(0, 8);
 const id = (name: string) => `snap-${run}-${name}`;
@@ -50,8 +50,8 @@ async function setUp() {
       windowStart: new Date(`${DATE}T14:00:00Z`), windowEnd: new Date(`${DATE}T18:00:00Z`), plannedStart: new Date(`${DATE}T14:30:00Z`),
       plannedEnd: new Date(`${DATE}T15:30:00Z`), sequence: 0 } });
   }
-  const saved = await storeSolverSettings(clients.a, null, { regularHourly: "30", overtimeHourly: "45", mileagePerMile: "0.67",
-    travelBufferPercent: "20", travelBufferMinutes: 5, arrivalBufferPercent: 25, arrivalBufferMinMinutes: 15, arrivalBufferMaxMinutes: 60, fairnessBudgetPercent: "2", offerLimit: 4, windowHours: 4, bookingHorizonWeekdays: 10, horizonMode: "FIXED", horizonLeadWeekdays: 2, horizonFullPercent: 85, dailySearch: "TABU_KOPT", costSearchSeconds: 10, fairnessSearchSeconds: 5, unimprovedSearchSeconds: null, bookingDeadlineMs: 5000, regularWindowThreshold: 2 });
+  const saved = await createSolverSettings(clients.a, { regularHourly: "30", overtimeHourly: "45", mileagePerMile: "0.67",
+    travelBufferPercent: "20", travelBufferMinutes: 5, arrivalBufferPercent: 25, arrivalBufferMinMinutes: 15, arrivalBufferMaxMinutes: 60, fairnessBudgetPercent: "2", offerLimit: 4, windowHours: 4, bookingHorizonWeekdays: 10, horizonMode: "FIXED", horizonLeadWeekdays: 2, horizonFullPercent: 85, dailySearch: "TABU_KOPT", costSearchSeconds: 10, fairnessSearchSeconds: 5, unimprovedSearchSeconds: null, regularWindowThreshold: 2 });
   assert.ok("saved" in saved);
 }
 

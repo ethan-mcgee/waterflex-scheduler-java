@@ -3,7 +3,7 @@
 // dispatcher; nothing is applied. Any number of workers may run; the database hands each run to one of them.
 //   DATABASE_URL=... SCHEDULER_API_URL=... SCHEDULER_API_TOKEN_<CLIENT ID>=... npm run overnight:worker
 // On SIGTERM or SIGINT the worker stops after the day in progress and abandons its run; the days done stay recorded.
-// Every 30 seconds, whatever it is doing, the worker reports that it is alive, so Solver Settings can say when none is.
+// Every 30 seconds, whatever it is doing, the worker reports that it is alive, so Optimizer Settings can say when none is.
 import { randomUUID } from "node:crypto";
 import { prisma } from "../lib/prisma";
 import { abandonStaleRuns, beatWorker, claimRun, enqueueDueRuns, executeRun } from "../lib/overnight";

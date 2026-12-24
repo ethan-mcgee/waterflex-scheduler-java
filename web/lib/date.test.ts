@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { arrivalText, formatTimeRange } from "./date";
+import { arrivalText, formatTimeRange, momentText } from "./date";
 
 const plain = (text: string) => text.replace(/\s/g, " ");
 
@@ -15,6 +15,12 @@ test("a visit across noon writes both", () => {
 
 test("a 24-hour locale shows both times whole", () => {
   assert.equal(plain(formatTimeRange("2026-10-07T18:30:00.000Z", "2026-10-07T20:30:00.000Z", "America/Chicago", "en-GB")), "13:30 - 15:30");
+});
+
+test("a moment is written on the clock of its time zone, with the portal's date", () => {
+  assert.equal(momentText("2026-12-22T15:00:00.000Z", "America/Chicago"), "12/22/26, 9:00 AM");
+  assert.equal(momentText("2026-12-23T03:05:00.000Z", "America/Chicago"), "12/22/26, 9:05 PM");
+  assert.throws(() => momentText("not a time", "America/Chicago"), RangeError);
 });
 
 test("an unreadable time is an error, not a made-up time", () => {

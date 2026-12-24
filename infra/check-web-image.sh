@@ -124,7 +124,7 @@ for _attempt in $(seq 1 60); do
 done
 worker_file=$(docker exec "$portal" ls public/maplibre | head -n 1)
 for path in / /api/health /branches /dispatch/availability /dispatch/testing /settings /settings/accounts /settings/reason-codes \
-  /settings/solver /technicians /technicians/time-off /work-orders/archive /work-orders/follow-up /work-orders/optimize \
+  /settings/optimizer /technicians /technicians/time-off /work-orders/archive /work-orders/follow-up /work-orders/optimize \
   /work-orders/outstanding /work-orders/recurring /work-orders/schedule /work-orders/statistics /book "/maplibre/$worker_file"; do
   expect "$path" 200 "$(curl --silent --location --max-time 30 --output "$out/page.html" --write-out '%{http_code}' "$address$path" || true)"
 done

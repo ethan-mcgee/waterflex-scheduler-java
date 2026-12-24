@@ -15,9 +15,24 @@ export function sameDraft<D>(a: D, b: D): boolean {
   return JSON.stringify(a) === JSON.stringify(b);
 }
 
-export function syncDraft<D>(base: D, draft: D, latest: D | null): DraftSync {
+/**
+ * The part of a draft that decides whether it was edited: all of it, unless the form says otherwise, as one does whose
+ * choices hide fields ("32" and "32.00" may be the same value too).
+ */
+export type CountedDraft<D> = (draft: D) => unknown;
+export const wholeDraft: CountedDraft<unknown> = draft => draft;
+
+export function syncDraft<D>(base: D, draft: D, latest: D | null, counted: CountedDraft<D> = wholeDraft): DraftSync {
   if (latest === null) return "removed";
   if (sameDraft(latest, base)) return "same";
-  if (sameDraft(draft, latest) || sameDraft(draft, base)) return "follow";
+  const typed = counted(draft);
+  if (sameDraft(typed, counted(latest)) || sameDraft(typed, counted(base))) return "follow";
   return "conflict";
+}
+
+/** Values after their own save: what was typed since the save was sent stays typed, and the rest is as it was stored. */
+export function keepTyped<V extends object>(sent: V, draft: V, saved: V): V {
+  const kept = { ...saved };
+  for (const key in draft) if (!sameDraft(draft[key], sent[key])) kept[key] = draft[key];
+  return kept;
 }

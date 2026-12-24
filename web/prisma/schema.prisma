@@ -128,10 +128,11 @@ model ClientSolverSettings {
   bookingHorizonWeekdays  Int
   // FIXED or DYNAMIC (CHECK constraint); read through clientSettings.ts, which validates it.
   horizonMode             String
-  // 1 to 5 (CHECK constraint): weekdays a dynamic horizon books past the furthest booked-out weekday.
-  horizonLeadWeekdays     Int
-  // 50 to 100 (CHECK constraint): the route span share at which a weekday counts as booked out.
-  horizonFullPercent      Int
+  // 1 to 5 (CHECK constraint): weekdays a dynamic horizon books past the furthest booked-out weekday. Null when the client
+  // is on a fixed horizon and never chose one; a dynamic horizon always has it, and the share below (CHECK constraint).
+  horizonLeadWeekdays     Int?
+  // 50 to 100 (CHECK constraint): the route span share at which a weekday counts as booked out. Null as above.
+  horizonFullPercent      Int?
   // TABU, TABU_KOPT or TABU_KOPT_SIZE_3 (CHECK constraint); read through clientSettings.ts, which validates it.
   dailySearch             String
   costSearchSeconds       Int
@@ -139,8 +140,6 @@ model ClientSolverSettings {
   // 1 to costSearchSeconds (CHECK constraint): a daily search also ends once its best plan has not improved for
   // this long. Null is the client's choice that every search spends its whole time.
   unimprovedSearchSeconds Int?
-  // 1000 to 5000 (CHECK constraint): a booking search or confirm's deadline at the scheduler.
-  bookingDeadlineMs       Int
   // 0 to 1000 (CHECK constraint): regular windows above which the booking refinement is kept short.
   regularWindowThreshold  Int
   // The late-arrival buffer (spec 1.9.0): percent of each window, 0 to 50, held between the two minute bounds, 0 to 240
@@ -150,8 +149,12 @@ model ClientSolverSettings {
   arrivalBufferMaxMinutes Int               @default(60)
   // The unpaid lunch break (spec 1.13.0) is dated: see ClientLunchRule.
   lunchRules              ClientLunchRule[]
-  version                 Int               @default(0)
-  updatedAt               DateTime          @default(now()) @db.Timestamptz(6)
+  // The settings page saves booking and routing settings apart: each section has its own version, which a save must still
+  // match, and the time it was last saved.
+  bookingVersion          Int               @default(0)
+  bookingSavedAt          DateTime          @default(now()) @db.Timestamptz(6)
+  routingVersion          Int               @default(0)
+  routingSavedAt          DateTime          @default(now()) @db.Timestamptz(6)
 
   @@map("client_solver_settings")
 }

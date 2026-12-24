@@ -13,8 +13,8 @@ const NEXT = "2026-11-19";
 const settings: SnapshotFacts["settings"] = { regularHourly: new Prisma.Decimal("30"), overtimeHourly: new Prisma.Decimal("45"), mileagePerMile: new Prisma.Decimal("0.67"),
   travelBufferPct: new Prisma.Decimal("0.2"), travelBufferMinutes: 5, arrivalBufferPercent: 25, arrivalBufferMinMinutes: 15, arrivalBufferMaxMinutes: 60,
   fairnessBudget: new Prisma.Decimal("0.02"), offerLimit: 4, windowHours: 2, bookingHorizonWeekdays: 10, horizonMode: "FIXED", horizonLeadWeekdays: 2,
-  horizonFullPercent: 85, dailySearch: "TABU_KOPT", costSearchSeconds: 10, fairnessSearchSeconds: 5, unimprovedSearchSeconds: null, bookingDeadlineMs: 5000,
-  regularWindowThreshold: 2, version: 0, updatedAt: new Date("2026-10-01T00:00:00Z") };
+  horizonFullPercent: 85, dailySearch: "TABU_KOPT", costSearchSeconds: 10, fairnessSearchSeconds: 5, unimprovedSearchSeconds: null,
+  regularWindowThreshold: 2, bookingVersion: 0, bookingSavedAt: new Date("2026-10-01T00:00:00Z"), routingVersion: 0, routingSavedAt: new Date("2026-10-01T00:00:00Z") };
 const technician = (id: string): TechnicianFacts => ({ id, active: true, homeLat: 41.3, homeLng: -96, maxDailyMinutes: 540, qualifications: ["svc"],
   assignments: [], versions: [], overrides: [], absences: [] });
 const at = (date: string, hour: number, minute = 0) => new Date(`${date}T${String(hour).padStart(2, "0")}:${String(minute).padStart(2, "0")}:00.000Z`);

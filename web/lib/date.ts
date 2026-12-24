@@ -145,6 +145,15 @@ export function formatTimeRange(start: string, end: string, timeZone: string, lo
   return `${startText} - ${format.format(endDate)}`;
 }
 
+/**
+ * A moment as the portal writes one, "12/22/26, 9:00 AM", on the clock of `timeZone`. Some browsers put a narrow space
+ * before AM and PM and the server does not, so it is made a plain one and both draw the same text.
+ */
+export function momentText(value: string, timeZone: string): string {
+  return new Intl.DateTimeFormat("en-US", { timeZone, month: "2-digit", day: "2-digit", year: "2-digit", hour: "numeric", minute: "2-digit" }).format(new Date(value))
+    .replaceAll("\u202f", " ");
+}
+
 /** "12 to 4 PM", "8 AM to 12 PM" or "9:30 to 11:30 AM": a window as it is said to a customer, in the metro's time. */
 export function arrivalText(window: { start: string; end: string }, timezone: string): string {
   const said = (value: string) => {

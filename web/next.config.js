@@ -22,6 +22,8 @@ const nextConfig = {
       { source: "/dealerships", destination: "/branches", permanent: true },
       // The classic schedule became the work orders calendar; its date, week, view, metroId and placeJob mean the same.
       { source: "/schedule", destination: "/work-orders/schedule", permanent: true },
+      // Solver Settings became Optimizer Settings.
+      { source: "/settings/solver", destination: "/settings/optimizer", permanent: true },
     ];
   },
 };
