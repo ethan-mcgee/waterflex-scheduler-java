@@ -1,12 +1,12 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { BUSY_RETRIES, busyRetryDelayMs, dueSlot, MAX_BUSY_WAIT_MS, minuteOf, overnightDates, overnightEnd, RUN_STATUSES, runActive, runTimes, SCHEDULE_GRACE_MS,
+import { BUSY_RETRIES, busyRetryDelayMs, dueSlot, MAX_BUSY_WAIT_MS, minuteOf, overnightDates, overnightEnd, RUN_STATUSES, runActive, SCHEDULE_GRACE_MS,
   timeOf, WORKER_BEAT_MS, WORKER_SILENT_AFTER_MS, workerSilent } from "./overnightCore";
-import { overnightRun } from "./contracts";
+import { overnightRun, saveOvernightSchedule } from "./contracts";
 
 const CHICAGO = "America/Chicago";
 
-test("run times are 24-hour local times, each listed once, and none means manual only", () => {
+test("a run time is a 24-hour local time, saved on or off with the version it was changed on", () => {
   assert.equal(minuteOf("02:00"), 120);
   assert.equal(minuteOf("23:59"), 1439);
   assert.equal(timeOf(0), "00:00");
@@ -14,33 +14,28 @@ test("run times are 24-hour local times, each listed once, and none means manual
   for (const bad of ["24:00", "2:00", "02:60", "", "02:00 "]) assert.throws(() => minuteOf(bad), bad);
   assert.throws(() => timeOf(1440));
   assert.throws(() => timeOf(1.5));
-  assert.equal(runTimes.safeParse({ times: [] }).success, true);
-  assert.equal(runTimes.safeParse({ times: ["01:00", "04:00"] }).success, true);
-  assert.equal(runTimes.safeParse({ times: ["01:00", "01:00"] }).success, false);
-  assert.equal(runTimes.safeParse({ times: ["25:00"] }).success, false);
-  assert.equal(runTimes.safeParse({ times: Array.from({ length: 9 }, (_, hour) => timeOf(hour * 60)) }).success, false);
-  assert.equal(runTimes.safeParse({}).success, false, "A missing list is not read as manual only");
-  assert.equal(runTimes.safeParse({ times: [], extra: true }).success, false);
+  const input = { enabled: true, time: "02:00", expectedVersion: null };
+  for (const good of [input, { ...input, enabled: false }, { ...input, expectedVersion: 0 }]) assert.equal(saveOvernightSchedule.safeParse(good).success, true);
+  for (const bad of [{ ...input, time: "25:00" }, { ...input, time: "2:00" }, { ...input, time: null }, { ...input, expectedVersion: -1 }, { ...input, extra: true }, { enabled: true, time: "02:00" }, { time: "02:00", expectedVersion: null }])
+    assert.equal(saveOvernightSchedule.safeParse(bad).success, false, JSON.stringify(bad));
 });
 
 test("a scheduled run is due from its time until the grace period ends", () => {
   // 2026-10-14 is a Wednesday; Chicago is UTC-5 in October.
   const twoAm = new Date("2026-10-14T07:00:00Z");
-  assert.equal(dueSlot([120], new Date("2026-10-14T06:59:59Z"), CHICAGO), null, "Not before its time");
-  assert.equal(dueSlot([120], twoAm, CHICAGO)?.toISOString(), twoAm.toISOString());
-  assert.equal(dueSlot([120], new Date(twoAm.getTime() + SCHEDULE_GRACE_MS), CHICAGO)?.toISOString(), twoAm.toISOString());
-  assert.equal(dueSlot([120], new Date(twoAm.getTime() + SCHEDULE_GRACE_MS + 1), CHICAGO), null, "A missed run is skipped, not run late");
-  assert.equal(dueSlot([], twoAm, CHICAGO), null, "Manual only");
-  assert.equal(dueSlot([60, 120], new Date("2026-10-14T07:10:00Z"), CHICAGO)?.toISOString(), twoAm.toISOString(), "The latest due time wins");
-  assert.equal(dueSlot([1430], new Date("2026-10-14T05:00:00Z"), CHICAGO)?.toISOString(), "2026-10-14T04:50:00.000Z", "Yesterday's 23:50 is due just after midnight");
+  assert.equal(dueSlot(120, new Date("2026-10-14T06:59:59Z"), CHICAGO), null, "Not before its time");
+  assert.equal(dueSlot(120, twoAm, CHICAGO)?.toISOString(), twoAm.toISOString());
+  assert.equal(dueSlot(120, new Date(twoAm.getTime() + SCHEDULE_GRACE_MS), CHICAGO)?.toISOString(), twoAm.toISOString());
+  assert.equal(dueSlot(120, new Date(twoAm.getTime() + SCHEDULE_GRACE_MS + 1), CHICAGO), null, "A missed run is skipped, not run late");
+  assert.equal(dueSlot(1430, new Date("2026-10-14T05:00:00Z"), CHICAGO)?.toISOString(), "2026-10-14T04:50:00.000Z", "Yesterday's 23:50 is due just after midnight");
 });
 
 test("run times follow daylight saving time in Chicago", () => {
   // 2026-11-01: 01:00 to 02:00 repeats. The run is due once, at the first 01:30.
-  assert.equal(dueSlot([90], new Date("2026-11-01T06:30:00Z"), CHICAGO)?.toISOString(), "2026-11-01T06:30:00.000Z");
-  assert.equal(dueSlot([90], new Date("2026-11-01T07:30:00Z"), CHICAGO, 0), null, "The second 01:30 is not a new run time");
+  assert.equal(dueSlot(90, new Date("2026-11-01T06:30:00Z"), CHICAGO)?.toISOString(), "2026-11-01T06:30:00.000Z");
+  assert.equal(dueSlot(90, new Date("2026-11-01T07:30:00Z"), CHICAGO, 0), null, "The second 01:30 is not a new run time");
   // 2026-03-08: 02:00 to 03:00 is skipped, so 02:30 runs at 03:30 CDT.
-  assert.equal(dueSlot([150], new Date("2026-03-08T08:30:00Z"), CHICAGO)?.toISOString(), "2026-03-08T08:30:00.000Z");
+  assert.equal(dueSlot(150, new Date("2026-03-08T08:30:00Z"), CHICAGO)?.toISOString(), "2026-03-08T08:30:00.000Z");
 });
 
 test("a run's horizon starts tomorrow and covers ten weekdays, never the day the run is on", () => {
@@ -83,8 +78,8 @@ test("a busy overnight day waits as long as the scheduler asks, then backs off, 
 test("a Pacific client's run times and days follow its own clock", () => {
   const pacific = "America/Los_Angeles";
   // 02:00 Pacific daylight time is 09:00 UTC, two hours after a Central client's 02:00.
-  assert.equal(dueSlot([120], new Date("2026-10-14T07:00:00Z"), pacific), null, "Central 02:00 is not yet Pacific 02:00");
-  assert.equal(dueSlot([120], new Date("2026-10-14T09:00:00Z"), pacific)?.toISOString(), "2026-10-14T09:00:00.000Z");
+  assert.equal(dueSlot(120, new Date("2026-10-14T07:00:00Z"), pacific), null, "Central 02:00 is not yet Pacific 02:00");
+  assert.equal(dueSlot(120, new Date("2026-10-14T09:00:00Z"), pacific)?.toISOString(), "2026-10-14T09:00:00.000Z");
   // At 05:30 UTC on the 15th it is 00:30 on the 15th in Chicago but still 22:30 on the 14th in Los Angeles.
   assert.equal(overnightDates(new Date("2026-10-15T05:30:00Z"), CHICAGO)[0], "2026-10-16");
   assert.equal(overnightDates(new Date("2026-10-15T05:30:00Z"), pacific)[0], "2026-10-15");
@@ -93,7 +88,7 @@ test("a Pacific client's run times and days follow its own clock", () => {
 test("only a queued or running run is active, and a cancelled run has ended", () => {
   assert.deepEqual(RUN_STATUSES.filter(runActive), ["QUEUED", "RUNNING"]);
   assert.equal(runActive("CANCELLED"), false);
-  const run = { runId: "r", trigger: "MANUAL", scheduledFor: null, createdAt: "2026-12-18T20:19:06.000Z", startedAt: null, finishedAt: "2026-12-18T20:30:00.000Z", days: [] };
+  const run = { runId: "r", trigger: "MANUAL", scheduledFor: null, createdAt: "2026-12-18T20:19:06.000Z", startedAt: null, finishedAt: "2026-12-18T20:30:00.000Z", planned: [], days: [] };
   assert.equal(overnightRun.safeParse({ ...run, status: "CANCELLED" }).success, true, "A run cancelled before it started is read");
   assert.equal(overnightRun.safeParse({ ...run, status: "STOPPED" }).success, false);
 });

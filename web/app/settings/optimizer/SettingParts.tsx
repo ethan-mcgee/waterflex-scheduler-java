@@ -2,6 +2,7 @@ import { useId, type ReactNode } from "react";
 import { InfoPopup } from "@/app/portal/ui/InfoPopup";
 import { Button } from "@/app/portal/ui";
 import { InputField } from "@/app/portal/ui/fields";
+import { Switch } from "@/app/portal/ui/Switch";
 import { numberLabel, unitOf, wasText, type NumberKey } from "@/lib/optimizerDraftCore";
 import type { HorizonMode } from "@/lib/bookingHorizonCore";
 import type { HelpText } from "./helpTexts";
@@ -10,6 +11,17 @@ import styles from "./optimizer.module.css";
 /** A section's name, with the i that explains its settings. */
 export function SectionHead({ help }: { help: HelpText }) {
   return <div className={styles.head}><h2>{help.title}</h2><InfoPopup about={help.title} lead={help.lead} items={help.items} /></div>;
+}
+
+/** A setting that is on or off, with what that comes to under its name. */
+export function OnOff({ label, note, checked, onChange }: { label: string; note: string; checked: boolean; onChange: (checked: boolean) => void }) {
+  const id = useId();
+  return (
+    <div className={styles.onOff}>
+      <div><strong>{label}</strong><small id={id}>{note}</small></div>
+      <Switch label={label} describedBy={id} checked={checked} onChange={onChange} />
+    </div>
+  );
 }
 
 /** Settings side by side, with the gap under them that a changed one's old value stands in. */

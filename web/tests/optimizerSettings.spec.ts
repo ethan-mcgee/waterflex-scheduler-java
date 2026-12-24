@@ -33,7 +33,7 @@ test("the tabs are kept in the address, and the old address, the arrow keys and 
   await expect(page.getByRole("region", { name: "Costs" })).toBeVisible();
   await page.keyboard.press("End");
   await expect(page).toHaveURL(/\?tab=overnight$/);
-  await expect(save(page)).toHaveCount(0);
+  await expect(page.getByRole("region", { name: "Overnight Run" })).toBeVisible();
   await page.keyboard.press("ArrowRight");
   await expect(page).toHaveURL(/\?tab=booking$/);
   // What was typed is kept from tab to tab, and the Back button walks them the other way.
@@ -182,7 +182,8 @@ test("each i explains its section's settings, and closes on its X, Escape or a p
   for (const [open, sections] of [["booking", { Offers: ["Offers per Search", "Arrival Window", "Window Threshold"], "Booking Horizon": ["Fixed", "Dynamic", "Horizon Length"] }],
     ["routing", { Costs: ["Regular Pay", "Overtime Pay", "Mileage", "Fairness Budget"], Buffers: ["Travel Buffer", "Plus per Drive", "Arrival Buffer", "At Least", "At Most"],
       "Search Time": ["Search Method", "Optimization Time", "Fairness Time", "Early Stopping"] }],
-    ["lunch", { "Lunch Window": ["Lunch", "Lunch Length", "Earliest Start", "Latest End"], "Lunch on the Route": ["Lunch, Then Drive", "Drive, Then Lunch"] }]] as const) {
+    ["lunch", { "Lunch Window": ["Lunch", "Lunch Length", "Earliest Start", "Latest End"], "Lunch on the Route": ["Lunch, Then Drive", "Drive, Then Lunch"] }],
+    ["overnight", { "Overnight Run": ["Run Every Night", "Run Time", "Run Now"] }]] as const) {
     await openOptimizer(page, open);
     for (const [name, settings] of Object.entries<readonly string[]>(sections)) {
       const about = page.getByRole("button", { name: `About ${name}` }), popup = page.getByRole("dialog", { name: `About ${name}` });
@@ -241,6 +242,9 @@ test("a new client's first save holds both tabs, and nothing is made up for it b
     await tab(page, "Lunch Break").click();
     await expect(page.getByText("Save Booking and Routing and Costs first. Lunch is planned with them.")).toBeVisible();
     await expect(page.locator("[data-save-bar]")).toHaveCount(0);
+    await tab(page, "Overnight").click();
+    await expect(page.getByText("Save Booking and Routing and Costs first. A run plans with them.")).toBeVisible();
+    await expect(page.locator("[data-save-bar]")).toHaveCount(0);
     await page.getByRole("button", { name: "Open Booking" }).click();
     await expect(page.getByLabel("Horizon Length")).toHaveValue("5");
     await tab(page, "Routing and Costs").click();
@@ -258,6 +262,9 @@ test("a new client's first save holds both tabs, and nothing is made up for it b
     await tab(page, "Lunch Break").click();
     await expect(page.getByText("Add a branch first. Lunch times are in the client's time zone, which comes from its main branch.")).toBeVisible();
     await expect(page.getByRole("link", { name: "Open Branches" })).toHaveAttribute("href", "/branches");
+    await tab(page, "Overnight").click();
+    await expect(page.getByText("Add a branch first. The run time is in the client's time zone, which comes from its main branch.")).toBeVisible();
+    await expect(page.getByRole("button", { name: "Run Now" })).toHaveCount(0);
     const saved = await prisma.clientSolverSettings.findUniqueOrThrow({ where: { clientId: client.id } });
     // A fixed horizon never asked for the dynamic one's values, so none are stored.
     expect(saved).toMatchObject({ offerLimit: 3, bookingHorizonWeekdays: 5, horizonMode: "FIXED", horizonLeadWeekdays: null, horizonFullPercent: null, unimprovedSearchSeconds: null, bookingVersion: 0, routingVersion: 0 });

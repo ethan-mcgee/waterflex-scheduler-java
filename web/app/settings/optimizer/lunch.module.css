@@ -32,26 +32,6 @@
   padding: 0 var(--space-8) var(--pad);
 }
 
-.onOff {
-  display: flex;
-  min-height: 34px;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-6);
-  margin-bottom: var(--pad);
-}
-
-.onOff strong {
-  display: block;
-  font-size: var(--text-lg);
-  font-weight: 600;
-}
-
-.onOff small {
-  color: var(--wo-ink-soft);
-  font-size: var(--text-md);
-}
-
 /* A field in a narrow column has its whole name, over its line. */
 .form [data-field] label {
   left: var(--space-2);
@@ -217,45 +197,11 @@
 
 /* The booked days, and the lunch on its way along them */
 
-.strip {
+.days {
   margin-top: var(--space-7);
 }
 
-/* A strip longer than the window ends at its edges, with room there for half of the fork. */
-.strip[data-long] {
-  margin-right: -16px;
-  margin-left: -16px;
-  padding: 0 16px;
-  overflow: hidden;
-}
-
-.strip > div {
-  position: relative;
-  height: 100px;
-}
-
-.lane {
-  position: absolute;
-  top: 12px;
-  right: 0;
-  left: 0;
-  height: 6px;
-  border-radius: 3px;
-  background: var(--wo-chip);
-}
-
-.lane > i {
-  position: absolute;
-  top: 0;
-  bottom: 0;
-  border-radius: 3px;
-  background: var(--wo-primary);
-}
-
 .fork {
-  position: absolute;
-  z-index: 3;
-  top: 0;
   display: grid;
   box-sizing: border-box;
   width: 30px;
@@ -266,89 +212,6 @@
   border-radius: 50%;
   background: var(--wo-primary);
   color: #ffffff;
-}
-
-.stop {
-  position: absolute;
-  z-index: 2;
-  top: 42px;
-  display: grid;
-  width: 42px;
-  justify-items: center;
-  margin-left: -21px;
-  padding: 0;
-  border: 0;
-  background: none;
-  color: var(--wo-ink-soft);
-  font-size: var(--text-xs);
-  line-height: 14px;
-  text-align: center;
-}
-
-.stop > i {
-  display: grid;
-  box-sizing: border-box;
-  width: 22px;
-  height: 22px;
-  place-items: center;
-  margin-bottom: 7px;
-  border: 2px solid var(--wo-line-strong);
-  border-radius: 50%;
-  background: var(--wo-surface);
-}
-
-/* A day past either end of a long strip */
-.stop[data-out] {
-  opacity: 0;
-  visibility: hidden;
-}
-
-.stop > strong {
-  color: var(--wo-ink);
-  font-size: var(--text-lg);
-  font-weight: 600;
-  line-height: 16px;
-}
-
-.stop[data-state="done"] > i {
-  border-color: var(--success);
-  background: var(--success);
-  color: #ffffff;
-}
-
-.stop[data-state="missed"] > i {
-  border-color: var(--no);
-  background: var(--no);
-  color: #ffffff;
-}
-
-.stop[data-state="missed"],
-.stop[data-state="missed"] > strong {
-  color: var(--no);
-}
-
-.stop[data-state="now"] > i {
-  border-color: var(--wo-primary);
-}
-
-.stop[data-state="now"],
-.stop[data-state="now"] > strong {
-  color: var(--wo-primary);
-  font-weight: 700;
-}
-
-button.stop {
-  cursor: pointer;
-}
-
-button.stop:hover > i {
-  box-shadow: 0 0 0 3px var(--no-wash);
-}
-
-button.stop:focus-visible {
-  border-radius: 6px;
-  outline: 2px solid var(--wo-primary);
-  outline-offset: 3px;
 }
 
 /* Who has no room, by day. The newest day is in sight while the check runs, and the bar always shows that there is more. */
@@ -558,33 +421,10 @@ button.stop:focus-visible {
     transition: top 0.55s var(--spring), height 0.55s var(--spring);
   }
 
-  .strip > div {
-    transition: transform 0.3s ease;
-  }
-
-  .fork {
-    transition: left 0.15s linear;
-  }
-
-  .lane > i {
-    transition: left 0.15s linear, width 0.15s linear;
-  }
-
   /* The answer in, the lunch goes back to the day it can start on. */
-  .strip[data-answered] .fork {
-    transition: left 0.6s cubic-bezier(0.3, 0.7, 0.2, 1);
-  }
-
-  .strip[data-answered] .lane > i {
-    transition: left 0.6s cubic-bezier(0.3, 0.7, 0.2, 1), width 0.6s cubic-bezier(0.3, 0.7, 0.2, 1);
-  }
-
-  .strip[data-long] .stop {
-    transition: opacity 0.2s ease, visibility 0.2s ease;
-  }
-
-  .stop > i {
-    transition: background 0.25s ease, border-color 0.25s ease;
+  .answered {
+    --pace: 0.6s;
+    --ease: cubic-bezier(0.3, 0.7, 0.2, 1);
   }
 
   .row {
@@ -660,10 +500,5 @@ button.stop:focus-visible {
   .line {
     grid-row: 2;
     grid-column: 1 / -1;
-  }
-
-  .stop {
-    width: 24px;
-    margin-left: -12px;
   }
 }

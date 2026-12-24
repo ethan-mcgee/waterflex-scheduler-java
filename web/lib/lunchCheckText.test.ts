@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import type { LunchRule } from "./lunchBreak";
 import { NOT_STARTED, type BlockedTechnician, type LunchCheckProgress } from "./lunchCheck";
-import { axisMarks, blockedText, checkWords, firstShown, type CheckedChange, type CheckPhase } from "./lunchCheckText";
+import { axisMarks, blockedText, checkWords, type CheckedChange, type CheckPhase } from "./lunchCheckText";
 
 const ON: LunchRule = { enabled: true, order: "LUNCH_THEN_DRIVE", durationMinutes: 30, earliestStartMinute: 660, latestEndMinute: 810 }, OFF: LunchRule = { ...ON, enabled: false };
 const DATES = ["2027-01-12", "2027-01-13", "2027-01-14", "2027-01-15"];
@@ -74,8 +74,4 @@ test("a line's hours stay inside it, and are few enough to read", () => {
     const marks = axisMarks({ start, end });
     assert.ok(marks.length >= 1 && marks.length <= 6 && marks.every(mark => mark.at >= 0 && mark.at <= 100), `${start} to ${end}`);
   }
-});
-
-test("a long strip slides along with its day and stops at its ends", () => {
-  assert.deepEqual([firstShown(10, 9), firstShown(20, 0), firstShown(20, 10), firstShown(20, 19), firstShown(20, 20)], [0, 0, 3, 5, 5]);
 });

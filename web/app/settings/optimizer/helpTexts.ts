@@ -57,3 +57,9 @@ export const LUNCH_ROUTE_HELP: HelpText = { title: "Lunch on the Route", lead: L
   { name: "Lunch, Then Drive", text: "The technician eats at the customer just finished, then drives to the next one." },
   { name: "Drive, Then Lunch", text: "The technician drives to the next customer, then eats before starting the visit." },
 ] };
+
+export const OVERNIGHT_HELP: HelpText = { title: "Overnight Run", items: [
+  { name: "Run Every Night", range: "On or Off", text: "Looks for a better plan for each booked day, every night. When it is off, a run starts only with Run Now." },
+  { name: "Run Time", range: "once a day", text: "When the run starts. It plans from the day after it starts, so a run at 2:00 AM on Tuesday begins with Wednesday." },
+  { name: "Run Now", text: "Starts a run right away and shows each day as it is optimized. Nothing on the schedule changes until a dispatcher approves a plan." },
+] };

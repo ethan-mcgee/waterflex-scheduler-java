@@ -58,7 +58,7 @@ async function main() {
     await expect("a dealership renamed", () => prisma.dealership.update({ where: { id: dealership.id }, data: { name: "Live dealer 2" } }), ["branches"]);
     const service = await prisma.serviceCatalog.create({ data: { clientId: one, code: `LV${run}`, name: "Live service", estDurationMin: 30 } });
     await expect("a reason code renamed", () => prisma.serviceCatalog.update({ where: { id: service.id }, data: { name: "Live service 2" } }), ["reason_codes"]);
-    await expect("an overnight run time added", () => prisma.clientOvernightTime.create({ data: { clientId: one, localMinute: 120 } }), ["settings"]);
+    await expect("an overnight run time added", () => prisma.clientOvernightTime.create({ data: { clientId: one, localMinute: 120, enabled: true } }), ["settings"]);
     await expect("optimizer settings saved", async () => { assert.ok("saved" in await createSolverSettings(one, settings)); }, ["settings"]);
     await expect("a lunch rule added", () => prisma.clientLunchRule.create({ data: { clientId: one, effectiveDate: DAY, enabled: true, durationMinutes: 30,
       earliestStartMinute: 660, latestEndMinute: 840, order: "LUNCH_THEN_DRIVE" } }), ["settings"]);
@@ -157,6 +157,7 @@ async function main() {
     assert.deepEqual(await change(() => prisma.portalOvernightRun.update({ where: { id: runId }, data: { heartbeatAt: new Date() } })),
       { topics: [], moved: 0, toOther: 0 }, "A heartbeat tells no one and moves nothing");
     // A day the run finishes belongs to the run's client; the run's id is a uuid, so this proves the lookup's cast.
+    await expect("an overnight run's days worked out", () => prisma.portalOvernightPlannedDay.create({ data: { runId, position: 0, metroId: metro.id, serviceDate: DAY } }), ["overnight"]);
     await expect("an overnight day finished", () => prisma.portalOvernightDay.create({ data: { runId, metroId: metro.id, serviceDate: DAY, outcome: "SKIPPED", message: "No visits booked" } }), ["overnight"]);
     await prisma.portalOvernightRun.delete({ where: { id: runId } });
 

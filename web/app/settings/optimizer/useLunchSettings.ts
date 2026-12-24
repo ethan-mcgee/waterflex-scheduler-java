@@ -2,9 +2,10 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { errorMessage, readResponse } from "@/lib/contracts";
+import { shortDay } from "@/lib/dayStripCore";
 import { INITIAL_LUNCH_RULE, lunchRuleStateResponse, type LunchRule, type LunchRuleStateResponse } from "@/lib/lunchBreak";
 import { NOT_STARTED, readLunchCheck, type LunchCheckProgress } from "@/lib/lunchCheck";
-import { shortDay, type CheckedChange, type CheckPhase } from "@/lib/lunchCheckText";
+import type { CheckedChange, CheckPhase } from "@/lib/lunchCheckText";
 import { countedLunch, lunchDraftOf } from "@/lib/lunchDraftCore";
 import { PortalUnreachable, portalFetch } from "@/lib/portalFetch";
 import { useLiveHold, useLiveRefresh } from "@/app/portal/LiveChanges";

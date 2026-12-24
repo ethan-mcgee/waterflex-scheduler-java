@@ -1,8 +1,8 @@
 "use client";
 
 import { useState } from "react";
-import { errorMessage, overnightRunCancelled, readResponse } from "@/lib/contracts";
-import { portalFetch } from "@/lib/portalFetch";
+import { errorMessage } from "@/lib/contracts";
+import { cancelOvernightRun } from "@/lib/overnightCancel";
 
 /**
  * "Cancel Run" for a queued or running overnight run, with its question asked in place rather than in a browser
@@ -23,12 +23,9 @@ export default function CancelOvernightRun({ runId, onDone, onError, buttonClass
   async function cancel() {
     setPhase("cancelling");
     try {
-      const response = await portalFetch("/api/clients/overnight/run/cancel", { method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ runId }) });
       // Ended meanwhile (finished, or abandoned): nothing is left to cancel, and the page shows how it ended.
-      if (response.status === 409) { onDone("The run had already ended."); return; }
-      await readResponse(response, overnightRunCancelled);
-      onDone("Run cancelled. Days already proposed stay for review.");
+      const { ended } = await cancelOvernightRun(runId);
+      onDone(ended ? "The run had already ended." : "Run cancelled. Days already proposed stay for review.");
     } catch (error) { onError(errorMessage(error)); }
     finally { setPhase("idle"); }
   }

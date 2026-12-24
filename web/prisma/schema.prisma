@@ -24,6 +24,7 @@ model Metro {
   apiOfferSets      PortalApiOfferSet[]
   apiDailyProposals PortalApiDailyProposal[]
   overnightDays     PortalOvernightDay[]
+  overnightPlanned  PortalOvernightPlannedDay[]
 
   @@map("metro")
 }
@@ -1460,13 +1461,18 @@ model BookingTestPreview {
 // Integration seam
 // ---------------------------------------------------------------------------
 
-// A client's scheduled overnight run times, as minutes after local midnight. No rows means manual runs only.
+// When a client's overnight run starts by itself, as minutes after local midnight. Off, or no row, means manual runs only.
 model ClientOvernightTime {
   clientId    String
   client      Client @relation(fields: [clientId], references: [id], onDelete: Restrict, onUpdate: Restrict)
   localMinute Int
+  /// Off keeps the time, and runs start only with "Run Now".
+  enabled     Boolean
+  version     Int       @default(0)
+  /// When it was last saved; null for a time from before that was kept.
+  savedAt     DateTime? @db.Timestamptz(6)
 
-  @@id([clientId, localMinute])
+  @@id([clientId])
   @@map("client_overnight_time")
 }
 
@@ -1486,6 +1492,7 @@ model PortalOvernightRun {
   /// The scheduler request of the day a running run is calculating; null between days and once the run ends.
   currentRequestId String?              @db.Uuid
   days             PortalOvernightDay[]
+  plannedDays      PortalOvernightPlannedDay[]
 
   @@index([clientId, createdAt], map: "portal_overnight_run_client")
   @@map("portal_overnight_run")
@@ -1517,6 +1524,21 @@ model PortalOvernightDay {
 
   @@id([runId, metroId, serviceDate])
   @@map("portal_overnight_day")
+}
+
+// The metro days a run is going to optimize, in the order it takes them, stored before the first of them. The first
+// without a PortalOvernightDay is the one the run is on.
+model PortalOvernightPlannedDay {
+  runId       String             @db.Uuid
+  run         PortalOvernightRun @relation(fields: [runId], references: [id], onDelete: Cascade)
+  position    Int
+  metroId     String
+  metro       Metro              @relation(fields: [metroId], references: [id], onDelete: Restrict)
+  serviceDate DateTime           @db.Date
+
+  @@id([runId, position])
+  @@unique([runId, metroId, serviceDate])
+  @@map("portal_overnight_planned_day")
 }
 
 // Google satellite tiles the portal has relayed in a billing month ("YYYY-MM", Pacific time), checked against the

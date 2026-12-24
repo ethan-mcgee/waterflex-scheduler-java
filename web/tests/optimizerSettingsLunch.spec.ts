@@ -1,7 +1,7 @@
 import { test, expect, type Page } from "./portalTest";
 import { createPrismaClient } from "../lib/portalDatabase";
 import { INITIAL_LUNCH_RULE, lunchRuleStateResponse } from "../lib/lunchBreak";
-import { shortDay } from "../lib/lunchCheckText";
+import { shortDay } from "../lib/dayStripCore";
 import { withDefaultClientClock } from "./clientClockFixture";
 import { fill, keepLunch, openOptimizer, saveLunch } from "./optimizerPage";
 import { AXIS, fakeCheck, weekdays, withoutRoom } from "./lunchCheckFake";

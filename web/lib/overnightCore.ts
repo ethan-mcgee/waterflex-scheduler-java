@@ -1,15 +1,12 @@
-import { z } from "zod";
 import type { RunStatus } from "./contracts";
 import { addCalendarDays, todayInTz } from "./date";
 import { localMinute } from "./zonedTime";
 
 /**
- * The pure rules of the portal's overnight optimization, safe for the browser: a client's run times, when a scheduled
- * run is due, and which days a run proposes. Run times are wall-clock minutes of the client's own time zone, the same
+ * The pure rules of the portal's overnight optimization, safe for the browser: a client's run time, when a scheduled
+ * run is due, and which days a run proposes. A run time is a wall-clock minute of the client's own time zone, the same
  * zone as its shift minutes (lib/clientTimeZone.ts).
  */
-
-export const MAX_RUN_TIMES = 8;
 
 export { RUN_STATUSES, type RunStatus } from "./contracts";
 
@@ -80,26 +77,18 @@ export function timeOf(minute: number): string {
   return `${String(Math.floor(minute / 60)).padStart(2, "0")}:${String(minute % 60).padStart(2, "0")}`;
 }
 
-/** The run times a client saves: none means manual runs only. */
-export const runTimes = z.object({
-  times: z.array(z.string().regex(clock, "Use a 24-hour time such as 02:00")).max(MAX_RUN_TIMES)
-    .refine(times => new Set(times).size === times.length, "Each run time can be listed once"),
-}).strict();
-
 /**
- * The latest scheduled run time at or before `now` that is no more than the grace period old, or null. Times are
- * local; in a repeated hour a time runs once, at its first occurrence, and in a skipped hour it moves forward.
+ * When the run time `minute` last came up, if that is no more than the grace period before `now`, or null. It is local:
+ * in a repeated hour it comes up once, at its first occurrence, and in a skipped hour it moves forward.
  */
-export function dueSlot(minutes: readonly number[], now: Date, zone: string, graceMs = SCHEDULE_GRACE_MS): Date | null {
+export function dueSlot(minute: number, now: Date, zone: string, graceMs = SCHEDULE_GRACE_MS): Date | null {
   const today = todayInTz(zone, now);
-  let due: Date | null = null;
-  for (const date of [addCalendarDays(today, -1), today])
-    for (const minute of minutes) {
-      const slot = localMinute(date, minute, false, zone);
-      const age = now.getTime() - slot.getTime();
-      if (age >= 0 && age <= graceMs && (due === null || slot > due)) due = slot;
-    }
-  return due;
+  // Today's first: yesterday's 11:50 PM is due only just after midnight, when today's is still to come.
+  for (const date of [today, addCalendarDays(today, -1)]) {
+    const slot = localMinute(date, minute, false, zone), age = now.getTime() - slot.getTime();
+    if (age >= 0) return age <= graceMs ? slot : null;
+  }
+  return null;
 }
 
 function weekday(date: string): boolean {

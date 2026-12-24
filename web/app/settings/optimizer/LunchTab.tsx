@@ -1,10 +1,9 @@
 import { InputField } from "@/app/portal/ui/fields";
-import { Switch } from "@/app/portal/ui/Switch";
 import { INITIAL_LUNCH_RULE, LUNCH_ORDERS, type LunchOrder } from "@/lib/lunchBreak";
 import { changedLunch, lunchInEffect, lunchProblem, lunchRuleOf, lunchWasText, ORDER_LABELS, type LunchDraft, type LunchKey } from "@/lib/lunchDraftCore";
 import { LunchRoutes, LunchWindow } from "./LunchGraphics";
 import { LUNCH_ROUTE_HELP, LUNCH_WINDOW_HELP } from "./helpTexts";
-import { ChoiceCard, FieldRow, SectionHead } from "./SettingParts";
+import { ChoiceCard, FieldRow, OnOff, SectionHead } from "./SettingParts";
 import styles from "./lunch.module.css";
 
 const ORDER_NOTES: Readonly<Record<LunchOrder, string>> = { LUNCH_THEN_DRIVE: "Eats at the customer just finished.", DRIVE_THEN_LUNCH: "Eats at the next customer, before the visit." };
@@ -22,10 +21,7 @@ export default function LunchTab({ draft, saved, onChange }: { draft: LunchDraft
       <section aria-label="Lunch Window">
         <div className={styles.form}>
           <SectionHead help={LUNCH_WINDOW_HELP} />
-          <div className={styles.onOff}>
-            <div><strong>Lunch Break</strong><small id="lunch-on-off">{off ? "Off. No lunch is planned." : "One unpaid lunch on each shift."}</small></div>
-            <Switch label="Lunch Break" describedBy="lunch-on-off" checked={draft.enabled} onChange={enabled => onChange({ enabled })} />
-          </div>
+          <OnOff label="Lunch Break" note={off ? "Off. No lunch is planned." : "One unpaid lunch on each shift."} checked={draft.enabled} onChange={enabled => onChange({ enabled })} />
           <FieldRow columns={3}>{field("durationMinutes", "Lunch Length", "min")}{field("earliestStart", "Earliest Start")}{field("latestEnd", "Latest End")}</FieldRow>
         </div>
         <div className={styles.shown}><LunchWindow rule={rule} /></div>

@@ -1,24 +1,21 @@
 import { NextRequest, NextResponse } from "next/server";
-import { readBody } from "@/lib/contracts";
+import { readBody, saveOvernightSchedule } from "@/lib/contracts";
 import { activeClient } from "@/lib/activeClient";
-import { loadRunMinutes, recentRuns, saveRunMinutes, workerState } from "@/lib/overnight";
-import { minuteOf, runTimes, timeOf } from "@/lib/overnightCore";
+import { overnightTab, saveSchedule } from "@/lib/overnight";
 
 // The answer depends on the active client's cookie, so it must not be cached at build time.
 export const dynamic = "force-dynamic";
 
-/** The active client's overnight run times and latest runs, and whether an overnight worker is running to start them. */
+/** When the active client's overnight run starts, its latest run, and whether an overnight worker is there to start one. */
 export async function GET(request: NextRequest) {
-  const clientId = (await activeClient(request)).id;
-  const [minutes, runs, worker] = await Promise.all([loadRunMinutes(clientId), recentRuns(clientId), workerState()]);
-  return NextResponse.json({ times: minutes.map(timeOf), runs, workerSeenAt: worker.seenAt?.toISOString() ?? null, workerSilent: worker.silent });
+  return NextResponse.json(await overnightTab((await activeClient(request)).id));
 }
 
-/** Replaces the active client's run times; an empty list leaves runs to "Run Now". */
+/** Saves the active client's run time, on or off. 409 when it was saved by someone else since `expectedVersion`. */
 export async function PUT(request: NextRequest) {
-  const parsed = await readBody(request, runTimes);
-  if (!parsed.success) return NextResponse.json({ error: "Run times must be distinct 24-hour times such as 02:00, at most eight" }, { status: 400 });
-  const clientId = (await activeClient(request)).id;
-  const saved = await saveRunMinutes(clientId, parsed.data.times.map(minuteOf));
-  return NextResponse.json({ times: saved.map(timeOf) });
+  const parsed = await readBody(request, saveOvernightSchedule);
+  if (!parsed.success) return NextResponse.json({ error: "A run time is a 24-hour time such as 02:00, on or off" }, { status: 400 });
+  const { expectedVersion, ...input } = parsed.data, result = await saveSchedule((await activeClient(request)).id, expectedVersion, input);
+  if ("stale" in result) return NextResponse.json({ error: "The run time changed since it was loaded." }, { status: 409 });
+  return NextResponse.json(result.saved);
 }

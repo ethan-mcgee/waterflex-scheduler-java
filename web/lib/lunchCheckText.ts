@@ -1,5 +1,6 @@
 import type { LunchRule } from "./lunchBreak";
 import type { BlockedTechnician, LunchCheckProgress } from "./lunchCheck";
+import { shortDay } from "./dayStripCore";
 import { clockText, dayText } from "./optimizerExamplesCore";
 
 /** What the window that checks a lunch change says, from the change and as much of the check as has come. */
@@ -22,12 +23,6 @@ export interface CheckWords {
   title: string; line: string;
   /** The button that makes the change, and what it says while it does; null when there is nothing to press. */
   action: { text: string; busy: string } | null;
-}
-
-const SHORT_DAY = new Intl.DateTimeFormat("en-US", { timeZone: "UTC", weekday: "short", month: "short", day: "numeric" });
-/** "Tue, Jan 12", read as the date itself rather than a moment in some time zone. */
-export function shortDay(date: string): string {
-  return SHORT_DAY.format(new Date(`${date}T12:00:00Z`));
 }
 
 const lower = (text: string) => text.charAt(0).toLowerCase() + text.slice(1);
@@ -89,10 +84,4 @@ export function axisMarks({ start, end }: { start: number; end: number }): { at:
     const at = (minute - start) / (end - start) * 100;
     return { at, text: clockText(minute), side: at < 8 ? "start" : at > 92 ? "end" : "middle" };
   });
-}
-
-/** The booked days a strip of days shows at a time, and the first of them: the day the check is on, or the day a change starts, stays in sight. */
-export const STRIP_DAYS = 15;
-export function firstShown(total: number, day: number): number {
-  return Math.max(0, Math.min(day - Math.floor(STRIP_DAYS / 2), total - STRIP_DAYS));
 }

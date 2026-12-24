@@ -3,6 +3,7 @@ import { createPrismaClient } from "../lib/portalDatabase";
 import { withDefaultClientClock } from "./clientClockFixture";
 import { covered, cutOff, fill, keepLunch, keepSettings, NO_SCROLL, openOptimizer, saveBooking, saveLunch, saveRouting, scrolls, widerText } from "./optimizerPage";
 import { AXIS, fakeCheck, weekdays, withoutRoom } from "./lunchCheckFake";
+import { nights, NO_ONE_WORKS, WAS_BUSY } from "./overnightRuns";
 
 // Booking, Routing and Costs and Lunch Break fit the window at every common size (owner's rule, 2026-12-23): no choice on them adds a
 // scroll bar, cuts a text off or moves anything, and the calendar takes the height that is left.
@@ -244,16 +245,71 @@ test("the window that checks a lunch change fits every common window size with t
   }
 });
 
+/** Where everything on the Overnight tab stands that is there whatever the run does. */
+const nightPlaces = (page: Page) => page.evaluate(() => {
+  const boxes = (selector: string) => [...document.querySelectorAll(`main ${selector}`)].filter(part => part.checkVisibility({ visibilityProperty: true })).map(part => {
+    const { x, y, width, height } = part.getBoundingClientRect();
+    return [x, y, width, height].map(value => Math.round(value * 100) / 100);
+  });
+  return { tabs: boxes("[role=tab]"), section: boxes("section"), head: boxes("h2"), frame: boxes("[role=group]"), pill: boxes("[role=switch]"), field: boxes("[data-field]"), bar: boxes("[data-save-bar]"), save: boxes("[data-save-bar] button").slice(-1) };
+});
+
+test("Overnight fits every common window size, and neither its settings nor a run that comes, goes and ends moves anything", async ({ page }) => {
+  const night = await nights(prisma), days = weekdays("2026-12-24", 10), skipped = { outcome: "SKIPPED", message: NO_ONE_WORKS } as const, failed = { outcome: "FAILED", message: WAS_BUSY } as const;
+  try {
+    await night.worker();
+    for (const [width, height] of SIZES) {
+      const at = `${width}x${height}`;
+      await night.clear();
+      await night.schedule(120);
+      await page.setViewportSize({ width, height });
+      await page.emulateMedia({ reducedMotion: "reduce" });
+      await openOptimizer(page, "overnight");
+      const saved = await nightPlaces(page), savedWider = await widerText(page, () => nightPlaces(page));
+      expect(saved.frame, at).toHaveLength(1);
+      const still = async (state: string) => {
+        expect(await scrolls(page), `${at}, ${state}`).toEqual(NO_SCROLL);
+        expect(await widerText(page, () => scrolls(page)), `${at}, ${state}, wider text`).toEqual(NO_SCROLL);
+        expect(await cutOff(page), `${at}, ${state}`).toEqual([]);
+        expect(await covered(page), `${at}, ${state}`).toEqual([]);
+        expect(await nightPlaces(page), `${at}, ${state}`).toEqual(saved);
+        expect(await widerText(page, () => nightPlaces(page)), `${at}, ${state}, wider text`).toEqual(savedWider);
+      };
+      await still("on");
+      await fill(page, "Run Time", "25:00");
+      await still("not a time");
+      await page.getByRole("switch", { name: "Run Every Night" }).click();
+      await still("off");
+      const run = await night.run({ status: "QUEUED" });
+      await expect(page.getByRole("group", { name: "Waiting to Start" })).toBeVisible();
+      await still("waiting");
+      await night.begin(run, days);
+      await expect(page.getByText("0 of 10 days optimized")).toBeVisible();
+      await night.make(run, days[0] ?? "", "IMPROVED");
+      await night.make(run, days[1] ?? "", failed);
+      await night.make(run, days[2] ?? "", skipped);
+      await expect(page.getByText(/could not be optimized/)).toBeVisible();
+      await expect(page.getByText(/was skipped/)).toBeVisible();
+      await still("in progress with a day skipped and one failed");
+      await night.end(run, "ABANDONED");
+      await expect(page.getByRole("group", { name: "The Run Stopped Early" })).toBeVisible();
+      await still("stopped early");
+      await page.screenshot({ path: test.info().outputPath(`overnight-${at}.png`) });
+    }
+  } finally { await night.cleanup(); }
+});
+
 test("a window too small to fit scrolls down, never sideways, and still cuts nothing off", async ({ page }) => {
   await saveBooking(prisma, { horizonMode: "DYNAMIC", bookingHorizonWeekdays: 15 });
   for (const [width, height] of [[1280, 600], [1279, 800], [1000, 800], [768, 1024], [640, 900]] as const) {
     await page.setViewportSize({ width, height });
-    for (const tab of ["booking", "routing", "lunch"] as const) {
+    for (const tab of ["booking", "routing", "lunch", "overnight"] as const) {
       await openOptimizer(page, tab);
       const { across, down, inside } = await scrolls(page), at = `${tab} at ${width}x${height}`;
       await page.screenshot({ path: test.info().outputPath(`${tab}-${width}x${height}.png`), fullPage: true });
       expect({ across, inside }, at).toEqual({ across: 0, inside: [] });
-      expect(down, at).toBeGreaterThan(0);
+      // The overnight run is short enough for some of these.
+      if (tab !== "overnight") expect(down, at).toBeGreaterThan(0);
       expect(await cutOff(page), at).toEqual([]);
     }
   }

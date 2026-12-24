@@ -3,6 +3,7 @@ import { createPrismaClient } from "../lib/portalDatabase";
 import { DEFAULT_CLIENT_ID } from "../lib/clients";
 import { addCalendarDays, todayInTz } from "../lib/date";
 import { initialAvailability } from "../lib/technicianAvailability";
+import { nights } from "./overnightRuns";
 import { keepLunch, keepSettings, openOptimizer, saveBooking, saveLunch, saveRouting } from "./optimizerPage";
 
 // Every portal page follows changes made elsewhere while it is open (AGENTS.md, live updates). Each test changes the
@@ -247,6 +248,24 @@ test.describe("Optimizer Settings", () => {
       await restore();
       await branch.cleanup();
     }
+  });
+
+  test("a run time saved and a run started elsewhere show on the open Overnight tab", async ({ page }) => {
+    const night = await nights(prisma);
+    try {
+      await night.schedule(120);
+      await openOptimizer(page, "overnight");
+      await expect(page.getByLabel("Run Time")).toHaveValue("2:00 AM");
+      await markDocument(page);
+      await night.schedule(210);
+      await expect(page.getByLabel("Run Time")).toHaveValue("3:30 AM", PUSHED);
+      await night.worker();
+      const run = await night.run({ status: "RUNNING", planned: ["2026-12-28", "2026-12-29"] });
+      await expect(page.getByText("0 of 2 days optimized")).toBeVisible(PUSHED);
+      await night.make(run, "2026-12-28", "IMPROVED");
+      await expect(page.getByText("1 of 2 days optimized")).toBeVisible(PUSHED);
+      expect(await documentKept(page)).toBe(true);
+    } finally { await night.cleanup(); }
   });
 });
 
