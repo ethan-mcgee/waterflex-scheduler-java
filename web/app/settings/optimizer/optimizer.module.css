@@ -81,6 +81,27 @@
   font-weight: 600;
 }
 
+/* A setting that is on or off */
+.onOff {
+  display: flex;
+  min-height: 34px;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-6);
+  margin-bottom: var(--pad);
+}
+
+.onOff strong {
+  display: block;
+  font-size: var(--text-lg);
+  font-weight: 600;
+}
+
+.onOff small {
+  color: var(--wo-ink-soft);
+  font-size: var(--text-md);
+}
+
 /* The gap under a row holds a changed field's old value, so showing one moves nothing. */
 .fieldRow {
   display: grid;
@@ -144,18 +165,31 @@
   flex: 1 1 auto;
 }
 
-.graphic > h3 {
+.graphic > h3,
+.graphicClose {
   position: absolute;
   top: 0;
+  background: var(--wo-surface);
+  transform: translateY(-50%);
+}
+
+.graphicClose {
+  right: var(--space-6);
+  display: flex;
+  padding: 0 var(--space-2);
+}
+
+.graphic > h3 {
   left: var(--space-6);
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
   margin: 0;
   padding: 0 var(--space-3);
-  background: var(--wo-surface);
   color: var(--wo-primary);
   font-size: var(--text-lg);
   font-weight: 600;
   line-height: 18px;
-  transform: translateY(-50%);
 }
 
 .graphic > div {

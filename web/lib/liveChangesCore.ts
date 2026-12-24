@@ -15,9 +15,9 @@ export const LIVE_CHANNEL = "portal_change";
 
 /**
  * What changed, as the triggers of migrations 20261221120000_portal_live_changes and 20261222120000_portal_live_version
- * name it: `schedule` (technicians, a technician-day's stamp, jobs, recurring series), `overnight` (runs, their days,
- * daily plans), `roster` (a technician and their photo, qualifications, depots, availability and shift overrides),
- * `time_off` (requests, their intervals and analysis reports), `branches` (dealerships, depots and their policies), `settings` (optimizer settings, overnight run times,
+ * name it: `schedule` (technicians, a technician-day's stamp, jobs, recurring series), `overnight` (runs, the days they plan and
+ * record, daily plans), `roster` (a technician and their photo, qualifications, depots, availability and shift overrides),
+ * `time_off` (requests, their intervals and analysis reports), `branches` (dealerships, depots and their policies), `settings` (optimizer settings, the overnight run time,
  * the lunch rule), `reason_codes` and `accounts`; and as 20261222130000_customers adds: `customers` (what the portal keeps
  * about an account: its remark and corrected contact details, tasks and activity log); and as
  * 20261222170000_recurring_templates adds: `outreach` (recurring templates; and with

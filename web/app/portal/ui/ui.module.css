@@ -15,7 +15,8 @@
   cursor: pointer;
 }
 
-.button:disabled {
+.button:disabled,
+.button[aria-disabled="true"] {
   cursor: not-allowed;
 }
 
@@ -26,14 +27,15 @@
   box-shadow: var(--wo-shadow-raised);
 }
 
-.filled:disabled {
+.filled:disabled,
+.filled[aria-disabled="true"] {
   border-color: #dfdfdf;
   background: #dfdfdf;
   box-shadow: none;
   color: var(--wo-quiet);
 }
 
-.filled:hover:not(:disabled) {
+.filled:hover:not(:disabled, [aria-disabled="true"]) {
   background: var(--wo-primary-strong);
 }
 
@@ -44,14 +46,15 @@
   box-shadow: var(--wo-shadow-raised);
 }
 
-.danger:disabled {
+.danger:disabled,
+.danger[aria-disabled="true"] {
   border-color: #dfdfdf;
   background: #dfdfdf;
   box-shadow: none;
   color: var(--wo-quiet);
 }
 
-.danger:hover:not(:disabled) {
+.danger:hover:not(:disabled, [aria-disabled="true"]) {
   background: color-mix(in srgb, var(--wo-danger) 85%, #000000);
 }
 
@@ -61,12 +64,13 @@
   color: var(--wo-primary);
 }
 
-.outlined:disabled {
+.outlined:disabled,
+.outlined[aria-disabled="true"] {
   border-color: var(--wo-line);
   color: var(--wo-quiet);
 }
 
-.outlined:hover:not(:disabled) {
+.outlined:hover:not(:disabled, [aria-disabled="true"]) {
   background: var(--wo-primary-wash);
 }
 
@@ -78,7 +82,8 @@
   color: var(--wo-primary);
 }
 
-.text:disabled {
+.text:disabled,
+.text[aria-disabled="true"] {
   color: var(--wo-quiet);
 }
 
@@ -589,6 +594,48 @@
 .info:has(+ :popover-open) {
   background: var(--wo-primary-wash);
   color: var(--wo-primary);
+}
+
+/* A question under the button that asks it */
+.confirm {
+  display: flex;
+}
+
+.confirm button {
+  white-space: nowrap;
+}
+
+.confirmPopup {
+  position: fixed;
+  inset: auto;
+  box-sizing: border-box;
+  width: min(264px, calc(100vw - 16px));
+  margin: 0;
+  padding: var(--space-7);
+  border: 0;
+  border-radius: var(--wo-radius-panel);
+  background: var(--wo-surface);
+  box-shadow: var(--wo-shadow-popover);
+  color: var(--wo-ink);
+  font-size: var(--text-md);
+}
+
+.confirmPopup > h3 {
+  margin: 0;
+  font-size: var(--text-lg);
+  font-weight: 600;
+}
+
+.confirmPopup > p {
+  margin: var(--space-1) 0 var(--space-6);
+  color: var(--wo-ink-soft);
+  line-height: 1.4;
+}
+
+.confirmPopup > span {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--space-6);
 }
 
 .infoPopup {

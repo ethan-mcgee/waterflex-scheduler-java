@@ -1,0 +1,368 @@
+/* Overnight: when the run starts, beside what a run does, or how the one that is going stands. */
+
+.when {
+  display: flex;
+  align-items: center;
+  gap: var(--space-6);
+  color: var(--wo-ink-soft);
+}
+
+.when > div:first-child {
+  width: 150px;
+}
+
+/* Clear of the old value under the field */
+.refused {
+  min-height: 17px;
+  margin: 22px 0 var(--space-6);
+  color: var(--wo-danger);
+  font-size: var(--text-md);
+  line-height: 17px;
+}
+
+/* A run is drawn over what a run does, which keeps the room for both. */
+
+.shown {
+  display: grid;
+}
+
+/* As tall as a run's days, its count and a line for each thing that can be wrong with it */
+.frame {
+  display: flex;
+  min-width: 0;
+  min-height: 258px;
+  flex-direction: column;
+  grid-area: 1 / 1;
+}
+
+.frame[data-covered] {
+  visibility: hidden;
+}
+
+.frame a {
+  color: var(--wo-primary);
+  font-weight: 600;
+}
+
+/* What a run does */
+
+.steps {
+  display: grid;
+  flex: 1 1 auto;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-rows: auto minmax(116px, 1fr) auto;
+  column-gap: 30px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.steps > li {
+  position: relative;
+  display: grid;
+  min-width: 0;
+  grid-row: span 3;
+  grid-template-rows: subgrid;
+  padding: var(--space-5);
+  border-radius: 6px;
+  background: var(--wo-canvas);
+}
+
+.steps > li > svg {
+  position: absolute;
+  top: calc(50% - 7px);
+  left: -22px;
+  color: var(--wo-line-strong);
+}
+
+.stepHead {
+  display: flex;
+  gap: var(--space-4);
+}
+
+.stepHead > b {
+  display: grid;
+  width: 17px;
+  height: 17px;
+  flex: 0 0 auto;
+  place-items: center;
+  border-radius: 50%;
+  background: var(--wo-primary);
+  color: #ffffff;
+  font-size: var(--text-xs);
+  font-weight: 700;
+}
+
+.stepHead strong,
+.stepHead small {
+  display: block;
+}
+
+.stepHead strong {
+  font-weight: 600;
+}
+
+.stepHead small,
+.stepText {
+  color: var(--wo-ink-soft);
+  font-size: var(--text-md);
+}
+
+.stepText {
+  line-height: 1.4;
+}
+
+.art {
+  display: grid;
+  place-content: center;
+}
+
+.month {
+  display: grid;
+  grid-template-columns: repeat(5, 24px);
+  gap: 3px;
+  color: var(--wo-ink-soft);
+  font-size: var(--text-2xs);
+  text-align: center;
+}
+
+.month > i {
+  display: grid;
+  height: 22px;
+  place-items: center;
+  border-radius: 3px;
+  background: var(--wo-primary);
+  color: #ffffff;
+  font-style: normal;
+  font-weight: 700;
+}
+
+.routes {
+  max-width: 100%;
+  fill: none;
+}
+
+.routes > path {
+  stroke: var(--wo-ink-soft);
+  stroke-width: 1.5;
+}
+
+.routes polyline {
+  stroke-linejoin: round;
+  stroke-width: 2;
+}
+
+.routes [data-route="before"] {
+  stroke: var(--wo-line-strong);
+}
+
+.routes [data-route="before"] circle {
+  fill: var(--wo-line-strong);
+  stroke: none;
+}
+
+.routes [data-route="after"] {
+  stroke: var(--wo-primary);
+}
+
+.routes [data-route="after"] circle {
+  fill: var(--wo-primary);
+  stroke: none;
+}
+
+.ask {
+  display: grid;
+  gap: var(--space-4);
+  padding: var(--space-5);
+  border: 1px solid var(--wo-line);
+  border-radius: 6px;
+  background: var(--wo-surface);
+  box-shadow: 0 1px 3px rgb(0 0 0 / 8%);
+  font-size: var(--text-md);
+}
+
+.ask > strong {
+  font-weight: 600;
+}
+
+.ask > span {
+  display: flex;
+  gap: var(--space-3);
+}
+
+.ask b {
+  padding: var(--space-2) var(--space-5);
+  border: 1px solid var(--wo-line);
+  border-radius: 999px;
+  font-size: var(--text-xs);
+  font-weight: 600;
+}
+
+.ask b:first-child {
+  border-color: var(--wo-primary);
+  background: var(--wo-primary);
+  color: #ffffff;
+}
+
+/* A run, and how it stands */
+
+.mark {
+  display: grid;
+  width: 18px;
+  height: 18px;
+  place-items: center;
+  border-radius: 50%;
+  background: var(--success);
+  color: #ffffff;
+  font-size: var(--text-lg);
+  font-weight: 700;
+  line-height: 1;
+}
+
+.mark[data-bad] {
+  background: var(--wo-danger);
+}
+
+.trip {
+  --lane-top: 25px;
+  --days-top: 41px;
+  --pace: 0.4s;
+  margin-top: var(--space-6);
+}
+
+/* The van drives for as long as a day takes. */
+.frame[data-phase="running"] .trip {
+  --pace: var(--day);
+}
+
+.van {
+  display: block;
+  margin-left: -22px;
+  overflow: visible;
+}
+
+.van [data-part="body"] {
+  fill: var(--wo-primary);
+}
+
+.van [data-part="cab"] {
+  fill: var(--wo-primary-strong);
+}
+
+.van [data-part="light"] {
+  fill: #ffffff;
+}
+
+.van [data-wheel] > circle {
+  fill: var(--wo-ink);
+}
+
+.van [data-wheel] > path {
+  stroke: #ffffff;
+  stroke-width: 1.3;
+}
+
+.status {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 0 var(--space-6);
+  margin: var(--space-6) 0 0;
+  color: var(--wo-ink-soft);
+  font-size: var(--text-lg);
+}
+
+.status > strong {
+  color: var(--wo-ink);
+  font-weight: 600;
+}
+
+.note {
+  margin: var(--space-3) 0 0;
+  color: var(--wo-ink-soft);
+  font-size: var(--text-md);
+  line-height: 17px;
+  text-wrap: pretty;
+}
+
+/* Straight under the days, once there is no count between them */
+.trip + .note {
+  margin-top: var(--space-6);
+}
+
+.note[data-state="failed"] {
+  color: var(--wo-danger);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .mark {
+    animation: pop 0.6s var(--spring);
+  }
+
+  .frame[data-phase="running"] [data-state="now"] > i {
+    animation: ring 1.6s ease-out infinite;
+  }
+
+  .van[data-driving] {
+    animation: bob 0.5s ease-in-out infinite alternate;
+  }
+
+  .van[data-driving] [data-wheel] {
+    animation: roll 0.9s linear infinite;
+    transform-box: fill-box;
+    transform-origin: center;
+  }
+}
+
+@keyframes pop {
+  from {
+    transform: scale(0.6);
+  }
+}
+
+@keyframes ring {
+  from {
+    box-shadow: 0 0 0 0 color-mix(in srgb, var(--wo-primary) 45%, transparent);
+  }
+
+  to {
+    box-shadow: 0 0 0 10px transparent;
+  }
+}
+
+@keyframes bob {
+  to {
+    transform: translateY(-1px);
+  }
+}
+
+@keyframes roll {
+  to {
+    transform: rotate(1turn);
+  }
+}
+
+@media (max-width: 1279px) {
+  .shown {
+    padding-top: var(--space-7);
+  }
+}
+
+/* The three steps under each other, on a phone or a very narrow window */
+@media (max-width: 656px) {
+  .steps {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: none;
+    row-gap: var(--space-5);
+  }
+
+  .steps > li {
+    grid-row: auto;
+    grid-template-rows: auto auto auto;
+    row-gap: var(--space-5);
+  }
+
+  .steps > li > svg {
+    display: none;
+  }
+}

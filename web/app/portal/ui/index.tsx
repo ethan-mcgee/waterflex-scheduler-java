@@ -14,12 +14,16 @@ import styles from "./ui.module.css";
 /** `danger` is for the one action that calls something off for good. */
 type ButtonVariant = "filled" | "outlined" | "text" | "danger";
 
-export function Button({ variant = "filled", href, onClick, disabled, children, type = "button", title }: {
+export function Button({ variant = "filled", href, onClick, disabled, children, type = "button", title, opens, busy = false }: {
   variant?: ButtonVariant; href?: string; onClick?: () => void; disabled?: boolean; children: ReactNode; type?: "button" | "submit"; title?: string;
+  /** The id of a popup this button opens and closes. */
+  opens?: string;
+  /** What it did last is still on its way: it takes no press, and unlike a disabled button it keeps the keyboard's place. */
+  busy?: boolean;
 }) {
   const className = `${styles.button} ${styles[variant]}`;
   if (href !== undefined && !disabled) return <Link className={className} href={href} title={title}>{children}</Link>;
-  return <button type={type} className={className} onClick={onClick} disabled={disabled} title={title}>{children}</button>;
+  return <button type={type} className={className} onClick={busy ? undefined : onClick} disabled={disabled} aria-disabled={busy || undefined} title={title} popoverTarget={busy ? undefined : opens} aria-haspopup={opens === undefined ? undefined : "dialog"}>{children}</button>;
 }
 
 export interface ToggleItem { key: string; label: string; icon: LucideIcon; href: string }

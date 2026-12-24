@@ -173,20 +173,34 @@ export const RUN_STATUSES = ["QUEUED", "RUNNING", "FINISHED", "ABANDONED", "CANC
 export type RunStatus = typeof RUN_STATUSES[number];
 export const overnightRun = z.object({ runId: text, trigger: z.enum(["SCHEDULED", "MANUAL"]), status: z.enum(RUN_STATUSES),
   scheduledFor: instant.nullable(), createdAt: instant, startedAt: instant.nullable(), finishedAt: instant.nullable(),
-  days: z.array(z.object({ metroId: text, serviceDate: date, outcome: z.enum(["PROPOSED", "SKIPPED", "FAILED"]), message: text.nullable(),
+  /** The metro days the run takes, in its order; empty until it has worked them out, and when none is booked. */
+  planned: z.array(z.object({ metroId: text, metroName: text, serviceDate: date }).strict()),
+  days: z.array(z.object({ metroId: text, serviceDate: date, outcome: z.enum(["PROPOSED", "SKIPPED", "FAILED"]), message: text.nullable(), finishedAt: instant,
     proposal: z.object({ proposalId: text, decision: z.enum(["IMPROVED", "NO_IMPROVEMENT", "REJECTED_BY_POLICY"]),
       state: z.enum(["WAITING", "APPLIED", "REFUSED", "DENIED", "NOTHING_TO_APPLY"]) }).strict().nullable() }).strict()),
 }).strict();
+export type OvernightRun = z.infer<typeof overnightRun>;
+/** A time of day on the client's own clock, "02:00". */
+const clockTime = z.string().regex(/^([01][0-9]|2[0-3]):[0-5][0-9]$/, "Use a 24-hour time such as 02:00");
 /**
- * `workerSeenAt`: when an overnight worker last reported it was alive, null when none has in the last day. `workerSilent`:
- * whether no worker is running now, by the database's clock, so a queued run would never start.
+ * When a client's run starts by itself. `time` and `version` are null for a client that never saved one, and `savedAt`
+ * also for one saved before that was kept.
  */
-export const overnightSettings = z.object({ times: z.array(text), runs: z.array(overnightRun), workerSeenAt: instant.nullable(),
-  workerSilent: z.boolean() }).strict();
-export const overnightTimesSaved = z.object({ times: z.array(text) }).strict();
+export const overnightSchedule = z.object({ enabled: z.boolean(), time: clockTime.nullable(), version: z.int().nonnegative().nullable(), savedAt: instant.nullable() }).strict();
+export type OvernightSchedule = z.infer<typeof overnightSchedule>;
+/** `expectedVersion` is the version the change was made on, null for a first save; a save over a newer one is refused. */
+export const saveOvernightSchedule = z.object({ enabled: z.boolean(), time: clockTime, expectedVersion: z.int().nonnegative().nullable() }).strict();
+/**
+ * The Overnight tab: when the run starts, the client's latest run, and whether no overnight worker is running now, by
+ * the database's clock, so a queued run would never start.
+ */
+export const overnightState = z.object({ schedule: overnightSchedule, run: overnightRun.nullable(), workerSilent: z.boolean() }).strict();
+export type OvernightState = z.infer<typeof overnightState>;
 export const overnightRunRequested = z.object({ run: overnightRun, alreadyActive: z.boolean() }).strict();
 export const overnightCancelRequest = z.object({ runId: z.uuid() }).strict();
 export const overnightRunCancelled = z.object({ run: overnightRun }).strict();
+/** The answer to a cancel that came too late: the run as it ended. */
+export const overnightRunEnded = z.object({ error: text, run: overnightRun }).strict();
 export const commitProposalRequest = z.object({ proposalId: text }).strict();
 export const denyProposalRequest = z.object({ proposalId: text }).strict();
 /**

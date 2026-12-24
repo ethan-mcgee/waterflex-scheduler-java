@@ -1,13 +1,15 @@
 "use client";
 
 import { useRef, type CSSProperties, type ReactNode } from "react";
-import { Check, Clock3, Utensils, X } from "lucide-react";
+import { Check, Clock3, Utensils } from "lucide-react";
 import { Modal, WindowFoot } from "@/app/customers/Modal";
 import { Button } from "@/app/portal/ui";
+import { DayStrip, dayAt } from "@/app/portal/ui/DayStrip";
 import { TechnicianAvatar } from "@/app/work-orders/schedule/CalendarParts";
+import { shortDay } from "@/lib/dayStripCore";
 import { UNHELD_REASON_TEXT } from "@/lib/lunchBreak";
 import type { BlockedTechnician, DayPart, LunchCheckDay, LunchCheckProgress } from "@/lib/lunchCheck";
-import { axisMarks, blockedText, checkWords, firstShown, shortDay, STRIP_DAYS, type CheckedChange, type CheckPhase } from "@/lib/lunchCheckText";
+import { axisMarks, blockedText, checkWords, type CheckedChange, type CheckPhase } from "@/lib/lunchCheckText";
 import { timeRange } from "@/lib/lunchExampleCore";
 import styles from "./lunch.module.css";
 
@@ -67,33 +69,23 @@ function Mark({ kind }: { kind: "good" | "wait" | "stuck" }) {
   return <span className={styles.mark} data-kind={kind} aria-hidden>{kind === "good" ? <Check size={12} strokeWidth={3.5} /> : kind === "wait" ? <Clock3 size={13} strokeWidth={2.75} /> : "!"}</span>;
 }
 
-/**
- * The booked days in a row, with the lunch riding along them as each is checked. Where the change can start, the road
- * from there on is blue. More days than fit slide along under it.
- */
+/** The booked days a strip shows at a time. */
+const STRIP_DAYS = 15;
+
+/** The booked days in a row, with the lunch riding along them as each is checked. Where the change can start, the road from there on is blue. */
 function Strip({ dates, days, phase, cancel, startDate, onShow }: { dates: readonly string[]; days: readonly LunchCheckDay[]; phase: CheckPhase; cancel: boolean; startDate: string | null; onShow: (date: string) => void }) {
-  const total = dates.length, middle = (index: number) => (index + 0.5) / total * 100, answered = phase === "clear" || phase === "wait", past = phase === "stale" || phase === "replaced";
+  const total = dates.length, answered = phase === "clear" || phase === "wait", past = phase === "stale" || phase === "replaced", back = answered && !cancel;
   // The change's first day among the booked ones; after the last of them when they are all in the way.
-  const first = startDate === null ? -1 : dates.findIndex(date => date >= startDate), starts = first === -1 ? 100 : middle(first);
-  const at = past || days.length === 0 ? 0 : answered && !cancel ? starts : middle(days.length - 1);
-  const road = answered ? cancel ? { left: 0, width: 100 } : { left: starts, width: 100 - starts } : { left: 0, width: at };
-  const from = firstShown(total, answered && !cancel ? first === -1 ? total : first : days.length);
-  const track: CSSProperties = { width: percent(Math.max(1, total / STRIP_DAYS) * 100), transform: `translateX(${-from / total * 100}%)` };
-  return (
-    <div className={styles.strip} data-long={total > STRIP_DAYS || undefined} data-answered={answered || undefined}>
-      <div style={track}>
-        <div className={styles.lane} role="progressbar" aria-label="Booked days checked" aria-valuemin={0} aria-valuemax={total} aria-valuenow={days.length}><i style={{ left: percent(road.left), width: percent(road.width) }} /></div>
-        <span className={styles.fork} style={{ left: percent(at) }} aria-hidden><Utensils size={14} strokeWidth={2.25} /></span>
-        {dates.map((date, index) => {
-          const day = past ? undefined : days[index], missed = day !== undefined && day.blocked.length > 0, state = missed ? "missed" : day !== undefined ? "done" : phase === "running" && index === days.length ? "now" : "next";
-          const text = <><i>{missed ? <X size={12} strokeWidth={3.5} aria-hidden /> : day !== undefined && <Check size={13} strokeWidth={3.5} aria-hidden />}</i><span>{shortDay(date).slice(0, 3)}</span><strong>{Number(date.slice(8))}</strong></>;
-          const out = index < from || index >= from + STRIP_DAYS || undefined;
-          return missed ? <button key={date} type="button" className={styles.stop} data-state={state} data-out={out} style={{ left: percent(middle(index)) }} aria-label={`Show ${shortDay(date)}`} title={`Show ${shortDay(date)}`} onClick={() => onShow(date)}>{text}</button>
-            : <span key={date} className={styles.stop} data-state={state} data-out={out} style={{ left: percent(middle(index)) }}>{text}</span>;
-        })}
-      </div>
-    </div>
-  );
+  const first = startDate === null ? -1 : dates.findIndex(date => date >= startDate), starts = first === -1 ? "100%" : dayAt(first, total);
+  const at = past || days.length === 0 ? "0%" : back ? starts : dayAt(days.length - 1, total);
+  return <DayStrip className={answered ? `${styles.days} ${styles.answered}` : styles.days} label="Booked days checked" done={days.length} size={STRIP_DAYS} near={!back ? days.length : first === -1 ? total : first}
+    road={!answered ? { left: "0%", width: at } : cancel ? { left: "0%", width: "100%" } : { left: starts, width: `calc(100% - ${starts})` }}
+    rider={{ at, children: <span className={styles.fork}><Utensils size={14} strokeWidth={2.25} /></span> }}
+    days={dates.map((date, index) => {
+      const day = past ? undefined : days[index];
+      if (day !== undefined && day.blocked.length > 0) return { key: date, date, state: "failed", note: `Show ${shortDay(date)}`, onPress: () => onShow(date) };
+      return { key: date, date, state: day !== undefined ? "done" : phase === "running" && index === days.length ? "now" : "next" };
+    })} />;
 }
 
 /** A booked day's technicians without room, under one name for the day. */

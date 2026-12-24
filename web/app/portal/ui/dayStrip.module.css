@@ -1,0 +1,180 @@
+/*
+ * A row of days with something on its way along them: the lunch check's, and the overnight run's. Whoever uses it may say
+ * where the road (--lane-top) and the days (--days-top) are under the top of what rides along them, and how that moves
+ * (--pace, --ease). Unset, they are the values given here, so it never matters which stylesheet comes first.
+ */
+
+/* A strip longer than its place ends at its edges, with room there for half of the rider. */
+.strip[data-long] {
+  margin-right: -16px;
+  margin-left: -16px;
+  padding: 0 16px;
+  overflow: hidden;
+}
+
+.strip > div {
+  position: relative;
+  height: 100px;
+}
+
+.lane {
+  position: absolute;
+  top: var(--lane-top, 12px);
+  right: 0;
+  left: 0;
+  height: 6px;
+  border-radius: 3px;
+  background: var(--wo-chip);
+}
+
+.lane > i {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: var(--at);
+  border-radius: 3px;
+  background: var(--wo-primary);
+}
+
+.rider {
+  position: absolute;
+  z-index: 3;
+  top: 0;
+  left: var(--at);
+  width: 0;
+}
+
+.day {
+  position: absolute;
+  z-index: 2;
+  top: var(--days-top, 42px);
+  display: grid;
+  width: 42px;
+  justify-items: center;
+  margin-left: -21px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--wo-ink-soft);
+  font-size: var(--text-xs);
+  line-height: 14px;
+  text-align: center;
+}
+
+.day > i {
+  display: grid;
+  box-sizing: border-box;
+  width: 22px;
+  height: 22px;
+  place-items: center;
+  margin-bottom: 7px;
+  border: 2px solid var(--wo-line-strong);
+  border-radius: 50%;
+  background: var(--wo-surface);
+}
+
+/* A day past either end of a long strip */
+.day[data-out] {
+  opacity: 0;
+  visibility: hidden;
+}
+
+.day > strong {
+  color: var(--wo-ink);
+  font-size: var(--text-lg);
+  font-weight: 600;
+  line-height: 16px;
+}
+
+.day[data-state="done"] > i {
+  border-color: var(--success);
+  background: var(--success);
+  color: #ffffff;
+}
+
+.day[data-state="failed"] > i {
+  border-color: var(--wo-danger);
+  background: var(--wo-danger);
+  color: #ffffff;
+}
+
+.day[data-state="failed"],
+.day[data-state="failed"] > strong {
+  color: var(--wo-danger);
+}
+
+.day[data-state="skipped"] > i {
+  border-color: var(--wo-warning);
+  background: var(--wo-warning);
+  color: #ffffff;
+}
+
+/* Dark enough to read, as the circle's own orange is not */
+.day[data-state="skipped"],
+.day[data-state="skipped"] > strong {
+  color: color-mix(in srgb, var(--wo-warning) 78%, var(--wo-ink));
+}
+
+.day[data-state="now"] > i {
+  border-color: var(--wo-primary);
+}
+
+.day[data-state="now"],
+.day[data-state="now"] > strong {
+  color: var(--wo-primary);
+  font-weight: 700;
+}
+
+button.day {
+  cursor: pointer;
+}
+
+button.day:hover > i {
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--wo-danger) 9%, var(--wo-surface));
+}
+
+button.day:focus-visible {
+  border-radius: 6px;
+  outline: 2px solid var(--wo-primary);
+  outline-offset: 3px;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .strip > div {
+    transition: transform 0.3s ease;
+  }
+
+  .rider {
+    transition: left var(--pace, 0.15s) var(--ease, linear);
+  }
+
+  .lane > i {
+    transition: left var(--pace, 0.15s) var(--ease, linear), width var(--pace, 0.15s) var(--ease, linear);
+  }
+
+  .strip[data-long] .day {
+    transition: opacity 0.2s ease, visibility 0.2s ease;
+  }
+
+  .day > i {
+    transition: background 0.25s ease, border-color 0.25s ease;
+  }
+
+  /* Where they set off from when the strip first shows, as on a page opened halfway through. */
+  @starting-style {
+    .rider {
+      left: var(--from);
+    }
+
+    .lane > i {
+      width: var(--from);
+    }
+  }
+}
+
+@media (max-width: 656px) {
+  .day {
+    width: 24px;
+    margin-left: -12px;
+  }
+}

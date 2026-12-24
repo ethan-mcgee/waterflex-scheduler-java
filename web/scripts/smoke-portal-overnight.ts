@@ -1,5 +1,5 @@
-// The portal's overnight optimization, end to end against a running scheduler and the fixture router: run times
-// queue one run per time however many processes fire them, "Run Now" queues at most one run per client, a run
+// The portal's overnight optimization, end to end against a running scheduler and the fixture router: a run
+// time queues one run a night however many processes fire it, "Run Now" queues at most one run per client, a run
 // proposes each day through the public API and applies nothing, and a dispatcher applies an overnight improvement
 // from the dispatch board's proposals. Runs whose worker stops are abandoned and keep no half-recorded day. A user
 // cancels a queued or running run, and the day in flight at the scheduler with it; workers report they are alive. The
@@ -15,10 +15,10 @@ import { issueToken } from "./smokeTokens";
 import { createSolverSettings } from "../lib/clientSettingsStore";
 import { addCalendarDays, todayInTz } from "../lib/date";
 import { localMinute } from "../lib/zonedTime";
-import { apiProposalHistory, commitApiProposal, DispatchRefused, OPTIMIZATION_CANCELLED, proposeApiDay, REPLACED } from "../lib/apiDispatch";
+import { apiProposalHistory, commitApiProposal, DispatchRefused, NO_TECHNICIANS, OPTIMIZATION_CANCELLED, proposeApiDay, REPLACED } from "../lib/apiDispatch";
 import { overnightReview } from "../lib/overnightReview";
-import { abandonStaleRuns, activeRun, beatWorker, cancelRun, claimRun, enqueueDueRuns, executeRun, loadRunMinutes, recentRuns, requestRun, SAME_DAY,
-  saveRunMinutes, workerState } from "../lib/overnight";
+import { abandonStaleRuns, activeRun, beatWorker, cancelRun, claimRun, enqueueDueRuns, executeRun, loadSchedule, NO_ONE_WORKS, overnightTab, recentRuns, requestRun, SAME_DAY,
+  saveSchedule, WAS_BUSY, workerState } from "../lib/overnight";
 import { required } from "../lib/contracts";
 import { tokenVariable } from "../lib/schedulerApi";
 
@@ -118,12 +118,19 @@ async function main() {
     await visit("frozen", id("a"), FROZEN_DATE);
     await visit("quiet", id("a"), QUIET_DATE);
 
-    // Run times: none means manual only.
-    assert.deepEqual(await saveRunMinutes(clientId, [240, 120]), [120, 240]);
-    assert.deepEqual(await saveRunMinutes(clientId, []), []);
-    assert.deepEqual(await loadRunMinutes(clientId), []);
-    assert.equal(await enqueueDueRuns(localMinute(TODAY, 125, false, ZONE)), 0, "A manual-only client is never queued");
-    await saveRunMinutes(clientId, [120]);
+    // One run time a client, on or off: only one that is on is queued, and a save over a newer one is refused.
+    assert.deepEqual(await loadSchedule(clientId), { enabled: false, time: null, version: null, savedAt: null }, "Nothing is made up for a client that never saved one");
+    assert.equal(await enqueueDueRuns(localMinute(TODAY, 125, false, ZONE)), 0, "A client without a run time is never queued");
+    const firsts = await Promise.all([saveSchedule(clientId, null, { enabled: false, time: "02:00" }), saveSchedule(clientId, null, { enabled: false, time: "02:00" })]);
+    assert.equal(firsts.filter(result => "saved" in result).length, 1, "Of two first saves at once, one is refused");
+    assert.equal(await enqueueDueRuns(localMinute(TODAY, 125, false, ZONE)), 0, "A client whose run is off is never queued");
+    const off = await loadSchedule(clientId);
+    assert.deepEqual([off.enabled, off.time, off.version], [false, "02:00", 0], "Off keeps the time");
+    assert.ok(off.savedAt !== null);
+    const on = await saveSchedule(clientId, off.version, { enabled: true, time: "02:00" });
+    assert.ok("saved" in on && on.saved.version === 1);
+    assert.deepEqual(await saveSchedule(clientId, off.version, { enabled: true, time: "05:00" }), { stale: true });
+    assert.equal((await loadSchedule(clientId)).time, "02:00", "A refused save changes nothing");
 
     // Every process may fire the run time; one run is queued for it, and it never runs again once done.
     const due = localMinute(TODAY, 125, false, ZONE);
@@ -159,6 +166,10 @@ async function main() {
     assert.equal(byDate.get(QUIET_DATE)?.proposal?.state, "NOTHING_TO_APPLY", "A day with nothing to move has nothing to apply");
     assert.equal(byDate.has(UNBOOKED_DATE), false, "A day with no visit booked is not proposed or recorded");
     assert.equal(finished.days.length, 3);
+    assert.deepEqual(finished.planned, [FROZEN_DATE, DATE, QUIET_DATE].map(serviceDate => ({ metroId: METRO, metroName: "API overnight smoke", serviceDate })), "The booked days are stored in the run's order");
+    const tab = await overnightTab(clientId);
+    assert.equal(tab.run?.runId, runId, "The Overnight tab shows the latest run");
+    assert.deepEqual([tab.schedule.enabled, tab.schedule.time], [true, "02:00"]);
     assert.deepEqual((await prisma.appointment.findMany({ where: { id: { in: [x, y] } }, orderBy: { id: "asc" } })).map(item => item.technicianId),
       [id("a"), id("b")], "An overnight run never applies a proposal");
 
@@ -176,7 +187,11 @@ async function main() {
     const unreachable = async () => { throw new DispatchRefused(503, "The scheduling service is unavailable. Try again shortly."); };
     const failing = (await requestRun(clientId)).run.runId;
     assert.equal(await claimOwn(), failing);
-    assert.equal(await executeRun(failing, clientId, { propose: unreachable, dates: async () => [DATE] }), "FINISHED");
+    // Every day of the run is stored before the first is sent to the scheduler.
+    let plannedAtFirst: string[] | null = null;
+    const watched = async () => { plannedAtFirst ??= required((await recentRuns(clientId))[0], "the run").planned.map(day => day.serviceDate); return unreachable(); };
+    assert.equal(await executeRun(failing, clientId, { propose: watched, dates: async () => [DATE, QUIET_DATE] }), "FINISHED");
+    assert.deepEqual(plannedAtFirst, [DATE, QUIET_DATE]);
     assert.equal((await recentRuns(clientId))[0]?.days.find(day => day.serviceDate === DATE)?.outcome, "FAILED");
     assert.equal((await planState(firstPlan)).state, "OPEN", "A run that failed on the day leaves the earlier plan approvable");
 
@@ -228,6 +243,13 @@ async function main() {
     const sameDay = (await recentRuns(clientId))[0]?.days.find(day => day.serviceDate === DATE);
     assert.equal(sameDay?.outcome, "SKIPPED", "The day the run is on is never sent to the scheduler");
     assert.equal(sameDay.message, SAME_DAY);
+
+    // A day nobody works is skipped and one the scheduler never had room for fails, each saying so in words that hold later.
+    const reasons = (await requestRun(clientId)).run.runId;
+    assert.equal(await claimOwn(), reasons);
+    const refuse = async (...args: Parameters<typeof proposeApiDay>) => { throw args[2] === DATE ? new DispatchRefused(409, NO_TECHNICIANS) : new DispatchRefused(429, "The scheduler is busy. Try again shortly.", 1000); };
+    assert.equal(await executeRun(reasons, clientId, { propose: refuse, sleep: async () => {}, dates: async () => [DATE, QUIET_DATE] }), "FINISHED");
+    assert.deepEqual((await recentRuns(clientId))[0]?.days.map(day => [day.serviceDate, day.outcome, day.message]), [[DATE, "SKIPPED", NO_ONE_WORKS], [QUIET_DATE, "FAILED", WAS_BUSY]]);
 
     // "Run Now" queues a manual run; two workers claiming at once get it once. A stopping worker abandons it.
     const manual = await requestRun(clientId);
