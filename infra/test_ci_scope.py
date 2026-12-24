@@ -20,6 +20,7 @@ NAMES = {
     "evidence": ["Infrastructure and evidence"],
     "api": ["Public API compatibility"],
     "java": ["Java build and tests (javac)", "Java build and tests (nullability)"],
+    "engine": ["Rust engine"],
     "portal": ["Portal checks"],
     "image": ["Portal image"],
     "integration": ["Database and core workflows (contracts)", "Database and core workflows (public-api)", "Database and core workflows (portal)"],
@@ -70,6 +71,10 @@ class RulesTest(unittest.TestCase):
             "campaign-benchmark/pom.xml": {"java"},
             "experiments/configs/corpus-v1.json": {"java"},
             "docs/api/openapi-v1.yaml": {"java", "portal", "integration"},
+            # The Rust engine, and the route timings it shares with Java.
+            "scheduler-rs/crates/engine/src/timing.rs": {"engine"},
+            "scheduler-rs/README.md": set(),
+            "scheduler-rs/fixtures/route-timings.jsonl": {"java", "engine"},
             # The portal.
             "web/app/work-orders/schedule/ScheduleView.tsx": PORTAL,
             "web/app/globals.css": PORTAL,

@@ -12,7 +12,7 @@ import ci_scope  # noqa: E402
 WORKFLOW = Path(__file__).resolve().parents[1] / ".github/workflows/ci.yml"
 SOLVER_WORKFLOW = WORKFLOW.parent / "solver-assertions.yml"
 # The jobs a run may leave out, by the output of `changes` that chooses each (infra/ci_scope.py).
-CHOSEN = {"infrastructure-evidence": "evidence", "api-compatibility": "api", "java-javac": "java", "java-nullability": "java", "portal-checks": "portal", "portal-image": "image",
+CHOSEN = {"infrastructure-evidence": "evidence", "api-compatibility": "api", "java-javac": "java", "java-nullability": "java", "rust-engine": "engine", "portal-checks": "portal", "portal-image": "image",
           "integration-core": "integration", "vm-stack": "vm", "browser-regressions": "browser"}
 
 
@@ -69,7 +69,7 @@ class ParallelCiContractTest(unittest.TestCase):
 
     def test_aggregates_require_success_from_every_dependency(self):
         groups = {
-            "build-and-unit": ["java-javac", "java-nullability", "portal-checks", "portal-image", "infrastructure-evidence", "api-compatibility"],
+            "build-and-unit": ["java-javac", "java-nullability", "rust-engine", "portal-checks", "portal-image", "infrastructure-evidence", "api-compatibility"],
             "booking-and-optimizer-integration": ["integration-core", "vm-stack"],
         }
         for gate, dependencies in groups.items():
@@ -235,6 +235,14 @@ class ParallelCiContractTest(unittest.TestCase):
                              ("java-nullability", "campaign-benchmark,nullability")]:
             self.assertIn(f"./mvnw -P{profile} clean verify", self.jobs[key])
             self.assertNotIn("-DskipTests", self.jobs[key])
+
+    def test_the_rust_engine_is_built_as_committed(self):
+        job = self.jobs["rust-engine"]
+        self.assertIn("        working-directory: scheduler-rs\n", job)
+        self.assertIn("run: cargo clippy --workspace --all-targets --locked -- -D warnings\n", job)
+        self.assertIn("run: cargo test --workspace --locked\n", job)
+        toolchain = (WORKFLOW.parents[2] / "scheduler-rs/rust-toolchain.toml").read_text(encoding="utf-8")
+        self.assertRegex(toolchain, r'(?m)^channel = "\d+\.\d+\.\d+"$')
 
 
 class SolverCampaignContractTest(unittest.TestCase):

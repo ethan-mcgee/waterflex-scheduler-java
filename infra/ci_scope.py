@@ -22,6 +22,7 @@ ALWAYS = {
 # A pull request runs these for the files it changes.
 JOBS = {
     "java": "Java build and tests",
+    "engine": "Rust engine",
     "portal": "Portal checks",
     "image": "Portal image",
     "integration": "Database and core workflows",
@@ -66,6 +67,11 @@ RULES = (
     ("campaign-benchmark/**", ("java",)),
     ("experiments/**", ("java",)),
     ("run_experiment.py", NOTHING_MORE),
+
+    # The Rust engine. Both sides test the fixtures: Java that they are what it says, Rust that it says the same.
+    ("scheduler-rs/fixtures/**", ("java", "engine")),
+    ("scheduler-rs/**", ("engine",)),
+
     # The contract is held against the Java types, the portal's calls and a running scheduler.
     ("docs/api/**", ("java", "portal", "integration")),
 

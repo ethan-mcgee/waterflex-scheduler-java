@@ -1,6 +1,6 @@
 # CI runtime and coverage
 
-`.github/workflows/ci.yml` runs on pull requests to `main` and pushes to `main`. Markdown-only changes skip it. A pull request runs the jobs that check what it changes, and the push that merges it runs the jobs the pull request left out ([Which jobs a run gets](#which-jobs-a-run-gets)). Independent work runs in parallel jobs to shorten push-to-result time; more concurrent runners and repeated service setup cost more total runner minutes. The three longest checks also run in parts, one job each. GitHub limits how many jobs an account runs at once (20 on the Free plan), and a full run already starts 16 at once, so a finer split would mostly wait in the queue.
+`.github/workflows/ci.yml` runs on pull requests to `main` and pushes to `main`. Markdown-only changes skip it. A pull request runs the jobs that check what it changes, and the push that merges it runs the jobs the pull request left out ([Which jobs a run gets](#which-jobs-a-run-gets)). Independent work runs in parallel jobs to shorten push-to-result time; more concurrent runners and repeated service setup cost more total runner minutes. The three longest checks also run in parts, one job each. GitHub limits how many jobs an account runs at once (20 on the Free plan), and a full run already starts 17 at once, so a finer split would mostly wait in the queue.
 
 Two other workflows run outside pull requests: `solver-assertions.yml` (Timefold `FULL_ASSERT`, `NON_INTRUSIVE_FULL_ASSERT` and `PHASE_ASSERT` campaigns, on every night after the solver's code changed) and `maintenance.yml` (weekly image builds, vulnerability scans of the built and the released images, and npm audit; the runbook's ["The weekly image scan"](operations-runbook.md#the-weekly-image-scan) says what to do when one fails).
 
@@ -9,6 +9,7 @@ Two other workflows run outside pull requests: `solver-assertions.yml` (Timefold
 - `changes`: chooses the jobs below that the run needs (`infra/ci_scope.py`) and lists them on the run's summary page.
 - `java-javac`: the complete Maven reactor, including the opt-in `campaign-benchmark` module, under javac.
 - `java-nullability`: the same reactor under ECJ with the strict nullability settings (`-Pnullability`, reading `.settings/org.eclipse.jdt.core.prefs`).
+- `rust-engine`: formatting, Clippy and the tests of the Rust workspace (`scheduler-rs/`), with the compiler and the crates it pins.
 - `portal-checks`: Prisma generation, lint, typecheck, unit tests and production build of `web/`, plus the host conformance kit's typecheck and unit tests.
 - `portal-image`: builds `web/Dockerfile` and runs it as Compose does against a throwaway Postgres (`infra/check-web-image.sh`): the migrations, the client list, the client setup, the overnight worker, the portal's pages and the stop signal.
 - `infrastructure-evidence`: actionlint and ShellCheck on the workflows, Compose configuration and the experiment and campaign toolkit tests. The field evidence, generated reports and Timefold audit live in the local `research/` folder and are checked there, not in CI. Java 25 is required by the real-JVM lifecycle fixture.
@@ -22,7 +23,7 @@ Two other workflows run outside pull requests: `solver-assertions.yml` (Timefold
   - `failover`: a hung booking replica and the 503 with no replica.
 - `browser-regressions`: Playwright Chromium against an isolated schema, in five parts by area of the portal (`schedule`, `work-orders`, `customers`, `optimize-recurring` and `other`), each with its own database. `web/lib/browserSegments.ts` lists the specs of each part, and `other` takes every spec it does not list, so a new spec needs no change there. To run one part locally, set `UI_SEGMENT` for `npm run test:ui`. To look for a race that only a slow runner loses, set `UI_CPU_THROTTLE=4` as well, which runs the page's scripts four times slower. The satellite map tests run in `customers`, the shortest part.
 
-**Build and unit** (needs `java-javac`, `java-nullability`, `portal-checks`, `portal-image`, `infrastructure-evidence`, `api-compatibility`) and **Booking and optimizer integration** (needs `integration-core`, `vm-stack`) are aggregate checks. They run with `always()` and succeed only when every dependency's result is `success`, which for a job in parts means every part, or when `changes` succeeded and left the job out. A failure, a cancellation or a skip for any other reason cannot produce a green aggregate. Cancelling the whole workflow can cancel an aggregate too, which is also not success.
+**Build and unit** (needs `java-javac`, `java-nullability`, `rust-engine`, `portal-checks`, `portal-image`, `infrastructure-evidence`, `api-compatibility`) and **Booking and optimizer integration** (needs `integration-core`, `vm-stack`) are aggregate checks. They run with `always()` and succeed only when every dependency's result is `success`, which for a job in parts means every part, or when `changes` succeeded and left the job out. A failure, a cancellation or a skip for any other reason cannot produce a green aggregate. Cancelling the whole workflow can cancel an aggregate too, which is also not success.
 
 `infra/test_ci_workflow_contract.py` pins this structure: it checks the jobs, the aggregates' dependencies, that every integration check runs in exactly one part, that a change to a script a job runs also runs that job, and that retired jobs and settings stay gone. `web/lib/browserSegments.test.ts` checks that every browser spec runs in exactly one part and that CI runs all of them.
 
@@ -36,6 +37,7 @@ The script holds one ordered list of rules, from a path to the jobs that check i
 
 - **Always:** `infrastructure-evidence`, whose tests read files from the whole repository, and `api-compatibility`.
 - **The scheduler and the calculation engine:** both Java jobs, `integration-core` and `vm-stack`, and for the scheduler's own sources `portal-checks`, which compares them with the API contract.
+- **`scheduler-rs/`:** `rust-engine`. The route timings in `scheduler-rs/fixtures/` add both Java jobs, which check that they are still what Java says.
 - **The portal's pages:** `portal-checks` and every part of `browser-regressions`, since the pages share one frame and `web/lib`. `web/lib` and the portal's API routes add `integration-core`; its packages, database and scripts also add `portal-image`.
 - **`deploy/` and `infra/images/`:** `vm-stack`.
 - **Everything:** a change to `ci.yml` or to the rules themselves, and any file no rule names, so a new folder is checked in full until a rule says what it affects.
