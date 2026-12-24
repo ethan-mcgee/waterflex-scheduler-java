@@ -10,10 +10,11 @@ The engine that will plan technician days in place of Timefold, and the workspac
   - `cost.rs`: the exact cost and the one weighted number that ranks plans.
   - `timing.rs`: the cheapest timing of one technician's route.
   - `segment.rs`: a constant-time lower bound that rejects most moves that cannot hold.
+  - `search.rs`, `plan.rs`: the daily search and the routes it changes.
   - `checker.rs`: an independent check of a finished plan. The check reads the day as given and calls nothing from the timing or the derived tables.
 - **`crates/cli/`:** `scheduler-cli`, which runs the engine on day files.
 - **`fixtures/`:** Routes timed by the Java scheduler. `EngineFixtureTest` in `scheduler-service` keeps them equal to what Java says.
-- **`yardstick/`:** 50 made-up days from the algorithm review of 2026-12-24, with the best known plan of each and a proven lower bound on its cost (`best.json`). 43 of the plans are proven best.
+- **`yardstick/`:** 50 made-up days from the algorithm review of 2026-12-24, with the best known plan of each and a proven lower bound on its cost (`best.json`). 43 of the plans are proven best. The search here has since found better plans for five of the others.
 
 ## The day format
 
@@ -25,6 +26,22 @@ These fields are reserved and refused by name until the engine supports them:
 - `capacity` of a technician and `load` of a visit, for parts
 - `prize` of a visit, for optional jobs
 - `startsWith` of a visit, for jobs that need two technicians
+
+## The search
+
+`search` starts from the day's own routes. In each iteration it takes a few runs of neighboring visits out of the plan and puts each visit back where it adds least, then keeps the new plan or undoes it. It accepts a worse plan often at first and rarely at the end. This is the ruin and recreate of Christiaens and Vanden Berghe, "Slack Induction by String Removals for Vehicle Routing Problems" (Transportation Science, 2020).
+
+- **Every rule holds at every step.** A visit that fits nowhere is left out, at a price above every other, and is tried again in each iteration.
+- **Few routes are timed.** A route answers where a visit fits best once, and the answer is kept under a hash of the route. A new question bounds every place in constant time and times only the places that can still win.
+- **Threads** search on their own and exchange plans after a fixed number of iterations. With an iteration limit and no time limit, the same day, seed and thread count give the same plan.
+
+Measure it on the yardstick days with 1 second, 1 thread, 2 seeds and 6 days at once:
+
+```sh
+cargo run --release -p scheduler-cli -- yardstick yardstick 1 1 2 6
+```
+
+Each line has the plan's cost and the best known one. The command fails when a plan breaks a rule or costs less than a proven lower bound.
 
 ## Checks
 
