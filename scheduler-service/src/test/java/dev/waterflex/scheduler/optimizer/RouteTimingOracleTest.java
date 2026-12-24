@@ -45,6 +45,15 @@ class RouteTimingOracleTest {
         check(90210, new PlanFacts.ArrivalBuffer(50, 0, 240));
     }
 
+    /**
+     * Seeds whose days include a route that fits its paid limit only when the technician leaves later and spends some
+     * buffer, or that uses least buffer that way. Both timings once refused the first kind and overspent the second.
+     */
+    @Test void aLaterDepartureMaySpendBufferToFitThePaidLimit() {
+        for (long seed : new long[]{657, 1953, 1907}) check(seed, new PlanFacts.ArrivalBuffer(25, 10, 30));
+        for (long seed : new long[]{657, 1328, 1407}) check(seed, new PlanFacts.ArrivalBuffer(50, 0, 240));
+    }
+
     private static void check(long seed, PlanFacts.ArrivalBuffer buffer) { check(seed, buffer, false); }
 
     private static void check(long seed, PlanFacts.ArrivalBuffer buffer, boolean withLunch) {

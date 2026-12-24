@@ -195,6 +195,8 @@ public final class RouteEvaluator {
         final Map<Choice, List<Placement>> choices = new HashMap<>();
         final Map<Prefix, List<Placement>> visited = new HashMap<>();
         @Nullable Placement best;
+        /** Whether a placement was refused for its paid minutes with waiting left, and whether later departures may now spend buffer. */
+        boolean refused, spending;
         TimingValidation(DayPlan plan, TechRoute route) {
             this.plan = plan; this.route = route; intervals = workingIntervals(route); lunch = route.getLunch();
             int holding = -1;
@@ -219,6 +221,12 @@ public final class RouteEvaluator {
         }
 
         @Nullable Placement solve() {
+            Placement usual = attempt();
+            if (!refused || plan.getArrivalBuffer().none()) return usual;
+            spending = true; best = null; choices.clear(); visited.clear();
+            return attempt();
+        }
+        @Nullable Placement attempt() {
             Placement empty = new Placement(0, 0, 0, 0, 0, 0, Required.value(Map.of()), Required.value(List.of()), null);
             if (route.getVisits().isEmpty()) return empty;
             if (intervals.size() == 1) {
@@ -272,16 +280,13 @@ public final class RouteEvaluator {
             Work work = Required.value(intervals.get(interval));
             TechRoute.Lunch known = interval == lunchInterval ? lunch : null;
             if (known == null) {
-                Placement only = walk(work, first, end, null, LunchAt.END, -1);
-                return only == null ? Required.value(List.of()) : Required.value(List.of(only));
+                return walk(work, first, end, null, LunchAt.END, -1);
             }
             LunchAt atCustomer = known.order().beforeTheDrive() ? LunchAt.AFTER : LunchAt.BEFORE;
-            List<@Nullable Placement> walked = new ArrayList<>();
-            walked.add(walk(work, first, end, known, LunchAt.START, -1));
-            for (int index = first; index < end; index++) walked.add(walk(work, first, end, known, atCustomer, index));
-            walked.add(walk(work, first, end, known, LunchAt.END, -1));
             List<Placement> candidates = new ArrayList<>();
-            for (@Nullable Placement each : walked) if (each != null) candidates.add(each);
+            candidates.addAll(walk(work, first, end, known, LunchAt.START, -1));
+            for (int index = first; index < end; index++) candidates.addAll(walk(work, first, end, known, atCustomer, index));
+            candidates.addAll(walk(work, first, end, known, LunchAt.END, -1));
             List<Placement> kept = new ArrayList<>();
             for (Placement each : candidates) {
                 Placement candidate = Required.value(each);
@@ -299,13 +304,13 @@ public final class RouteEvaluator {
          * the lunch past its latest start. Without {@code known} it is the segment without a lunch; with it the lunch is
          * taken where {@code at} and {@code index} say, or the walk returns null where it cannot be.
          */
-        @Nullable Placement walk(Work work, int first, int end, TechRoute.@Nullable Lunch known, LunchAt at, int index) {
+        List<Placement> walk(Work work, int first, int end, TechRoute.@Nullable Lunch known, LunchAt at, int index) {
             List<Stop> stops = new ArrayList<>();
             for (int position = first; position < end; position++) {
                 PlanVisit visit = Required.value(route.getVisits().get(position));
                 String previous = position == first ? route.getId() : route.getVisits().get(position - 1).getId();
                 DayPlan.RoadLeg road = plan.getMatrix().get(previous + ">" + visit.getId());
-                if (road == null) return null;
+                if (road == null) return Required.value(List.of());
                 long minutes = travel(plan, road);
                 if (known != null && at == LunchAt.BEFORE && position == index) {
                     stops.add(new Stop(null, minutes, road.meters(), known.earliestStart(), known.durationMinutes()));
@@ -317,7 +322,7 @@ public final class RouteEvaluator {
             }
             PlanVisit last = Required.value(route.getVisits().get(end - 1));
             DayPlan.RoadLeg home = plan.getMatrix().get(last.getId() + ">" + route.getId() + ":return");
-            if (home == null) return null;
+            if (home == null) return Required.value(List.of());
             Stop initial = Required.value(stops.getFirst());
             Instant departure = latest(work.start(), Required.value(initial.opens().minus(Duration.ofMinutes(initial.travel()))));
             if (known != null && at == LunchAt.START) departure = latest(departure, Required.value(known.earliestStart().plus(Duration.ofMinutes(known.durationMinutes()))));
@@ -328,16 +333,16 @@ public final class RouteEvaluator {
                 Instant reached = Required.value(clock.plus(Duration.ofMinutes(stop.travel())));
                 Instant arrival = latest(reached, stop.opens());
                 PlanVisit visit = stop.visit();
-                if (visit != null ? !arrival.isBefore(visit.getWindowEnd()) : arrival.isAfter(Required.value(known).latestStart())) return null;
+                if (visit != null ? !arrival.isBefore(visit.getWindowEnd()) : arrival.isAfter(Required.value(known).latestStart())) return Required.value(List.of());
                 clock = Required.value(arrival.plus(Duration.ofMinutes(stop.minutes())));
-                if (clock.isAfter(work.end())) return null;
+                if (clock.isAfter(work.end())) return Required.value(List.of());
                 waiting += Duration.between(reached, arrival).toMinutes();
                 driving += stop.travel(); meters = Math.addExact(meters, stop.meters()); earliest.add(arrival); waits.add(waiting);
                 if (visit != null) ids.add(visit.getId());
             }
             Instant returned = Required.value(clock.plus(Duration.ofMinutes(travel(plan, home))));
-            if (returned.isAfter(work.end())) return null;
-            if (known != null && at == LunchAt.END && latest(returned, known.earliestStart()).isAfter(known.latestStart())) return null;
+            if (returned.isAfter(work.end())) return Required.value(List.of());
+            if (known != null && at == LunchAt.END && latest(returned, known.earliestStart()).isAfter(known.latestStart())) return Required.value(List.of());
             // Backward latest-arrival bounds independently constrain the departure shift. A visit's bound is its buffer
             // deadline less one nanosecond (the window end without a buffer), or its earliest arrival when that is
             // already at or past the deadline: delaying the departure must never add late-arrival buffer seconds. The
@@ -359,13 +364,16 @@ public final class RouteEvaluator {
                 if (position > 0) latestArrival = Required.value(latestArrival.minus(Duration.ofMinutes(Required.value(stops.get(position - 1)).minutes() + stop.travel())));
             }
             Instant latestDeparture = Required.value(latestArrival.minus(Duration.ofMinutes(initial.travel())));
-            long delay = Math.max(0, Math.min(waiting, Duration.between(departure, latestDeparture).toMinutes()));
+            long usual = Math.max(0, Math.min(waiting, Duration.between(departure, latestDeparture).toMinutes()));
+            List<Placement> placements = new ArrayList<>();
+            placements: for (long delay = usual; delay <= (spending ? waiting : usual); delay++) {
             Instant actualDeparture = Required.value(departure.plus(Duration.ofMinutes(delay)));
             Map<String, Instant> arrivals = new LinkedHashMap<>();
             @Nullable Instant lunchStart = null;
             for (int position = 0; position < stops.size(); position++) {
                 Instant shifted = Required.value(Required.value(earliest.get(position)).plus(Duration.ofMinutes(Math.max(0, delay - Required.value(waits.get(position))))));
                 PlanVisit visit = Required.value(stops.get(position)).visit();
+                if (visit != null ? !shifted.isBefore(visit.getWindowEnd()) : shifted.isAfter(Required.value(known).latestStart())) break placements;
                 if (visit != null) arrivals.put(visit.getId(), shifted);
                 else lunchStart = shifted;
             }
@@ -377,12 +385,18 @@ public final class RouteEvaluator {
             }
             List<WorkingSegment> segments = new ArrayList<>(); segments.add(new WorkingSegment(actualDeparture, returned, Required.value(List.copyOf(ids))));
             long buffer = bufferSeconds(reserve, Required.value(route.getVisits().subList(first, end)), arrivals);
-            return new Placement(Duration.between(actualDeparture, returned).toMinutes() - unpaid,
+            placements.add(new Placement(Duration.between(actualDeparture, returned).toMinutes() - unpaid,
                     Math.max(0, Duration.between(latest(actualDeparture, route.getShiftEnd()), returned).toMinutes()),
-                    driving + travel(plan, home), waiting - delay, meters + home.meters(), buffer, arrivals, segments, lunchStart);
+                    driving + travel(plan, home), waiting - delay, meters + home.meters(), buffer, arrivals, segments, lunchStart));
+            }
+            return placements;
         }
 
-        boolean allowed(Placement value) { return value.paid() <= route.getMaxDailyMinutes() && value.overtime() <= route.getMaxOvertimeMinutes(); }
+        boolean allowed(Placement value) {
+            if (value.paid() <= route.getMaxDailyMinutes() && value.overtime() <= route.getMaxOvertimeMinutes()) return true;
+            if (value.paid() > route.getMaxDailyMinutes() && value.waiting() > 0) refused = true;
+            return false;
+        }
         java.math.BigDecimal cost(Placement value) {
             return Monetary.numerator(value.paid(), value.overtime(), value.meters(), plan.getRegularHourly(), plan.getOvertimeHourly(), plan.getMileagePerMile());
         }

@@ -138,7 +138,9 @@ final class RouteTimeline {
         if (lunch != null && lunchStart > lunch.latestStart()) lunchSeconds = ceilingSeconds(lunchStart - lunch.latestStart());
         drive = Math.addExact(drive, returnMinutes); meters = Math.addExact(meters, home.meters());
         long paid = minutes(returned - departure) - (lunch != null && lunchInside ? lunch.duration() / NANOS_PER_MINUTE : 0);
-        long overtime = Math.max(0, minutes(returned - Math.max(departure, offset(origin, route.getShiftEnd()))));
+        long overtimeStart = Math.max(departure, offset(origin, route.getShiftEnd()));
+        long lunchAfterShift = lunch != null && lunchInside ? Math.max(0, Math.addExact(lunchStart, lunch.duration()) - Math.max(lunchStart, overtimeStart)) : 0;
+        long overtime = Math.max(0, minutes(returned - overtimeStart - lunchAfterShift));
         long permitted = 0;
         for (RouteTimingSearch.Block block : blocks) {
             long start = Math.max(departure, block.start()), end = Math.min(returned, block.end());

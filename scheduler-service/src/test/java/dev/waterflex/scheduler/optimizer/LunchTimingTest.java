@@ -191,6 +191,21 @@ class LunchTimingTest {
         assertThrows(IllegalArgumentException.class, () -> plan(30, absent), "over an absence");
     }
 
+    /**
+     * The only job opens as the shift ends, so the route breaks its rules and is scored by the relaxed walk, which puts
+     * the lunch after the job, past the shift's end. Those unpaid minutes are not overtime either: counting them once
+     * made overtime exceed paid time, and scoring the day ended in an exception instead of a penalty.
+     */
+    @Test void anUnpaidLunchAfterTheShiftIsNotOvertime() {
+        DayPlan day = plan(10, route("t", lunch("11:00", "13:30", 30, LUNCH_THEN_DRIVE), visit("a", "17:00", "19:00", 60)));
+        assertFalse(RouteEvaluator.evaluate(day).feasible());
+        var relaxed = RouteTimeline.evaluate(day.getFacts(), Required.value(day.getRoutes().getFirst()), false);
+        // Leaves at 16:50, works 17:00 to 18:00, eats until 18:30 and is back at 18:40.
+        assertEquals(80, relaxed.paidMinutes(), "16:50 to 18:40 less the unpaid half hour");
+        assertEquals(70, relaxed.overtimeMinutes(), "17:00 to 18:40 less the unpaid half hour");
+        assertTrue(DayScoreCalculator.evaluate(day).hardPenalty() > 0, "scored as broken, not refused with an exception");
+    }
+
     /** Both timings agree on the plan: feasible, the same arrivals, cost, buffer and lunches. */
     private static RouteEvaluator.Result agreed(DayPlan day) {
         var evaluated = RouteEvaluator.evaluate(day);
