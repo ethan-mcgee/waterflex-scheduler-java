@@ -2,7 +2,7 @@
 
 use crate::decimal::Decimal;
 use crate::draft::{Point, Road};
-use crate::json::{Invalid, Node, named};
+use crate::json::{Invalid, Node, Object, named};
 use crate::time::{Date, Instant, Zone};
 use serde::Serialize;
 use std::collections::{HashMap, HashSet};
@@ -236,6 +236,18 @@ impl Policy {
         Duration::from_secs((self.cost_search_seconds + self.fairness_search_seconds).unsigned_abs())
     }
 
+    /// How long a call about a booking may take.
+    #[must_use]
+    pub fn booking_time(&self) -> Duration {
+        Duration::from_millis(self.booking_deadline_ms.unsigned_abs())
+    }
+
+    /// How long a search for offers may be refined that could do without; `None` leaves it to the scheduler.
+    #[must_use]
+    pub fn refinement_time(&self) -> Option<Duration> {
+        self.booking_refinement_ms.map(|time| Duration::from_millis(time.unsigned_abs()))
+    }
+
     fn read(node: Node) -> Result<Self, Invalid> {
         let known = ["fairnessBudget", "dailySearch", "costSearchSeconds", "fairnessSearchSeconds"];
         let rest = ["bookingDeadlineMs", "regularWindowThreshold", "bookingRefinementMs", "unimprovedSearchSeconds"];
@@ -446,6 +458,35 @@ impl Appointment {
     }
 }
 
+/// A job that is looking for a place.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Job {
+    /// The host's ID.
+    pub id: String,
+    /// The service it needs.
+    pub service_id: String,
+    /// How long it takes.
+    pub duration_minutes: i64,
+    /// Where.
+    pub location: Location,
+}
+
+impl Job {
+    /// The names of its fields.
+    pub(crate) const FIELDS: [&str; 4] = ["id", "serviceId", "durationMinutes", "location"];
+
+    /// Takes the fields from an object, which may have others as well.
+    pub(crate) fn of(object: &Object) -> Result<Self, Invalid> {
+        Ok(Self {
+            id: object.id("id")?,
+            service_id: object.id("serviceId")?,
+            duration_minutes: object.whole("durationMinutes", 1..=720)?,
+            location: object.required("location", Location::read)?,
+        })
+    }
+}
+
 /// Everything a calculation needs to know. No fact appears twice or refers to one that is missing.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -488,6 +529,17 @@ impl Snapshot {
     pub fn addresses(&self) -> impl Iterator<Item = &Address> {
         let ends = self.technician_days.iter().flat_map(|day| [&day.start, &day.end]);
         ends.chain(self.appointments.iter().map(|visit| &visit.location)).filter_map(Location::unknown)
+    }
+
+    /// Checks that nothing has the ID of this job yet.
+    pub(crate) fn lacks(&self, job: &str) -> Result<(), String> {
+        if self.technician_days.iter().any(|day| day.technician_id == job) {
+            Err(format!("job.id {job} is also a technician ID"))
+        } else if self.appointments.iter().any(|visit| visit.id == job) {
+            Err(format!("job.id {job} is already an appointment in the snapshot"))
+        } else {
+            Ok(())
+        }
     }
 
     /// Checks that no technician-day is on another date. The appointments are then on this one as well.

@@ -3,10 +3,12 @@
 
 pub mod brute;
 
+use engine::booking::Date;
 use engine::checker::{Plan, check};
 use engine::day::{ArrivalBuffer, Day, Leg, Lunch, LunchOrder, Rates, Span, Technician, VERSION, Visit};
 use engine::problem::Problem;
 use engine::search::{Found, Limits, Tuning, search};
+use engine::timing::solve;
 use std::sync::atomic::AtomicBool;
 
 /// A plan from the search alone, without route generation, so that a short one leaves something to find. `None` when the
@@ -245,6 +247,69 @@ pub fn town_day(seed: u64) -> Day {
         onward,
         homeward,
     }
+}
+
+/// A [`small_day`] to find windows in for its last visit: the others are in routes that hold, some of them only held
+/// slots, or left out of the day when they fit nowhere. Some visits are for some of the technicians only.
+pub fn booking_date(seed: u64) -> Date {
+    let random = &mut Random::new(seed ^ 0xB00C);
+    let mut day = small_day(seed, 2 + random.index(2));
+    for who in &mut day.technicians {
+        (who.max_overtime_minutes, who.locked) = (0, 0);
+        who.route.clear();
+        if !random.one_in(3) {
+            who.services.push("rare".into());
+        }
+    }
+    let hours = 1 + random.below(2);
+    for visit in &mut day.visits {
+        if random.one_in(4) {
+            visit.service = "rare".into();
+        }
+    }
+    let problem = Problem::new(&day).expect("a valid day");
+    let mut placed = Vec::new();
+    for visit in 0..5 {
+        for _ in 0..8 {
+            let who = random.index(day.technicians.len());
+            let mut route = day.technicians[who].route.clone();
+            route.insert(random.index(route.len() + 1), visit);
+            if problem.qualified(who, visit) && solve(&problem, who, &route).is_some() {
+                day.technicians[who].route = route;
+                placed.push(visit);
+                break;
+            }
+        }
+    }
+    let copies = 1 + random.index(4);
+    let kept: Vec<usize> = placed.iter().copied().chain(std::iter::repeat_n(5, copies)).collect();
+    let mut day = only(&day, &kept);
+    for (copy, visit) in day.visits.iter_mut().enumerate().skip(placed.len()) {
+        visit.id = format!("job-{copy}");
+        visit.window = Span { start: 480 * 60, end: (480 + hours * 60) * 60 };
+    }
+    Date {
+        copies,
+        held: (0..placed.len()).filter(|_| random.one_in(4)).collect(),
+        starts: (0..=8 - hours).map(|hour| (480 + hour * 60) * 60).collect(),
+        detours: day.technicians.iter().map(|_| (!random.one_in(5)).then(|| random.below(3000))).collect(),
+        day,
+    }
+}
+
+/// The day with only these visits, in this order. A visit may come up more than once.
+fn only(day: &Day, visits: &[usize]) -> Day {
+    let crew = day.technicians.len();
+    let places: Vec<usize> = (0..crew).chain(visits.iter().map(|visit| crew + visit)).collect();
+    let mut left = day.clone();
+    left.visits = visits.iter().map(|&visit| day.visits[visit].clone()).collect();
+    for who in &mut left.technicians {
+        let number = |visit: &usize| visits.iter().position(|other| other == visit).expect("a visit that is kept");
+        who.route = who.route.iter().map(number).collect();
+    }
+    left.onward = places.iter().map(|&from| visits.iter().map(|&to| day.onward[from][to]).collect()).collect();
+    left.homeward = visits.iter().map(|&visit| day.homeward[visit].clone()).collect();
+    left
 }
 
 fn small(value: i64) -> u32 {

@@ -10,7 +10,9 @@ const id = z.string().min(1).max(128);
 const instant = z.iso.datetime({ offset: true });
 const serviceDate = z.iso.date();
 const window = z.object({ start: instant, end: instant }).strict();
-const skippedTechnicianDay = z.object({ technicianId: id, serviceDate, reason: z.enum(["LOCATION_UNRESOLVED"]), message: z.string().min(1) }).strict();
+/** Why a technician-day was left as it is. Only a booking search gives CURRENT_ROUTE_INFEASIBLE (spec 1.16.0). */
+export const skipReason = z.enum(["LOCATION_UNRESOLVED", "CURRENT_ROUTE_INFEASIBLE"]);
+export const skippedTechnicianDay = z.object({ technicianId: id, serviceDate, reason: skipReason, message: z.string().min(1) }).strict();
 // arrivalBufferStart comes only when the snapshot carried a late-arrival buffer.
 const plannedStop = z.object({ appointmentId: id, sequence: z.int().min(0), plannedStart: instant, plannedEnd: instant,
   arrivalBufferStart: instant.optional() }).strict();

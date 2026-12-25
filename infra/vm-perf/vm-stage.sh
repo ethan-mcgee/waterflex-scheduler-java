@@ -15,11 +15,11 @@
 # (infra/deploy-vm.ps1) refuses a commit whose migrations differ from the live release's before it calls this, because
 # scheduler-admin runs the pinned image's migrations on the production database.
 #
-# SCHEDULER_DAILY_ENGINE=rs runs the Rust scheduler in the daily pool for the stage, and an empty value the Java one. The
-# Rust scheduler writes no flight recording, collector log or study receipt.
+# SCHEDULER_BOOKING_ENGINE=rs and SCHEDULER_DAILY_ENGINE=rs run the Rust scheduler in that pool for the stage, and an empty
+# value the Java one. The Rust scheduler writes no flight recording, collector log or study receipt.
 source "$(dirname "$0")/common.sh"
 
-ALLOWED='^(SCHEDULER_REVISION|ROUTING_REVISION|VENDOR_REVISION|SCHEDULER_DAILY_ENGINE|SCHEDULER_(BOOKING|DAILY)_(CPUS|MEMORY|SEARCH_CAPACITY|DB_POOL_SIZE)|SCHEDULER_DAILY_BACKGROUND_LIMIT|SCHEDULER_BOOKING_BACKGROUND_LIMIT|ROUTING_(CPUS|MEMORY)|SCHEDULER_DB_(CPUS|MEMORY)|SCHEDULER_PROXY_CPUS|SCHEDULER_STUDY_PROFILES)$'
+ALLOWED='^(SCHEDULER_REVISION|ROUTING_REVISION|VENDOR_REVISION|SCHEDULER_(BOOKING|DAILY)_(ENGINE|CPUS|MEMORY|SEARCH_CAPACITY|DB_POOL_SIZE|BACKGROUND_LIMIT)|SCHEDULER_BOOKING_CONCURRENT_LIMIT|ROUTING_(CPUS|MEMORY)|SCHEDULER_DB_(CPUS|MEMORY)|SCHEDULER_PROXY_CPUS|SCHEDULER_STUDY_PROFILES)$'
 
 stage=${1:-}
 valid_stage "$stage" || die "usage: vm-stage.sh <stage: lowercase letters, digits, dashes> [KEY=VALUE ...]"
@@ -33,7 +33,7 @@ for pair in "$@"; do
   if [[ $key == *_REVISION ]] && ! [[ $value =~ ^[0-9a-f]{12}$ ]]; then
     die "$key must be a 12-character commit as infra/image-revisions.sh prints it, not '$value'"
   fi
-  if [[ $key == SCHEDULER_DAILY_ENGINE ]] && ! [[ $value =~ ^(rs)?$ ]]; then
+  if [[ $key == SCHEDULER_*_ENGINE ]] && ! [[ $value =~ ^(rs)?$ ]]; then
     die "$key is rs (the Rust scheduler) or empty (the Java one), not '$value'"
   fi
   overrides+=("$pair")
@@ -42,28 +42,30 @@ done
 free=$(free_gb)
 (( free >= MIN_FREE_GB )) || die "only ${free} GB free; a stage needs ${MIN_FREE_GB} GB"
 
-# What the daily pool runs in this stage, and the commit its image is named after: the stage's setting or the live one. The
-# Compose file is the live release's, and one older than SCHEDULER_DAILY_ENGINE runs the Java scheduler whatever it says.
+# What each pool runs in this stage, and the commit its image is named after: the stage's setting or the live one. The
+# Compose file is the live release's, and one older than a pool's setting runs the Java scheduler there whatever it says.
 live_setting() { sed -n "s/^$1=[\"']\{0,1\}\([A-Za-z0-9]*\).*/\1/p" "$LIVE_ENV" | tail -n 1; }
-can_choose=""
-if grep -q SCHEDULER_DAILY_ENGINE "${LIVE_FILES[0]}"; then can_choose=1; fi
-daily_engine=${can_choose:+$(live_setting SCHEDULER_DAILY_ENGINE)}
-daily_revision=$(live_setting SCHEDULER_REVISION)
+can_choose() { grep -q "$1" "${LIVE_FILES[0]}"; }
+declare -A engines=()
+for key in SCHEDULER_BOOKING_ENGINE SCHEDULER_DAILY_ENGINE; do
+  if can_choose "$key"; then engines[$key]=$(live_setting "$key"); fi
+done
+scheduler_revision=$(live_setting SCHEDULER_REVISION)
 
 # The images the stage pins.
 images=() pinned_engine=""
 for pair in "${overrides[@]}"; do
   case $pair in
-    SCHEDULER_REVISION=*) images+=("waterflex-scheduler-engine:${pair#*=}"); pinned_engine=1 daily_revision=${pair#*=} ;;
-    SCHEDULER_DAILY_ENGINE=*)
-      [[ -n $can_choose ]] || die "the live release's Compose file cannot run the Rust scheduler; deploy a release that can first"
-      daily_engine=${pair#*=} ;;
+    SCHEDULER_REVISION=*) images+=("waterflex-scheduler-engine:${pair#*=}"); pinned_engine=1 scheduler_revision=${pair#*=} ;;
+    SCHEDULER_*_ENGINE=*)
+      can_choose "${pair%%=*}" || die "the live release's Compose file cannot run the Rust scheduler there (${pair%%=*}); deploy a release that can first"
+      engines[${pair%%=*}]=${pair#*=} ;;
     ROUTING_REVISION=*) images+=("waterflex-scheduler-routing:${pair#*=}") ;;
     # A live release older than infra/images names the upstream images and has no use for these.
     VENDOR_REVISION=*) if grep -q VENDOR_REVISION "${LIVE_FILES[0]}"; then images+=("waterflex-scheduler-nginx:${pair#*=}" "waterflex-scheduler-postgres:${pair#*=}"); fi ;;
   esac
 done
-if [[ $daily_engine == rs ]]; then images+=("waterflex-scheduler-rs:$daily_revision"); fi
+if [[ " ${engines[*]} " == *" rs "* ]]; then images+=("waterflex-scheduler-rs:$scheduler_revision"); fi
 
 # Each must be on the VM with the label of the commit it is named after.
 registry=${SCHEDULER_IMAGE_REGISTRY:-ghcr.io/ethan-mcgee}
@@ -208,7 +210,7 @@ started=$(date -u +%Y-%m-%dT%H:%M:%SZ)
     id=$(container_of "$service")
     (( first )) || printf ','; first=0
     if [[ -z $id ]]; then printf '{"service":"%s","error":"not running"}' "$service"; continue; fi
-    docker inspect -f '{"service":"'"$service"'","id":"{{.Id}}","image":"{{.Config.Image}}","startedAt":"{{.State.StartedAt}}","nanoCpus":{{.HostConfig.NanoCpus}},"memoryBytes":{{.HostConfig.Memory}},"env":[{{range $i, $e := .Config.Env}}{{if or (eq (index (split $e "=") 0) "SCHEDULER_SEARCH_CAPACITY") (eq (index (split $e "=") 0) "SCHEDULER_SEARCH_BACKGROUND_LIMIT") (eq (index (split $e "=") 0) "SCHEDULER_DAILY_QUEUE_WORKERS") (eq (index (split $e "=") 0) "SCHEDULER_DB_POOL_SIZE") (eq (index (split $e "=") 0) "SCHEDULER_STUDY_PROFILES") (eq (index (split $e "=") 0) "JAVA_TOOL_OPTIONS")}}{{json $e}},{{end}}{{end}}""]}' "$id"
+    docker inspect -f '{"service":"'"$service"'","id":"{{.Id}}","image":"{{.Config.Image}}","startedAt":"{{.State.StartedAt}}","nanoCpus":{{.HostConfig.NanoCpus}},"memoryBytes":{{.HostConfig.Memory}},"env":[{{range $i, $e := .Config.Env}}{{if or (eq (index (split $e "=") 0) "SCHEDULER_SEARCH_CAPACITY") (eq (index (split $e "=") 0) "SCHEDULER_BOOKING_CONCURRENT_LIMIT") (eq (index (split $e "=") 0) "SCHEDULER_SEARCH_BACKGROUND_LIMIT") (eq (index (split $e "=") 0) "SCHEDULER_DAILY_QUEUE_WORKERS") (eq (index (split $e "=") 0) "SCHEDULER_DB_POOL_SIZE") (eq (index (split $e "=") 0) "SCHEDULER_STUDY_PROFILES") (eq (index (split $e "=") 0) "JAVA_TOOL_OPTIONS")}}{{json $e}},{{end}}{{end}}""]}' "$id"
   done
   printf ']}\n'
 } > "$OUT/$stage/stage.json"

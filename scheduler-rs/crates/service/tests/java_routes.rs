@@ -3,7 +3,7 @@
 
 mod made_up;
 
-use made_up::{lines, locate, points, rightly_refused, road};
+use made_up::{lines, points, rightly_refused, road};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use service::answer::{Problem, SkippedTechnicianDay};
@@ -52,12 +52,14 @@ fn refused(failed: Failed) -> Problem {
 
 fn timed(body: &str) -> Result<(u16, String), Problem> {
     let request = EvaluationRequest::read(body)?;
-    evaluate(&request, &points(&request.snapshot), road).map(|evaluation| found(&evaluation)).map_err(refused)
+    evaluate(&request, &points(request.snapshot.addresses()), road)
+        .map(|evaluation| found(&evaluation))
+        .map_err(refused)
 }
 
 fn drawn(body: &str) -> Result<(u16, String), Problem> {
     let request = EvaluationRequest::read(body)?;
-    let (sketches, skipped_technician_days) = sketches(&request, &points(&request.snapshot))?;
+    let (sketches, skipped_technician_days) = sketches(&request, &points(request.snapshot.addresses()))?;
     let along = |path: &[Point]| path.windows(2).map(|ends| line(ends[0], ends[1])).collect();
     let routes = sketches.into_iter().map(|sketch| {
         let roads = sketch.paths().map(along).collect();
@@ -82,8 +84,7 @@ fn placed(body: &str) -> Result<(u16, String), Problem> {
 }
 
 fn places(request: &InsertionRequest, stop: bool) -> Result<(Vec<InsertionDay>, Vec<SkippedTechnicianDay>), Failed> {
-    let mut points = points(&request.snapshot);
-    points.extend(request.job.location.unknown().and_then(|address| Some((address.clone(), locate(address)?))));
+    let points = points(request.snapshot.addresses().chain(request.job.location.unknown()));
     insertions(request, &points, road, &AtomicBool::new(stop))
 }
 

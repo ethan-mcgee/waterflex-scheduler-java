@@ -10,7 +10,6 @@ import dev.waterflex.scheduler.RoadClient;
 import dev.waterflex.scheduler.RoadPoint;
 import dev.waterflex.scheduler.SearchAdmission;
 import java.io.IOException;
-import java.time.*;
 import java.util.*;
 import org.junit.jupiter.api.Test;
 import static dev.waterflex.scheduler.api.MadeUpRequests.*;
@@ -76,34 +75,6 @@ class RouteFixtureTest {
         if (day.path("lunch").isObject() || random.nextInt(4) == 0) return;
         int start = 480 + random.nextInt(18) * 15;
         window(Required.value(((ArrayNode) Required.value(day.get("absences"))).addObject()), null, midnight(day, snapshot), start, start + 15 + random.nextInt(4) * 15, random);
-    }
-
-    private static ZonedDateTime midnight(JsonNode day, ObjectNode snapshot) {
-        return Required.value(LocalDate.parse(day.path("serviceDate").asText()).atStartOfDay(ZoneId.of(snapshot.path("timeZone").asText())));
-    }
-
-    /** Adds the same technician-days once more, this many days later and with appointments of their own. */
-    private static void repeatLater(ObjectNode snapshot, int days) {
-        for (String name : List.of("technicianDays", "appointments")) {
-            ArrayNode all = (ArrayNode) Required.value(snapshot.get(name));
-            for (JsonNode each : List.copyOf(all.valueStream().toList())) {
-                ObjectNode later = (ObjectNode) Required.value(moved(Required.value(each), days));
-                if (name.equals("appointments")) later.put("id", later.path("id").asText() + "-later");
-                all.add(later);
-            }
-        }
-    }
-
-    /** The same value with every date and instant in it this many days later. */
-    private static JsonNode moved(JsonNode value, int days) {
-        JsonNode copy = Required.value(value.deepCopy());
-        if (copy instanceof ObjectNode object) object.properties().forEach(field -> field.setValue(moved(Required.value(field.getValue()), days)));
-        else if (copy instanceof ArrayNode array) for (int index = 0; index < array.size(); index++) array.set(index, moved(Required.value(array.get(index)), days));
-        else if (copy.isTextual() && copy.textValue().matches("\\d{4}-\\d\\d-\\d\\d.*")) {
-            String text = Required.value(copy.textValue());
-            return Required.value(JSON.getNodeFactory().textNode(LocalDate.parse(text.substring(0, 10)).plusDays(days) + text.substring(10)));
-        }
-        return copy;
     }
 
     private static void askForPlaces(ObjectNode request, ObjectNode snapshot, Random random) {

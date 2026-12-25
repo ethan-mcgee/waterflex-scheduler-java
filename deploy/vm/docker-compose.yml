@@ -8,12 +8,14 @@
 # Compute is partitioned with deploy.resources limits, so this machine's share is explicit. To serve another metro, add
 # a routing service like routing-omaha with that metro's map and list it in ROUTING_METRO_URLS.
 #
-# The scheduler runs as two pools of the same image behind scheduler-proxy, the one address WaterFlex Software calls:
-# booking replicas (SCHEDULER_ROLE=booking) answer booking searches, confirms and route calls, and daily replicas
-# (SCHEDULER_ROLE=daily) answer daily and repair proposals and run the queued ones. The daily pool can run the Rust
-# scheduler instead (SCHEDULER_DAILY_ENGINE). Scale a pool by its replica count and its per-replica CPU and memory; each
-# limit applies to every replica of the pool. The defaults fill the VM's 8 vCPU (booking 2, daily 2, routing 2, Postgres
-# 1, proxy 0.5, Prometheus 0.5; infra/test_vm_cpu_budget.py), so scaling one means lowering another.
+# The scheduler runs as two pools behind scheduler-proxy, the one address WaterFlex Software calls: booking replicas
+# (SCHEDULER_ROLE=booking) answer booking searches, confirms and route calls, and daily replicas (SCHEDULER_ROLE=daily)
+# answer daily and repair proposals and run the queued ones. Each pool runs the Java scheduler, or with
+# SCHEDULER_BOOKING_ENGINE=rs or SCHEDULER_DAILY_ENGINE=rs the Rust one (scheduler-rs). Both work on the same database and
+# queue, so a pool can change over at any time (docs/operations-runbook.md, "The Rust scheduler"). Scale a pool by its
+# replica count and its per-replica CPU and memory; each limit applies to every replica of the pool. The defaults fill
+# the VM's 8 vCPU (booking 2, daily 2, routing 2, Postgres 1, proxy 0.5, Prometheus 0.5; infra/test_vm_cpu_budget.py), so
+# scaling one means lowering another.
 name: scheduler-vm
 
 # No Linux capabilities and no way to gain privileges: the services built here (uid 10001, their Dockerfiles) and
@@ -114,13 +116,20 @@ services:
     restart: "no"
 
   # Booking pool: latency first. It takes no queued daily work, so a queued day never takes a slot a booking needs.
-  # Admission capacity matches each replica's cores.
   scheduler-booking:
     <<: *scheduler-replica
+    image: ${SCHEDULER_IMAGE:-waterflex-scheduler-${SCHEDULER_BOOKING_ENGINE:-engine}:${SCHEDULER_REVISION:-dev}}
+    build:
+      context: ../..
+      dockerfile: scheduler-${SCHEDULER_BOOKING_ENGINE:-service}/Dockerfile
+      args: { RELEASE: "${SCHEDULER_RELEASE:-dev}", REVISION: "${SCHEDULER_REVISION:-dev}" }
     environment:
       <<: *scheduler-runtime
       SCHEDULER_ROLE: booking
+      # How many bookings a replica works on at once. The first is for the Java scheduler and matches the replica's cores.
+      # The second is for the Rust one, whose bookings wait for roads and the database most of the time.
       SCHEDULER_SEARCH_CAPACITY: ${SCHEDULER_BOOKING_SEARCH_CAPACITY:-2}
+      SCHEDULER_BOOKING_CONCURRENT_LIMIT: ${SCHEDULER_BOOKING_CONCURRENT_LIMIT:-8}
       # Connections per replica: more than the capacity and confirm slots together, with headroom (the replica checks).
       SCHEDULER_DB_POOL_SIZE: ${SCHEDULER_BOOKING_DB_POOL_SIZE:-10}
       # The part of a client's bookingDeadlineMs kept back to validate and publish the offers (800 to 1000).
@@ -136,9 +145,7 @@ services:
         limits: { cpus: "${SCHEDULER_BOOKING_CPUS:-2}", memory: "${SCHEDULER_BOOKING_MEMORY:-2g}" }
 
   # Daily pool: throughput. Each replica runs up to SCHEDULER_DAILY_BACKGROUND_LIMIT daily calculations at once (at
-  # most its search capacity), with as many queue workers. SCHEDULER_DAILY_ENGINE=rs runs the Rust scheduler
-  # (scheduler-rs) here; without it the pool runs the Java one, like the booking pool. Both work on the same database and
-  # queue, so the pool can change over at any time (docs/operations-runbook.md, "The Rust scheduler").
+  # most its search capacity), with as many queue workers.
   scheduler-daily:
     <<: *scheduler-replica
     image: ${SCHEDULER_IMAGE:-waterflex-scheduler-${SCHEDULER_DAILY_ENGINE:-engine}:${SCHEDULER_REVISION:-dev}}

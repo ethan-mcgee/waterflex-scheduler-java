@@ -13,9 +13,8 @@ ROOT = Path(__file__).resolve().parents[1]
 REVISION = re.compile(r"^[0-9a-f]{12}$")
 # The patched third-party images the VM runs (infra/images).
 VENDORED = ["nginx", "postgres", "prometheus", "nominatim"]
-# The daily pool's image and Dockerfile, both chosen by SCHEDULER_DAILY_ENGINE: empty for Java, rs for Rust.
-DAILY_IMAGE = "image: ${SCHEDULER_IMAGE:-waterflex-scheduler-${SCHEDULER_DAILY_ENGINE:-engine}:${SCHEDULER_REVISION:-dev}}"
-DAILY_DOCKERFILE = "dockerfile: scheduler-${SCHEDULER_DAILY_ENGINE:-service}/Dockerfile"
+# Each pool's setting picks its image and what builds it: empty for the Java scheduler, rs for the Rust one.
+ENGINES = {"booking": "SCHEDULER_BOOKING_ENGINE", "daily": "SCHEDULER_DAILY_ENGINE"}
 
 
 def bash():
@@ -98,23 +97,26 @@ class ReleaseTest(unittest.TestCase):
             self.assertIn(f"waterflex-scheduler-{name}:$vendor", read("infra/ship-images.sh"))
         self.assertIn("[[ $vendor != none ]]", self.workflow)
 
-    def test_the_daily_pool_can_run_the_rust_scheduler(self):
-        # One setting picks the image and what builds it, for the daily pool alone; without it the pool runs Java.
-        for relative, image in [("deploy/vm/docker-compose.yml", DAILY_IMAGE),
-                                ("docker-compose.yml", "image: waterflex-scheduler-${SCHEDULER_DAILY_ENGINE:-engine}:local")]:
-            with self.subTest(file=relative):
-                text = read(relative)
-                daily = re.search(r"(?m)^  scheduler-daily:\n((?:    .*\n)+)", text).group(1)
-                for line in [image, DAILY_DOCKERFILE]:
-                    self.assertIn(f" {line}\n", daily)
-                    self.assertEqual(text.count(line), 1, "only the daily pool changes over")
-        self.assertEqual(self.example["SCHEDULER_DAILY_ENGINE"], "")
+    def test_each_pool_can_run_the_rust_scheduler(self):
+        # One setting picks the image and what builds it, for one pool alone; without it the pool runs Java.
+        for relative, image in [("deploy/vm/docker-compose.yml",
+                                 "image: ${SCHEDULER_IMAGE:-waterflex-scheduler-${%s:-engine}:${SCHEDULER_REVISION:-dev}}"),
+                                ("docker-compose.yml", "image: waterflex-scheduler-${%s:-engine}:local")]:
+            text = read(relative)
+            for pool, setting in ENGINES.items():
+                with self.subTest(file=relative, pool=pool):
+                    service = re.search(rf"(?m)^  scheduler-{pool}:\n((?:    .*\n)+)", text).group(1)
+                    for line in [image % setting, "dockerfile: scheduler-${%s:-service}/Dockerfile" % setting]:
+                        self.assertIn(f" {line}\n", service)
+                        self.assertEqual(text.count(line), 1, "only this pool changes over")
+                    self.assertIn(f"SCHEDULER_ROLE: {pool}\n", service)
+                    self.assertEqual(self.example[setting], "")
         # Both images carry the release's commit, so a release brings, checks and records the Rust one like the others.
         self.assertIn('publish waterflex-scheduler-rs scheduler-rs/Dockerfile "$rust" .', self.workflow)
-        self.assertIn('obtain scheduler-daily "waterflex-scheduler-rs:$rust" "$rust"', self.script)
+        self.assertIn('obtain "$rust_pool" "waterflex-scheduler-rs:$rust" "$rust"', self.script)
         self.assertIn('"waterflex-scheduler-rs:$rust"', read("infra/ship-images.sh"))
         self.assertIn('"waterflex-scheduler-rs:$rust"', read("infra/deploy-vm.ps1"))
-        self.assertIn('"waterflex-scheduler-rs:$daily_revision"', read("infra/vm-perf/vm-stage.sh"))
+        self.assertIn('"waterflex-scheduler-rs:$scheduler_revision"', read("infra/vm-perf/vm-stage.sh"))
         # A failed build of it leaves every image a VM on Java needs already published.
         self.assertGreater(self.workflow.index("publish waterflex-scheduler-rs"), self.workflow.index('publish "waterflex-scheduler-$name"'))
         self.assertIn("[[ $rust != none ]]", self.workflow)
@@ -251,7 +253,7 @@ class ReleaseTest(unittest.TestCase):
             env = dict(os.environ, PERF_HOME=home, CHECKOUT=str(ROOT), LIVE_ENV=str(Path(home) / "live.env"),
                        LIVE_COMPOSE_FILES=str(ROOT / "deploy" / "vm" / "docker-compose.yml").replace("\\", "/"))
             for setting in ["SCHEDULER_REVISION=main", "ROUTING_REVISION=ABCDEF123456", "VENDOR_REVISION=none", "SCHEDULER_REVISION=8acf5d1b51c", "SCHEDULER_IMAGE=x",
-                            "SCHEDULER_DAILY_ENGINE=java"]:
+                            "SCHEDULER_DAILY_ENGINE=java", "SCHEDULER_BOOKING_ENGINE=java", "SCHEDULER_ADMIN_ENGINE=rs"]:
                 with self.subTest(setting=setting):
                     run = subprocess.run([shell, "infra/vm-perf/vm-stage.sh", "probe", setting], cwd=ROOT, env=env,
                                          capture_output=True, text=True)
@@ -269,7 +271,7 @@ class ReleaseTest(unittest.TestCase):
             self.assertRegex(run.stderr + run.stdout, r"waterflex-scheduler-engine:8acf5d1b51cc|GB free")
             self.assertEqual(list(Path(home).glob("stages/*")), [], "nothing was written for a stage whose image is missing")
 
-    def test_a_test_stage_brings_the_image_its_daily_pool_runs(self):
+    def test_a_test_stage_brings_the_image_its_pools_run(self):
         # Without it the stage would start the other scheduler, or none, and its readings would be about the wrong one.
         shell = bash()
         if shell is None or not measures_free_space(shell):
@@ -278,11 +280,14 @@ class ReleaseTest(unittest.TestCase):
         rust, live, pinned = "waterflex-scheduler-rs:", "111111111111", "222222222222"
         with tempfile.TemporaryDirectory() as home:
             older = Path(home) / "older.yml"
-            older.write_text(compose.read_text(encoding="utf-8").replace("SCHEDULER_DAILY_ENGINE", "UNKNOWN"), encoding="utf-8")
+            # The first release with the Rust scheduler had a setting for the daily pool only.
+            older.write_text(compose.read_text(encoding="utf-8").replace("SCHEDULER_BOOKING_ENGINE", "UNKNOWN"), encoding="utf-8")
             cases = [("SCHEDULER_DAILY_ENGINE=", compose, "SCHEDULER_DAILY_ENGINE=rs", f"{rust}{live} is not on the VM"),
                      ("SCHEDULER_DAILY_ENGINE='rs' # since June", compose, "SCHEDULER_DAILY_CPUS=2", f"{rust}{live} is not on the VM"),
+                     ("SCHEDULER_BOOKING_ENGINE=rs", compose, "SCHEDULER_DAILY_ENGINE=", f"{rust}{live} is not on the VM"),
                      ("SCHEDULER_DAILY_ENGINE=rs", compose, f"SCHEDULER_REVISION={pinned}", f"waterflex-scheduler-engine:{pinned} is not on the VM"),
-                     ("", older, "SCHEDULER_DAILY_ENGINE=rs", "cannot run the Rust scheduler")]
+                     ("", older, "SCHEDULER_DAILY_ENGINE=rs", f"{rust}{live} is not on the VM"),
+                     ("", older, "SCHEDULER_BOOKING_ENGINE=rs", "cannot run the Rust scheduler there (SCHEDULER_BOOKING_ENGINE)")]
             for setting, file, asked, said in cases:
                 with self.subTest(live=setting, asked=asked):
                     (Path(home) / "live.env").write_text(f"SCHEDULER_REVISION={live}\n{setting}\n", encoding="utf-8")

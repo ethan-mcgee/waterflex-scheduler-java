@@ -2,7 +2,7 @@
 
 use crate::answer::{Decision, ErrorCode, Problem, Proposal};
 use crate::draft::Draft;
-use crate::facts::Policy;
+use crate::facts::{Policy, TechnicianDay};
 use crate::request::Request;
 use crate::time::{Date, Instant, Zone};
 use engine::checker::Plan;
@@ -10,6 +10,7 @@ use engine::daily::{Effort, Reason, current, improve, repair};
 use engine::day::{Day, Refused};
 use engine::diagnosis::Broken;
 use engine::problem::Problem as Tables;
+use engine::replan::with_absence;
 use engine::search::{Limits, Tuning};
 use std::sync::atomic::AtomicBool;
 use std::time::Duration;
@@ -90,7 +91,7 @@ pub fn calculate(
     };
     let nothing = |id, plan: &Plan| {
         let reason = if absence.is_none() { "No appointments to optimize" } else { "No appointments to repair" };
-        Ok(draft.proposal(request, id, (Decision::NoImprovement, reason), plan, None))
+        Ok(draft.proposal(request, id, (Decision::NoImprovement, reason), (day, plan), None))
     };
     if draft.days().len() == 0 {
         return nothing(id, &Plan::default());
@@ -109,7 +110,11 @@ pub fn calculate(
         Some((technician, off)) => repair(day, &own, technician, off, effort, cancel),
     };
     let answer = answer?;
-    Ok(draft.proposal(request, id, verdict(answer.reason), &answer.plan, answer.bound))
+    // Only the routes of a repair that was found are for the day with the new time off.
+    let changed = off.filter(|_| answer.reason == Reason::Repaired);
+    let changed = changed.map(|(technician, off)| with_absence(day, technician, off)).transpose()?;
+    let day = changed.as_ref().unwrap_or(day);
+    Ok(draft.proposal(request, id, verdict(answer.reason), (day, &answer.plan), answer.bound))
 }
 
 /// The decision and its reason: the policy's code, a colon and a sentence for a dispatcher.
@@ -136,39 +141,44 @@ fn verdict(reason: Reason) -> (Decision, &'static str) {
     (decision, words)
 }
 
-/// Which technician-days break which rules, and by how much. An API day has no overtime, so coming back after the end of
-/// the shift reads as work outside it.
-fn infeasible(draft: &Draft, broken: &[Broken]) -> String {
+/// Which rules a technician-day breaks and by how much, in words that go on after its name. An API day has no overtime, so
+/// coming back after the end of the shift reads as work outside it.
+pub(crate) fn breaks(day: &TechnicianDay, broken: &Broken) -> String {
     let minutes = |seconds: i64| (seconds + 59) / 60;
     let count = |number: usize, one: &str| format!("{number} {one}{}", if number == 1 { "" } else { "s" });
-    let days = draft.days().zip(broken).filter(|(_, broken)| !broken.holds()).map(|(day, broken)| {
-        let mut rules = Vec::new();
-        if broken.roads > 0 {
-            rules.push(format!("has {} with no road", count(broken.roads, "leg")));
-        }
-        if broken.unqualified > 0 {
-            rules.push(format!("has {} it is not qualified for", count(broken.unqualified, "appointment")));
-        }
-        if broken.late > 0 {
-            rules.push(format!("arrives {} min past the end of its arrival windows", minutes(broken.late)));
-        }
-        if broken.outside > 0 {
-            rules.push(format!("works {} min outside its shift or during an absence", minutes(broken.outside)));
-        }
-        if broken.over > 0 {
-            rules.push(format!("is {} min over its paid or overtime limit", broken.over));
-        }
-        if let Some(lunch) = day.lunch.filter(|_| broken.lunch > 0) {
-            rules.push(format!(
-                "has no room for its {} min lunch between {} and {} (it would end {} min late)",
-                lunch.duration_minutes,
-                lunch.earliest_start,
-                lunch.latest_end,
-                minutes(broken.lunch)
-            ));
-        }
-        format!("{} on {} {}", day.technician_id, day.service_date, rules.join(", "))
-    });
+    let mut rules = Vec::new();
+    if broken.roads > 0 {
+        rules.push(format!("has {} with no road", count(broken.roads, "leg")));
+    }
+    if broken.unqualified > 0 {
+        rules.push(format!("has {} it is not qualified for", count(broken.unqualified, "appointment")));
+    }
+    if broken.late > 0 {
+        rules.push(format!("arrives {} min past the end of its arrival windows", minutes(broken.late)));
+    }
+    if broken.outside > 0 {
+        rules.push(format!("works {} min outside its shift or during an absence", minutes(broken.outside)));
+    }
+    if broken.over > 0 {
+        rules.push(format!("is {} min over its paid or overtime limit", broken.over));
+    }
+    if let Some(lunch) = day.lunch.filter(|_| broken.lunch > 0) {
+        rules.push(format!(
+            "has no room for its {} min lunch between {} and {} (it would end {} min late)",
+            lunch.duration_minutes,
+            lunch.earliest_start,
+            lunch.latest_end,
+            minutes(broken.lunch)
+        ));
+    }
+    rules.join(", ")
+}
+
+/// Why the current routes do not hold.
+fn infeasible(draft: &Draft, broken: &[Broken]) -> String {
+    let broken = draft.days().zip(broken).filter(|(_, broken)| !broken.holds());
+    let days =
+        broken.map(|(day, broken)| format!("{} on {} {}", day.technician_id, day.service_date, breaks(day, broken)));
     format!(
         "The current routes do not hold, so nothing was proposed (minutes are as timed in the given order): {}. Send routes that hold, or a repair proposal for the technician-day",
         days.collect::<Vec<_>>().join("; ")

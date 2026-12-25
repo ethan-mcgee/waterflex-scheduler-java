@@ -117,6 +117,9 @@ async function main() {
     assert.deepEqual(before.stops.map(stop => [stop.id, stop.sequence]), [[of(A, "far"), 0], [of(A, "near"), 1]]);
     assert.equal(before.features.length, 3, "Depot, far visit, near visit and back to the depot are three legs");
     assert.deepEqual(before.endpoints?.map(endpoint => endpoint.technicianId), [of(A, "tech")]);
+    const busiest = before.totals?.busiest;
+    assert.equal(busiest?.technicianId, of(A, "tech"), "The only technician is the busiest");
+    assert.ok(busiest !== undefined && busiest.paidMinutes > (before.totals?.seconds ?? Infinity) / 60, "Paid work is the drives and the visits");
     const other = await geometry(B);
     assert.deepEqual(other.stops.map(stop => stop.id), [of(B, "own")], "Another client's board shows none of this client's stops");
     assert.ok(other.features.every(feature => feature.properties.technicianId === of(B, "tech")));

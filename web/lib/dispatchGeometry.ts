@@ -1,3 +1,5 @@
+import type { Workload } from "./planDiff";
+
 export type RoadFeature = {
   type: "Feature";
   properties: { technicianId: string; interval: string; legIndex: number; seconds: number; meters: number };
@@ -17,7 +19,9 @@ export type GeometryResponse = {
   skippedTechnicianDays?: Array<{ technicianId: string; reason: string; message: string }>;
 };
 export type RouteAnchor = "HOME" | "DEPOT";
-export type GeometryTotals = { seconds: number; meters: number; costCents: number | null; costUnavailableReason?: string };
+export type GeometryTotals = { seconds: number; meters: number; costCents: number | null; costUnavailableReason?: string;
+  /** The plan's busiest technician; missing when the day could not be priced or the scheduler does not say. */
+  busiest?: Workload };
 
 function object(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null;
@@ -31,10 +35,15 @@ function nonnegative(value: unknown): value is number {
 function anchor(value: unknown): value is RouteAnchor {
   return value === "HOME" || value === "DEPOT";
 }
+function workload(value: unknown): value is Workload {
+  return object(value) && typeof value.technicianId === "string" && value.technicianId.length > 0 &&
+    nonnegative(value.paidMinutes) && nonnegative(value.regularMinutes) && value.regularMinutes > 0 && value.paidMinutes <= value.regularMinutes;
+}
 function totals(value: unknown): value is GeometryTotals {
   if (!object(value) || !nonnegative(value.seconds) || !nonnegative(value.meters)) return false;
   if (value.costCents === null)
-    return typeof value.costUnavailableReason === "string" && value.costUnavailableReason.length > 0;
+    return typeof value.costUnavailableReason === "string" && value.costUnavailableReason.length > 0 && value.busiest === undefined;
+  if (value.busiest !== undefined && !workload(value.busiest)) return false;
   return nonnegative(value.costCents) && Number.isInteger(value.costCents) && value.costUnavailableReason === undefined;
 }
 

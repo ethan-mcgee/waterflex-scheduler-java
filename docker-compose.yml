@@ -113,13 +113,20 @@ services:
   # one address the portal calls. Booking replicas answer booking searches, confirms and route calls (the Schedule's road
   # routes and drive times); daily replicas answer daily and repair proposals and run the queued ones, so an overnight
   # run never takes a slot the Schedule or a booking needs. Each pool's admission, CPU and memory match the VM's defaults
-  # and use its variable names, so .env can raise them.
+  # and use its variable names, so .env can raise them. SCHEDULER_BOOKING_ENGINE=rs and SCHEDULER_DAILY_ENGINE=rs run the
+  # Rust scheduler (scheduler-rs) in that pool in place of the Java one (docs/operations-runbook.md, "The Rust scheduler").
   scheduler-booking:
     <<: *scheduler-replica
+    image: waterflex-scheduler-${SCHEDULER_BOOKING_ENGINE:-engine}:local
+    build:
+      context: .
+      dockerfile: scheduler-${SCHEDULER_BOOKING_ENGINE:-service}/Dockerfile
     environment:
       <<: *scheduler-runtime
       SCHEDULER_ROLE: booking
+      # How many bookings a replica works on at once: the first is for the Java scheduler, the second for the Rust one.
       SCHEDULER_SEARCH_CAPACITY: ${SCHEDULER_BOOKING_SEARCH_CAPACITY:-2}
+      SCHEDULER_BOOKING_CONCURRENT_LIMIT: ${SCHEDULER_BOOKING_CONCURRENT_LIMIT:-8}
       # Connections: more than the capacity and confirm slots together, with headroom; the publish reserve is the part
       # of a client's bookingDeadlineMs kept back to validate and publish the offers (800 to 1000).
       SCHEDULER_DB_POOL_SIZE: ${SCHEDULER_BOOKING_DB_POOL_SIZE:-10}
@@ -133,8 +140,7 @@ services:
       resources:
         limits: { cpus: "${SCHEDULER_BOOKING_CPUS:-2}", memory: "${SCHEDULER_BOOKING_MEMORY:-2g}" }
   # Up to SCHEDULER_DAILY_BACKGROUND_LIMIT daily calculations at once (at most its search capacity), with as many queue
-  # workers. SCHEDULER_DAILY_ENGINE=rs runs the Rust scheduler (scheduler-rs) here in place of the Java one
-  # (docs/operations-runbook.md, "The Rust scheduler").
+  # workers.
   scheduler-daily:
     <<: *scheduler-replica
     image: waterflex-scheduler-${SCHEDULER_DAILY_ENGINE:-engine}:local

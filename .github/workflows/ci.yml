@@ -600,19 +600,20 @@ jobs:
           path: ${{ runner.temp }}/vm-stack/
           retention-days: 7
 
-  # The same stack and checks with the Rust scheduler in the daily pool, as a VM with SCHEDULER_DAILY_ENGINE=rs runs it:
-  # the Java booking pool commits the proposals the Rust one makes. Which replicas hang or stop is the proxy's affair, so
-  # "failover" is not repeated.
-  rust-daily-pool:
+  # The same stack and checks with the Rust scheduler in both pools, and once more after the booking pool has changed back
+  # to the Java one, which then commits what the Rust daily pool proposes. Which replicas hang or stop is the proxy's
+  # affair, so "failover" is not repeated.
+  rust-pools:
     needs: changes
     if: needs.changes.outputs.pool == 'true'
-    name: Rust daily pool over HTTPS
+    name: Rust pools over HTTPS
     runs-on: ubuntu-latest
     timeout-minutes: 45
     env:
       PART: proxy
+      SCHEDULER_BOOKING_ENGINE: rs
       SCHEDULER_DAILY_ENGINE: rs
-      DIAGNOSTICS: rust-daily-pool-diagnostics
+      DIAGNOSTICS: rust-pools-diagnostics
     steps: *vm-stack-steps
 
   # The summary checks. A skipped job counts as passed only when `changes` succeeded and left it out; any other skip, a
@@ -631,14 +632,14 @@ jobs:
 
   booking-and-optimizer-integration:
     name: Booking and optimizer integration
-    needs: [changes, integration-core, vm-stack, rust-daily-pool]
+    needs: [changes, integration-core, vm-stack, rust-pools]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 2
     steps:
       - name: Require every check this run needs to succeed
         env:
-          ALL_SUCCEEDED: ${{ needs.changes.result == 'success' && (needs.integration-core.result == 'success' || (needs.integration-core.result == 'skipped' && needs.changes.outputs.integration == 'false')) && (needs.vm-stack.result == 'success' || (needs.vm-stack.result == 'skipped' && needs.changes.outputs.vm == 'false')) && (needs.rust-daily-pool.result == 'success' || (needs.rust-daily-pool.result == 'skipped' && needs.changes.outputs.pool == 'false')) }}
+          ALL_SUCCEEDED: ${{ needs.changes.result == 'success' && (needs.integration-core.result == 'success' || (needs.integration-core.result == 'skipped' && needs.changes.outputs.integration == 'false')) && (needs.vm-stack.result == 'success' || (needs.vm-stack.result == 'skipped' && needs.changes.outputs.vm == 'false')) && (needs.rust-pools.result == 'success' || (needs.rust-pools.result == 'skipped' && needs.changes.outputs.pool == 'false')) }}
         run: test "$ALL_SUCCEEDED" = true
 
   # The browser suite in parts (web/lib/browserSegments.ts), each with its own database and portal.

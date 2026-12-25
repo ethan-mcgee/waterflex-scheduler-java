@@ -21,6 +21,13 @@ test("an offer set may say what stopped a shortened refinement and how many wind
   assert.equal(offerSet.safeParse({ ...set, regularWindowsFound: null }).success, false, "never null");
 });
 
+test("an offer set says why nothing is offered on a technician-day (CURRENT_ROUTE_INFEASIBLE since spec 1.16.0)", () => {
+  const skipped = { technicianId: "tech-1", serviceDate: "2026-10-12", message: "The lunch has no room" };
+  for (const reason of ["LOCATION_UNRESOLVED", "CURRENT_ROUTE_INFEASIBLE"])
+    assert.equal(offerSet.safeParse({ ...set, skippedTechnicianDays: [{ ...skipped, reason }] }).success, true, reason);
+  assert.equal(offerSet.safeParse({ ...set, skippedTechnicianDays: [{ ...skipped, reason: "FULL" }] }).success, false, "unknown reason");
+});
+
 test("an offer set lists the dates its search did not finish, or leaves them out only when replayed from before spec 1.3.0", () => {
   assert.equal(offerSet.safeParse({ ...set, incompleteDates: [] }).success, true);
   assert.equal(offerSet.safeParse({ ...set, searchComplete: false, incompleteDates: ["2026-10-12", "2026-10-13"] }).success, true);

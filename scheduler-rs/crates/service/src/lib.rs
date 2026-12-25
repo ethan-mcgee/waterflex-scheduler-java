@@ -12,6 +12,7 @@
 //!   [`admission`] deciding how many are worked out at once. [`queue`] does the same for requests that nobody waits for,
 //!   and [`upkeep`] deletes what is old.
 //! - [`commit`] gives a host the routes of a proposal to write.
+//! - [`booking`] finds arrival windows for a new job and holds them for its customer.
 //! - [`evaluate`], [`geometry`] and [`insert`] tell a host about routes that it already has: whether they hold and what they
 //!   cost, where they lead, and where another job would fit in.
 //! - [`api`] and [`health`] are what is called from outside. [`settings`], [`log`] and [`metrics`] are for the operator,
@@ -20,6 +21,7 @@
 pub mod admission;
 pub mod answer;
 pub mod api;
+pub mod booking;
 pub mod calculate;
 pub mod commit;
 pub mod context;

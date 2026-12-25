@@ -12,6 +12,7 @@ use crate::time::{Date, Instant};
 use serde::Serialize;
 use serde_json::ser::{CharEscape, CompactFormatter, Formatter, Serializer};
 use std::borrow::Cow;
+use std::collections::BTreeMap;
 use std::fmt::Display;
 use std::io;
 use std::ops::RangeInclusive;
@@ -19,10 +20,8 @@ use std::str::FromStr;
 
 /// The most bytes a body or a stored document may have.
 pub const MAX_BYTES: usize = 8 * 1024 * 1024;
-/// How deep lists and objects may lie in each other, and how many fields an object may have. The contract's own go six
-/// deep and have a dozen fields.
+/// How deep lists and objects may lie in each other. The contract's own go six deep.
 const MAX_DEPTH: usize = 64;
-const MAX_FIELDS: usize = 64;
 
 /// Why a document was refused, in words for the host's developers. It becomes the message of a 400.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -143,6 +142,7 @@ enum Value<'a> {
     Number(&'a str),
     Text(Cow<'a, str>),
     List(Vec<Value<'a>>),
+    /// The fields by their names, each of which is there once.
     Object(Vec<(Cow<'a, str>, Value<'a>)>),
 }
 
@@ -197,6 +197,19 @@ impl<'a> Node<'a> {
             return Err(self.refuse(format_args!("Unknown field \"{name}\"")));
         }
         Ok(Object { node: self, fields, label })
+    }
+
+    /// The object here with any identifiers as its names, whose values are read like this.
+    pub fn map<T>(self, read: impl Fn(Node) -> Result<T, Invalid>) -> Result<BTreeMap<String, T>, Invalid> {
+        let Value::Object(fields) = self.value else { return Err(self.refuse("Expected an object")) };
+        let entries = fields.iter().map(|(name, value)| {
+            if !is_id(name) {
+                return Err(self.refuse(format_args!("Invalid name \"{name}\"")));
+            }
+            let value = read(Node { value, place: Place::Field(&self.place, name) })?;
+            Ok((name.clone().into_owned(), value))
+        });
+        entries.collect()
     }
 
     /// The text here.
@@ -472,26 +485,23 @@ impl<'a> Parser<'a> {
     }
 
     fn object(&mut self) -> Result<Value<'a>, Invalid> {
-        let mut fields: Vec<(Cow<'a, str>, Value<'a>)> = Vec::new();
+        let mut fields = Vec::new();
         while self.more(fields.is_empty(), b'}', "a comma or the end of the object")? {
-            if fields.len() == MAX_FIELDS {
-                return Err(self.refuse_here(format_args!("An object has more than {MAX_FIELDS} fields")));
-            }
             self.space();
             if self.peek() != Some(b'"') {
                 return Err(self.unexpected("a field name"));
             }
             let name = self.string()?;
-            if fields.iter().any(|(other, _)| *other == name) {
-                return Err(self.refuse_here(format_args!("Duplicate field '{name}'")));
-            }
             self.space();
             if self.peek() != Some(b':') {
                 return Err(self.unexpected("a colon"));
             }
             self.at += 1;
-            let value = self.value()?;
-            fields.push((name, value));
+            fields.push((name, self.value()?));
+        }
+        fields.sort_unstable_by(|(one, _), (other, _)| one.cmp(other));
+        if let Some(twice) = fields.windows(2).find(|pair| pair[0].0 == pair[1].0) {
+            return Err(self.refuse_here(format_args!("Duplicate field '{}' in the object that ends", twice[0].0)));
         }
         Ok(Value::Object(fields))
     }

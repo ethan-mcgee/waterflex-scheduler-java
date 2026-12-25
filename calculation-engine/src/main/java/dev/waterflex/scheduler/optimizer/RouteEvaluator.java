@@ -41,6 +41,21 @@ public final class RouteEvaluator {
             segments.forEach((id,values) -> copy.put(Required.value(id),Required.value(List.copyOf(values)))); segments=Required.value(Map.copyOf(copy));
             if (costCents < 0 || paidMinutes < 0 || overtimeMinutes < 0 || driveMinutes < 0 || waitingMinutes < 0 || meters < 0 || bufferSeconds < 0) throw new IllegalArgumentException("Invalid route resource metrics");
         }
+        /**
+         * The paid minutes of one route that holds: from leaving to returning in each of its segments, without a lunch
+         * taken in between. Over all routes they add up to {@link #paidMinutes()}.
+         */
+        public long paidMinutes(TechRoute route) {
+            TechRoute.Lunch rule = route.getLunch();
+            Instant lunch = lunches.get(route.getId());
+            long paid = 0;
+            for (WorkingSegment segment : Required.value(segments.get(route.getId()), "segments of " + route.getId())) {
+                paid = Math.addExact(paid, Duration.between(segment.departure(), segment.returnedAt()).toMinutes());
+                if (rule != null && lunch != null && lunch.isBefore(segment.returnedAt()) && segment.departure().isBefore(lunch.plus(Duration.ofMinutes(rule.durationMinutes()))))
+                    paid -= rule.durationMinutes();
+            }
+            return paid;
+        }
     }
     /** The buffer seconds an arrival at {@code arrival} uses: whole seconds at or past the visit's deadline, plus one. */
     public static long bufferSeconds(PlanFacts.ArrivalBuffer buffer, PlanVisit visit, Instant arrival) {

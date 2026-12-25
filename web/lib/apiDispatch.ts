@@ -38,6 +38,8 @@ export interface ApiProposalView {
   decision: DailyProposal["decision"];
   reason: string;
   costCents: number;
+  /** A cost that no plan for the day can beat, as the day was when the proposal was made; null when the scheduler did not work one out. */
+  costLowerBoundCents: number | null;
   state: ProposalState;
   committedAt: string | null;
   refusal: string | null;
@@ -64,7 +66,8 @@ export function view(row: PortalApiDailyProposal, overnightRunId: string | null)
   const state: ProposalState = row.receiptId !== null ? "COMMITTED" : row.commitRefusal !== null ? "REFUSED"
     : row.deniedAt !== null ? "DENIED" : proposal.decision === "IMPROVED" ? "OPEN" : "NOT_COMMITTABLE";
   return { proposalId: row.id, serviceDate: row.serviceDate.toISOString().slice(0, 10), createdAt: row.createdAt.toISOString(),
-    decision: proposal.decision, reason: proposal.reason, costCents: proposal.costCents, state,
+    decision: proposal.decision, reason: proposal.reason, costCents: proposal.costCents,
+    costLowerBoundCents: proposal.costLowerBoundCents ?? null, state,
     committedAt: row.committedAt?.toISOString() ?? null, refusal: row.commitRefusal, deniedAt: row.deniedAt?.toISOString() ?? null,
     routes: proposal.routes, unresolvedAppointmentIds: proposal.unresolvedAppointmentIds, skippedTechnicianDays: proposal.skippedTechnicianDays,
     changes: proposalChanges(baseline, proposal), overnightRunId };

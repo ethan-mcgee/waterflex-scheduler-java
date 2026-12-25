@@ -25,6 +25,7 @@ futures-util = { version = "0.3", default-features = false, features = ["std"] }
 # The linear and integer programs of route generation. It compiles the HiGHS C++ sources it carries, with CMake.
 highs = "2.4"
 highs-sys = "1.16"
+http-body = "1"
 http-body-util = "0.1"
 hyper-util = { version = "0.1", features = ["client-legacy", "http1", "tokio"] }
 # Dates, instants and time zones. It carries its own time zone data, so the image needs none.

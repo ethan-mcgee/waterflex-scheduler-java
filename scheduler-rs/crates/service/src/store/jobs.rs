@@ -53,7 +53,7 @@ impl Store {
         (longest_wait, limit): (Duration, i64),
     ) -> Result<(), Declined> {
         within(async {
-            let mut client = self.0.get().await?;
+            let mut client = self.connect().await?;
             let store = as_tenant(&mut client, tenant).await?;
             let body = json::write(request);
             let own = (request.request_id.as_str(), &*digest(&body));
@@ -87,7 +87,7 @@ impl Store {
     /// When the database cannot tell. The queue is then as it was.
     pub async fn next(&self, worker: &str, longest_wait: Duration) -> Result<Option<Job>, Failure> {
         within(async {
-            let mut client = self.0.get().await?;
+            let mut client = self.connect().await?;
             let store = client.transaction().await?;
             let next = "SELECT job_tenant, job_request, job_owner, job_operation, job_attempts, job_expired
                 FROM scheduler_next_daily_job($1, make_interval(secs => $2))";
@@ -117,7 +117,7 @@ impl Store {
     /// When the database did not do it. The request then comes again when its lease is over.
     pub async fn requeue(&self, claim: &Claim, rest: Duration, counted: bool) -> Result<bool, Failure> {
         within(async {
-            let mut client = self.0.get().await?;
+            let mut client = self.connect().await?;
             let store = as_tenant(&mut client, &claim.tenant).await?;
             let update = r#"UPDATE api_daily_job SET state = 'QUEUED', worker = NULL, "leaseExpiresAt" = NULL,
                 "notBefore" = clock_timestamp() + make_interval(secs => $4),
@@ -139,7 +139,7 @@ impl Store {
     /// When the database did not do it.
     pub async fn cancel(&self, tenant: &str, request: &str, end: &Reply) -> Result<bool, Failure> {
         within(async {
-            let mut client = self.0.get().await?;
+            let mut client = self.connect().await?;
             let store = as_tenant(&mut client, tenant).await?;
             let close = r#"UPDATE api_daily_job SET state = 'DONE', "finishedAt" = clock_timestamp(),
                 "resultStatus" = $3, "resultJson" = $4::text::jsonb
@@ -171,7 +171,7 @@ impl Store {
     pub async fn cancelled(&self, claim: &Claim, patience: Duration) -> Result<bool, Failure> {
         // Looked up beside the work, so its time is not the request's.
         limited(patience, async {
-            let mut client = self.0.get().await?;
+            let mut client = self.connect().await?;
             let store = as_tenant(&mut client, &claim.tenant).await?;
             let select = r#"SELECT EXISTS (SELECT 1 FROM api_request WHERE "tenantId" = $1 AND "requestId" = $2
                     AND "ownerToken" = $3 AND "cancelRequestedAt" IS NOT NULL)
@@ -188,7 +188,7 @@ impl Store {
     /// When the database cannot tell.
     pub async fn standing(&self, tenant: &str, request: &str) -> Result<Option<Standing>, Failure> {
         within(async {
-            let mut client = self.0.get().await?;
+            let mut client = self.connect().await?;
             let store = as_tenant(&mut client, tenant).await?;
             let select = r#"SELECT operation, state, "queuedAt", "startedAt", "resultStatus", "resultJson"::text,
                 "retryAfterSeconds", "ownerToken" FROM api_daily_job WHERE "tenantId" = $1 AND "requestId" = $2"#;

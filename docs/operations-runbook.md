@@ -53,18 +53,21 @@ Each setting, whether it is required, and what it controls:
 - **`SCHEDULER_ROLE`**
   - **Required:** No.
   - **Meaning:** `booking`, `daily` or `all` (default). Every replica answers every route; a `booking` replica takes no queued daily work. Any other value stops the replica at startup. See "Replica roles".
-- **`SCHEDULER_DAILY_ENGINE`**
+- **`SCHEDULER_BOOKING_ENGINE`, `SCHEDULER_DAILY_ENGINE`**
   - **Required:** No.
-  - **Meaning:** What the daily pool runs: empty (default) for the Java scheduler, `rs` for the Rust one. See "The Rust scheduler".
+  - **Meaning:** What the booking pool and the daily pool run: empty (default) for the Java scheduler, `rs` for the Rust one. See "The Rust scheduler".
 - **`SCHEDULER_SEARCH_CAPACITY`**
   - **Required:** No.
-  - **Meaning:** Concurrent searches per replica. 0 means 2, or 1 on a one-processor machine.
+  - **Meaning:** Concurrent searches per replica of the Java scheduler. 0 means 2, or 1 on a one-processor machine.
+- **`SCHEDULER_BOOKING_CONCURRENT_LIMIT`**
+  - **Required:** No.
+  - **Meaning:** Booking searches a replica of the Rust scheduler works on at once, 1 to 64, default 8. One client can have three in four of them; its further searches wait.
 - **`SCHEDULER_DB_POOL_SIZE`**
   - **Required:** No.
   - **Meaning:** Database connections per replica, default 10. It must exceed the search capacity plus the confirm slots, with headroom for refinements and route fetches (a search holds a connection while its routes and refinement take more); the replica refuses to start otherwise. Capacity plus 6 is a safe size.
 - **`SCHEDULER_BOOKING_PUBLISH_RESERVE_MS`**
   - **Required:** No.
-  - **Meaning:** The part of a client's `bookingDeadlineMs` a booking search keeps back from exploration to validate, prepare and publish its offers, 800 to 1000, default 1000. The request log's `commitMs` says how much of it each search used.
+  - **Meaning:** The part of a client's `bookingDeadlineMs` a booking search keeps back from exploration to validate, prepare and publish its offers, 800 to 1000, default 1000. The Rust scheduler takes 100 to 4000. The request log's `commitMs` says how much of it each search used.
 - **`SCHEDULER_BOOKING_REFINEMENT_MS`**
   - **Required:** No.
   - **Meaning:** The operator's cap on an optional booking refinement, 0 to 3000, default 2000 (250 before 2026-10-20); a client's `policy.bookingRefinementMs` replaces it.
@@ -124,7 +127,7 @@ Each setting, whether it is required, and what it controls:
   - **Meaning:** Whether `docker compose up` rebuilds the images from the checkout, default `build` (the sandbox, the rehearsal and CI). The VM's `.env` sets `missing`, so `up` runs the release's images and never rebuilds them under the release's name.
 - **`SCHEDULER_IMAGE`**
   - **Required:** No.
-  - **Meaning:** Pins the scheduler image every pool and the admin task run, in place of the release's and whatever `SCHEDULER_DAILY_ENGINE` says. A study pins a tag built from one commit, with `SCHEDULER_PULL_POLICY=never`, so the stack cannot rebuild the working tree under it.
+  - **Meaning:** Pins the scheduler image every pool and the admin task run, in place of the release's and whatever `SCHEDULER_BOOKING_ENGINE` and `SCHEDULER_DAILY_ENGINE` say. A study pins a tag built from one commit, with `SCHEDULER_PULL_POLICY=never`, so the stack cannot rebuild the working tree under it.
 
 ## Install
 
@@ -197,7 +200,7 @@ The command runs these steps:
 
 Each run's commands and output are logged in `.scratch/deploy-vm/`. Rolling back is the same command with the earlier tag. `-DryRun` checks the tag and the images and prints the VM's steps without running them.
 
-`infra/release-vm.sh` is what runs on the VM, and can be run there by hand from the checkout (`bash infra/release-vm.sh v2026.11.13.1`). It refuses a checkout with changes, a tag that is not annotated, differs from GitHub's or is not on `main`, and an image whose label names another commit. It checks out the tag (the checkout stays there) and brings each image that is not on the VM yet. It pulls the image from `SCHEDULER_IMAGE_REGISTRY` (default `ghcr.io/ethan-mcgee`) and tags it with the local name Compose runs. Prometheus and Nominatim belong to the release only on a VM that runs their profile, and the Rust scheduler only on one whose daily pool runs it. It then records the release and the commits in `.env` with the pull policies at `missing`, and starts the stack with `up -d --wait`, migrations first. An image already on the VM is reused, so a release that leaves routing alone does not restart it or reload the road graph, one that leaves `infra/images` alone does not restart the database or the proxy, and a rollback starts at once. A later `docker compose up` (after changing `.env`, say) stays on the recorded release. The VM never builds an image unless `RELEASE_BUILD_ON_VM=1` asks it to, which is meant for the sandbox; its two vCPU are not for the Maven build.
+`infra/release-vm.sh` is what runs on the VM, and can be run there by hand from the checkout (`bash infra/release-vm.sh v2026.11.13.1`). It refuses a checkout with changes, a tag that is not annotated, differs from GitHub's or is not on `main`, and an image whose label names another commit. It checks out the tag (the checkout stays there) and brings each image that is not on the VM yet. It pulls the image from `SCHEDULER_IMAGE_REGISTRY` (default `ghcr.io/ethan-mcgee`) and tags it with the local name Compose runs. Prometheus and Nominatim belong to the release only on a VM that runs their profile, and the Rust scheduler only on one with a pool that runs it. It then records the release and the commits in `.env` with the pull policies at `missing`, and starts the stack with `up -d --wait`, migrations first. An image already on the VM is reused, so a release that leaves routing alone does not restart it or reload the road graph, one that leaves `infra/images` alone does not restart the database or the proxy, and a rollback starts at once. A later `docker compose up` (after changing `.env`, say) stays on the recorded release. The VM never builds an image unless `RELEASE_BUILD_ON_VM=1` asks it to, which is meant for the sandbox; its two vCPU are not for the Maven build.
 
 A VM that cannot reach `ghcr.io` gets the same images through the workstation: `infra/deploy-vm.ps1 -Release <tag> -Ship` pulls them here and loads them into the VM over SSH (`infra/ship-images.sh`), and `release-vm.sh` then reuses them. Maps go the same way with `infra/ship-map.sh <version> <user@vm>` from Git Bash.
 
@@ -224,7 +227,7 @@ infra/deploy-vm.ps1 -Restore
 3. It arms the dead-man timer, so the VM restores its release by itself after `-DeadmanHours` (default 4) if `-Restore` never comes.
 4. It starts the stack on the commit's images through the VM performance test's stage script (`infra/vm-perf/vm-stage.sh` with `SCHEDULER_REVISION`, `ROUTING_REVISION` and `VENDOR_REVISION`), leaving `.env` untouched, and checks that `/health` serves the commit.
 
-With `-RustDaily` the commit's Rust scheduler runs in the daily pool, whatever the live release runs there. `/health` names the release `unreleased` while a test runs. `-Restore` runs `infra/vm-perf/vm-restore.sh` and the live check. A study script pins its stages the same way ([the VM performance test](../infra/vm-perf/README.md)).
+With `-RustDaily` or `-RustBooking` the commit's Rust scheduler runs in that pool, whatever the live release runs there. `/health` names the release `unreleased` while a test runs. `-Restore` runs `infra/vm-perf/vm-restore.sh` and the live check. A study script pins its stages the same way ([the VM performance test](../infra/vm-perf/README.md)).
 
 A host's bug report carries the time, the `requestId` and `X-Scheduler-Version`; `releases.log` turns the time into the build that answered.
 
@@ -442,47 +445,70 @@ The VM layout (`deploy/vm/docker-compose.yml`) fails over only where it runs mor
   - **Receives:** `POST /api/v1/daily/proposals`, `POST /api/v1/repairs/proposals`, `GET` and `DELETE /api/v1/requests/{id}`.
   - **Tuned for:** Throughput. Up to `SCHEDULER_DAILY_BACKGROUND_LIMIT` daily solves at once per replica, with as many queue workers.
 
-Every Java replica answers every route and shares the one database, so the split is about load, not correctness: if the proxy sends a call to the other pool, it still gets the right answer. A replica of "The Rust scheduler" answers every call but those under `/api/v1/booking`. Bookings keep their priority inside each replica as before. One replica with `SCHEDULER_ROLE=all` (the default) does both and is the right shape for a single small machine.
+Every replica, of the Java scheduler or of "The Rust scheduler", answers every route and shares the one database, so the split is about load, not correctness: if the proxy sends a call to the other pool, it still gets the right answer. Bookings keep their priority inside each Java replica as before. One replica with `SCHEDULER_ROLE=all` (the default) does both and is the right shape for a single small machine.
 
 Scale the booking pool when booking p95 nears the client's deadline or booking replicas reject; scale the daily pool, or raise its background limit with cores to match, when queued days wait (from `queuedAt` to `startedAt`) or `scheduler_daily_queue_expired_total` rises. The proxy re-reads each pool's replicas every 10 seconds. To check which replica answered, read `role` in `/health`, or `scheduler_replica_info` in Prometheus.
 
 ## The Rust scheduler
 
-The daily pool can run the Rust scheduler ([scheduler-rs](../scheduler-rs/README.md)) in place of the Java one. `SCHEDULER_DAILY_ENGINE` in `.env` decides it: `rs` for the Rust scheduler, empty for the Java one. The booking pool always runs the Java scheduler, which also applies the migrations and issues the tokens.
+Each pool can run the Rust scheduler ([scheduler-rs](../scheduler-rs/README.md)) in place of the Java one. Two settings in `.env` decide it, each of them `rs` for the Rust scheduler or empty for the Java one:
 
-Both work on the same database and the same queue. The booking pool commits the proposals of either, a request sent again gets its stored answer from either, and a day that one has queued can be worked on by the other. The pool can therefore change over and back at any time, with a new release or without one.
+- **`SCHEDULER_DAILY_ENGINE`:** the daily pool, with daily and repair proposals.
+- **`SCHEDULER_BOOKING_ENGINE`:** the booking pool, with bookings, commits and route calls.
+
+Whatever the pools run, the Java scheduler applies the migrations and issues the tokens.
+
+Both work on the same database and the same queue. Either one commits the proposals of the other, confirms the slots that the other holds, repeats the answers that the other has given and works on the days that the other has queued. A pool can therefore change over and back at any time, with a new release or without one, and whatever the other pool runs.
 
 A host can notice the difference in a few places, which [the policy](scheduler-policy.md#planned-policy-for-the-rust-scheduler) lists. WaterFlex Software has to agree to them before the VM changes over.
 
 ### Change over
 
-1. Deploy a release that has the Rust scheduler's image, with the setting still empty. Nothing changes yet, but the next steps use its Compose file.
+Change one pool at a time, the daily pool first, so that you know where a problem comes from:
+
+1. Deploy a release that has the Rust scheduler's image, with both settings still empty. Nothing changes yet, but the next steps use its Compose file.
 2. Check the VM's processor: `grep -c avx2 /proc/cpuinfo` prints how many processors can run the program. If it prints 0, the program ends at its start with `CPU ISA level is lower than required`, and [the image](../scheduler-rs/README.md#the-image) has to be built for an older processor.
-3. Try a commit in an agreed window with `infra/deploy-vm.ps1 -Test <commit> -RustDaily`, and put the live release back with `-Restore` ("Testing a commit on the VM").
-4. Set `SCHEDULER_DAILY_ENGINE=rs` in `deploy/vm/.env` on the VM.
-5. Run `infra/deploy-vm.ps1 -Release <tag>` with the live release or the next one. It brings the image and replaces the daily replicas. With the live release nothing else restarts.
-6. Check what the pool runs. The repository is `waterflex-scheduler-rs`, and `/health/daily` answers with the same release and revision as before:
+3. Try a commit in an agreed window with `infra/deploy-vm.ps1 -Test <commit> -RustDaily` or `-RustBooking`, and put the live release back with `-Restore` ("Testing a commit on the VM").
+4. Set `SCHEDULER_DAILY_ENGINE=rs` or `SCHEDULER_BOOKING_ENGINE=rs` in `deploy/vm/.env` on the VM.
+5. Run `infra/deploy-vm.ps1 -Release <tag>` with the live release or the next one. It brings the image and replaces the pool's replicas. With the live release nothing else restarts.
+6. Check what the pools run. The repository of the pool that has changed is `waterflex-scheduler-rs`, and `/health/daily` for the daily pool or `/health` for the booking pool answers with the same release and revision as before:
 
    ```sh
-   docker compose -f deploy/vm/docker-compose.yml --env-file deploy/vm/.env images scheduler-daily
+   docker compose -f deploy/vm/docker-compose.yml --env-file deploy/vm/.env images scheduler-daily scheduler-booking
    curl http://127.0.0.1:8000/health/daily
+   curl http://127.0.0.1:8000/health
    ```
 
-To go back, empty the setting and start the stack again, which takes seconds because the Java image is already there for the booking pool:
+To go back, empty the setting and start the stack again, which takes seconds because the Java image is always there for the migrations:
 
 ```sh
 docker compose -f deploy/vm/docker-compose.yml --env-file deploy/vm/.env up -d --wait
 ```
 
-A release older than the Rust scheduler's image ignores the setting and runs the Java scheduler in both pools, so a rollback needs no change to it.
+A pool of one replica answers with a retryable 503 while that is replaced. In the sandbox on a development machine this took 0.3 to 0.4 seconds on the way to the Rust scheduler and 1.7 seconds on the way back. Four offices that kept booking through both changes lost no booking, whichever scheduler had held their slots.
+
+A release older than the Rust scheduler's image ignores the settings and runs the Java scheduler in both pools, so a rollback needs no change to them.
 
 ### What is different to operate
+
+The measurements are from containers with two processors on an Apple M5 Pro.
+
+In the daily pool:
 
 - **Search time:** a search ends as soon as its plan is proven to be the best one, so many days are answered long before their search time is over.
 - **Memory:** a replica needs about 10 MB at rest and needed 364 MB at most with two days of 20 technicians and 80 visits at once, so `SCHEDULER_DAILY_MEMORY=1g` is enough. The Java scheduler needs about 390 MB at rest and needed 727 MB with one such day.
 - **Capacity:** `SCHEDULER_DAILY_BACKGROUND_LIMIT` is how many calculations a replica runs at once, and they share its processors. `SCHEDULER_DAILY_SEARCH_CAPACITY` has no effect.
-- **Other settings without effect:** `SCHEDULER_DAILY_JAVA_OPTIONS`, `TIMEFOLD_LOG_LEVEL`, `SCHEDULER_STUDY_RECEIPTS` and `SCHEDULER_STUDY_PROFILES`. A study reads the times of a calculation from the log and from `scheduler_request_phase_seconds`.
-- **Metrics:** those of the daily pool have the same names. The JVM's are missing, and `process_resident_memory_bytes` says how much memory a replica uses.
+
+In the booking pool:
+
+- **Capacity:** `SCHEDULER_BOOKING_CONCURRENT_LIMIT` is how many searches a replica works on at once. They wait for roads and for the database most of the time, so there can be more of them than processors. `SCHEDULER_BOOKING_SEARCH_CAPACITY` has no effect. A confirm needs no slot.
+- **Processors:** a booking takes about 5 ms of processor time, against 65 ms in the Java scheduler. Half a processor and 256 MB were enough for 16 bookings a second, so `SCHEDULER_BOOKING_CPUS` can be lowered in favor of the daily pool.
+- **Memory:** a replica needs about 10 MB at rest and needed 35 MB at most while 16 offices of 20 technicians booked at once, so `SCHEDULER_BOOKING_MEMORY=512m` is enough. The Java scheduler needs about 390 MB at rest and took 1.4 GB of its 2 GB.
+
+In both:
+
+- **Settings without effect:** `SCHEDULER_BOOKING_JAVA_OPTIONS`, `SCHEDULER_DAILY_JAVA_OPTIONS`, `SCHEDULER_SEARCH_CONFIRM_SLOTS`, `SCHEDULER_CANCEL_POLL_MS`, `ROUTING_IDENTITY_TTL_MS`, `ROUTING_FLIGHTS_THREADS`, `ROUTING_FLIGHTS_QUEUE`, `TIMEFOLD_LOG_LEVEL`, `SCHEDULER_STUDY_RECEIPTS` and `SCHEDULER_STUDY_PROFILES`. A study reads the times of a calculation from the log and from `scheduler_request_phase_seconds`.
+- **Metrics:** they have the same names. The JVM's are missing, and `process_resident_memory_bytes` says how much memory a replica uses. `scheduler_admission_evictions_total` and `scheduler_booking_refinement_invalid_total` are missing too: a waiting search keeps its place, and an arrangement that fails its check ends the call with a 500 and an error in the log.
 - **Log:** the line of a call is the same but has no `cpuMs`.
 
 ## Failure modes
