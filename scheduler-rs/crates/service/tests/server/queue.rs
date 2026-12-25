@@ -145,10 +145,10 @@ async fn tells_a_client_about_its_own_requests_only() {
 async fn forgets_a_queued_request_that_can_go_better_next_time() {
     let roads = Roads::new("map");
     let replica = Replica::new("forgets", &roads, &[]).await;
-    replica.work();
     roads.turn(false);
     let request = small("omaha");
     assert_eq!(replica.queue(&request).await.status, 202);
+    replica.work();
     let (status, problem, wait) = replica.end(&request).await;
     let wanted = json!({ "error": "ROUTING_UNAVAILABLE", "message": "Road routing unavailable", "retryable": true });
     assert_eq!((status, &problem, wait), (json!(503), &wanted, Value::Null));
@@ -439,7 +439,9 @@ async fn puts_back_what_it_has_no_time_for_when_it_stops() {
     let settings = [("SCHEDULER_DAILY_QUEUE_WORKERS", "2"), ("SCHEDULER_SEARCH_BACKGROUND_LIMIT", "3")];
     let replica = Replica::new("stops", &roads, &settings).await;
     let work = replica.work();
-    let (short, long, called) = (small("omaha"), endless("omaha"), endless("omaha"));
+    let (mut short, long, called) = (small("omaha"), endless("omaha"), endless("omaha"));
+    // No other day goes there, so its roads are not in the store and it has to wait for them.
+    short["snapshot"]["appointments"][0]["location"]["lat"] = json!(41.3);
     assert_eq!(replica.queue(&long).await.status, 202);
     let call = replica.call(&called).await;
     replica.runs(2.0).await;
@@ -534,9 +536,9 @@ async fn shows_the_operator_how_it_goes() {
     let look = async |path| monitor.call(Method::GET, path, None, "").await;
     let health = look("/actuator/health").await;
     assert_eq!((health.status, health.body.as_str()), (503, r#"{"status":"DOWN"}"#), "Ames has no roads");
-    replica.work();
     let request = small("omaha");
     replica.queue(&request).await;
+    replica.work();
     replica.end(&request).await;
     assert_eq!(replica.host.daily(&small("omaha")).await.status, 201);
     replica.host.daily(&small("ames")).await.problem(503, "ROUTING_UNAVAILABLE", None);
