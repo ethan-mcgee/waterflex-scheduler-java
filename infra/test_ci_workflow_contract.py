@@ -240,7 +240,9 @@ class ParallelCiContractTest(unittest.TestCase):
         job = self.jobs["rust-engine"]
         self.assertIn("        working-directory: scheduler-rs\n", job)
         self.assertIn("run: cargo clippy --workspace --all-targets --locked -- -D warnings\n", job)
-        self.assertIn("run: cargo test --workspace --locked\n", job)
+        # Tests that need a database are left out unless they are asked for, and then find it in this variable.
+        self.assertIn("run: cargo test --workspace --locked -- --include-ignored\n", job)
+        self.assertRegex(job, r"(?m)^      SCHEDULER_TEST_DATABASE_URL: postgresql://postgres:test@127\.0\.0\.1:5432/postgres$")
         toolchain = (WORKFLOW.parents[2] / "scheduler-rs/rust-toolchain.toml").read_text(encoding="utf-8")
         self.assertRegex(toolchain, r'(?m)^channel = "\d+\.\d+\.\d+"$')
 

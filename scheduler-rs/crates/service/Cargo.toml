@@ -9,9 +9,25 @@ publish.workspace = true
 [lints]
 workspace = true
 
+[[bin]]
+name = "scheduler"
+path = "src/main.rs"
+
 [dependencies]
+axum.workspace = true
+deadpool-postgres.workspace = true
 engine = { path = "../engine" }
+futures-util.workspace = true
+http-body-util.workspace = true
+hyper-util.workspace = true
 jiff.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 sha2.workspace = true
+tokio.workspace = true
+tokio-postgres.workspace = true
+tower-layer.workspace = true
+uuid.workspace = true
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["io-util", "process"] }

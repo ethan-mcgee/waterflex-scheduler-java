@@ -14,7 +14,7 @@ use std::fmt;
 const HORIZON: i64 = 9 * 365 * 86_400;
 
 /// A place on the map in units of 0.00001 degrees, which is how finely roads are looked up and kept.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct Point {
     lat: i32,
     lng: i32,
@@ -25,6 +25,12 @@ impl Point {
     #[must_use]
     pub fn new(lat: f64, lng: f64) -> Self {
         Self { lat: rounded(lat), lng: rounded(lng) }
+    }
+
+    /// The degrees north and east.
+    #[must_use]
+    pub fn degrees(self) -> (f64, f64) {
+        (f64::from(self.lat) / 1e5, f64::from(self.lng) / 1e5)
     }
 }
 
@@ -57,6 +63,15 @@ pub struct Road {
     pub seconds: i64,
     /// How far it is.
     pub meters: i64,
+}
+
+impl Road {
+    /// The road that is this long, unless a number is missing or below 0.
+    #[must_use]
+    pub fn new(seconds: Option<i32>, meters: Option<i32>) -> Option<Self> {
+        let length = |number: Option<i32>| number.filter(|number| *number >= 0).map(i64::from);
+        Some(Self { seconds: length(seconds)?, meters: length(meters)? })
+    }
 }
 
 /// A technician whose every place is known.

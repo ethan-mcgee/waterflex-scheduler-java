@@ -152,6 +152,12 @@ impl Zone {
         Some(Self { name: name.into(), rules })
     }
 
+    /// Its name.
+    #[must_use]
+    pub fn name(&self) -> &str {
+        &self.name
+    }
+
     /// The moment when clocks in this zone show this full hour of the date, or would if they did not skip it. `None` at the
     /// end of the year 9999.
     #[must_use]

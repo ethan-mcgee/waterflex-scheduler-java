@@ -70,10 +70,12 @@ class RulesTest(unittest.TestCase):
             "routing-service/src/main/java/A.java": {"java"},
             "campaign-benchmark/pom.xml": {"java"},
             "experiments/configs/corpus-v1.json": {"java"},
-            "docs/api/openapi-v1.yaml": {"java", "portal", "integration"},
-            # The Rust engine, and the route timings it shares with Java.
+            "scheduler-service/src/main/resources/db/migration/V9__x.sql": {"java", "engine", "integration", "vm", "portal"},
+            "docs/api/openapi-v1.yaml": {"java", "engine", "portal", "integration"},
+            # The Rust scheduler, and what it shares with Java.
             "scheduler-rs/crates/engine/src/timing.rs": {"engine"},
             "scheduler-rs/README.md": set(),
+            "scheduler-rs/crates/service/src/store.rs": {"engine"},
             "scheduler-rs/fixtures/route-timings.jsonl": {"java", "engine"},
             # The portal.
             "web/app/work-orders/schedule/ScheduleView.tsx": PORTAL,

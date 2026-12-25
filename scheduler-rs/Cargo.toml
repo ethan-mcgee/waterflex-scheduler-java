@@ -19,15 +19,24 @@ todo = "warn"
 unwrap_used = "warn"
 
 [workspace.dependencies]
+axum = { version = "0.8", default-features = false, features = ["http1", "original-uri", "tokio"] }
+deadpool-postgres = { version = "0.14", default-features = false, features = ["rt_tokio_1"] }
+futures-util = { version = "0.3", default-features = false, features = ["std"] }
 # The linear and integer programs of route generation. It compiles the HiGHS C++ sources it carries, with CMake.
 highs = "2.4"
 highs-sys = "1.16"
+http-body-util = "0.1"
+hyper-util = { version = "0.1", features = ["client-legacy", "http1", "tokio"] }
 # Dates, instants and time zones. It carries its own time zone data, so the image needs none.
 jiff = { version = "0.2", default-features = false, features = ["std", "tzdb-bundle-always"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 sha2 = "0.11"
 smallvec = "1"
+tokio = { version = "1", features = ["macros", "net", "rt-multi-thread", "signal", "sync", "time"] }
+tokio-postgres = { version = "0.7", default-features = false, features = ["runtime"] }
+tower-layer = "0.3"
+uuid = { version = "1", features = ["v4"] }
 
 # The search runs for seconds at a time in tests as well, so test code is optimized but keeps its checks.
 [profile.dev]
