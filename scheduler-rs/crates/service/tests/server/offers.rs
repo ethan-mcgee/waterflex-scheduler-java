@@ -147,16 +147,11 @@ async fn searches_at_the_same_time_do_not_lose_slots() {
         .await;
         office.roads.hold(false);
     };
-    // A host sends a search again when others were faster too often.
+    // Each time that one of them has to begin again another was stored, so none begins more than six times.
     let search = async |request: &Value| {
-        loop {
-            let answer = office.post("offers", request).await;
-            if answer.status == 201 {
-                return answer.json();
-            }
-            let message = answer.problem(429, "BUSY", Some("1"));
-            assert_eq!(message, "Other bookings kept changing these dates; retry");
-        }
+        let answer = office.post("offers", request).await;
+        assert_eq!(answer.status, 201, "{answer:?}");
+        answer.json()
     };
     let (sets, ()) = tokio::join!(join_all(requests.iter().map(search)), release);
     let (version, state) = office.day(&office.dates[0]).await;
