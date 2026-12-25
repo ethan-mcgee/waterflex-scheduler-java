@@ -46,6 +46,15 @@ macro_rules! named {
                 }
             }
 
+            /// The value of this name, if there is one.
+            #[must_use]
+            pub fn named(name: &str) -> Option<Self> {
+                match name {
+                    $($name => Some(Self::$value),)+
+                    _ => None,
+                }
+            }
+
             /// Reads the value from its name.
             ///
             /// # Errors

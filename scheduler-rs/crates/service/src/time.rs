@@ -87,6 +87,12 @@ impl Instant {
         Timestamp::new(local.as_second().checked_sub(offset)?, local.subsec_nanosecond()).ok().map(Self)
     }
 
+    /// The moment to the millisecond, as the log writes it.
+    #[must_use]
+    pub fn milliseconds(self) -> String {
+        format!("{:.3}", self.0)
+    }
+
     /// The seconds since the beginning of 1970, in UTC, rounded down.
     #[must_use]
     pub fn floor(self) -> i64 {
@@ -112,6 +118,12 @@ impl Instant {
     #[must_use]
     pub fn minutes_before(self, minutes: i64) -> Self {
         Self(self.0.checked_sub(SignedDuration::from_mins(minutes)).expect("a year of four digits"))
+    }
+}
+
+impl From<Timestamp> for Instant {
+    fn from(moment: Timestamp) -> Self {
+        Self(moment)
     }
 }
 
@@ -162,7 +174,19 @@ impl Zone {
     /// end of the year 9999.
     #[must_use]
     pub fn hour(&self, date: Date, hour: i8) -> Option<Instant> {
-        date.0.at(hour, 0, 0, 0).to_zoned(self.rules.clone()).ok().map(|moment| Instant(moment.timestamp()))
+        self.moment(date.0, hour, 0)
+    }
+
+    /// The next moment after this one when clocks in this zone show this time. `None` at the end of the year 9999.
+    #[must_use]
+    pub fn next(&self, after: Instant, hour: i8, minute: i8) -> Option<Instant> {
+        let today = self.rules.to_datetime(after.0).date();
+        let days = [today, today.tomorrow().ok()?];
+        days.into_iter().filter_map(|date| self.moment(date, hour, minute)).find(|moment| *moment > after)
+    }
+
+    fn moment(&self, date: civil::Date, hour: i8, minute: i8) -> Option<Instant> {
+        date.at(hour, minute, 0, 0).to_zoned(self.rules.clone()).ok().map(|moment| Instant(moment.timestamp()))
     }
 }
 
@@ -257,6 +281,8 @@ mod tests {
             assert_eq!((instant(text).floor(), instant(text).ceil()), (floor, ceil), "{text}");
         }
         assert_eq!(Instant::at(86_400).to_string(), "1970-01-02T00:00:00Z");
+        assert_eq!(Instant::at(86_400).milliseconds(), "1970-01-02T00:00:00.000Z");
+        assert_eq!(instant("2026-10-12T08:00:00.123987Z").milliseconds(), "2026-10-12T08:00:00.123Z");
         let (start, end) = (instant("2026-10-12T08:00:00.5Z"), instant("2026-10-12T10:00:00Z"));
         assert_eq!(end.minutes_since(start), 119);
         assert_eq!(start.minutes_before(30).to_string(), "2026-10-12T07:30:00.500Z");
@@ -273,6 +299,14 @@ mod tests {
         assert_eq!(hour("2026-03-08", 2), "2026-03-08T08:00:00Z");
         assert_eq!(hour("2026-11-01", 1), "2026-11-01T06:00:00Z");
         assert_eq!(at("9999-12-31", 23), None);
+        let next = |after| {
+            let after = Instant::parse(after).expect("an instant");
+            chicago.next(after, 3, 45).expect("a next time").to_string()
+        };
+        assert_eq!(next("2026-12-25T09:44:59.999Z"), "2026-12-25T09:45:00Z");
+        assert_eq!(next("2026-12-25T09:45:00Z"), "2026-12-26T09:45:00Z");
+        assert_eq!(next("2026-12-26T02:00:00Z"), "2026-12-26T09:45:00Z");
+        assert_eq!(next("2026-03-07T10:00:00Z"), "2026-03-08T08:45:00Z");
         for name in ["america/chicago", "America/Nowhere", "", "CST6", "+05:00"] {
             assert_eq!(Zone::find(name), None, "{name}");
         }

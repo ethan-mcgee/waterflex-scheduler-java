@@ -1,6 +1,7 @@
-//! What the scheduler answers: a proposal, or a problem.
+//! What the scheduler answers: a proposal, a problem, or how far a request has come.
 
 use crate::json::{self, Invalid, Node, named};
+use crate::request::Operation;
 use crate::time::{Date, Instant};
 use serde::Serialize;
 use std::collections::HashSet;
@@ -298,6 +299,76 @@ impl Problem {
     }
 }
 
+/// What the scheduler says to a request for a proposal in the end.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(untagged)]
+pub enum Answer {
+    /// With status 201.
+    Proposal(Box<Proposal>),
+    /// With any other.
+    Problem(Problem),
+}
+
+impl Answer {
+    /// Reads an answer that was stored with this status.
+    ///
+    /// # Errors
+    /// When the contract does not allow it.
+    pub fn read(status: u16, body: &str) -> Result<Self, Invalid> {
+        if status == 201 {
+            json::read(body, Proposal::read).map(|proposal| Self::Proposal(Box::new(proposal)))
+        } else {
+            json::read(body, Problem::read).map(Self::Problem)
+        }
+    }
+}
+
+named! {
+    /// How far a request for a proposal has come.
+    pub enum Progress {
+        /// It waits for a worker.
+        Queued = "QUEUED",
+        /// Somebody works on it.
+        Running = "RUNNING",
+        /// It has ended.
+        Completed = "COMPLETED",
+    }
+}
+
+/// How a request for a proposal ended.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RequestResult {
+    /// The HTTP status that the call for it has, or would have had without the queue.
+    pub status: u16,
+    /// The body with that status.
+    pub body: Answer,
+    /// How many seconds the host should wait before it sends the request again; `None` when that does not matter.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub retry_after_seconds: Option<u32>,
+}
+
+/// What the host is told that asks about its request for a proposal.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RequestStatus {
+    /// The host's ID for the request.
+    pub request_id: String,
+    /// What was asked for.
+    pub operation: Operation,
+    /// How far it has come.
+    pub state: Progress,
+    /// When it was queued; `None` when it was not.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub queued_at: Option<Instant>,
+    /// When a worker began with it last; `None` while it waits, and when it was not queued.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub started_at: Option<Instant>,
+    /// How it ended; `None` until then.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub result: Option<RequestResult>,
+}
+
 /// An answer to a call, ready to be sent.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Reply {
@@ -307,11 +378,21 @@ pub struct Reply {
     pub body: String,
     /// How many seconds the host should wait before it tries again.
     pub retry_after: Option<u32>,
+    /// Where the host can ask for the answer to a request that was queued.
+    pub location: Option<String>,
+}
+
+impl Reply {
+    /// An answer with nothing beside it.
+    #[must_use]
+    pub fn new(status: u16, document: &impl Serialize) -> Self {
+        Self { status, body: json::write(document), retry_after: None, location: None }
+    }
 }
 
 impl From<Problem> for Reply {
     fn from(problem: Problem) -> Self {
         let passing = matches!(problem.error, ErrorCode::Busy | ErrorCode::ServiceUnavailable);
-        Self { status: problem.error.status(), body: json::write(&problem), retry_after: passing.then_some(1) }
+        Self { retry_after: passing.then_some(1), ..Self::new(problem.error.status(), &problem) }
     }
 }

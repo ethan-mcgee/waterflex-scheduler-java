@@ -2,18 +2,21 @@
 //! one deployment file.
 
 use crate::http::Base;
+use crate::queue::Queue;
 use std::collections::BTreeMap;
 use std::ops::RangeInclusive;
 use std::str::FromStr;
 use std::thread::available_parallelism;
 use std::time::Duration;
+use tokio::sync::Notify;
 use tokio_postgres::Config;
 
 /// The settings.
-#[derive(Clone)]
 pub struct Settings {
     /// `SERVER_PORT`: where the API listens.
     pub port: u16,
+    /// `MANAGEMENT_PORT`: where the metrics are, which are not for hosts.
+    pub management_port: u16,
     /// `JDBC_DATABASE_URL`, `DATABASE_USER` and `DATABASE_PASSWORD`: the scheduler's own database.
     pub database: Config,
     /// `SCHEDULER_DB_POOL_SIZE`: the most connections to it.
@@ -28,8 +31,16 @@ pub struct Settings {
     pub searches: usize,
     /// `SCHEDULER_SEARCH_THREADS`: how many threads each of them has. By default they share the processors.
     pub threads: usize,
-    /// `SCHEDULER_SHUTDOWN_GRACE`: how long calls in progress may go on once the scheduler is told to stop.
+    /// `SCHEDULER_DAILY_QUEUE_WORKERS`, `_POLL_MS`, `_MAX_WAIT_MINUTES` and `_TENANT_LIMIT`: how the queue is worked off.
+    pub queue: Queue,
+    /// `SCHEDULER_DAILY_QUEUE_DRAIN_MS`: how long queued requests in progress may go on once the scheduler is told to stop.
+    pub drain: Duration,
+    /// `SCHEDULER_SHUTDOWN_GRACE`: how long calls in progress may go on after that.
     pub grace: Duration,
+    /// `SCHEDULER_RETENTION_DAYS`: how many days the store keeps requests and answers.
+    pub retention: i32,
+    /// `LOGGING_STRUCTURED_FORMAT_CONSOLE`: whether the log is written in JSON, as `ecs` wants it.
+    pub structured: bool,
     /// `SCHEDULER_RELEASE`: the release that this is.
     pub release: String,
     /// `SCHEDULER_REVISION`: the commit it was built from.
@@ -68,12 +79,34 @@ impl Settings {
             }
             mode => return Err(format!("GEOCODING_MODE must be COORDINATES_REQUIRED or NOMINATIM and is {mode}")),
         };
+        let structured = match set("LOGGING_STRUCTURED_FORMAT_CONSOLE").as_deref() {
+            None => false,
+            Some("ecs") => true,
+            Some(form) => {
+                return Err(format!("LOGGING_STRUCTURED_FORMAT_CONSOLE must be ecs or not set and is {form}"));
+            }
+        };
+        if set("SCHEDULER_RETENTION_DAYS").is_none() {
+            return Err(
+                "SCHEDULER_RETENTION_DAYS is required: how many days the store keeps requests and answers".into()
+            );
+        }
+        let millis = |name, default, range| whole(set, name, default, range).map(Duration::from_millis);
+        let queue = Queue {
+            workers: whole(set, "SCHEDULER_DAILY_QUEUE_WORKERS", 1, 0..=8)?,
+            name: text("HOSTNAME", "scheduler"),
+            poll: millis("SCHEDULER_DAILY_QUEUE_POLL_MS", 500, 50..=60_000)?,
+            longest_wait: Duration::from_secs(60 * whole(set, "SCHEDULER_DAILY_QUEUE_MAX_WAIT_MINUTES", 15, 1..=1440)?),
+            limit: whole(set, "SCHEDULER_DAILY_QUEUE_TENANT_LIMIT", 50, 1..=10_000)?,
+            wake: Notify::new(),
+        };
         let searches = whole(set, "SCHEDULER_SEARCH_BACKGROUND_LIMIT", 1, 1..=64)?;
         let processors = available_parallelism().map_or(1, usize::from);
         let grace = text("SCHEDULER_SHUTDOWN_GRACE", "30s");
         let grace = grace.strip_suffix('s').and_then(|seconds| seconds.parse().ok()).map(Duration::from_secs);
         Ok(Self {
             port: whole(set, "SERVER_PORT", 8000, 0..=u16::MAX)?,
+            management_port: whole(set, "MANAGEMENT_PORT", 9000, 0..=u16::MAX)?,
             database,
             connections: whole(set, "SCHEDULER_DB_POOL_SIZE", 10, 2..=1000)?,
             metros: metros(&text("ROUTING_METRO_URLS", ""))?,
@@ -81,7 +114,11 @@ impl Settings {
             geocoder,
             searches,
             threads: whole(set, "SCHEDULER_SEARCH_THREADS", (processors / searches).max(1), 1..=64)?,
+            queue,
+            drain: millis("SCHEDULER_DAILY_QUEUE_DRAIN_MS", 25_000, 0..=600_000)?,
             grace: grace.ok_or("SCHEDULER_SHUTDOWN_GRACE must be a number of seconds such as 30s")?,
+            retention: whole(set, "SCHEDULER_RETENTION_DAYS", 1, 1..=3650)?,
+            structured,
             release: text("SCHEDULER_RELEASE", "dev"),
             revision: text("SCHEDULER_REVISION", "dev"),
         })
@@ -141,8 +178,10 @@ mod tests {
     use super::*;
     use tokio_postgres::config::Host;
 
+    /// Reads these settings, and the only one that has no default.
     fn read(set: &[(&str, &str)]) -> Result<Settings, String> {
-        Settings::read(|name| set.iter().find(|(other, _)| *other == name).map(|(_, value)| (*value).to_owned()))
+        let set = set.iter().chain(&[("SCHEDULER_RETENTION_DAYS", "90")]);
+        Settings::read(|name| set.clone().find(|(other, _)| *other == name).map(|(_, value)| (*value).to_owned()))
     }
 
     #[test]
@@ -154,6 +193,14 @@ mod tests {
         assert_eq!(settings.grace, Duration::from_secs(30));
         assert!(settings.metros.is_empty() && settings.geocoder.is_none() && settings.routing_token.is_none());
         assert_eq!(settings.database.get_ports(), [5433]);
+        let Queue { workers, name, poll, longest_wait, limit, .. } = &settings.queue;
+        assert_eq!((*workers, name.as_str(), *limit), (1, "scheduler", 50));
+        assert_eq!((*poll, *longest_wait), (Duration::from_millis(500), Duration::from_secs(900)));
+        assert_eq!((settings.management_port, settings.drain), (9000, Duration::from_secs(25)));
+        assert_eq!((settings.retention, settings.structured), (90, false));
+        let missing = Settings::read(|_| None).err();
+        let what = "SCHEDULER_RETENTION_DAYS is required: how many days the store keeps requests and answers";
+        assert_eq!(missing.as_deref(), Some(what));
     }
 
     #[test]
@@ -182,6 +229,15 @@ mod tests {
             ("NOMINATIM_URL", "http://nominatim:8080"),
             ("SCHEDULER_SEARCH_BACKGROUND_LIMIT", "2"),
             ("SCHEDULER_SEARCH_THREADS", "3"),
+            ("SCHEDULER_DAILY_QUEUE_WORKERS", "0"),
+            ("HOSTNAME", "0123456789ab"),
+            ("SCHEDULER_DAILY_QUEUE_POLL_MS", "250"),
+            ("SCHEDULER_DAILY_QUEUE_MAX_WAIT_MINUTES", "30"),
+            ("SCHEDULER_DAILY_QUEUE_TENANT_LIMIT", "7"),
+            ("SCHEDULER_DAILY_QUEUE_DRAIN_MS", "1500"),
+            ("SCHEDULER_RETENTION_DAYS", "400"),
+            ("MANAGEMENT_PORT", "19000"),
+            ("LOGGING_STRUCTURED_FORMAT_CONSOLE", "ecs"),
         ]);
         let settings = settings.expect("a deployment");
         assert_eq!(settings.database.get_hosts(), [Host::Tcp("scheduler-db".into())]);
@@ -203,6 +259,11 @@ mod tests {
         );
         assert_eq!(settings.geocoder.map(|base| base.to_string()).as_deref(), Some("http://nominatim:8080"));
         assert_eq!((settings.searches, settings.threads), (2, 3));
+        let Queue { workers, name, poll, longest_wait, limit, .. } = &settings.queue;
+        assert_eq!((*workers, name.as_str(), *limit), (0, "0123456789ab", 7));
+        assert_eq!((*poll, *longest_wait), (Duration::from_millis(250), Duration::from_secs(1800)));
+        assert_eq!((settings.management_port, settings.drain), (19_000, Duration::from_millis(1500)));
+        assert_eq!((settings.retention, settings.structured), (400, true));
     }
 
     #[test]
@@ -213,6 +274,13 @@ mod tests {
             ("SCHEDULER_DB_POOL_SIZE", "1", "must be a whole number from 2 to 1000 and is 1"),
             ("SCHEDULER_SEARCH_THREADS", "two", "must be a whole number from 1 to 64 and is two"),
             ("SCHEDULER_SHUTDOWN_GRACE", "30", "must be a number of seconds such as 30s"),
+            ("SCHEDULER_DAILY_QUEUE_WORKERS", "9", "must be a whole number from 0 to 8 and is 9"),
+            ("SCHEDULER_DAILY_QUEUE_POLL_MS", "0", "must be a whole number from 50 to 60000 and is 0"),
+            ("SCHEDULER_DAILY_QUEUE_MAX_WAIT_MINUTES", "0", "must be a whole number from 1 to 1440 and is 0"),
+            ("SCHEDULER_DAILY_QUEUE_TENANT_LIMIT", "0", "must be a whole number from 1 to 10000 and is 0"),
+            ("SCHEDULER_DAILY_QUEUE_DRAIN_MS", "25s", "must be a whole number from 0 to 600000 and is 25s"),
+            ("SCHEDULER_RETENTION_DAYS", "0", "must be a whole number from 1 to 3650 and is 0"),
+            ("LOGGING_STRUCTURED_FORMAT_CONSOLE", "json", "must be ecs or not set and is json"),
             ("GEOCODING_MODE", "GOOGLE", "must be COORDINATES_REQUIRED or NOMINATIM and is GOOGLE"),
             ("ROUTING_AUTH_TOKEN", "short", "must have at least 32 characters and no spaces"),
             ("ROUTING_METRO_URLS", "omaha", "has an entry that is not metro=url: omaha"),

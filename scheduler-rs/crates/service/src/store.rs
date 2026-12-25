@@ -1,10 +1,20 @@
-//! The thin store: whose token it is, which requests were answered and how, and the roads that were fetched before.
+//! The thin store: whose token it is, which requests were answered and how, [those that wait](Job), and the roads that
+//! were fetched before.
 //!
 //! The Java scheduler works on the same tables at the same time and owns their migrations. What belongs to a client is
 //! read and written as the role `scheduler_tenant` with the client's ID set, so that the database itself keeps clients
 //! apart even where a query forgets to.
+//!
+//! A request that was taken on is a row with a claim. One that waits in the queue has a second row, its job, which bears
+//! the same claim. Whatever changes both does so in one transaction. It locks the job first, as the schema's own functions
+//! do, except where a request is [queued](Store::enqueue): that needs the claim before there is a job.
 
-use crate::answer::{Problem, Proposal};
+mod jobs;
+
+pub use jobs::{Job, Standing};
+
+use crate::answer::{Problem, Proposal, Reply};
+use crate::context::{Phase, Timer};
 use crate::draft::{Point, Road};
 use crate::json;
 use crate::request::{Operation, Request, digest};
@@ -30,6 +40,11 @@ const PATIENCE: Duration = Duration::from_secs(6);
 const WAIT: Duration = Duration::from_secs(1);
 /// How long the database may take to accept a connection.
 const CONNECT: Duration = Duration::from_secs(2);
+/// How long one round of cleaning up may take, which nobody waits for.
+const CLEANING: Duration = Duration::from_secs(60);
+/// How many rows of a table one round of cleaning up deletes at most, and how many roads.
+const ROUND: i32 = 5_000;
+const ROUND_OF_ROADS: i64 = 50_000;
 
 /// Why the store did not do what it was asked.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -74,17 +89,39 @@ pub struct Claim {
     owner: String,
 }
 
-/// What the store knows of a request's ID.
+impl Claim {
+    /// The client whose request it is.
+    #[must_use]
+    pub fn tenant(&self) -> &str {
+        &self.tenant
+    }
+
+    /// The host's ID for the request.
+    #[must_use]
+    pub fn request(&self) -> &str {
+        &self.request
+    }
+}
+
+/// Why a request is not taken on.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Known {
-    /// Nothing, so the request is the caller's.
-    New(Claim),
-    /// The request was answered, with this status and body.
+pub enum Declined {
+    /// It was answered already, with this status and body.
     Answered(u16, String),
-    /// It was the ID of another request.
+    /// Its ID was that of another request.
     Taken,
-    /// Somebody is working on the request.
+    /// Somebody is working on it, or it waits in the queue.
     Running,
+    /// The client has as many requests in the queue already as it may have, which is this many.
+    Full(i64),
+    /// The store failed.
+    Failed(Failure),
+}
+
+impl<E: Into<Failure>> From<E> for Declined {
+    fn from(error: E) -> Self {
+        Self::Failed(error.into())
+    }
 }
 
 /// The connections to the database.
@@ -153,85 +190,61 @@ impl Store {
     /// Takes a request on for as long as the lease lasts, unless it was answered already or somebody works on it.
     ///
     /// # Errors
-    /// When the database cannot tell.
+    /// With what speaks against it.
     pub async fn claim(
         &self,
         tenant: &str,
-        request: &str,
         operation: Operation,
-        digest: &str,
+        request: &Request,
         lease: Duration,
-    ) -> Result<Known, Failure> {
+    ) -> Result<Claim, Declined> {
         within(async {
             let mut client = self.0.get().await?;
             let store = as_tenant(&mut client, tenant).await?;
-            let owner = Uuid::new_v4().to_string();
-            let lease = format!("{} seconds", lease.as_secs());
-            let claim = || Claim { tenant: tenant.into(), request: request.into(), owner: owner.clone() };
-            let insert = r#"INSERT INTO api_request
-                ("tenantId", "requestId", operation, "requestSha256", state, "ownerToken", "leaseExpiresAt")
-                VALUES ($1, $2, $3, $4, 'IN_PROGRESS', $5, clock_timestamp() + $6::text::interval) ON CONFLICT DO NOTHING"#;
-            let added =
-                store.execute(insert, &[&tenant, &request, &operation.name(), &digest, &owner, &lease]).await?;
-            if added == 1 {
-                store.commit().await?;
-                return Ok(Known::New(claim()));
-            }
-            let select = r#"SELECT operation, "requestSha256", "responseStatus", "responseJson"::text,
-                "leaseExpiresAt" < clock_timestamp()
-                FROM api_request WHERE "tenantId" = $1 AND "requestId" = $2 FOR UPDATE"#;
-            let row = store.query_one(select, &[&tenant, &request]).await?;
-            if row.try_get::<_, &str>(0)? != operation.name() || row.try_get::<_, &str>(1)? != digest {
-                return Ok(Known::Taken);
-            }
-            if let (Some(status), Some(body)) = (row.try_get::<_, Option<i32>>(2)?, row.try_get(3)?) {
-                let status = u16::try_from(status).map_err(|_| Failure::Broken(format!("a stored status of {status}")))?;
-                return Ok(Known::Answered(status, body));
-            }
-            if !row.try_get::<_, bool>(4)? {
-                return Ok(Known::Running);
-            }
-            // Whoever had the request is gone.
-            let update = r#"UPDATE api_request SET "ownerToken" = $3, "cancelRequestedAt" = NULL,
-                "leaseExpiresAt" = clock_timestamp() + $4::text::interval WHERE "tenantId" = $1 AND "requestId" = $2"#;
-            store.execute(update, &[&tenant, &request, &owner, &lease]).await?;
+            let claim = take(&store, tenant, operation, request, lease).await?;
             store.commit().await?;
-            Ok(Known::New(claim()))
+            Ok(claim)
         })
         .await
     }
 
-    /// Gives a request back without an answer, so that it runs again when it is sent again.
+    /// Gives a request back that ended with something that is not its answer, so that it runs again when it is sent
+    /// again. If it was in the queue, the host is told of this end when it asks.
     ///
     /// # Errors
     /// When the database cannot be reached. The claim then ends with its lease.
-    pub async fn release(&self, claim: &Claim) -> Result<(), Failure> {
+    pub async fn release(&self, claim: &Claim, end: &Reply) -> Result<(), Failure> {
         within(async {
             let mut client = self.0.get().await?;
             let store = as_tenant(&mut client, &claim.tenant).await?;
-            let delete = r#"DELETE FROM api_request
-                WHERE "tenantId" = $1 AND "requestId" = $2 AND "ownerToken" = $3 AND state = 'IN_PROGRESS'"#;
-            store.execute(delete, &[&claim.tenant, &claim.request, &claim.owner]).await?;
+            let close = r#"UPDATE api_daily_job SET state = 'DONE', "finishedAt" = clock_timestamp(),
+                "resultStatus" = $4, "resultJson" = $5::text::jsonb, "retryAfterSeconds" = $6
+                WHERE "tenantId" = $1 AND "requestId" = $2 AND "ownerToken" = $3 AND state = 'RUNNING'"#;
+            let Claim { tenant, request, owner } = claim;
+            let wait = end.retry_after.and_then(|seconds| i32::try_from(seconds).ok());
+            store.execute(close, &[tenant, request, owner, &i32::from(end.status), &end.body, &wait]).await?;
+            forget(&store, claim).await?;
             Ok(store.commit().await?)
         })
         .await
     }
 
-    /// Answers a request with a problem that it would meet every time.
+    /// Answers a request with a problem that it would meet every time. `false` when the host has cancelled the request,
+    /// so that it has no answer.
     ///
     /// # Errors
     /// When the answer was not kept.
-    pub async fn refuse(&self, claim: &Claim, problem: &Problem) -> Result<(), Failure> {
+    pub async fn refuse(&self, claim: &Claim, problem: &Problem) -> Result<bool, Failure> {
         within(async {
             let mut client = self.0.get().await?;
             let store = as_tenant(&mut client, &claim.tenant).await?;
-            complete(&store, claim, problem.error.status(), &json::write(problem)).await?;
-            Ok(store.commit().await?)
+            complete(store, claim, problem.error.status(), &json::write(problem)).await
         })
         .await
     }
 
-    /// Answers a request with a proposal, which was worked out with the roads of this map.
+    /// Answers a request with a proposal, which was worked out with the roads of this map. `false` when the host has
+    /// cancelled the request, so that it has no answer.
     ///
     /// # Errors
     /// When the answer was not kept.
@@ -241,7 +254,7 @@ impl Store {
         request: &Request,
         map: &str,
         proposal: &Proposal,
-    ) -> Result<(), Failure> {
+    ) -> Result<bool, Failure> {
         within(async {
             let mut client = self.0.get().await?;
             let store = as_tenant(&mut client, &claim.tenant).await?;
@@ -263,8 +276,7 @@ impl Store {
                 SELECT $1, $2, technician, $3::text::date, modified
                 FROM unnest($4::text[], $5::text[]) AS day (technician, modified)"#;
             store.execute(insert, &[tenant, id, &date, &technicians, &modified]).await?;
-            complete(&store, claim, 201, &body).await?;
-            Ok(store.commit().await?)
+            complete(store, claim, 201, &body).await
         })
         .await
     }
@@ -321,30 +333,153 @@ impl Store {
         })
         .await
     }
+
+    /// Deletes requests, answers and all else that is older than this many days, or some of it. Tells how many rows it
+    /// deleted; when that is none, nothing is left to delete.
+    ///
+    /// # Errors
+    /// When the database did not do it.
+    pub async fn purge(&self, days: i32) -> Result<usize, Failure> {
+        at_leisure(async {
+            let mut client = self.0.get().await?;
+            let store = client.transaction().await?;
+            store.batch_execute(&format!("SET LOCAL statement_timeout = {}", CLEANING.as_millis())).await?;
+            let purge = "SELECT scheduler_purge(clock_timestamp() - make_interval(days => $1), $2)";
+            let deleted: i32 = store.query_one(purge, &[&days, &ROUND]).await?.try_get(0)?;
+            store.commit().await?;
+            usize::try_from(deleted).map_err(|_| Failure::Broken(format!("{deleted} rows deleted")))
+        })
+        .await
+    }
+
+    /// Deletes roads that are older than this many days, and the oldest ones beyond the most that are kept, or some of
+    /// them. Tells how many; when that is none, nothing is left to delete.
+    ///
+    /// # Errors
+    /// When the database did not do it.
+    pub async fn purge_roads(&self, days: i32, most: i64) -> Result<usize, Failure> {
+        at_leisure(async {
+            let mut client = self.0.get().await?;
+            let store = client.transaction().await?;
+            store.batch_execute(&format!("SET LOCAL statement_timeout = {}", CLEANING.as_millis())).await?;
+            // Without a road beyond the most, only the age counts. Roads that were fetched together are equally old, so a
+            // few more than the most can stay. Rows that somebody writes just now are left alone, or the two could wait
+            // for each other.
+            let delete = r#"DELETE FROM road_route_cache WHERE id IN (SELECT id FROM road_route_cache
+                WHERE "fetchedAt" < greatest(clock_timestamp() - make_interval(days => $1),
+                    (SELECT "fetchedAt" FROM road_route_cache ORDER BY "fetchedAt" DESC OFFSET $2 LIMIT 1))
+                LIMIT $3 FOR UPDATE SKIP LOCKED)"#;
+            let deleted = store.execute(delete, &[&days, &most, &ROUND_OF_ROADS]).await?;
+            store.commit().await?;
+            Ok(usize::try_from(deleted).unwrap_or(usize::MAX))
+        })
+        .await
+    }
 }
 
-async fn within<T>(call: impl Future<Output = Result<T, Failure>> + Send) -> Result<T, Failure> {
-    let late = || Err(Failure::Lost(format!("no answer within {} s", PATIENCE.as_secs())));
-    tokio::time::timeout(PATIENCE, call.boxed()).await.unwrap_or_else(|_| late())
+/// Makes a call to the store on which somebody waits.
+async fn within<T, E: From<Failure>>(call: impl Future<Output = Result<T, E>> + Send) -> Result<T, E> {
+    let _timer = Timer::start(Phase::Database);
+    limited(PATIENCE, call).await
+}
+
+/// Makes a call to the store that can take its time.
+async fn at_leisure<T>(call: impl Future<Output = Result<T, Failure>> + Send) -> Result<T, Failure> {
+    limited(CLEANING, call).await
+}
+
+async fn limited<T, E: From<Failure>>(
+    patience: Duration,
+    call: impl Future<Output = Result<T, E>> + Send,
+) -> Result<T, E> {
+    let late = || Err(Failure::Lost(format!("no answer within {} s", patience.as_secs())).into());
+    tokio::time::timeout(patience, call.boxed()).await.unwrap_or_else(|_| late())
 }
 
 /// Begins a transaction that sees the rows of one client and no others.
 async fn as_tenant<'a>(client: &'a mut Object, tenant: &str) -> Result<Transaction<'a>, Failure> {
     let transaction = client.transaction().await?;
-    let become_tenant = "SELECT set_config('app.tenant_id', $1, true), set_config('role', 'scheduler_tenant', true)";
-    transaction.execute(become_tenant, &[&tenant]).await?;
+    become_tenant(&transaction, tenant).await?;
     Ok(transaction)
 }
 
-async fn complete(store: &Transaction<'_>, claim: &Claim, status: u16, body: &str) -> Result<(), Failure> {
+/// From here on the transaction sees the rows of one client and no others.
+async fn become_tenant(transaction: &Transaction<'_>, tenant: &str) -> Result<(), Failure> {
+    let become_tenant = "SELECT set_config('app.tenant_id', $1, true), set_config('role', 'scheduler_tenant', true)";
+    transaction.execute(become_tenant, &[&tenant]).await?;
+    Ok(())
+}
+
+/// Takes a request on once the transaction is committed.
+async fn take(
+    store: &Transaction<'_>,
+    tenant: &str,
+    operation: Operation,
+    request: &Request,
+    lease: Duration,
+) -> Result<Claim, Declined> {
+    let (id, digest, owner) = (&request.request_id, digest(&json::write(request)), Uuid::new_v4().to_string());
+    let lease = lease.as_secs_f64();
+    let insert = r#"INSERT INTO api_request
+        ("tenantId", "requestId", operation, "requestSha256", state, "ownerToken", "leaseExpiresAt")
+        VALUES ($1, $2, $3, $4, 'IN_PROGRESS', $5, clock_timestamp() + make_interval(secs => $6)) ON CONFLICT DO NOTHING"#;
+    if store.execute(insert, &[&tenant, id, &operation.name(), &digest, &owner, &lease]).await? == 0 {
+        let select = r#"SELECT operation, "requestSha256", "responseStatus", "responseJson"::text,
+            "leaseExpiresAt" < clock_timestamp()
+            FROM api_request WHERE "tenantId" = $1 AND "requestId" = $2 FOR UPDATE"#;
+        // When it has just been given back, it did run until now.
+        let row = store.query_opt(select, &[&tenant, id]).await?.ok_or(Declined::Running)?;
+        if row.try_get::<_, &str>(0)? != operation.name() || row.try_get::<_, &str>(1)? != digest {
+            return Err(Declined::Taken);
+        }
+        if let (Some(status), Some(body)) = (row.try_get(2)?, row.try_get(3)?) {
+            return Err(Declined::Answered(http_status(status)?, body));
+        }
+        if !row.try_get::<_, bool>(4)? {
+            return Err(Declined::Running);
+        }
+        // Whoever had the request is gone.
+        let update = r#"UPDATE api_request SET "ownerToken" = $3, "cancelRequestedAt" = NULL,
+            "leaseExpiresAt" = clock_timestamp() + make_interval(secs => $4) WHERE "tenantId" = $1 AND "requestId" = $2"#;
+        store.execute(update, &[&tenant, id, &owner, &lease]).await?;
+    }
+    Ok(Claim { tenant: tenant.into(), request: id.clone(), owner })
+}
+
+/// Keeps the answer to a request, which ends its claim and its job. `false` when the host has cancelled the request:
+/// then nothing of the transaction is kept.
+async fn complete(store: Transaction<'_>, claim: &Claim, status: u16, body: &str) -> Result<bool, Failure> {
+    let Claim { tenant, request, owner } = claim;
+    let close = r#"UPDATE api_daily_job SET state = 'DONE', "finishedAt" = clock_timestamp()
+        WHERE "tenantId" = $1 AND "requestId" = $2 AND "ownerToken" = $3 AND state = 'RUNNING'
+        RETURNING "cancelRequested""#;
+    let job = store.query_opt(close, &[tenant, request, owner]).await?;
     let update = r#"UPDATE api_request SET state = 'COMPLETED', "responseStatus" = $4, "responseJson" = $5::text::jsonb,
         "completedAt" = clock_timestamp()
-        WHERE "tenantId" = $1 AND "requestId" = $2 AND "ownerToken" = $3 AND state = 'IN_PROGRESS'"#;
-    let Claim { tenant, request, owner } = claim;
-    match store.execute(update, &[tenant, request, owner, &i32::from(status), &body]).await? {
-        1 => Ok(()),
-        _ => Err(Failure::Broken("the claim ended before the answer was kept".into())),
+        WHERE "tenantId" = $1 AND "requestId" = $2 AND "ownerToken" = $3 AND state = 'IN_PROGRESS'
+        RETURNING "cancelRequestedAt" IS NOT NULL"#;
+    let claim = store.query_opt(update, &[tenant, request, owner, &i32::from(status), &body]).await?;
+    let claim = claim.ok_or_else(|| Failure::Broken("the claim ended before the answer was kept".into()))?;
+    for row in job.iter().chain([&claim]) {
+        if row.try_get(0)? {
+            return Ok(false);
+        }
     }
+    store.commit().await?;
+    Ok(true)
+}
+
+/// Deletes a request that has no answer.
+async fn forget(store: &Transaction<'_>, claim: &Claim) -> Result<(), Failure> {
+    let delete = r#"DELETE FROM api_request
+        WHERE "tenantId" = $1 AND "requestId" = $2 AND "ownerToken" = $3 AND state = 'IN_PROGRESS'"#;
+    store.execute(delete, &[&claim.tenant, &claim.request, &claim.owner]).await?;
+    Ok(())
+}
+
+/// An HTTP status that was stored.
+fn http_status(stored: i32) -> Result<u16, Failure> {
+    u16::try_from(stored).map_err(|_| Failure::Broken(format!("a stored status of {stored}")))
 }
 
 fn ends<'a>(drives: impl Iterator<Item = &'a Drive>) -> (Vec<String>, Vec<String>) {

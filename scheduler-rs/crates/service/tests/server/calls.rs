@@ -1,316 +1,24 @@
-//! The scheduler as its hosts see it: over HTTP, with a real database and with stubs of the services beside it.
-//!
-//! The tests need a Postgres in which they may create databases and roles, at `SCHEDULER_TEST_DATABASE_URL` or else at
-//! `postgresql://postgres:test@localhost:55432/postgres`:
-//!
-//! ```sh
-//! docker run --rm -d --name rust-scheduler-test-db -e POSTGRES_PASSWORD=test -p 127.0.0.1:55432:5432 postgres:16
-//! cargo test --workspace -- --include-ignored
-//! ```
+//! Calls that the host waits for, and the health of the scheduler.
 
-mod common;
-
+use crate::common::serve;
+use crate::host::{
+    DATABASE, Host, Roads, cable, connect, database, large, owner, renamed, request, small, until, variables,
+};
 use axum::Router;
-use axum::body::Bytes;
 use axum::extract::State;
-use axum::http::header::{ALLOW, AUTHORIZATION, CONTENT_LENGTH, RETRY_AFTER, WWW_AUTHENTICATE};
-use axum::http::{HeaderMap, Method, Request, StatusCode};
-use axum::routing::{get, post};
-use common::serve;
-use http_body_util::{BodyExt, Full};
-use hyper_util::client::legacy::Client as HttpClient;
-use hyper_util::client::legacy::connect::HttpConnector;
-use hyper_util::rt::TokioExecutor;
+use axum::http::header::{ALLOW, CONTENT_LENGTH, RETRY_AFTER, WWW_AUTHENTICATE};
+use axum::http::{Method, StatusCode};
+use axum::routing::get;
 use serde_json::{Value, json};
-use service::api::{VERSION, router};
-use service::request::digest;
-use service::scheduler::Scheduler;
-use service::settings::Settings;
+use service::api::VERSION;
 use service::store::MIGRATIONS;
-use service::time::Instant;
-use std::collections::HashMap;
-use std::net::{Ipv4Addr, SocketAddr};
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
-use tokio::net::{TcpListener, TcpStream};
-use tokio::process::Command;
-use tokio::sync::{OnceCell, watch};
-use tokio::time::{sleep, timeout};
-use tokio_postgres::{Client, Config, NoTls};
+use tokio::net::TcpStream;
+use tokio::time::sleep;
 use uuid::Uuid;
-
-const DATABASE: &str = "scheduler_rust_test";
-const LOGIN: &str = "scheduler_rust_test";
-const DAY: i64 = 86_400;
-
-/// The server with the tests' database, as somebody who may do everything.
-fn owner() -> Config {
-    let url = std::env::var("SCHEDULER_TEST_DATABASE_URL")
-        .unwrap_or_else(|_| "postgresql://postgres:test@localhost:55432/postgres".into());
-    url.parse().expect("a database URL")
-}
-
-async fn connect(config: &Config) -> Client {
-    let (client, connection) = config.connect(NoTls).await.expect("the tests' database");
-    tokio::spawn(connection);
-    client
-}
-
-/// The tests' database as its owner. The first test of a run makes it: the schema with what Flyway would write down, and
-/// the login that a deployment gives the scheduler.
-async fn database() -> Client {
-    static MADE: OnceCell<()> = OnceCell::const_new();
-    let mut config = owner();
-    MADE.get_or_init(async || {
-        let server = connect(&config).await;
-        for statement in [
-            format!("DROP DATABASE IF EXISTS {DATABASE} WITH (FORCE)"),
-            format!("DROP ROLE IF EXISTS {LOGIN}"),
-            format!("CREATE DATABASE {DATABASE}"),
-        ] {
-            server.batch_execute(&statement).await.expect("a new database");
-        }
-        let database = connect(config.clone().dbname(DATABASE)).await;
-        let history = "CREATE TABLE flyway_schema_history (installed_rank INTEGER PRIMARY KEY, version VARCHAR(50),
-            checksum INTEGER, success BOOLEAN NOT NULL)";
-        database.batch_execute(history).await.expect("the history");
-        let folder = concat!(env!("CARGO_MANIFEST_DIR"), "/../../../scheduler-service/src/main/resources/db/migration");
-        for (rank, (version, checksum)) in (1..).zip(MIGRATIONS) {
-            let mut files = std::fs::read_dir(folder).expect("the migrations").map(|file| file.expect("a file").path());
-            let own = |name: &str| name.starts_with(&format!("V{version}__"));
-            let file = files.find(|path| path.file_name().is_some_and(|name| own(&name.to_string_lossy())));
-            let migration = std::fs::read_to_string(file.expect("the migration")).expect("a text");
-            database.batch_execute(&migration).await.expect("a migration that runs");
-            let applied = "INSERT INTO flyway_schema_history VALUES ($1, $2, $3, TRUE)";
-            database.execute(applied, &[&rank, &version, &checksum]).await.expect("a row");
-        }
-        let login = format!("CREATE ROLE {LOGIN} LOGIN INHERIT PASSWORD 'test'; GRANT scheduler_app TO {LOGIN}");
-        database.batch_execute(&login).await.expect("the login");
-    })
-    .await;
-    connect(config.dbname(DATABASE)).await
-}
-
-/// A routing service on which one degree is 6,000 seconds and 100 km in each direction. No road leads north of 42 degrees.
-struct Roads {
-    map: String,
-    up: AtomicBool,
-    pairs: AtomicUsize,
-    token: Option<String>,
-}
-
-impl Roads {
-    fn new(map: &str) -> Arc<Self> {
-        Arc::new(Self { map: map.into(), up: AtomicBool::new(true), pairs: AtomicUsize::new(0), token: None })
-    }
-
-    fn asked(&self) -> usize {
-        self.pairs.load(Ordering::SeqCst)
-    }
-
-    fn turn(&self, on: bool) {
-        self.up.store(on, Ordering::SeqCst);
-    }
-
-    async fn serve(self: &Arc<Self>) -> String {
-        let up = |roads: &Self| if roads.up.load(Ordering::SeqCst) { Ok(()) } else { Err(StatusCode::BAD_GATEWAY) };
-        let health = async move |State(roads): State<Arc<Self>>| {
-            up(&roads).map(|()| json!({ "ready": true, "routingIdentity": roads.map, "metros": 1 }).to_string())
-        };
-        let legs = async move |State(roads): State<Arc<Self>>, headers: HeaderMap, body: Bytes| {
-            up(&roads)?;
-            let token = headers.get(AUTHORIZATION).map(|token| token.to_str().expect("a text").to_owned());
-            if token != roads.token.as_ref().map(|token| format!("Bearer {token}")) {
-                return Err(StatusCode::UNAUTHORIZED);
-            }
-            let asked: Value = serde_json::from_slice(&body).expect("JSON");
-            if asked["expectedRoutingIdentity"] != roads.map.as_str() {
-                return Err(StatusCode::CONFLICT);
-            }
-            let pairs = asked["pairs"].as_array().expect("pairs");
-            assert!((1..=256).contains(&pairs.len()));
-            roads.pairs.fetch_add(pairs.len(), Ordering::SeqCst);
-            let legs = pairs.iter().map(|pair| {
-                let degree = |end: &str, axis: &str| pair[end][axis].as_f64().expect("a coordinate");
-                let along = |axis| (degree("origin", axis) - degree("destination", axis)).abs();
-                let far = along("lat") + along("lng");
-                if degree("origin", "lat").max(degree("destination", "lat")) > 42.0 {
-                    return json!({ "id": pair["id"], "leg": { "routable": false, "seconds": null, "meters": null } });
-                }
-                let leg = json!({ "routable": true, "seconds": (far * 6e3).round() as i64, "meters": (far * 1e5).round() as i64 });
-                json!({ "id": pair["id"], "leg": leg })
-            });
-            Ok(json!({ "routingIdentity": roads.map, "pairs": legs.collect::<Vec<_>>() }).to_string())
-        };
-        let router = Router::new().route("/health", get(health)).route("/internal/legs", post(legs));
-        serve(router.with_state(self.clone())).await.to_string()
-    }
-}
-
-/// The settings that every test needs, with these beside or instead of them.
-fn variables(settings: &[(&str, &str)]) -> HashMap<String, String> {
-    let server = owner();
-    let port = server.get_ports().first().copied().unwrap_or(5432);
-    let [tokio_postgres::config::Host::Tcp(host)] = server.get_hosts() else {
-        panic!("the tests reach one database over TCP")
-    };
-    let url = format!("jdbc:postgresql://{host}:{port}/{DATABASE}");
-    let own = [
-        ("JDBC_DATABASE_URL", url.as_str()),
-        ("DATABASE_USER", LOGIN),
-        ("DATABASE_PASSWORD", "test"),
-        ("SCHEDULER_DB_POOL_SIZE", "4"),
-        ("SCHEDULER_SEARCH_THREADS", "1"),
-        ("SCHEDULER_REVISION", "0123abc"),
-    ];
-    own.iter().chain(settings).map(|(name, value)| ((*name).to_owned(), (*value).to_owned())).collect()
-}
-
-/// A scheduler with a client of its own in the tests' database.
-struct Host {
-    base: String,
-    token: String,
-    tenant: String,
-    database: Client,
-    http: HttpClient<HttpConnector, Full<Bytes>>,
-}
-
-#[derive(Debug, Clone, PartialEq)]
-struct Answer {
-    status: u16,
-    headers: HeaderMap,
-    body: String,
-}
-
-impl Answer {
-    fn json(&self) -> Value {
-        serde_json::from_str(&self.body).unwrap_or_else(|_| panic!("{self:?}"))
-    }
-
-    fn header(&self, name: impl axum::http::header::AsHeaderName) -> Option<&str> {
-        self.headers.get(name).map(|value| value.to_str().expect("a text"))
-    }
-
-    /// Checks that this is a problem, and gives its message.
-    fn problem(&self, status: u16, error: &str, retry: Option<&str>) -> String {
-        assert_eq!((self.status, self.header(RETRY_AFTER)), (status, retry), "{self:?}");
-        assert_eq!(self.json()["error"], error, "{self:?}");
-        self.json()["message"].as_str().expect("a message").into()
-    }
-}
-
-impl Host {
-    /// Starts a scheduler with these settings beside those that every test needs.
-    async fn start(settings: &[(&str, &str)]) -> Self {
-        let variables = variables(settings);
-        let settings = Settings::read(|name| variables.get(name).cloned()).map_err(|what| panic!("{what}"));
-        Self::of(&serve(router(Arc::new(Scheduler::new(settings.expect("settings"))))).await.to_string()).await
-    }
-
-    /// A new client of the scheduler that is served here.
-    async fn of(base: &str) -> Self {
-        let (database, tenant) = (database().await, format!("client-{}", Uuid::new_v4()));
-        let token = format!("wfs_{}", &format!("{}{}", Uuid::new_v4().simple(), Uuid::new_v4().simple())[..43]);
-        let client = "INSERT INTO tenant (id, name) VALUES ($1, 'A client')";
-        database.execute(client, &[&tenant]).await.expect("a client");
-        let key = r#"INSERT INTO tenant_api_token (id, "tenantId", "tokenSha256", label) VALUES ($1, $1, $2, 'test')"#;
-        database.execute(key, &[&tenant, &digest(&token)]).await.expect("a token");
-        let http = HttpClient::builder(TokioExecutor::new()).build_http();
-        Self { base: base.into(), token, tenant, database, http }
-    }
-
-    async fn call(&self, method: Method, path: &str, token: Option<&str>, body: impl Into<Bytes>) -> Answer {
-        let mut request = Request::builder().method(method).uri(format!("{}{path}", self.base));
-        if let Some(token) = token {
-            request = request.header(AUTHORIZATION, format!("Bearer {token}"));
-        }
-        let request = request.body(Full::new(body.into())).expect("a request");
-        let answer = self.http.request(request).await.expect("an answer");
-        let (status, headers) = (answer.status().as_u16(), answer.headers().clone());
-        let body = answer.into_body().collect().await.expect("a body").to_bytes();
-        Answer { status, headers, body: String::from_utf8(body.into()).expect("a text") }
-    }
-
-    async fn daily(&self, request: &Value) -> Answer {
-        self.call(Method::POST, "/api/v1/daily/proposals", Some(&self.token), request.to_string()).await
-    }
-
-    /// The state and the stored status of a request, unless the store has forgotten it.
-    async fn stored(&self, request: &Value) -> Option<(String, Option<i32>)> {
-        let id = request["requestId"].as_str().expect("an ID");
-        let select = r#"SELECT state, "responseStatus" FROM api_request WHERE "tenantId" = $1 AND "requestId" = $2"#;
-        let row = self.database.query_opt(select, &[&self.tenant, &id]).await.expect("the store");
-        row.map(|row| (row.get(0), row.get(1)))
-    }
-}
-
-/// A request for the day after tomorrow in Omaha. Visits lie east and west in turn, and so does each technician's day,
-/// though one technician lives on either side.
-fn request(metro: &str, visits: usize, technicians: usize, search: Value) -> Value {
-    let date = Instant::now().floor().div_euclid(DAY) * DAY + 2 * DAY;
-    let at = |hour: i64| Instant::at(date + hour * 3600).to_string();
-    let date = at(0)[..10].to_owned();
-    let who = |technician: usize| format!("tech-{technician}");
-    let side = |index: usize| if index % 2 == 0 { -96.1 } else { -96.0 };
-    let days = (0..technicians).map(|technician| {
-        let home = json!({ "lat": 41.203 + 0.01 * technician as f64, "lng": side(technician) });
-        json!({
-            "technicianId": who(technician), "serviceDate": date, "lastModified": "2026-10-11T21:04:17.123456Z",
-            "shift": { "start": at(13), "end": at(22) }, "absences": [], "start": home, "end": home, "maxPaidMinutes": 540,
-        })
-    });
-    let appointments = (0..visits).map(|visit| {
-        let place = json!({ "lat": 41.2 + 0.007 * (visit * 7 % 11) as f64, "lng": side(visit) + 0.005 * (visit * 5 % 13) as f64 });
-        json!({
-            "id": format!("visit-{visit}"), "technicianId": who(visit % (2 * technicians) / 2), "serviceDate": date,
-            "serviceId": "service", "durationMinutes": 30, "window": { "start": at(13), "end": at(22) },
-            "location": place, "sequence": visit, "plannedStart": at(14),
-        })
-    });
-    let mut policy = json!({
-        "fairnessBudget": "0.02", "dailySearch": "TABU_KOPT", "costSearchSeconds": 5, "fairnessSearchSeconds": 0,
-        "bookingDeadlineMs": 5000, "regularWindowThreshold": 2,
-    });
-    policy.as_object_mut().expect("an object").extend(search.as_object().expect("an object").clone());
-    json!({
-        "requestId": Uuid::new_v4().to_string(), "serviceDate": date,
-        "snapshot": {
-            "metroId": metro, "timeZone": "America/Chicago", "policy": policy,
-            "rates": { "regularHourly": "20", "overtimeHourly": "30", "mileagePerMile": "0.67", "travelBufferPct": "0.2", "travelBufferMinutes": 2 },
-            "technicians": (0..technicians).map(|technician| json!({ "id": who(technician), "qualifications": ["service"] })).collect::<Vec<_>>(),
-            "technicianDays": days.collect::<Vec<_>>(), "appointments": appointments.collect::<Vec<_>>(),
-        },
-    })
-}
-
-/// A small day, which is solved at once.
-fn small(metro: &str) -> Value {
-    request(metro, 6, 2, json!({}))
-}
-
-/// A day that takes the search a second at least, though it may take far longer.
-fn large(metro: &str) -> Value {
-    request(metro, 40, 5, json!({ "costSearchSeconds": 20, "unimprovedSearchSeconds": 1 }))
-}
-
-/// Waits for something that has to happen soon.
-async fn until(mut happened: impl AsyncFnMut() -> bool) {
-    let wait = async {
-        while !happened().await {
-            sleep(Duration::from_millis(5)).await;
-        }
-    };
-    timeout(Duration::from_secs(30), wait).await.expect("this has to happen within 30 seconds");
-}
-
-/// The same request under another ID.
-fn renamed(request: &Value) -> Value {
-    let mut request = request.clone();
-    request["requestId"] = Uuid::new_v4().to_string().into();
-    request
-}
 
 #[tokio::test]
 #[ignore = "needs a database"]
@@ -432,7 +140,7 @@ async fn lets_in_nobody_without_a_token() {
         r#"UPDATE tenant SET "disabledAt" = clock_timestamp() WHERE id = $1"#,
         r#"UPDATE tenant_api_token SET "revokedAt" = clock_timestamp() WHERE "tenantId" = $1"#,
     ] {
-        let host = Host::of(&host.base).await;
+        let host = Host::of(&host.base, database().await).await;
         assert_eq!(host.call(Method::GET, "/api/v1/nothing", Some(&host.token), "").await.status, 404);
         host.database.execute(change, &[&host.tenant]).await.expect("the store");
         refused(Some(&host.token), Method::GET, "/api/v1/nothing").await;
@@ -667,31 +375,6 @@ async fn goes_on_when_the_host_hangs_up() {
     assert_eq!(host.daily(&long).await.status, 201);
 }
 
-/// Carries connections to the tests' database, until it is cut and once it is mended.
-async fn cable() -> (SocketAddr, watch::Sender<bool>) {
-    let server = owner();
-    let port = server.get_ports().first().copied().unwrap_or(5432);
-    let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await.expect("a free port");
-    let address = listener.local_addr().expect("a bound port");
-    let (switch, whole) = watch::channel(true);
-    tokio::spawn(async move {
-        while let Ok((mut near, _)) = listener.accept().await {
-            let mut whole = whole.clone();
-            tokio::spawn(async move {
-                if !*whole.borrow() {
-                    return;
-                }
-                let mut far = TcpStream::connect(("localhost", port)).await.expect("the tests' database");
-                tokio::select! {
-                    _ = tokio::io::copy_bidirectional(&mut near, &mut far) => {}
-                    _ = whole.wait_for(|whole| !whole) => {}
-                }
-            });
-        }
-    });
-    (address, switch)
-}
-
 #[tokio::test]
 #[ignore = "needs a database"]
 async fn gets_over_a_lost_database() {
@@ -725,35 +408,4 @@ async fn gets_over_a_lost_database() {
         r#"UPDATE api_request SET "leaseExpiresAt" = clock_timestamp() - INTERVAL '1 second' WHERE "tenantId" = $1"#;
     host.database.execute(expire, &[&host.tenant]).await.expect("the store");
     assert_eq!(host.daily(&long).await.status, 201);
-}
-
-#[cfg(unix)]
-#[tokio::test]
-#[ignore = "needs a database"]
-async fn ends_when_told_to_but_first_what_it_has_begun() {
-    let program = env!("CARGO_BIN_EXE_scheduler");
-    let wrong = Command::new(program).env("SERVER_PORT", "all").output().await.expect("the program");
-    assert_eq!(wrong.status.code(), Some(1));
-    let said = String::from_utf8(wrong.stdout).expect("a text");
-    assert!(said.ends_with("ERROR SERVER_PORT must be a whole number from 0 to 65535 and is all\n"), "{said}");
-
-    let roads = Roads::new(&format!("map-{}", Uuid::new_v4()));
-    let port =
-        TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await.expect("a port").local_addr().expect("its number").port();
-    let (metros, port) = (format!("omaha={}", roads.serve().await), port.to_string());
-    let host = Arc::new(Host::of(&format!("http://127.0.0.1:{port}")).await);
-    let settings = variables(&[("ROUTING_METRO_URLS", &metros), ("SERVER_PORT", &port)]);
-    let mut running = Command::new(program).envs(settings).kill_on_drop(true).spawn().expect("the program");
-    until(async || TcpStream::connect(host.base.trim_start_matches("http://")).await.is_ok()).await;
-    assert_eq!(host.call(Method::GET, "/health", None, "").await.status, 200);
-    let call = tokio::spawn({
-        let host = host.clone();
-        async move { host.daily(&large("omaha")).await }
-    });
-    until(async || roads.asked() > 0).await;
-    let id = running.id().expect("a running program").to_string();
-    assert!(Command::new("kill").args(["-TERM", &id]).status().await.expect("a signal").success());
-    let ended = timeout(Duration::from_secs(30), running.wait()).await.expect("an end").expect("a status");
-    assert!(ended.success(), "{ended}");
-    assert_eq!(call.await.expect("no panic").status, 201);
 }
