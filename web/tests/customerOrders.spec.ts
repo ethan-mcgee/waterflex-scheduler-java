@@ -724,14 +724,22 @@ test.describe("Add Work Order", () => {
     await move(14);
     await expect(visit).toContainText("2:00 - 3:00 PM", PUSHED);
     // The place it now stands on is gone, which is said, and nothing else is picked instead.
-    await expect(dialog.getByRole("status").filter({ hasText: "that place is gone" })).toHaveText("The schedule changed and that place is gone. Pick again.", PUSHED);
+    const gone = dialog.getByRole("status").filter({ hasText: "that place is gone" });
+    await expect(gone).toHaveText("The schedule changed and that place is gone. Pick again.", PUSHED);
     await expect(places).toHaveCount(1);
     await expect(time("2:30 PM")).toHaveCount(0);
     await expect(choose).toBeDisabled();
     await expect(day).toHaveAttribute("data-day", TUESDAY);
     expect(mock.asked.length).toBeGreaterThan(asked);
+    // The places are asked for once more, with one to add. It is still said that the picked one is gone, until another is picked.
+    mock.days = [openDay(TUESDAY, [gap(undefined, schedule().visit, 20, [startAt(TUESDAY, 9), startAt(TUESDAY, 10)])])];
     await move(13);
     await expect(visit).toContainText("1:00 - 2:00 PM", PUSHED);
+    await expect(places).toHaveCount(2, PUSHED);
+    await expect(gone).toBeVisible();
+    await place("9:00 AM").click();
+    await expect(time("9:00 AM")).toBeChecked();
+    await expect(gone).toHaveCount(0);
   });
 
   test("the day's arrows stay where they are from one day to the next", async ({ page }) => {
