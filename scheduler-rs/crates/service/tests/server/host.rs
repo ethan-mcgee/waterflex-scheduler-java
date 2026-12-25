@@ -1,12 +1,12 @@
 //! What the tests of the server have in common: a database, stubs of the services beside the scheduler, and its host.
 
 use crate::common::serve;
-use axum::Router;
 use axum::body::Bytes;
 use axum::extract::State;
 use axum::http::header::{AUTHORIZATION, RETRY_AFTER};
 use axum::http::{HeaderMap, HeaderName, Method, Request, StatusCode};
 use axum::routing::{get, post};
+use axum::{Json, Router};
 use http_body_util::{BodyExt, Full};
 use hyper_util::client::legacy::Client as HttpClient;
 use hyper_util::client::legacy::connect::HttpConnector;
@@ -130,13 +130,12 @@ impl Roads {
         let health = async move |State(roads): State<Arc<Self>>| {
             up(&roads).map(|()| json!({ "ready": true, "routingIdentity": roads.map, "metros": 1 }).to_string())
         };
-        let legs = async move |State(roads): State<Arc<Self>>, headers: HeaderMap, body: Bytes| {
+        let legs = async move |State(roads): State<Arc<Self>>, headers: HeaderMap, Json(asked): Json<Value>| {
             up(&roads)?;
             let token = headers.get(AUTHORIZATION).map(|token| token.to_str().expect("a text").to_owned());
             if token != roads.token.as_ref().map(|token| format!("Bearer {token}")) {
                 return Err(StatusCode::UNAUTHORIZED);
             }
-            let asked: Value = serde_json::from_slice(&body).expect("JSON");
             if asked["expectedRoutingIdentity"] != roads.map.as_str() {
                 return Err(StatusCode::CONFLICT);
             }
