@@ -485,7 +485,7 @@ To go back, empty the setting and start the stack again, which takes seconds bec
 docker compose -f deploy/vm/docker-compose.yml --env-file deploy/vm/.env up -d --wait
 ```
 
-A pool of one replica answers with a retryable 503 while that is replaced. In the sandbox on a development machine this took 0.3 seconds on the way to the Rust scheduler and 1.8 seconds on the way back. Four offices that kept booking through both changes lost no booking, whichever scheduler had held their slots.
+A pool of one replica answers with a retryable 503 while that is replaced. In the sandbox on a development machine this took 0.3 to 0.4 seconds on the way to the Rust scheduler and 1.7 seconds on the way back. Four offices that kept booking through both changes lost no booking, whichever scheduler had held their slots.
 
 A release older than the Rust scheduler's image ignores the settings and runs the Java scheduler in both pools, so a rollback needs no change to them.
 
