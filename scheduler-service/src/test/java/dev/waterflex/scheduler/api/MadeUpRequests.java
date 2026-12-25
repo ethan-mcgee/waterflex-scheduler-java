@@ -330,7 +330,7 @@ final class MadeUpRequests {
             case 12 -> text + ".25";
             case 13 -> text + "e1";
             case 14 -> text.replace("T", " ");
-            default -> text.replaceFirst(":\\d\\d([+-Z])", "$1");
+            default -> text.replaceFirst(":\\d\\d([:+Z-])", "$1");
         });
     }
     private static int pickOne(Random random, int... choices) { return choices[random.nextInt(choices.length)]; }
