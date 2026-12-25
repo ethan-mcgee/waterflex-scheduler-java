@@ -329,7 +329,6 @@ impl Store {
                 LEFT JOIN api_booking_receipt r ON r."tenantId" = o."tenantId" AND r."offerId" = o.id
                 WHERE o."tenantId" = $1 AND o."holdId" = $2"#;
             let Some(row) = store.query_opt(select, &[&tenant, &slot]).await? else { return Ok(None) };
-            let receipt = row.try_get::<_, Option<&str>>(10)?;
             Ok(Some(Held {
                 slot: slot.into(),
                 offer: row.try_get(0)?,
@@ -343,9 +342,7 @@ impl Store {
                     version: row.try_get::<_, Option<i32>>(8)?.unwrap_or_default(),
                     state: state(row.try_get(9)?)?,
                 },
-                receipt: receipt
-                    .map(|text| json::read(text, CommitReceipt::read).map_err(|Invalid(what)| unreadable(what)))
-                    .transpose()?,
+                receipt: row.try_get::<_, Option<&str>>(10)?.map(receipt).transpose()?,
             }))
         })
         .await
@@ -504,7 +501,8 @@ async fn made_with(
     Ok(Some((MadeSet { id, status: meant(set.try_get(0)?, SetStatus::named)?, expires_at, offers }, days)))
 }
 
-/// Gives the slots of a search back, except that of this offer, which is then selected.
+/// Gives the slots of a search back, except that of this offer, which is then selected. Without one, the scheduler does not
+/// wait either for the host to write a receipt that it gave for them.
 async fn keep_only(
     store: &Transaction<'_>,
     tenant: &str,
@@ -514,13 +512,16 @@ async fn keep_only(
 ) -> Result<(), Failure> {
     let others = set.offers.iter().filter(|other| Some(other.id.as_str()) != offer);
     let slots: HashSet<&str> = others.map(|other| other.hold.as_str()).collect();
+    // A host gives an appointment back when it could not write the receipt.
+    let unwritten = receipt_for(store, tenant, set).await?.map_or_else(Vec::new, |receipt| receipt.technician_days);
     let mut writes = Vec::new();
     for (key, StoredDay { version, state }) in days {
-        let Some(state) = state.filter(|state| state.holds.keys().any(|slot| slots.contains(slot.as_str()))) else {
-            continue;
-        };
-        let state = state.without(|visit| slots.contains(visit));
-        writes.push((key, DayWrite { version, state, ended: BTreeMap::new(), placed: true }));
+        let Some(before) = state else { continue };
+        let own = unwritten.iter().filter(|day| day.service_date == key.date);
+        let state = before.clone().without(|visit| slots.contains(visit)).giving_up(own);
+        if state != before {
+            writes.push((key, DayWrite { version, state, ended: BTreeMap::new(), placed: true }));
+        }
     }
     if !write(store, tenant, &writes).await? {
         return Err(Failure::Broken("a locked date was written by somebody else".into()));
@@ -533,6 +534,20 @@ async fn keep_only(
         WHERE "tenantId" = $1 AND id = $2 AND status IN ('ACTIVE', 'SELECTED')"#;
     store.execute(update, &[&tenant, &set.id, &status.name()]).await?;
     Ok(())
+}
+
+/// The receipt for the one of these offers that is an appointment.
+async fn receipt_for(store: &Transaction<'_>, tenant: &str, set: &MadeSet) -> Result<Option<CommitReceipt>, Failure> {
+    let Some(confirmed) = set.offers.iter().find(|offer| offer.status == OfferStatus::Confirmed) else {
+        return Ok(None);
+    };
+    let select = r#"SELECT "receiptJson"::text FROM api_booking_receipt WHERE "tenantId" = $1 AND "offerId" = $2"#;
+    let row = store.query_opt(select, &[&tenant, &confirmed.id]).await?;
+    row.map(|row| receipt(row.try_get(0)?)).transpose()
+}
+
+fn receipt(stored: &str) -> Result<CommitReceipt, Failure> {
+    json::read(stored, CommitReceipt::read).map_err(|Invalid(what)| unreadable(what))
 }
 
 /// The metros and the dates of these keys, in the order in which they are locked.

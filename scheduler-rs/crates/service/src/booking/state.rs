@@ -7,7 +7,7 @@
 //! The Java scheduler reads and writes the same rows. All of a row is checked whenever it is read.
 
 use crate::draft::{Draft, Point, Stop};
-use crate::facts::{TechnicianDay, Window};
+use crate::facts::{TechnicianDay, TechnicianDayVersion, Window};
 use crate::json::{Invalid, Node, named};
 use crate::time::Instant;
 use serde::{Serialize, Serializer};
@@ -259,6 +259,20 @@ impl DayState {
         self.holds.retain(|id, _| !ended(id));
         for technician in self.technicians.values_mut() {
             technician.route.retain(|visit| !ended(visit));
+        }
+        self
+    }
+
+    /// The same, but the host is not expected any more to write a receipt that is for these versions. Its next snapshot then
+    /// counts as it is, just as when it has not written for too long.
+    #[must_use]
+    pub fn giving_up<'a>(mut self, receipt: impl IntoIterator<Item = &'a TechnicianDayVersion>) -> Self {
+        for day in receipt {
+            // What it was told to write since then is for a later version.
+            let known = self.technicians.get_mut(&day.technician_id);
+            if let Some(known) = known.filter(|known| known.version.0 == day.last_modified) {
+                known.unwritten = None;
+            }
         }
         self
     }

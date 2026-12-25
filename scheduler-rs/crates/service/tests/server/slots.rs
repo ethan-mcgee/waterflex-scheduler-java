@@ -324,6 +324,81 @@ async fn the_receipt_says_which_visits_were_moved() {
 
 #[tokio::test]
 #[ignore = "needs a database"]
+async fn the_host_goes_on_when_it_cannot_write_a_receipt() {
+    let mut office = Office::new(6, 2, &[]).await;
+    let date = office.dates[0].clone();
+    let set = office.offers(&job("job", 470)).await;
+    let offer = text(&set["offers"][0]["offerId"]);
+    let slot = text(&office.select(offer).await.json()["holdId"]).to_owned();
+    let receipt = office.confirm(&slot, &date).await;
+    assert_eq!(list(&receipt.json()["technicianDays"]).len(), 2);
+    let (version, _) = office.day(&date).await;
+
+    // Somebody else changes one of its technician-days. The host then writes nothing, so the other one stays as it was.
+    office.change_day("tech-0", |_| {});
+    let next = job("next", 30);
+    let refused = office.post("offers", &office.search(&next)).await;
+    refused.problem(409, "STALE", None);
+    let unchanged = &office.facts["technicianDays"][1];
+    let known = ["technicianId", "serviceDate", "lastModified"].map(|name| (name, unchanged[name].clone()));
+    assert_eq!(refused.json()["changed"], json!([Value::from_iter(known)]), "it has nothing newer");
+
+    // It gives the offer back, and its routes count again as they are.
+    for _ in 0..2 {
+        let answer = office.release(offer).await;
+        assert_eq!((answer.status, answer.json()), (200, json!({ "released": true })));
+        assert_eq!(office.day(&date).await.0, version + 1);
+    }
+    assert_eq!(office.standing(&set).await.0, "CONFIRMED");
+    assert_eq!(office.confirm(&slot, &date).await.body, receipt.body, "the receipt is kept");
+    assert_eq!(list(&office.offers(&next).await["offers"]).len(), 4);
+    let (_, state) = office.day(&date).await;
+    for technician in ["tech-0", "tech-1"] {
+        assert_eq!(state["technicians"][technician]["expected"], json!(office.order(technician)));
+    }
+    assert_eq!(office.offers(&job("job", 470)).await["searchComplete"], true, "the job can be booked again");
+}
+
+#[tokio::test]
+#[ignore = "needs a database"]
+async fn an_offer_given_back_late_leaves_other_receipts_alone() {
+    let mut office = Office::new(3, 1, &[]).await;
+    office.extend(1);
+    office.stand_still();
+    let dates = office.dates.clone();
+    let (work, next, last) = (job("job", 30), job("next", 30), job("last", 30));
+    let waits = async |office: &Office, date: &str| {
+        let (_, state) = office.day(date).await;
+        !state["technicians"]["tech-0"]["unwritten"].is_null()
+    };
+
+    // Both dates have the same version for the host, and it has to write a receipt for each. The windows are so long that
+    // none of the dates has room for all offers.
+    let mut search = office.search(&work);
+    search["windowHours"] = 8.into();
+    let set = office.post("offers", &search).await.json();
+    let on = |date: &String| list(&set["offers"]).iter().find(|offer| offer["serviceDate"] == date.as_str());
+    let (offer, _) = (on(&dates[0]).expect("an offer"), on(&dates[1]).expect("an offer on the other date"));
+    let slot = text(&office.select(text(&offer["offerId"])).await.json()["holdId"]).to_owned();
+    let other = office.post("offers", &office.search_on(&dates[1], &next)).await.json();
+    let other = text(&office.select(text(&other["offers"][0]["offerId"])).await.json()["holdId"]).to_owned();
+    assert_eq!(office.confirm(&other, &dates[1]).await.status, 200);
+    let receipt = office.confirm(&slot, &dates[0]).await.json();
+    assert_eq!((waits(&office, &dates[0]).await, waits(&office, &dates[1]).await), (true, true));
+    office.release(text(&offer["offerId"])).await;
+    assert_eq!((waits(&office, &dates[0]).await, waits(&office, &dates[1]).await), (false, true));
+
+    // It writes the first one after all, and gets another one for the same technician-day.
+    office.write(&receipt, &work, &offer["window"]);
+    let more = office.post("offers", &office.search_on(&dates[0], &last)).await.json();
+    let more = text(&office.select(text(&more["offers"][0]["offerId"])).await.json()["holdId"]).to_owned();
+    assert_eq!(office.confirm(&more, &dates[0]).await.status, 200);
+    office.release(text(&offer["offerId"])).await;
+    assert!(waits(&office, &dates[0]).await, "this is about the receipt from before");
+}
+
+#[tokio::test]
+#[ignore = "needs a database"]
 async fn the_receipt_says_which_visits_start_at_another_time() {
     let mut office = Office::new(6, 2, &[]).await;
     office.stand_still();

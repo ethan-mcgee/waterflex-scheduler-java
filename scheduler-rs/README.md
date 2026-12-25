@@ -214,6 +214,7 @@ So nobody waits for a search to think. A date is only locked to be written, and 
 An answer that the same request would get every time is kept, a 409 too. The two schedulers work on the same rows and differ in these places:
 
 - **Days that do not hold:** A technician-day whose own appointments do not hold is left out of the search and named in the answer. Java fails with a 500. A slot of somebody else on that date can still be confirmed.
+- **Receipts that the host could not write:** Releasing the offer ends the wait for them. In Java a date can answer every booking with a 409 `STALE` until 10 minutes after the confirm, although the host has nothing newer.
 - **Shifts that start within an hour:** The windows start on the hour, as the contract says. In Java they start at the minute of the shift.
 - **Time:** Java gives up when the first pass is not done a second before the deadline. Here it may go on until the deadline itself. A confirm takes no turn, because it is done within milliseconds.
 - **Versions:** A `lastModified` before 1970 or after 2262 is a 400. Java cannot store it and fails with a 500.
