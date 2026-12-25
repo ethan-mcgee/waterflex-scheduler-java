@@ -35,7 +35,7 @@ pub struct PlannedRoute {
 }
 
 /// A timed plan with what it claims to use.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Plan {
     /// One route for each technician, in the day's order.

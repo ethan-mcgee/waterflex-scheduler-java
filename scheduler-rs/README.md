@@ -1,6 +1,6 @@
-# Rust engine
+# Rust scheduler
 
-The engine that will plan technician days in place of Timefold, and the workspace for the service that will replace the Java scheduler. No service runs it yet. The policy it implements is in [docs/scheduler-policy.md](../docs/scheduler-policy.md), "Planned policy for the Rust scheduler".
+The engine that will plan technician days in place of Timefold, and the service that will replace the Java scheduler. The service has no server yet and nothing runs it. The policy it implements is in [docs/scheduler-policy.md](../docs/scheduler-policy.md), "Planned policy for the Rust scheduler".
 
 ## Layout
 
@@ -19,8 +19,14 @@ The engine that will plan technician days in place of Timefold, and the workspac
   - `diagnosis.rs`: what a route that does not hold breaks, in numbers.
   - `interrupt.rs`: stops the integer solver when a search is cancelled. This is the only unsafe code.
   - `checker.rs`: an independent check of a finished plan. The check reads the day as given and calls nothing from the timing or the derived tables.
+- **`crates/service/`:** The public API on the engine, so far without its server and database:
+  - `json.rs`: the strict reader of requests and stored documents, and the one form in which they are written.
+  - `decimal.rs`, `time.rs`: exact decimals, dates, instants and time zones.
+  - `facts.rs`, `request.rs`, `answer.rs`: the records of the contract, each with its checks.
+  - `draft.rs`: from a request to the engine's day, and from a plan to the answer.
+  - `calculate.rs`: the engine's run for a request, with the decision and its reason in words.
 - **`crates/cli/`:** `scheduler-cli`, which runs the engine on day files.
-- **`fixtures/`:** Routes timed by the Java scheduler. `EngineFixtureTest` in `scheduler-service` keeps them equal to what Java says.
+- **`fixtures/`:** What the Java scheduler says: `route-timings.jsonl` has routes with their timing, and `proposals.jsonl` has requests with their answers. `EngineFixtureTest` and `ProposalFixtureTest` in `scheduler-service` keep them equal to what Java says.
 - **`yardstick/`:** 50 made-up days from the algorithm review of 2026-12-24, with the best known plan of each and a proven lower bound on its cost (`best.json`). The bounds come from other code, so they check the ones worked out here. That code proved 43 of the plans best; the engine has since found better plans for six of the others.
 
 ## The day format
@@ -113,6 +119,15 @@ A technician who goes home during the day needs both: the day as it stands, and 
 - **Capacity:** the changed day no longer shows how long the whole day was, so `regularMinutes` keeps the minutes that fairness counts.
 - **Limit:** the day must have gone to plan until now. A plan that breaks a rule, such as an arrival after the window, is refused, and so is one where a technician left or came back at another time than the engine would plan.
 
+## Requests and answers
+
+The service reads and writes what the Java scheduler does, byte for byte. While both run they share one database: a request sent again is recognized by the digest of its canonical JSON, a queued request can be run by either, and a stored answer is sent again by the one that is asked.
+
+- **Reading is strict.** An unknown field, a field given twice, a number for a text and a decimal with extra zeros are refused, with the place in the document. The contract is the measure: the Java scheduler lets a few values of the wrong type through, which [the policy](../docs/scheduler-policy.md) lists.
+- **Fractions of a second** cannot be planned with. A shift, a lunch or a window is tightened to the whole seconds in it, and time off is widened to those around it. The answer's `arrivalBufferStart` still comes from the window as it was sent.
+- **Roads** are looked up between points with five decimal places, rounded as the Java scheduler rounds them, so that both use the same rows of the road cache.
+- **What Java cannot answer:** a request without technician-days, or with a technician and an appointment of the same ID, makes the Java scheduler fail with a 500. Here the first has nothing to optimize and the second is a day like any other.
+
 ## Measuring
 
 Measure the search on the yardstick days with 1 second, 1 thread, 2 seeds and 6 days at once:
@@ -182,7 +197,7 @@ cargo clippy --workspace --all-targets --locked -- -D warnings
 cargo test --workspace --locked
 ```
 
-The tests hold the timing and the bound to independent sources:
+The tests hold the engine and the service to independent sources:
 
 - `java_parity` replays the routes Java timed and requires the same cost, times, lunch and buffer use. For a route that does not hold it requires the same explanation.
 - `oracle` tries every departure and lunch minute on 40,000 short days, among them trips that begin after the shift and paid limits that only hold by leaving into the buffer.
@@ -192,11 +207,13 @@ The tests hold the timing and the bound to independent sources:
 - `daily` works out what the policy asks for from every plan of 299 small days, at five settings each, and requires the same decision. It repairs 191 of them, and a repair may only be called impossible for certain when no plan exists.
 - `replan` stops 1,000 small days at six moments each. Whatever the changed day allows must hold on the original day with the same past, and apart from the paid limit it must allow exactly what a simulation of the technicians does.
 - The tests in `pricing.rs` compare pricing with every order of every set of visits on 12,000 days of one technician.
+- `java_proposals` answers made-up requests that the Java scheduler answered when its search only found the current routes again. Two in three are sound and the others have one thing wrong somewhere. It requires the same digest, the same status and, apart from the words of a 400, the same text.
+- `requests` has the words of a 400, and what the Java scheduler has no answer to compare with: fractions of a second, the hour that freezes a day, and the two requests above that make it fail.
 
-After an intended change to the Java timing, write the fixtures again from the repository root:
+After an intended change to the Java scheduler, write the fixtures again from the repository root:
 
 ```sh
-./mvnw -pl scheduler-service -am test -Dtest=EngineFixtureTest -Dsurefire.failIfNoSpecifiedTests=false -Dengine.fixtures=write
+./mvnw -pl scheduler-service -am test -Dtest='EngineFixtureTest,ProposalFixtureTest' -Dsurefire.failIfNoSpecifiedTests=false -Dengine.fixtures=write
 ```
 
-Add `-Dengine.fixtures.count=<routes>` and `-Dengine.fixtures.file=<absolute path>` to write a larger set elsewhere, and name that file in `ENGINE_FIXTURES` to replay it with `cargo test --test java_parity`.
+To write a larger set elsewhere, name one of the two tests, add `-Dengine.fixtures.count=<cases>` and `-Dengine.fixtures.file=<absolute path>`, and name that file in `ENGINE_FIXTURES` to replay it with `cargo test --test java_parity` or `cargo test --test java_proposals`.

@@ -161,10 +161,7 @@ impl Problem {
 }
 
 fn derive_visit(visit: &crate::day::Visit, buffer: Option<ArrivalBuffer>) -> Visit {
-    let minutes = (visit.window.end - visit.window.start) / 60;
-    // A share of the window in whole minutes, held between the client's bounds and to half the window.
-    let held = buffer
-        .map_or(0, |rule| (minutes * rule.percent / 100).max(rule.min_minutes).min(rule.max_minutes).min(minutes / 2));
+    let held = buffer.map_or(0, |rule| rule.minutes((visit.window.end - visit.window.start) / 60));
     Visit {
         seconds: visit.minutes * 60,
         open: visit.window.start,
