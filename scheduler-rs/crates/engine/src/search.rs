@@ -30,6 +30,19 @@ pub struct Limits {
     pub seed: u64,
 }
 
+impl Limits {
+    /// Refuses limits that would let a search run for ever.
+    pub(crate) fn check(&self) -> Result<(), Refused> {
+        if self.time.is_none() && self.iterations.is_none() {
+            return Err(Refused("a search needs a time or an iteration limit".into()));
+        }
+        Ok(())
+    }
+}
+
+/// Technicians with a route each; a technician may come up often.
+pub type Routes = Vec<(usize, Vec<usize>)>;
+
 /// What a search found.
 #[derive(Debug, Clone)]
 pub struct Found {
@@ -44,6 +57,8 @@ pub struct Found {
     pub bound: Option<i64>,
     /// Iterations done, over all threads.
     pub iterations: u64,
+    /// Routes that were worth having, with their technicians. The fairness phase starts with them.
+    pub pool: Routes,
 }
 
 impl Found {
@@ -104,6 +119,10 @@ struct Plan {
 }
 
 impl Plan {
+    fn visits(&self) -> Vec<Vec<usize>> {
+        self.routes.iter().map(|route| route.visits.clone()).collect()
+    }
+
     fn uses(&self, problem: &Problem) -> Option<Uses> {
         Uses::of(problem, self.routes.iter().map(|route| route.visits.as_slice()))
     }
@@ -135,15 +154,25 @@ pub fn search(
     tuning: Tuning,
     cancel: &AtomicBool,
 ) -> Result<Found, Refused> {
-    if limits.time.is_none() && limits.iterations.is_none() {
-        return Err(Refused("a search needs a time or an iteration limit".into()));
-    }
+    limits.check()?;
+    search_from(day, problem, limits, tuning, cancel, Vec::new())
+}
+
+/// The same with routes that an earlier search found worth having.
+pub(crate) fn search_from(
+    day: &Day,
+    problem: &Problem,
+    limits: Limits,
+    tuning: Tuning,
+    cancel: &AtomicBool,
+    routes: Routes,
+) -> Result<Found, Refused> {
     let setting = Setting::new(day, problem, tuning);
     let start = setting.start(day)?;
     let mut workers: Vec<Worker> =
         (0..limits.threads.max(1)).map(|index| Worker::new(&setting, &start, limits.seed, index)).collect();
     let began = Instant::now();
-    let mut proof = Proof::default();
+    let mut proof = Proof { routes, ..Proof::default() };
     // A short search often finds the best plan already, so the first proof comes early.
     let stages: &[(f64, f64)] = if tuning.proof > 0.0 { &[(EARLY, EARLY), (1.0, 1.0)] } else { &[(1.0, 0.0)] };
     let time = limits.time;
@@ -152,7 +181,7 @@ pub fn search(
         let limits = Limits { time: left, ..limits };
         let mut clock = Clock { began: Instant::now(), limits, kept: tuning.proof, proving: Duration::ZERO, cancel };
         for &(searched, proven) in stages {
-            clock.search(&mut workers, searched);
+            clock.search(&mut workers, searched, |_| false);
             if proven > 0.0 && !clock.cancelled() {
                 let began = Instant::now();
                 proof.go_on(&setting, day, &mut workers, limits.threads.max(1), clock.until(proven), cancel);
@@ -177,7 +206,74 @@ pub fn search(
         unassigned: best.absent,
         value: best.value,
         iterations,
+        pool: proof.routes,
     })
+}
+
+/// The answer to whether there is a plan that is wanted.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum Answer {
+    /// This is one.
+    Plan(Vec<Vec<usize>>),
+    /// There is none.
+    None,
+    /// Neither was found out in the time.
+    Unknown,
+}
+
+/// Looks for any plan within these uses that costs at most as much, from the day's own routes, or for a proof that there
+/// is none. Without time for a proof (`proof` in the tuning) it only searches. The routes in `pool` are tried too, and
+/// those this search found worth having are left in it.
+pub(crate) fn seek(
+    day: &Day,
+    problem: &Problem,
+    wanted: Uses,
+    limits: Limits,
+    tuning: Tuning,
+    cancel: &AtomicBool,
+    pool: &mut Routes,
+) -> Answer {
+    let setting = Setting::new(day, problem, tuning);
+    let threads = limits.threads.max(1);
+    let clock = Clock { began: Instant::now(), limits, kept: tuning.proof, proving: Duration::ZERO, cancel };
+    let mut plan = vec![Vec::new(); problem.technicians.len()];
+    // When the locked visits alone break a limit there is nothing to search, but maybe something to prove.
+    if let Ok(start) = setting.start(day) {
+        let mut workers: Vec<Worker> =
+            (0..threads).map(|index| Worker::new(&setting, &start, limits.seed, index)).collect();
+        let fits =
+            |plan: &Plan| plan.uses(problem).is_some_and(|uses| uses.within(&wanted) && uses.cost <= wanted.cost);
+        clock.search(&mut workers, 1.0, |workers| workers.iter().any(|worker| fits(&worker.best)));
+        workers.iter_mut().for_each(|worker| pool.append(&mut worker.pool));
+        // The latest routes are the ones for the lowest limits.
+        pool.drain(..pool.len().saturating_sub(POOL));
+        if let Some(best) = workers.iter().map(|worker| &worker.best).min_by_key(|plan| plan.value) {
+            plan = best.visits();
+        }
+        if let Some(worker) = workers.iter().find(|worker| fits(&worker.best)) {
+            return Answer::Plan(worker.best.visits());
+        }
+    }
+    if tuning.proof <= 0.0 {
+        return Answer::Unknown;
+    }
+    let outcome = generate(&Task {
+        problem,
+        locked: day.technicians.iter().map(|technician| &technician.route[..technician.locked]).collect(),
+        plan,
+        wanted: Some(wanted),
+        pool: std::mem::take(pool),
+        threads,
+        nodes: NODES,
+        until: clock.until(1.0),
+        cancel,
+    });
+    *pool = outcome.routes;
+    match outcome.plan {
+        Some(plan) => Answer::Plan(plan),
+        None if outcome.none => Answer::None,
+        None => Answer::Unknown,
+    }
 }
 
 /// The part of the search, and of the time kept for the proof, that the first stage takes.
@@ -227,7 +323,8 @@ impl Proof {
         let outcome = generate(&Task {
             problem,
             locked: day.technicians.iter().map(|technician| &technician.route[..technician.locked]).collect(),
-            plan: best.routes.iter().map(|route| route.visits.clone()).collect(),
+            plan: best.visits(),
+            wanted: None,
             pool,
             threads,
             nodes: NODES,
@@ -293,14 +390,14 @@ impl Clock<'_> {
         Some(if share < 1.0 { (Instant::now() + time.mul_f64(self.kept * share)).min(end) } else { end })
     }
 
-    /// Runs every worker until this share of the search is done.
-    fn search(&self, workers: &mut [Worker], share: f64) {
+    /// Runs every worker until this share of the search is done, or `enough` of it is after a round.
+    fn search(&self, workers: &mut [Worker], share: f64, enough: impl Fn(&[Worker]) -> bool) {
         let round = workers.first().map_or(1, |worker| worker.setting.tuning.round.max(1));
         let most = self.limits.iterations.map(|most| (most as f64 * share) as u64);
         loop {
             let done = workers.first().map_or(0, |worker| worker.done);
             let length = most.map_or(round, |most| round.min(most.saturating_sub(done)));
-            if length == 0 || self.cancelled() || self.progress(done) >= share {
+            if length == 0 || self.cancelled() || self.progress(done) >= share || enough(workers) {
                 break;
             }
             if let [only] = workers {

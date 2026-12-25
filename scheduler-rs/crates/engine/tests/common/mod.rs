@@ -1,6 +1,8 @@
 //! Made-up days for the tests, each from one number, so that a failure names the day that shows it.
 #![allow(dead_code, reason = "each test file uses its own part")]
 
+pub mod brute;
+
 use engine::day::{ArrivalBuffer, Day, Leg, Lunch, LunchOrder, Rates, Span, Technician, VERSION, Visit};
 
 /// SplitMix64: small, fast and the same everywhere.

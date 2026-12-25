@@ -13,6 +13,7 @@ The engine that will plan technician days in place of Timefold, and the workspac
   - `search.rs`, `plan.rs`: the daily search and the routes it changes.
   - `pricing.rs`: every route of one technician that is worth more than it costs.
   - `generate.rs`: the lower bound, and the best plan that can be made of all routes seen.
+  - `fairness.rs`: the fairest plan that costs little more than the cheapest one.
   - `interrupt.rs`: stops the integer solver when a search is cancelled. This is the only unsafe code.
   - `checker.rs`: an independent check of a finished plan. The check reads the day as given and calls nothing from the timing or the derived tables.
 - **`crates/cli/`:** `scheduler-cli`, which runs the engine on day files.
@@ -57,6 +58,21 @@ Half of the time (`proof` in `Tuning`) goes to route generation, first after a s
 - **Where it is loose:** a late arrival within the buffer is not charged for, so the bound is lower than it could be when a plan uses the buffer.
 - **Where there is none:** on a day with a time that is not on a whole minute, and where one technician could do more than 128 visits.
 
+## The fairness phase
+
+`fair` takes the cost search's result and a cost ceiling, and looks for the plan whose busiest technician is least busy. How busy a technician is, is their paid minutes over their regular capacity. The plan serves every visit, has no overtime and uses no more buffer than the one it starts from. As in the Java scheduler, the phase is skipped when the cost search left visits out or had to use overtime.
+
+That nobody is busier than some share is the same as a lower paid limit for each technician. So each step asks the search a question: with these limits, is there a plan within the ceiling? A plan answers yes, and a lower bound above the ceiling answers no.
+
+1. The first questions halve the range between what is impossible and what the plan has.
+2. The last question asks for a plan that is fairer by any amount at all. A no proves that the plan is as fair as can be.
+3. The rest of the time looks for the cheapest plan that is as fair.
+
+`Fair.least` is the least busy that the busiest technician can be, as far as the answers show. It equals `Fair.busiest` when the plan is proven fairest.
+
+- **One pool of routes:** the questions start from the routes that the cost search and the earlier questions found worth having.
+- **One timing for a route:** under a lower limit a route may leave later, which costs less but uses more buffer. The policy times a route the same way whoever else is busy, so every plan is judged again with its own timing before it counts.
+
 ## Measuring
 
 Measure the search on the yardstick days with 1 second, 1 thread, 2 seeds and 6 days at once:
@@ -73,9 +89,33 @@ The table shows the search with and without route generation on the yardstick da
 |:------------|---------:|----------------:|-------------:|------------------:|------------:|
 | 2 to 5      |        1 |           0.000 |        0.000 |        120 of 120 |  120 of 120 |
 | 10          |        1 |           0.072 |        0.000 |          40 of 40 |    28 of 40 |
-| 20          |        1 |           0.108 |        0.095 |          13 of 40 |     0 of 40 |
-| 10          |       10 |           0.019 |        0.000 |          20 of 20 |    19 of 20 |
-| 20          |       10 |           0.029 |        0.018 |          20 of 20 |     9 of 20 |
+| 20          |        1 |           0.116 |        0.118 |          37 of 40 |     0 of 40 |
+| 10          |       10 |           0.008 |        0.000 |          20 of 20 |    19 of 20 |
+| 20          |       10 |           0.036 |        0.013 |          80 of 80 |    37 of 80 |
+
+Measure the fairness phase on days listed one a line, such as `{"day": "t10-w4h-1"}`, with 10 seconds for the cost search, 5 for the fairness phase, 2 threads and 8 days at once:
+
+```sh
+cargo run --release -p scheduler-cli -- fairness yardstick <days.jsonl> 10 5 2 8
+```
+
+A line may name a cost `ceiling` in cents; without one it is 2% above the cost found. The table shows the busiest technician's share of their capacity on the yardstick days, averaged, before and after the phase.
+
+| Technicians | Days | Before | After | Least possible | Proven fairest | Cost added (%) |
+|:------------|-----:|-------:|------:|---------------:|---------------:|---------------:|
+| 2 to 5      |   30 |  0.824 | 0.747 |          0.747 |       30 of 30 |           0.96 |
+| 10          |   10 |  0.933 | 0.787 |          0.715 |        3 of 10 |           1.88 |
+| 20          |   10 |  0.972 | 0.748 |          0.486 |        0 of 10 |           1.76 |
+
+On 20 of these days the Java scheduler's fairness phase was recorded too. This table gives both the same cost ceilings and the same times.
+
+| Technicians | Days | Java before | Java after | Rust before | Rust after |
+|:------------|-----:|------------:|-----------:|------------:|-----------:|
+| 5           |    4 |       0.924 |      0.854 |       0.938 |      0.784 |
+| 10          |    8 |       0.953 |      0.887 |       0.942 |      0.756 |
+| 20          |    8 |       0.969 |      0.844 |       0.964 |      0.671 |
+
+The mean costs are within 0.4% of each other. Java left 30 of 251 routes in an order that costs more than it has to, $42.29 in all, and the engine 1 of 252, $0.30. The comparison shows the direction and not the size of the difference: Java evens out the variance and not the highest share, and it ran in a container with 2 processors while the engine ran natively.
 
 ## Checks
 
@@ -93,6 +133,7 @@ The tests hold the timing and the bound to independent sources:
 - `oracle` tries every departure and lunch minute on 20,000 short days.
 - `yardstick` prices the best known plans, most of which other code found.
 - `best` finds the best plan of 1,000 small days by trying every order of every split of the visits, and requires that no bound is above it.
+- `fairness` finds the fairest plan of 400 small days the same way, at three cost ceilings each, and requires that no proof claims more than is true.
 - The tests in `pricing.rs` compare pricing with every order of every set of visits on 12,000 days of one technician.
 
 After an intended change to the Java timing, write the fixtures again from the repository root:

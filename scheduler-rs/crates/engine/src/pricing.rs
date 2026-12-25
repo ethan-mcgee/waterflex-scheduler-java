@@ -477,6 +477,10 @@ impl Completions {
                     }
                     for stop in (0..count).filter(|&stop| within(&pricer.stops[stop], now, ate)) {
                         let (waiting, moving) = this.ahead(pricer, prices, shift, stop, now, ate);
+                        // A visit may come up often here, and the sums must not leave the range.
+                        if waiting.best.min(moving.best) < -NEVER / 2 {
+                            return None;
+                        }
                         let slot = this.slot(stop, now, ate);
                         (this.waiting[slot], this.moving[slot]) = (waiting, moving);
                     }
@@ -778,8 +782,9 @@ impl Growth<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::common::{Random, small_day, technician, town_day};
-    use crate::day::Span;
+    use crate::common::{RATES, Random, small_day, technician, town_day, visit};
+    use crate::day::{Day, Leg, Span, Technician, VERSION};
+    use crate::generate::TOP;
     use crate::timing::solve;
     use std::collections::BTreeMap;
 
@@ -850,6 +855,32 @@ mod tests {
     fn finds_the_cheapest_route_of_all() {
         let strict = Scope { buffer: false, overtime: false };
         assert!(compare(0..6_000, strict) > 2_000);
+    }
+
+    /// Three jobs of a minute, next door to each other, can follow one another thousands of times in the completions.
+    #[test]
+    fn gives_up_before_its_sums_leave_the_range() {
+        let days = Span { start: 0, end: 172_800 };
+        let next_door = Some(Leg { minutes: 0, meters: 0 });
+        let day = Day {
+            version: VERSION,
+            name: "next door".into(),
+            rates: RATES,
+            arrival_buffer: None,
+            technicians: vec![Technician { max_paid_minutes: 1_440, ..technician(0, days) }],
+            visits: (0..3).map(|id| visit(id, 1, 0, 2_880)).collect(),
+            onward: vec![vec![next_door; 3]; 4],
+            homeward: vec![vec![next_door]; 3],
+        };
+        let problem = Problem::new(&day).expect("a valid day");
+        let strict = Scope { buffer: false, overtime: false };
+        let pricer = Pricer::new(&problem, 0, &[], &[false; 3], strict).expect("a small day");
+        let priced = |price: i64| {
+            let worth = Worth { visits: &[price; 3], own: 0, late: 0 };
+            pricer.price(&worth, 0, Mode::Exact, 5, &|| false)
+        };
+        assert_eq!(priced(TOP), None);
+        assert_eq!(priced(TOP >> 12).expect("prices within the range")[0].visits.len(), 3);
     }
 
     /// The proof of a plan rests on this: every set of visits below the threshold is there, at its least cost.

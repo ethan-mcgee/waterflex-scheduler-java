@@ -15,7 +15,7 @@ use crate::timing::solve;
 use highs::{ColProblem, HighsModelStatus, HighsSolutionStatus, HighsStatus, Model, Row, Sense};
 use std::collections::HashSet;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 /// Routes added to the program for each technician in a round.
 const ADDED: usize = 30;
@@ -25,6 +25,11 @@ const CHOICES: usize = 20_000;
 const SHARES: [f64; 3] = [0.1, 0.4, 1.0];
 /// The part of the time left that an integer step may take: the solver does not look at the clock all the time.
 const PATIENCE: f64 = 0.8;
+/// What the solver may take for each route before it looks at the clock at all: 25 to 45 microseconds on a fast laptop.
+const BLIND: Duration = Duration::from_micros(80);
+/// The most a visit or a technician may be priced at, about 90,000 dollars, so that what a route is worth stays far inside
+/// the range. A price that is held lower can only weaken the bound.
+pub(crate) const TOP: i64 = 1 << 52;
 /// The nodes an integer step opens at most in a search.
 pub(crate) const NODES: i32 = 5_000;
 
@@ -45,8 +50,10 @@ pub(crate) struct Task<'a> {
     pub(crate) problem: &'a Problem,
     /// Each technician's locked visits.
     pub(crate) locked: Vec<&'a [usize]>,
-    /// The best plan known.
+    /// The best plan known, or just a start when something is `wanted`.
     pub(crate) plan: Vec<Vec<usize>>,
+    /// Any plan within these uses that costs at most this will do. Without it, a plan better than `plan` is looked for.
+    pub(crate) wanted: Option<Uses>,
     /// Other routes, with their technicians.
     pub(crate) pool: Vec<(usize, Vec<usize>)>,
     pub(crate) threads: usize,
@@ -62,8 +69,10 @@ pub(crate) struct Outcome {
     /// The least whole cents any plan can cost that leaves out no more visits and uses no more buffer and overtime than
     /// the best plan known, or `None` when that was not finished.
     pub(crate) bound: Option<i64>,
-    /// A better plan.
+    /// A better plan, or the one that was wanted.
     pub(crate) plan: Option<Vec<Vec<usize>>>,
+    /// Whether there is no plan like the one that was wanted.
+    pub(crate) none: bool,
     /// The routes the program chose among, worth having at the start of another generation.
     pub(crate) routes: Vec<(usize, Vec<usize>)>,
 }
@@ -105,105 +114,168 @@ impl Uses {
 
 /// Bounds the day's cost and looks for a cheaper plan.
 pub(crate) fn generate(task: &Task) -> Outcome {
-    // A solver that fails has proven nothing; the plan already found stands.
-    run(task).unwrap_or_default()
+    let mut outcome = Outcome::default();
+    if let Some(mut work) = Work::new(task) {
+        // Running out of time ends either step early, and a solver that fails has proven nothing more. What is known by
+        // then stands.
+        if let Some(prices) = work.settle(&mut outcome) {
+            work.combine(&prices, &mut outcome);
+        }
+        let routes = work.master.columns.into_iter();
+        outcome.routes = routes.map(|column| (column.technician, column.visits)).collect();
+    }
+    outcome
 }
 
-fn run(task: &Task) -> Option<Outcome> {
-    let problem = task.problem;
-    let known = Uses::of(problem, task.plan.iter().map(Vec::as_slice))?;
-    let mut cost = known.cost;
-    if !whole_minutes(problem) || problem.visits.is_empty() {
-        return None;
-    }
-    let scope = Scope { buffer: known.buffer > 0, overtime: known.overtime > 0 };
-    let mut taken = vec![false; problem.visits.len()];
-    task.locked.iter().copied().flatten().for_each(|&visit| taken[visit] = true);
-    let pricers = (0..problem.technicians.len())
-        .map(|technician| Pricer::new(problem, technician, task.locked[technician], &taken, scope))
-        .collect::<Option<Vec<_>>>()?;
+/// A generation under way.
+struct Work<'a> {
+    task: &'a Task<'a>,
+    /// What the best plan known costs and uses, or the plan that is wanted.
+    known: Uses,
+    scope: Scope,
+    pricers: Vec<Pricer>,
+    master: Master<'a>,
+    store: Store,
+    /// The best bound so far, and the one at the last prices, which is what the gap of a route is measured from.
+    best: i64,
+    last: i64,
+}
 
-    let mut master = Master::new(problem, scope, &known)?;
-    for (technician, route) in task.plan.iter().enumerate().filter(|(_, route)| !route.is_empty()) {
-        master.add(technician, route.clone(), None).ok()?;
+impl<'a> Work<'a> {
+    fn new(task: &'a Task<'a>) -> Option<Self> {
+        let problem = task.problem;
+        if !whole_minutes(problem) || problem.visits.is_empty() {
+            return None;
+        }
+        let known = match task.wanted {
+            Some(wanted) => wanted,
+            None => Uses::of(problem, task.plan.iter().map(Vec::as_slice))?,
+        };
+        let scope = Scope { buffer: known.buffer > 0, overtime: known.overtime > 0 };
+        let mut taken = vec![false; problem.visits.len()];
+        task.locked.iter().copied().flatten().for_each(|&visit| taken[visit] = true);
+        let pricers = (0..problem.technicians.len())
+            .map(|technician| Pricer::new(problem, technician, task.locked[technician], &taken, scope))
+            .collect::<Option<Vec<_>>>()?;
+        let mut master = Master::new(problem, scope, &known, task.wanted.is_some())?;
+        for (technician, route) in task.plan.iter().enumerate().filter(|(_, route)| !route.is_empty()) {
+            master.add(technician, route.clone(), None).ok()?;
+        }
+        let store = Store::new(problem, scope, &task.pool);
+        Some(Self { task, known, scope, pricers, master, store, best: i64::MIN, last: i64::MIN })
     }
-    let mut store = Store::new(problem, scope, &task.pool);
-    let mut outcome = Outcome::default();
-    // The best bound so far, and the one at the last prices, which is what the gap of a route is measured from.
-    let (mut mode, mut best, mut last) = (Mode::Quick, i64::MIN, i64::MIN);
-    let prices = loop {
-        if task.over() {
-            return Some(outcome);
+
+    /// Whether the bound leaves nothing to look for.
+    fn closed(&self) -> bool {
+        match self.task.wanted {
+            Some(_) => self.best > self.known.cost,
+            None => cents(self.best) >= cents(self.known.cost),
         }
-        let prices = master.solve().ok()??;
-        // Routes seen before cost nothing to look through, so pricing starts when they have no more to offer.
-        let mut added = 0;
-        for (technician, visits) in store.worth(&prices) {
-            added += usize::from(master.add(technician, visits, None).ok()?);
-        }
-        if added > 0 {
-            continue;
-        }
-        let Some(found) = task.price(&pricers, &prices, 0, mode, ADDED) else { return Some(outcome) };
-        if mode == Mode::Exact {
-            let cheapest = found.iter().map(|routes| routes.first().map_or(0, |route| route.reduced));
-            last = prices.sum(&known) + cheapest.sum::<i64>();
-            best = best.max(last);
-            outcome.bound = Some(cents(best));
-            if cents(best) >= cents(cost) {
-                return Some(outcome);
+    }
+
+    /// Adds routes to the program until none is worth more than it costs, and returns the prices at which that is so.
+    /// Returns `None` when the bound settles the question first.
+    fn settle(&mut self, outcome: &mut Outcome) -> Option<Prices> {
+        let mut mode = Mode::Quick;
+        loop {
+            if self.task.over() {
+                return None;
+            }
+            let prices = self.master.solve().ok()??;
+            // Routes seen before cost nothing to look through, so pricing starts when they have no more to offer.
+            let mut added = 0;
+            for (technician, visits) in self.store.worth(&prices) {
+                added += usize::from(self.master.add(technician, visits, None).ok()?);
+            }
+            if added > 0 {
+                continue;
+            }
+            let found = self.task.price(&self.pricers, &prices, 0, mode, ADDED)?;
+            if mode == Mode::Exact {
+                let cheapest = found.iter().map(|routes| routes.first().map_or(0, |route| i128::from(route.reduced)));
+                self.last = i64::try_from(prices.sum(&self.known) + cheapest.sum::<i128>()).ok()?;
+                self.best = self.best.max(self.last);
+                outcome.bound = Some(cents(self.best));
+                if self.closed() {
+                    outcome.none = self.task.wanted.is_some();
+                    return None;
+                }
+            }
+            for (technician, routes) in found.into_iter().enumerate() {
+                for route in routes {
+                    let least = Some((route.cost, route.overtime));
+                    added += usize::from(self.master.add(technician, route.visits, least).ok()?);
+                }
+            }
+            match (added, mode) {
+                // Few new routes mean that the prices have settled, and only exact pricing gives a bound.
+                (_, Mode::Quick) if added < self.pricers.len() => mode = Mode::Exact,
+                (0, Mode::Exact) => return Some(prices),
+                _ => {}
             }
         }
-        for (technician, routes) in found.into_iter().enumerate() {
-            for route in routes {
-                added += usize::from(master.add(technician, route.visits, Some((route.cost, route.overtime))).ok()?);
-            }
-        }
-        match (added, mode) {
-            // Few new routes mean that the prices have settled, and only exact pricing gives a bound.
-            (_, Mode::Quick) if added < pricers.len() => mode = Mode::Exact,
-            (0, Mode::Exact) => break prices,
-            _ => {}
-        }
-    };
+    }
 
-    // The most promising routes go first: each better plan narrows the gap, and with it the routes that still matter.
-    // With no buffer about, those are all the routes there are. With no overtime either, the last step is a proof.
-    let mut known = known;
-    for share in SHARES {
-        if task.over() || cents(best) >= cents(cost) {
-            break;
+    /// Every route that can be in a plan whose cost is within this part of the gap, or `None` when there are too many.
+    /// With the buffer about, only those seen so far.
+    fn choices(&self, prices: &Prices, share: f64) -> Option<Vec<Column>> {
+        let gap = (self.known.cost.saturating_sub(self.last) as f64 * share) as i64 + 1;
+        if self.scope.buffer {
+            let seen = self.master.columns.iter().chain(&self.store.columns);
+            return Some(seen.filter(|column| column.real && prices.reduced(column) < gap).cloned().collect());
         }
-        let gap = ((cost - last) as f64 * share) as i64 + 1;
-        let choices = if !scope.buffer {
-            let Some(found) = task.price(&pricers, &prices, gap, Mode::Every, CHOICES) else { break };
-            if found.iter().map(Vec::len).sum::<usize>() >= CHOICES {
+        let found = self.task.price(&self.pricers, prices, gap, Mode::Every, CHOICES)?;
+        if found.iter().map(Vec::len).sum::<usize>() >= CHOICES {
+            return None;
+        }
+        let routes = found.into_iter().enumerate();
+        let routes = routes.flat_map(|(technician, routes)| routes.into_iter().map(move |route| (technician, route)));
+        let problem = self.task.problem;
+        Some(
+            routes
+                .filter_map(|(technician, route)| column(problem, self.scope, technician, route.visits, None))
+                .collect(),
+        )
+    }
+
+    /// Puts the best plan together. The most promising routes go first: each better plan narrows the gap, and with it
+    /// the routes that still matter.
+    fn combine(&mut self, prices: &Prices, outcome: &mut Outcome) {
+        // Without buffer and overtime the last step has every route there is to choose from, so it is a proof.
+        let strict = self.scope == (Scope { buffer: false, overtime: false });
+        for share in SHARES {
+            if self.task.over() || self.closed() {
                 break;
             }
-            let routes = found.into_iter().enumerate();
-            let routes =
-                routes.flat_map(|(technician, routes)| routes.into_iter().map(move |route| (technician, route)));
-            routes.filter_map(|(technician, route)| column(problem, scope, technician, route.visits, None)).collect()
-        } else {
-            let seen = master.columns.iter().chain(&store.columns);
-            seen.filter(|column| column.real && prices.reduced(column) < gap).cloned().collect()
-        };
-        let start = outcome.plan.as_ref().unwrap_or(&task.plan);
-        let Some((plan, finished)) = choose(task, cheapest(choices), start, &known) else { break };
-        let better = Uses::of(problem, plan.iter().map(Vec::as_slice)).filter(|better| better.within(&known));
-        let Some(better) = better else { break };
-        if better.absent < known.absent || better.cost < cost {
-            (known, cost, outcome.plan) = (better, better.cost, Some(plan));
-        }
-        if finished && share == 1.0 && scope == (Scope { buffer: false, overtime: false }) {
-            // Nothing outside the choices can be in a cheaper plan, so the best of them is the best there is. The
-            // integer program is solved in floating point, so its last digits are given away.
-            best = best.max(cost - NUMERATORS_PER_CENT / 1000);
-            outcome.bound = Some(cents(best));
+            let Some(choices) = self.choices(prices, share) else { break };
+            let start = outcome.plan.as_ref().unwrap_or(&self.task.plan);
+            let (plan, finished) = match choose(self.task, cheapest(choices), start, &self.known) {
+                Choice::Plan { plan, finished } => (plan, finished),
+                Choice::None if share < 1.0 => continue,
+                Choice::None => {
+                    outcome.none = strict;
+                    break;
+                }
+                Choice::Unknown => break,
+            };
+            let better = Uses::of(self.task.problem, plan.iter().map(Vec::as_slice));
+            let Some(better) = better.filter(|better| better.within(&self.known)) else { break };
+            if self.task.wanted.is_some() {
+                // The program allows for rounding, so the plan may cost a little too much.
+                outcome.plan = (better.cost <= self.known.cost).then_some(plan);
+                break;
+            }
+            if better.absent < self.known.absent || better.cost < self.known.cost {
+                (self.known, outcome.plan) = (better, Some(plan));
+            }
+            if finished && share == 1.0 && strict {
+                // Nothing outside the choices can be in a cheaper plan, so the best of them is the best there is. The
+                // integer program is solved in floating point, so its last digits are given away.
+                self.best = self.best.max(self.known.cost - NUMERATORS_PER_CENT / 1000);
+                outcome.bound = Some(cents(self.best));
+            }
         }
     }
-    outcome.routes = master.columns.into_iter().map(|column| (column.technician, column.visits)).collect();
-    Some(outcome)
 }
 
 impl Task<'_> {
@@ -275,14 +347,16 @@ impl Prices {
     }
 
     /// The least a plan within these uses costs, before what its routes are worth more than they cost.
-    fn sum(&self, uses: &Uses) -> i64 {
+    fn sum(&self, uses: &Uses) -> i128 {
         // A visit worth more than leaving it out costs would be left out.
-        let absent: i64 = match uses.absent {
+        let absent: i128 = match uses.absent {
             0 => 0,
-            _ => self.visits.iter().map(|worth| (self.absent - worth).min(0)).sum(),
+            _ => self.visits.iter().map(|worth| i128::from((self.absent - worth).min(0))).sum(),
         };
-        let covered = self.visits.iter().chain(&self.technicians).sum::<i64>();
-        covered + absent - self.overtime * uses.overtime - self.absent * uses.absent as i64
+        let covered: i128 = self.visits.iter().chain(&self.technicians).copied().map(i128::from).sum();
+        let limits =
+            i128::from(self.overtime) * i128::from(uses.overtime) + i128::from(self.absent) * uses.absent as i128;
+        covered + absent - limits
     }
 }
 
@@ -370,8 +444,9 @@ fn price(numerators: i64) -> f64 {
 }
 
 impl<'a> Master<'a> {
-    /// The empty program for plans within these uses.
-    fn new(problem: &'a Problem, scope: Scope, uses: &Uses) -> Option<Self> {
+    /// The empty program for plans within these uses. With `any`, a visit may also stay uncovered at a price above every
+    /// plan that is wanted, for when no plan is known.
+    fn new(problem: &'a Problem, scope: Scope, uses: &Uses, any: bool) -> Option<Self> {
         let mut start = ColProblem::default();
         let mut rows: Vec<Row> = problem.visits.iter().map(|_| start.add_row(1.0..)).collect();
         rows.extend(problem.technicians.iter().map(|_| start.add_row(..=1.0)));
@@ -380,6 +455,11 @@ impl<'a> Master<'a> {
             let last = rows[rows.len() - 1];
             for &row in &rows[..problem.visits.len()] {
                 start.add_column(0.0, 0.0.., [(row, 1.0), (last, 1.0)]);
+            }
+        }
+        if any {
+            for &row in &rows[..problem.visits.len()] {
+                start.add_column(price(uses.cost) + 1.0, 0.0.., [(row, 1.0)]);
             }
         }
         let mut model = start.try_optimise(Sense::Minimise).ok()?;
@@ -422,27 +502,38 @@ impl<'a> Master<'a> {
         let (visits, others) = duals.split_at(self.problem.visits.len());
         let (technicians, limits) = others.split_at(self.problem.technicians.len());
         Ok(Some(Prices {
-            visits: visits.iter().map(|&dual| dual.max(0)).collect(),
-            technicians: technicians.iter().map(|&dual| dual.min(0)).collect(),
-            overtime: (-limits[0]).max(0),
-            absent: (-limits[1]).max(0),
+            visits: visits.iter().map(|&dual| dual.clamp(0, TOP)).collect(),
+            technicians: technicians.iter().map(|&dual| dual.clamp(-TOP, 0)).collect(),
+            // A route may have hundreds of these minutes.
+            overtime: limits[0].saturating_neg().clamp(0, TOP >> 7),
+            absent: limits[1].saturating_neg().clamp(0, TOP),
         }))
     }
 }
 
-/// The best plan from these routes within these uses, and whether nothing better can be made of them.
-fn choose(
-    task: &Task,
-    mut choices: Vec<Column>,
-    start: &[Vec<usize>],
-    limits: &Uses,
-) -> Option<(Vec<Vec<usize>>, bool)> {
+/// What an integer step came to.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum Choice {
+    /// A plan, and whether nothing better can be made of the routes.
+    Plan { plan: Vec<Vec<usize>>, finished: bool },
+    /// No plan that is wanted can be made of the routes.
+    None,
+    /// It stopped before it knew.
+    Unknown,
+}
+
+/// The best plan from these routes within these uses, or any that costs at most `limits.cost` when one is wanted.
+fn choose(task: &Task, choices: Vec<Column>, start: &[Vec<usize>], limits: &Uses) -> Choice {
+    pick(task, choices, start, limits).unwrap_or(Choice::Unknown)
+}
+
+fn pick(task: &Task, mut choices: Vec<Column>, start: &[Vec<usize>], limits: &Uses) -> Option<Choice> {
     let problem = task.problem;
     let strict = Scope { buffer: limits.buffer > 0, overtime: limits.overtime > 0 };
     let given: HashSet<(usize, &[usize])> = start
         .iter()
         .enumerate()
-        .filter(|(_, route)| !route.is_empty())
+        .filter(|(_, route)| !route.is_empty() && task.wanted.is_none())
         .map(|(who, route)| (who, route.as_slice()))
         .collect();
     choices.retain(|column| !given.contains(&(column.technician, column.visits.as_slice())));
@@ -451,11 +542,25 @@ fn choose(
         choices.push(column(problem, strict, technician, route.to_vec(), None)?);
     }
     choices[first..].sort_unstable_by_key(|column| column.technician);
+    // There are visits to serve, and the solver has no answer for a program without columns.
+    if choices.is_empty() && limits.absent == 0 {
+        return Some(Choice::None);
+    }
+    // A step that has no time for more than its preparation would only end late.
+    let preparation = BLIND * u32::try_from(choices.len()).ok()?;
+    if task.until.is_some_and(|until| until.saturating_duration_since(Instant::now()) < preparation) {
+        return None;
+    }
     let mut program = ColProblem::default();
     let mut rows: Vec<Row> = problem.visits.iter().map(|_| program.add_row(1.0..=1.0)).collect();
     rows.extend(problem.technicians.iter().map(|_| program.add_row(..=1.0)));
     let buffer = program.add_row(..=limits.buffer as f64);
     let overtime = program.add_row(..=limits.overtime as f64);
+    let most = match task.wanted {
+        // A little more, so that rounding cannot rule out a plan; what is found is priced exactly afterwards.
+        Some(wanted) => program.add_row(..=price(wanted.cost) + 0.001),
+        None => program.add_row(..=f64::INFINITY),
+    };
     for column in &choices {
         let timing = solve(problem, column.technician, &column.visits)?;
         let covers = column.visits.iter().copied().chain([problem.visits.len() + column.technician]);
@@ -466,6 +571,7 @@ fn choose(
         if timing.overtime > 0 {
             uses.push((overtime, timing.overtime as f64));
         }
+        uses.push((most, price(timing.cost)));
         program.add_integer_column(price(timing.cost), 0.0..=1.0, uses);
     }
     let mut values: Vec<f64> = (0..choices.len()).map(|index| if index >= first { 1.0 } else { 0.0 }).collect();
@@ -484,8 +590,10 @@ fn choose(
     }
     let mut model = program.try_optimise(Sense::Minimise).ok()?;
     quiet(&mut model)?;
-    model.try_set_option("mip_rel_gap", 0.0).ok()?;
-    model.try_set_option("mip_abs_gap", 0.0005).ok()?;
+    // When any plan will do, the first one ends it.
+    let (relative, absolute) = if task.wanted.is_some() { (f64::INFINITY, f64::INFINITY) } else { (0.0, 0.0005) };
+    model.try_set_option("mip_rel_gap", relative).ok()?;
+    model.try_set_option("mip_abs_gap", absolute).ok()?;
     model.try_set_option("mip_max_nodes", task.nodes).ok()?;
     if let Some(until) = task.until {
         model
@@ -495,9 +603,15 @@ fn choose(
             )
             .ok()?;
     }
-    model.try_set_solution(Some(&values), None, None, None).ok()?;
+    if task.wanted.is_none() {
+        model.try_set_solution(Some(&values), None, None, None).ok()?;
+    }
     let solved = interrupt::solve(model, task.cancel)?;
-    if solved.primal_solution_status() != HighsSolutionStatus::Feasible {
+    if solved.status() == HighsModelStatus::Infeasible {
+        return Some(Choice::None);
+    }
+    // Read as a number, because the crate's own reading panics when the solver has not set it.
+    if solved.int_info_value(c"primal_solution_status") != Ok(HighsSolutionStatus::Feasible as i64) {
         return None;
     }
     let mut plan = vec![Vec::new(); problem.technicians.len()];
@@ -506,12 +620,13 @@ fn choose(
             plan[column.technician] = column.visits;
         }
     }
-    Some((plan, solved.status() == HighsModelStatus::Optimal))
+    Some(Choice::Plan { plan, finished: solved.status() == HighsModelStatus::Optimal })
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::common::brute::every_plan;
     use crate::common::small_day;
     use crate::day::Day;
     use crate::search::{Limits, Tuning, search};
@@ -531,6 +646,7 @@ mod tests {
             problem: &problem,
             locked: vec![&[], &[]],
             plan: nothing.clone(),
+            wanted: None,
             pool: Vec::new(),
             threads: 1,
             nodes: NODES,
@@ -539,7 +655,7 @@ mod tests {
         };
         // Doing nothing costs nothing. Both technicians still get the one visit these routes have for them.
         let limits = Uses { cost: 0, buffer: 86_400, overtime: 600, absent: 6 };
-        let (plan, finished) = choose(&task, choices, &nothing, &limits).expect("a plan");
+        let Choice::Plan { plan, finished } = choose(&task, choices, &nothing, &limits) else { panic!("a plan") };
         assert!(finished && plan.iter().all(|route| route.len() == 1), "{plan:?}");
     }
 
@@ -564,6 +680,7 @@ mod tests {
                 problem: &problem,
                 locked: vec![&[]; 10],
                 plan: plan.clone(),
+                wanted: None,
                 pool: Vec::new(),
                 threads: 2,
                 nodes,
@@ -586,6 +703,72 @@ mod tests {
     }
 
     #[test]
+    fn nothing_can_be_made_of_no_routes() {
+        let day = small_day(3, 2);
+        let problem = Problem::new(&day).expect("a valid day");
+        let (nothing, cancel) = (vec![Vec::new(), Vec::new()], AtomicBool::new(false));
+        let wanted = Uses { cost: i64::MAX / 2, buffer: 86_400, overtime: 600, absent: 0 };
+        let task = Task {
+            problem: &problem,
+            locked: vec![&[], &[]],
+            plan: nothing.clone(),
+            wanted: Some(wanted),
+            pool: Vec::new(),
+            threads: 1,
+            nodes: NODES,
+            until: None,
+            cancel: &cancel,
+        };
+        assert_eq!(choose(&task, Vec::new(), &nothing, &wanted), Choice::None);
+    }
+
+    #[test]
+    fn a_wanted_plan_is_found_or_there_is_none() {
+        let cancel = AtomicBool::new(false);
+        // Of each scope: plans wanted, found, proven not to exist, and neither.
+        let mut tally = [[0; 4]; 3];
+        for seed in 0..200 {
+            let day = small_day(seed, 2 + seed as usize % 2);
+            let problem = Problem::new(&day).expect("a valid day");
+            let plans = every_plan(&day, &problem);
+            for (scope, (buffer, overtime)) in [(0, 0), (1_800, 0), (0, 25)].into_iter().enumerate() {
+                let allowed = plans.iter().filter(|plan| plan.buffer <= buffer && plan.overtime <= overtime);
+                let least = allowed.map(|plan| plan.cost).min();
+                // Just too little, just enough, room to spare, and far more than sums of prices could hold.
+                let near = least.unwrap_or(50_000 * NUMERATORS_PER_CENT);
+                for cost in [near - 1, near, near / 10 * 11, i64::MAX / 2] {
+                    let wanted = Uses { cost, buffer, overtime, absent: 0 };
+                    let outcome = generate(&Task {
+                        problem: &problem,
+                        locked: day.technicians.iter().map(|who| &who.route[..who.locked]).collect(),
+                        plan: vec![Vec::new(); problem.technicians.len()],
+                        wanted: Some(wanted),
+                        pool: Vec::new(),
+                        threads: 1,
+                        nodes: NODES,
+                        until: None,
+                        cancel: &cancel,
+                    });
+                    let exists = least.is_some_and(|least| least <= cost);
+                    let name = format!("{} with {wanted:?}, the least being {least:?}", day.name);
+                    if let Some(plan) = &outcome.plan {
+                        let uses = Uses::of(&problem, plan.iter().map(Vec::as_slice)).expect("a plan that holds");
+                        assert!(exists && uses.within(&wanted) && uses.cost <= cost, "{name}: found {uses:?}");
+                    }
+                    assert!(!(outcome.none && exists), "{name}: said there is none");
+                    let kind = if outcome.plan.is_some() { 1 } else { 2 + usize::from(!outcome.none) };
+                    tally[scope][0] += 1;
+                    tally[scope][kind] += 1;
+                }
+            }
+        }
+        eprintln!("{tally:?}");
+        let [strict, buffer, overtime] = tally;
+        assert!(strict[3] < 10, "{tally:?}");
+        assert!([buffer, overtime].iter().all(|scope| scope[1] > 50 && scope[2] > 50), "{tally:?}");
+    }
+
+    #[test]
     fn a_cancelled_integer_program_is_not_finished() {
         let (day, _) = hard();
         let problem = Problem::new(&day).expect("a valid day");
@@ -605,6 +788,7 @@ mod tests {
                 problem: &problem,
                 locked: vec![&[]; 10],
                 plan: plan.clone(),
+                wanted: None,
                 pool: Vec::new(),
                 threads: 1,
                 nodes: NODES,
@@ -613,7 +797,7 @@ mod tests {
             };
             let uses = Uses::of(&problem, plan.iter().map(Vec::as_slice)).expect("a plan");
             let chosen = choose(&task, cheapest(choices.clone()), &plan, &uses);
-            assert_eq!(chosen.is_some_and(|(_, finished)| finished), !told);
+            assert_eq!(matches!(chosen, Choice::Plan { finished: true, .. }), !told);
         }
     }
 }
