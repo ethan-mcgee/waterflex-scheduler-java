@@ -476,5 +476,30 @@ To write a larger set elsewhere, name one of the tests and add `-Dengine.fixture
 - **Proposals:** `ENGINE_FIXTURES` and `cargo test --test java_proposals`.
 - **Calls about routes:** `ENGINE_FIXTURES` and `cargo test --test java_routes`.
 - **Stored booking days:** `ENGINE_FIXTURES` and `cargo test --test java_booking_days`.
-- **Bookings:** `ENGINE_FIXTURES` and `cargo test --test java_booking`. In a large set the costs differ on a few dates, 2 of 12,000 in the last run. Two arrangements there cost the same in whole cents. Java went on from the one with the lower variance, and the engine from the one that costs a fraction of a cent less.
+- **Bookings:** `ENGINE_FIXTURES` and `cargo test --test java_booking`. In a large set the costs differ on a few dates, 2 of 12,000 in the last run. [Bookings call by call](#bookings-call-by-call) says why.
 - **Addresses:** `ADDRESS_FIXTURES` and `cargo test --test java_addresses`.
+
+### Bookings call by call
+
+On 2026-12-25 both schedulers answered the same 32,012 booking calls over HTTP. Each of 800 made-up offices had a client at either scheduler, and the two made every call from the same stored state. After each call the answers and all that was stored were compared, and then the rows of one client replaced those of the other. An office has 1 to 12 technicians and 1 to 8 dates. It searches, selects, confirms and releases, now and then twice or with old facts. In between a dispatcher changes days, slots run out and receipts are not written. For half of the offices a road is as long there as back, and for the others each direction has its own detour.
+
+A script named the cause of every difference:
+
+- **2,293 of the 14,212 searches that both answered:** other windows, or other places for the same ones. See below.
+- **380 releases:** releasing a confirmed offer ends the wait for its receipt.
+- **20 searches and 3 confirms:** a route of the host does not hold. For a search the Java scheduler fails with a 500, and the Rust scheduler leaves that technician-day out. A confirm loses its slot in the Java scheduler. The Rust scheduler confirms it when that route is as the host has it, with no slots and no moves.
+- **1 search:** an ended slot had left a move that no longer fits. The Java scheduler of that day fails with a 500.
+
+The 2,293 searches were done again by the Java search and by the engine on the same facts. That gave exactly what each service had answered and stored, down to every technician, planned start and route. The table compares the cheapest place that each of them found in a window.
+
+| Cheapest place of a window | Same road back | Another road back |
+|:---------------------------|---------------:|------------------:|
+| the same                   |          30066 |             26789 |
+| another, at the same price |           6462 |              5657 |
+| cheaper in Java            |             62 |                77 |
+| cheaper in Rust            |             33 |                43 |
+| only Java has one          |              0 |                 5 |
+| only Rust has one          |              0 |                 1 |
+
+- **Another price, 221 of 69,195 windows:** both searches go on from the cheapest arrangements and stop after 500. Of those that cost the same whole cents, Java goes on from the one with the lower variance, and the engine from the one that costs a fraction of a cent less. So they stop at different ones. A copy of the Java search that ranks them as the engine does finds the engine's price in all 221.
+- **Other lists of offers:** an offer holds its slot, so which of two equal places comes first changes what else fits. With Java's places, and with ties settled as Java settles them, the engine makes Java's list in all 2,293 searches. The two lists have other prices in 312 of them. There the engine offers more windows 98 times and Java 29 times. Of the lists that are as long, the engine's costs less 147 times and Java's 38 times.

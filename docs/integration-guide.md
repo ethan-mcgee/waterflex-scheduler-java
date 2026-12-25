@@ -188,7 +188,7 @@ It answers 201 within the client's `bookingDeadlineMs`:
 }
 ```
 
-**4. Write the receipt.** In one transaction, compare each listed technician-day's current `lastModified` with the receipt's; if all are equal, write every listed assignment (the new job's appointment included, created under its job ID) and move those `lastModified` values. The receipt lists every appointment on each technician-day whose appointments, order or planned times change; days not listed are untouched. If any timestamp differs, write nothing, release the offer (`POST /api/v1/booking/offers/{offerId}/release`) and search again.
+**4. Write the receipt.** In one transaction, compare each listed technician-day's current `lastModified` with the receipt's; if all are equal, write every listed assignment (the new job's appointment included, created under its job ID) and move those `lastModified` values. The receipt lists every appointment on each technician-day whose appointments, order or planned times change; days not listed are untouched. Its planned starts leave room for the slots that are still held for other customers on those days, so they can be later than the appointments alone need. Evaluate the day without `keepPlannedStarts` for its times once those slots are gone. If any timestamp differs, write nothing, release the offer (`POST /api/v1/booking/offers/{offerId}/release`) and search again.
 
 Confirming a confirmed hold again, with any `requestId`, returns the same receipt, so a confirm that timed out can be repeated safely. Release a set you no longer need; release is a 200 even when nothing was still held. Holds you do not release expire after 10 minutes.
 
