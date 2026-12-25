@@ -4,12 +4,12 @@
 
 mod common;
 
-use common::{evening_day, grid_day};
-use engine::checker::{Plan, PlannedRoute, check};
+use common::{Random, evening_day, grid_day};
 use engine::cost::cents;
-use engine::day::{Day, LunchOrder, Visit};
+use engine::day::{Day, LunchOrder, Span, Visit};
+use engine::evaluate::{Unheld, kept, timed};
 use engine::problem::Problem;
-use engine::timing::solve;
+use engine::timing::{arrivals, solve};
 
 /// Overtime, buffer, paid minutes and meters.
 type Used = (i64, i64, i64, i64);
@@ -117,6 +117,12 @@ fn price(day: &Day, used: &Used) -> i128 {
     i128::from(labor) * 1_609_344 + i128::from(meters * day.rates.mileage_per_mile) * 60_000
 }
 
+/// Whole cents of a [`price`].
+fn rounded(price: i128) -> i128 {
+    let below = 60 * 1_609_344 * 100;
+    (2 * price + below) / (2 * below)
+}
+
 fn within(day: &Day, used: &Used) -> bool {
     let who = &day.technicians[0];
     used.0 <= who.max_overtime_minutes && used.2 <= who.max_paid_minutes
@@ -173,20 +179,12 @@ fn compare(days: impl Iterator<Item = Day>, best: fn(&Day) -> Option<(i64, i64, 
         let who = &day.technicians[0];
         let best = best(&day);
         let problem = Problem::new(&day).expect("a valid day");
-        let found = solve(&problem, 0, &who.route);
+        let found = timed(&day, &problem, 0, &who.route).expect("times that keep the rules");
         assert_eq!(best.is_some(), found.is_some(), "whether {} has a timing", day.name);
-        if let (Some((overtime, buffer, price)), Some(timing)) = (best, found) {
+        if let (Some((overtime, buffer, price)), Some(found)) = (best, found) {
+            let timing = found.timing;
             assert_eq!((overtime, buffer), (timing.overtime, timing.buffer), "overtime and buffer of {}", day.name);
-            let below = 60 * 1_609_344 * 100;
-            assert_eq!((2 * price + below) / (2 * below), i128::from(cents(timing.cost)), "cents of {}", day.name);
-            let plan = Plan {
-                routes: vec![PlannedRoute::new(&problem, 0, &who.route, &timing)],
-                unassigned: Vec::new(),
-                cost_cents: cents(timing.cost),
-                overtime_minutes: timing.overtime,
-                buffer_seconds: timing.buffer,
-            };
-            assert_eq!(check(&day, &plan), Ok(()), "the checker on {}", day.name);
+            assert_eq!(rounded(price), i128::from(cents(timing.cost)), "cents of {}", day.name);
             fits += 1;
             buffered += i32::from(buffer > 0);
             late += i32::from(timing.trips.iter().any(|trip| trip.departure > who.shift.end && buffer > 0));
@@ -194,6 +192,65 @@ fn compare(days: impl Iterator<Item = Day>, best: fn(&Day) -> Option<(i64, i64, 
     }
     println!("{fits} routes have a timing, {buffered} of them use buffer, {late} of those begin after the shift");
     assert!(fits > 40 && buffered > 4, "too few of the days say anything: {fits} and {buffered}");
+}
+
+/// Starts for the visits of a day, in whole minutes: those of its best timing without a lunch, some of them moved.
+fn starts(day: &Day, random: &mut Random) -> Vec<i64> {
+    let mut day = day.clone();
+    day.technicians[0].lunch = None;
+    let (problem, route) = (Problem::new(&day).expect("a valid day"), &day.technicians[0].route);
+    let mut starts = match solve(&problem, 0, route) {
+        Some(timing) => arrivals(&problem, 0, route, &timing),
+        None => day.visits.iter().map(|visit| visit.window.start + 60 * random.below(15)).collect(),
+    };
+    let mut later = 0;
+    for start in &mut starts {
+        later += if random.one_in(3) { 60 * random.below(25) } else { 0 };
+        *start += later - if random.one_in(12) { 60 * random.below(12) } else { 0 };
+    }
+    starts
+}
+
+/// The best of every timing with these starts: windows of a minute leave the brute force nothing else.
+fn ranked_at(day: &Day, starts: &[i64]) -> Option<(i64, i64, i128)> {
+    let mut narrow = Day { arrival_buffer: None, ..day.clone() };
+    for (visit, &start) in narrow.visits.iter_mut().zip(starts) {
+        if !(visit.window.start..visit.window.end).contains(&start) {
+            return None;
+        }
+        visit.window = Span { start, end: start + 60 };
+    }
+    ranked(&narrow)
+}
+
+fn keep(days: impl Iterator<Item = Day>, random: &mut Random) {
+    let (mut held, mut lunches, mut lost) = (0, 0, 0);
+    for day in days {
+        let starts = starts(&day, random);
+        let (problem, route) = (Problem::new(&day).expect("a valid day"), &day.technicians[0].route);
+        let best = ranked_at(&day, &starts);
+        match kept(&day, &problem, 0, route, &starts).expect("times that keep the rules") {
+            Ok(found) => {
+                let at: Vec<i64> = found.route.trips.iter().flat_map(|trip| trip.arrivals.iter().copied()).collect();
+                assert_eq!(at, starts, "the starts of {}", day.name);
+                let uses = best.map(|(overtime, _, price)| (overtime, rounded(price)));
+                let cents = i128::from(cents(found.timing.cost));
+                assert_eq!(uses, Some((found.timing.overtime, cents)), "{} at {starts:?}", day.name);
+                held += 1;
+            }
+            Err(why) => {
+                assert_eq!(best, None, "{} at {starts:?}", day.name);
+                let mut lunchless = day.clone();
+                lunchless.technicians[0].lunch = None;
+                let lunch = ranked_at(&lunchless, &starts).is_some();
+                let expected = if lunch { Unheld::NoRoomForLunch } else { Unheld::StartsNotKept };
+                assert_eq!(why, expected, "{} at {starts:?}", day.name);
+                *if lunch { &mut lunches } else { &mut lost } += 1;
+            }
+        }
+    }
+    println!("{held} days keep their starts, {lunches} have no room for the lunch, {lost} cannot keep them");
+    assert!(held > 1_000 && lunches > 90 && lost > 1_000, "{held}, {lunches} and {lost} say too little");
 }
 
 // Four tests over different days, so that they run side by side.
@@ -216,6 +273,29 @@ fn finds_the_best_of_every_timing_4() {
 #[test]
 fn leaves_into_the_buffer_when_the_paid_limit_asks_for_it() {
     compare((0..5_000).map(|seed| squeezed(grid_day(seed), seed)), ranked);
+}
+#[test]
+fn keeps_the_starts_a_route_has() {
+    let random = &mut Random::new(7);
+    keep((0..5_000).map(grid_day), random);
+    keep((0..5_000).map(evening_day), random);
+}
+
+/// A best timing kept at its own starts is the same timing.
+#[test]
+fn keeps_a_timing_at_its_own_starts() {
+    let mut buffered = 0;
+    let grid = (0..20_000).map(grid_day).chain((0..20_000).map(|seed| squeezed(grid_day(seed), seed)));
+    for day in grid.chain((0..20_000).map(evening_day)) {
+        let (problem, route) = (Problem::new(&day).expect("a valid day"), &day.technicians[0].route);
+        let Some(best) = timed(&day, &problem, 0, route).expect("times that keep the rules") else { continue };
+        let starts = arrivals(&problem, 0, route, &best.timing);
+        let again = kept(&day, &problem, 0, route, &starts).expect("times that keep the rules");
+        let again = again.unwrap_or_else(|why| panic!("{} does not keep its own starts: {why:?}", day.name));
+        assert_eq!((again.timing.value, again.route), (best.timing.value, best.route), "{}", day.name);
+        buffered += usize::from(best.timing.buffer > 0);
+    }
+    assert!(buffered > 100, "only {buffered} days use the buffer");
 }
 #[test]
 fn times_a_trip_that_begins_after_the_shift() {

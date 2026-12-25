@@ -2,7 +2,7 @@
 //! ([`cost`]), exact route timing ([`timing`]), a constant-time bound that rejects hopeless routes ([`segment`]), the
 //! daily search ([`search`]), the fairness phase ([`fairness`]), changes to a day already planned ([`replan`]), an
 //! explanation of routes that do not hold ([`diagnosis`]) and an independent check of finished plans ([`checker`]). What
-//! a service calls is [`daily`]. The engine does no I/O.
+//! a service calls is [`daily`] for a whole day and [`evaluate`] for one route as it is. The engine does no I/O.
 //!
 //! The rules are those of `docs/scheduler-policy.md`. Times are whole seconds after the day's origin.
 
@@ -17,6 +17,7 @@ pub mod cost;
 pub mod daily;
 pub mod day;
 pub mod diagnosis;
+pub mod evaluate;
 pub mod fairness;
 mod generate;
 mod interrupt;

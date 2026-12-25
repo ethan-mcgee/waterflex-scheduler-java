@@ -3,7 +3,7 @@
 use super::{Claim, Declined, Failure, Store, as_tenant, become_tenant, forget, http_status, limited, take, within};
 use crate::answer::{Progress, Reply};
 use crate::json;
-use crate::request::{Operation, Request};
+use crate::request::{Operation, Request, digest};
 use crate::time::Instant;
 use jiff::Timestamp;
 use std::time::Duration;
@@ -55,7 +55,9 @@ impl Store {
         within(async {
             let mut client = self.0.get().await?;
             let store = as_tenant(&mut client, tenant).await?;
-            let claim = take(&store, tenant, operation, request, lease + longest_wait).await?;
+            let body = json::write(request);
+            let own = (request.request_id.as_str(), &*digest(&body));
+            let claim = take(&store, tenant, operation.name(), own, lease + longest_wait).await?;
             let count = r#"SELECT count(*) FROM api_daily_job WHERE "tenantId" = $1 AND state <> 'DONE'"#;
             if store.query_one(count, &[&tenant]).await?.try_get::<_, i64>(0)? >= limit {
                 return Err(Declined::Full(limit));
@@ -72,7 +74,6 @@ impl Store {
                     attempts = 0, "cancelRequested" = FALSE, "finishedAt" = NULL, "resultStatus" = NULL,
                     "resultJson" = NULL, "retryAfterSeconds" = NULL"#;
             let Claim { tenant, request: id, owner } = &claim;
-            let body = json::write(request);
             store.execute(insert, &[tenant, id, owner, &operation.name(), &body, &lease]).await?;
             Ok(store.commit().await?)
         })

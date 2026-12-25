@@ -1,5 +1,6 @@
 //! What the scheduler answers: a proposal, a problem, or how far a request has come.
 
+use crate::facts::TechnicianDayVersion;
 use crate::json::{self, Invalid, Node, named};
 use crate::request::Operation;
 use crate::time::{Date, Instant};
@@ -172,12 +173,10 @@ pub struct Proposal {
     pub cost_lower_bound_cents: Option<i64>,
 }
 
-impl Proposal {
-    /// Reads a proposal that was stored.
-    ///
-    /// # Errors
-    /// When the contract does not allow it.
-    pub fn read(node: Node) -> Result<Self, Invalid> {
+impl Document for Proposal {
+    const STATUS: u16 = 201;
+
+    fn read(node: Node) -> Result<Self, Invalid> {
         let known = ["proposalId", "inputRevision", "decision", "reason", "routes", "unresolvedAppointmentIds"];
         let rest =
             ["skippedTechnicianDays", "costCents", "overtimeMinutes", "stopsInsideBuffer", "costLowerBoundCents"];
@@ -280,13 +279,16 @@ pub struct Problem {
     pub message: String,
     /// The code's own [rule](ErrorCode::retryable).
     pub retryable: bool,
+    /// The technician-days that the host changed since, as they were then. A [stale](ErrorCode::Stale) request has some.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub changed: Vec<TechnicianDayVersion>,
 }
 
 impl Problem {
     /// A problem with this code.
     #[must_use]
     pub fn new(error: ErrorCode, message: impl Into<String>) -> Self {
-        Self { error, message: message.into(), retryable: error.retryable() }
+        Self { error, message: message.into(), retryable: error.retryable(), changed: Vec::new() }
     }
 
     /// Reads a problem that was stored. Older ones do not say whether they are retryable, and the code tells that anyway.
@@ -294,29 +296,49 @@ impl Problem {
     /// # Errors
     /// When the contract does not allow it.
     pub fn read(node: Node) -> Result<Self, Invalid> {
-        let object = node.object("", &["error", "message", "retryable"])?;
-        Ok(Self::new(object.required("error", ErrorCode::read)?, object.words("message")?))
+        let object = node.object("", &["error", "message", "retryable", "changed"])?;
+        let changed = object.optional("changed", |days| days.list("changed", TechnicianDayVersion::read))?;
+        let problem = Self {
+            changed: changed.unwrap_or_default(),
+            ..Self::new(object.required("error", ErrorCode::read)?, object.words("message")?)
+        };
+        if (problem.error == ErrorCode::Stale) == problem.changed.is_empty() {
+            return Err(object.refuse("changed goes with STALE"));
+        }
+        Ok(problem)
     }
 }
 
-/// What the scheduler says to a request for a proposal in the end.
+/// What a request can ask for, which is stored as its answer.
+pub trait Document: Serialize + Sized {
+    /// The HTTP status that it is sent with. A problem never has it.
+    const STATUS: u16;
+
+    /// Reads one that was stored.
+    ///
+    /// # Errors
+    /// When the contract does not allow it.
+    fn read(node: Node) -> Result<Self, Invalid>;
+}
+
+/// What the scheduler says to a request in the end.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(untagged)]
-pub enum Answer {
-    /// With status 201.
-    Proposal(Box<Proposal>),
-    /// With any other.
+pub enum Answer<T> {
+    /// What it asked for.
+    Document(Box<T>),
+    /// Why it does not get that.
     Problem(Problem),
 }
 
-impl Answer {
+impl<T: Document> Answer<T> {
     /// Reads an answer that was stored with this status.
     ///
     /// # Errors
     /// When the contract does not allow it.
     pub fn read(status: u16, body: &str) -> Result<Self, Invalid> {
-        if status == 201 {
-            json::read(body, Proposal::read).map(|proposal| Self::Proposal(Box::new(proposal)))
+        if status == T::STATUS {
+            json::read(body, T::read).map(|document| Self::Document(Box::new(document)))
         } else {
             json::read(body, Problem::read).map(Self::Problem)
         }
@@ -342,7 +364,7 @@ pub struct RequestResult {
     /// The HTTP status that the call for it has, or would have had without the queue.
     pub status: u16,
     /// The body with that status.
-    pub body: Answer,
+    pub body: Answer<Proposal>,
     /// How many seconds the host should wait before it sends the request again; `None` when that does not matter.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub retry_after_seconds: Option<u32>,

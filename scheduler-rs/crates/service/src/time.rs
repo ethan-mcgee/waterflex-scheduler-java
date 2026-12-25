@@ -111,13 +111,13 @@ impl Instant {
         self.0.duration_since(earlier.0).as_mins()
     }
 
-    /// The moment this many minutes earlier.
+    /// The moment this many minutes later.
     ///
     /// # Panics
     /// When that is outside the years -9999 to 9999.
     #[must_use]
-    pub fn minutes_before(self, minutes: i64) -> Self {
-        Self(self.0.checked_sub(SignedDuration::from_mins(minutes)).expect("a year of four digits"))
+    pub fn minutes_after(self, minutes: i64) -> Self {
+        Self(self.0.checked_add(SignedDuration::from_mins(minutes)).expect("a year of four digits"))
     }
 }
 
@@ -175,6 +175,14 @@ impl Zone {
     #[must_use]
     pub fn hour(&self, date: Date, hour: i8) -> Option<Instant> {
         self.moment(date.0, hour, 0)
+    }
+
+    /// When clocks in this zone last showed a full hour, which can be this very moment.
+    #[must_use]
+    pub fn full_hour(&self, moment: Instant) -> Instant {
+        let clock = self.rules.to_datetime(moment.0).time();
+        let seconds = i64::from(clock.minute()) * 60 + i64::from(clock.second());
+        Instant(moment.0 - SignedDuration::new(seconds, clock.subsec_nanosecond()))
     }
 
     /// The next moment after this one when clocks in this zone show this time. `None` at the end of the year 9999.
@@ -285,7 +293,7 @@ mod tests {
         assert_eq!(instant("2026-10-12T08:00:00.123987Z").milliseconds(), "2026-10-12T08:00:00.123Z");
         let (start, end) = (instant("2026-10-12T08:00:00.5Z"), instant("2026-10-12T10:00:00Z"));
         assert_eq!(end.minutes_since(start), 119);
-        assert_eq!(start.minutes_before(30).to_string(), "2026-10-12T07:30:00.500Z");
+        assert_eq!(start.minutes_after(-30).to_string(), "2026-10-12T07:30:00.500Z");
     }
 
     #[test]
@@ -309,6 +317,23 @@ mod tests {
         assert_eq!(next("2026-03-07T10:00:00Z"), "2026-03-08T08:45:00Z");
         for name in ["america/chicago", "America/Nowhere", "", "CST6", "+05:00"] {
             assert_eq!(Zone::find(name), None, "{name}");
+        }
+    }
+
+    #[test]
+    fn knows_the_last_full_hour_in_a_zone() {
+        for (zone, moment, hour) in [
+            ("America/Chicago", "2026-10-12T13:00:00Z", "2026-10-12T13:00:00Z"),
+            ("America/Chicago", "2026-10-12T13:59:59.999Z", "2026-10-12T13:00:00Z"),
+            // It is half past there when it is a full hour here.
+            ("Asia/Kolkata", "2026-10-12T13:00:00Z", "2026-10-12T12:30:00Z"),
+            ("Asia/Kolkata", "2026-10-12T13:30:00.000000001Z", "2026-10-12T13:30:00Z"),
+            // Clocks show 1:20 for the second time on this day.
+            ("America/Chicago", "2026-11-01T07:20:00Z", "2026-11-01T07:00:00Z"),
+            ("America/Chicago", "1969-12-31T23:59:59.250Z", "1969-12-31T23:00:00Z"),
+        ] {
+            let last = Zone::find(zone).expect("a zone").full_hour(Instant::parse(moment).expect("an instant"));
+            assert_eq!(last.to_string(), hour, "{moment} in {zone}");
         }
     }
 }

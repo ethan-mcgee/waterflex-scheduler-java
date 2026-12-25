@@ -70,7 +70,7 @@ impl Context {
         self.route.get().map(String::as_str)
     }
 
-    /// Whether a proposal was worked out, or at least begun.
+    /// Whether an answer was worked out, or at least begun.
     #[must_use]
     pub fn worked(&self) -> bool {
         self.time(Phase::Routing) > Duration::ZERO

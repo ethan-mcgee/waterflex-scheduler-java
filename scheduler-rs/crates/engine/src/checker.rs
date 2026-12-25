@@ -5,10 +5,11 @@
 //! itself here.
 
 use crate::cost;
-use crate::day::{Day, Leg, LunchOrder, Technician, Visit};
+use crate::day::{Day, Leg, LunchOrder, Rates, Technician, Visit};
 use crate::problem::Problem;
 use crate::timing::{Timing, arrivals, solve};
 use serde::{Deserialize, Serialize};
+use std::ops::AddAssign;
 
 /// One run of visits from the start point to the end point.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -94,7 +95,7 @@ impl Plan {
     }
 }
 
-/// What a checked route uses.
+/// What a route uses, or several together.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Used {
     /// Paid minutes.
@@ -105,6 +106,22 @@ pub struct Used {
     pub meters: i64,
     /// Seconds of late-arrival buffer.
     pub buffer: i64,
+}
+
+impl AddAssign for Used {
+    fn add_assign(&mut self, other: Self) {
+        self.paid += other.paid;
+        self.overtime += other.overtime;
+        self.meters += other.meters;
+        self.buffer += other.buffer;
+    }
+}
+
+impl From<&Timing> for Used {
+    fn from(timing: &Timing) -> Self {
+        let &Timing { paid, overtime, meters, buffer, .. } = timing;
+        Self { paid, overtime, meters, buffer }
+    }
 }
 
 /// Checks every rule and every total.
@@ -137,28 +154,25 @@ pub fn check(day: &Day, plan: &Plan) -> Result<(), Vec<String>> {
     }
     let mut total = Used::default();
     for (index, route) in plan.routes.iter().enumerate() {
-        let used = check_route(day, index, route, &mut broken);
-        total.paid += used.paid;
-        total.overtime += used.overtime;
-        total.meters += used.meters;
-        total.buffer += used.buffer;
+        total += check_route(day, index, route, &mut broken);
     }
     let mut claim = |name: &str, claimed: i64, found: i64| {
         if claimed != found {
             broken.push(format!("the plan claims {claimed} {name} and uses {found}"));
         }
     };
-    claim("cents", plan.cost_cents, cents(day, &total));
+    claim("cents", plan.cost_cents, cents(&day.rates, &total));
     claim("overtime minutes", plan.overtime_minutes, total.overtime);
     claim("buffer seconds", plan.buffer_seconds, total.buffer);
     if broken.is_empty() { Ok(()) } else { Err(broken) }
 }
 
 /// Whole cents from dollars per hour and per mile of 1,609.344 meters, rounded half up once.
-fn cents(day: &Day, used: &Used) -> i64 {
-    let labor = i128::from(used.paid - used.overtime) * i128::from(day.rates.regular_hourly)
-        + i128::from(used.overtime) * i128::from(day.rates.overtime_hourly);
-    let miles = i128::from(used.meters) * i128::from(day.rates.mileage_per_mile);
+#[must_use]
+pub fn cents(rates: &Rates, used: &Used) -> i64 {
+    let labor = i128::from(used.paid - used.overtime) * i128::from(rates.regular_hourly)
+        + i128::from(used.overtime) * i128::from(rates.overtime_hourly);
+    let miles = i128::from(used.meters) * i128::from(rates.mileage_per_mile);
     // labor / 60 + miles / 1609.344, in units of 1e-4 dollars, a hundred to the cent.
     let (above, below) = (labor * 1_609_344 + miles * 60_000, 60 * 1_609_344 * 100);
     i64::try_from((2 * above + below) / (2 * below)).unwrap_or(i64::MAX)

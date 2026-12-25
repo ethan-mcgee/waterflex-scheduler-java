@@ -1,10 +1,11 @@
 //! The facts that a host sends with every calculation, and the limits that the contract sets for them.
 
 use crate::decimal::Decimal;
+use crate::draft::{Point, Road};
 use crate::json::{Invalid, Node, named};
 use crate::time::{Date, Instant, Zone};
 use serde::Serialize;
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::time::Duration;
 
 /// The most seconds that a client's cost and fairness searches may take together.
@@ -59,7 +60,26 @@ pub struct Location {
 }
 
 impl Location {
-    fn read(node: Node) -> Result<Self, Invalid> {
+    /// The address, when it is needed to find the place.
+    #[must_use]
+    pub fn unknown(&self) -> Option<&Address> {
+        if self.degrees().is_some() { None } else { self.address.as_ref() }
+    }
+
+    /// The degrees north and east, when the host knows them.
+    #[must_use]
+    pub fn degrees(&self) -> Option<(f64, f64)> {
+        self.lat.zip(self.lng)
+    }
+
+    /// Where the place is, by its degrees or else by its address, of which these are known.
+    #[must_use]
+    pub fn point(&self, known: &HashMap<Address, Point>) -> Option<Point> {
+        let own = self.degrees().map(|(lat, lng)| Point::new(lat, lng));
+        own.or_else(|| known.get(self.address.as_ref()?).copied())
+    }
+
+    pub(crate) fn read(node: Node) -> Result<Self, Invalid> {
         let object = node.object("", &["lat", "lng", "address"])?;
         let degrees = |name, most| match object.optional(name, Node::number)? {
             Some(degrees) if !(-most..=most).contains(&degrees) => Err(object.refuse(format_args!("Invalid {name}"))),
@@ -119,6 +139,12 @@ pub struct Rates {
 }
 
 impl Rates {
+    /// The minutes that are planned for a drive on this road.
+    #[must_use]
+    pub fn drive_minutes(&self, road: Road) -> i64 {
+        self.travel_buffer_pct.longer_minutes(road.seconds).saturating_add(self.travel_buffer_minutes)
+    }
+
     fn read(node: Node) -> Result<Self, Invalid> {
         let known = ["regularHourly", "overtimeHourly", "mileagePerMile", "travelBufferPct", "travelBufferMinutes"];
         let object = node.object("", &[&known[..], &["arrivalBuffer"]].concat())?;
@@ -308,6 +334,29 @@ impl TechnicianDay {
     }
 }
 
+/// Which version of a technician-day somebody has.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TechnicianDayVersion {
+    /// The technician.
+    pub technician_id: String,
+    /// The date.
+    pub service_date: Date,
+    /// When the host had last changed the day.
+    pub last_modified: Instant,
+}
+
+impl TechnicianDayVersion {
+    pub(crate) fn read(node: Node) -> Result<Self, Invalid> {
+        let object = node.object("technicianDay.", &["technicianId", "serviceDate", "lastModified"])?;
+        Ok(Self {
+            technician_id: object.id("technicianId")?,
+            service_date: object.required("serviceDate", Node::date)?,
+            last_modified: object.required("lastModified", Node::instant)?,
+        })
+    }
+}
+
 named! {
     /// What comes first where a lunch at a customer meets a drive.
     pub enum LunchOrder {
@@ -433,6 +482,22 @@ impl Snapshot {
         };
         snapshot.check().map_err(|what| object.refuse(what))?;
         Ok(snapshot)
+    }
+
+    /// The addresses of the places without coordinates.
+    pub fn addresses(&self) -> impl Iterator<Item = &Address> {
+        let ends = self.technician_days.iter().flat_map(|day| [&day.start, &day.end]);
+        ends.chain(self.appointments.iter().map(|visit| &visit.location)).filter_map(Location::unknown)
+    }
+
+    /// Checks that no technician-day is on another date. The appointments are then on this one as well.
+    pub(crate) fn only_on(&self, date: Date) -> Result<(), String> {
+        match self.technician_days.iter().find(|day| day.service_date != date) {
+            None => Ok(()),
+            Some(TechnicianDay { technician_id: technician, service_date: date, .. }) => {
+                Err(format!("Technician-day {technician} on {date} is outside serviceDate"))
+            }
+        }
     }
 
     fn check(&self) -> Result<(), String> {

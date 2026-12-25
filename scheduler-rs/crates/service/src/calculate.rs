@@ -4,30 +4,29 @@ use crate::answer::{Decision, ErrorCode, Problem, Proposal};
 use crate::draft::Draft;
 use crate::facts::Policy;
 use crate::request::Request;
-use crate::time::Instant;
+use crate::time::{Date, Instant, Zone};
 use engine::checker::Plan;
 use engine::daily::{Effort, Reason, current, improve, repair};
-use engine::day::Day;
+use engine::day::{Day, Refused};
 use engine::diagnosis::Broken;
 use engine::problem::Problem as Tables;
 use engine::search::{Limits, Tuning};
 use std::sync::atomic::AtomicBool;
 use std::time::Duration;
 
-/// Why there is no proposal.
+/// Why nothing was worked out.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Failed {
-    /// The facts do not allow one. The same request would fail the same way again.
+    /// The facts do not allow it. The same request would fail the same way again.
     Facts(Problem),
     /// The scheduler itself is at fault, and this is what it says.
     Broken(String),
 }
 
-/// Whether the routes of the request's date can no longer change: they are frozen from 6 a.m. in the metro.
+/// Whether the routes of this date can no longer change: they are frozen from 6 a.m. in the metro's time zone.
 #[must_use]
-pub fn frozen(request: &Request, now: Instant) -> Option<Problem> {
-    let date = request.date();
-    let late = request.snapshot.time_zone.hour(date, 6).is_some_and(|cutoff| now >= cutoff);
+pub fn frozen(date: Date, zone: &Zone, now: Instant) -> Option<Problem> {
+    let late = zone.hour(date, 6).is_some_and(|cutoff| now >= cutoff);
     late.then(|| {
         Problem::new(ErrorCode::IncompleteFacts, format!("Routes for {date} are frozen from 6 a.m. local time"))
     })
@@ -47,19 +46,33 @@ pub fn effort(policy: &Policy, threads: usize) -> Effort {
     }
 }
 
-/// Works out the proposal of this ID for the request's day, which is `day` with its roads. A search that is cancelled
-/// ends early with what it has, so the caller has to look at `cancel` again.
+impl Failed {
+    /// The engine does not take the day, or not this one.
+    pub(crate) fn uncountable(refused: &Refused) -> Self {
+        Self::Facts(Problem::new(ErrorCode::IncompleteFacts, format!("The day cannot be calculated: {refused}")))
+    }
+}
+
+impl From<Refused> for Failed {
+    /// The engine refuses what it has made itself.
+    fn from(refused: Refused) -> Self {
+        Self::Broken(refused.to_string())
+    }
+}
+
+/// Works out the proposal of this ID for a request, whose day is `day` with its roads. A search that is cancelled ends
+/// early with what it has, so the caller has to look at `cancel` again.
 ///
 /// # Errors
 /// When the facts do not allow a proposal, or the scheduler is broken.
 pub fn calculate(
+    request: &Request,
     draft: &Draft,
     day: &Day,
     id: String,
     effort: &Effort,
     cancel: &AtomicBool,
 ) -> Result<Proposal, Failed> {
-    let request = draft.request();
     let absence = request.absence();
     let facts = |code, message| Failed::Facts(Problem::new(code, message));
     let off = match absence {
@@ -77,16 +90,15 @@ pub fn calculate(
     };
     let nothing = |id, plan: &Plan| {
         let reason = if absence.is_none() { "No appointments to optimize" } else { "No appointments to repair" };
-        Ok(draft.proposal(id, Decision::NoImprovement, reason, plan, None))
+        Ok(draft.proposal(request, id, (Decision::NoImprovement, reason), plan, None))
     };
     if draft.days().len() == 0 {
         return nothing(id, &Plan::default());
     }
-    let tables = Tables::new(day)
-        .map_err(|refused| facts(ErrorCode::IncompleteFacts, format!("The day cannot be calculated: {refused}")))?;
+    let tables = Tables::new(day).map_err(|refused| Failed::uncountable(&refused))?;
     let own = current(day, &tables)
         .map_err(|broken| facts(ErrorCode::CurrentRoutesInfeasible, infeasible(draft, &broken)))?;
-    if draft.is_empty() {
+    if draft.stops().is_empty() {
         return nothing(id, &own);
     }
     let answer = match off {
@@ -96,9 +108,8 @@ pub fn calculate(
         }
         Some((technician, off)) => repair(day, &own, technician, off, effort, cancel),
     };
-    let answer = answer.map_err(|refused| Failed::Broken(refused.to_string()))?;
-    let (decision, reason) = verdict(answer.reason);
-    Ok(draft.proposal(id, decision, reason, &answer.plan, answer.bound))
+    let answer = answer?;
+    Ok(draft.proposal(request, id, verdict(answer.reason), &answer.plan, answer.bound))
 }
 
 /// The decision and its reason: the policy's code, a colon and a sentence for a dispatcher.

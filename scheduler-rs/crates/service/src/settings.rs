@@ -29,6 +29,8 @@ pub struct Settings {
     pub geocoder: Option<Base>,
     /// `SCHEDULER_SEARCH_BACKGROUND_LIMIT`: how many calculations run at once.
     pub searches: usize,
+    /// `SCHEDULER_INSERTIONS_CONCURRENT_LIMIT`: how many insertions are worked out at once, beside the calculations.
+    pub insertions: usize,
     /// `SCHEDULER_SEARCH_THREADS`: how many threads each of them has. By default they share the processors.
     pub threads: usize,
     /// `SCHEDULER_DAILY_QUEUE_WORKERS`, `_POLL_MS`, `_MAX_WAIT_MINUTES` and `_TENANT_LIMIT`: how the queue is worked off.
@@ -113,6 +115,7 @@ impl Settings {
             routing_token,
             geocoder,
             searches,
+            insertions: whole(set, "SCHEDULER_INSERTIONS_CONCURRENT_LIMIT", 4, 1..=64)?,
             threads: whole(set, "SCHEDULER_SEARCH_THREADS", (processors / searches).max(1), 1..=64)?,
             queue,
             drain: millis("SCHEDULER_DAILY_QUEUE_DRAIN_MS", 25_000, 0..=600_000)?,
@@ -187,7 +190,8 @@ mod tests {
     #[test]
     fn has_a_default_for_everything_but_the_metros() {
         let settings = read(&[("NOMINATIM_URL", "nothing"), ("SCHEDULER_DB_POOL_SIZE", " ")]).expect("defaults");
-        assert_eq!((settings.port, settings.connections, settings.searches), (8000, 10, 1));
+        assert_eq!((settings.port, settings.connections), (8000, 10));
+        assert_eq!((settings.searches, settings.insertions), (1, 4));
         assert_eq!(settings.threads, available_parallelism().map_or(1, usize::from));
         assert_eq!((settings.release.as_str(), settings.revision.as_str()), ("dev", "dev"));
         assert_eq!(settings.grace, Duration::from_secs(30));
@@ -228,6 +232,7 @@ mod tests {
             ("GEOCODING_MODE", "NOMINATIM"),
             ("NOMINATIM_URL", "http://nominatim:8080"),
             ("SCHEDULER_SEARCH_BACKGROUND_LIMIT", "2"),
+            ("SCHEDULER_INSERTIONS_CONCURRENT_LIMIT", "6"),
             ("SCHEDULER_SEARCH_THREADS", "3"),
             ("SCHEDULER_DAILY_QUEUE_WORKERS", "0"),
             ("HOSTNAME", "0123456789ab"),
@@ -258,7 +263,7 @@ mod tests {
             [("metro-omaha", "http://a:8001 http://b:8001".into()), ("metro-paso-robles", "http://c:8001".into())]
         );
         assert_eq!(settings.geocoder.map(|base| base.to_string()).as_deref(), Some("http://nominatim:8080"));
-        assert_eq!((settings.searches, settings.threads), (2, 3));
+        assert_eq!((settings.searches, settings.insertions, settings.threads), (2, 6, 3));
         let Queue { workers, name, poll, longest_wait, limit, .. } = &settings.queue;
         assert_eq!((*workers, name.as_str(), *limit), (0, "0123456789ab", 7));
         assert_eq!((*poll, *longest_wait), (Duration::from_millis(250), Duration::from_secs(1800)));
@@ -272,6 +277,7 @@ mod tests {
             ("SCHEDULER_ROLE", "booking", "must be daily, the only role this scheduler has, and is booking"),
             ("SERVER_PORT", "70000", "must be a whole number from 0 to 65535 and is 70000"),
             ("SCHEDULER_DB_POOL_SIZE", "1", "must be a whole number from 2 to 1000 and is 1"),
+            ("SCHEDULER_INSERTIONS_CONCURRENT_LIMIT", "0", "must be a whole number from 1 to 64 and is 0"),
             ("SCHEDULER_SEARCH_THREADS", "two", "must be a whole number from 1 to 64 and is two"),
             ("SCHEDULER_SHUTDOWN_GRACE", "30", "must be a number of seconds such as 30s"),
             ("SCHEDULER_DAILY_QUEUE_WORKERS", "9", "must be a whole number from 0 to 8 and is 9"),

@@ -253,7 +253,7 @@ async fn keeps_a_refusal_that_would_come_every_time() {
         (
             request("omaha", 320, 2, json!({})),
             "INCOMPLETE_FACTS",
-            "320 appointments on 2 technician-days are more than one request can have",
+            "320 appointments on 2 technician-days are more than one date can have",
         ),
         (late, "CURRENT_ROUTES_INFEASIBLE", "The current routes do not hold, so nothing was proposed"),
     ] {
