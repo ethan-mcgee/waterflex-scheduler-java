@@ -83,10 +83,13 @@ public final class PublicResponses {
     /**
      * A proposal never carries overtime: the scheduler never assigns it. {@code stopsInsideBuffer} (spec 1.9.0) counts
      * the stops planned inside their late-arrival buffer; null when the snapshot carried no {@code rates.arrivalBuffer}.
+     * {@code costLowerBoundCents} (spec 1.15.0) is a cost no such plan can beat; null when it was not worked out. The
+     * calculation here never does, but the Rust scheduler's stored proposals carry it.
      */
     public record DailyProposal(String proposalId, String inputRevision, Decision decision, String reason, List<PlannedRoute> routes,
                                 List<String> unresolvedAppointmentIds, List<SkippedTechnicianDay> skippedTechnicianDays,
-                                Long costCents, Integer overtimeMinutes, @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL) @Nullable Integer stopsInsideBuffer) {
+                                Long costCents, Integer overtimeMinutes, @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL) @Nullable Integer stopsInsideBuffer,
+                                @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL) @Nullable Long costLowerBoundCents) {
         public DailyProposal {
             Input.id(proposalId, "proposalId");
             if (!SHA256.matcher(Input.present(inputRevision, "inputRevision")).matches()) throw new IllegalArgumentException("inputRevision must be a SHA-256 hex digest");
@@ -102,6 +105,8 @@ public final class PublicResponses {
             if (Input.present(costCents, "costCents") < 0) throw new IllegalArgumentException("costCents must not be negative");
             Input.integer(overtimeMinutes, "overtimeMinutes", 0, 0);
             if (stopsInsideBuffer != null) Input.integer(stopsInsideBuffer, "stopsInsideBuffer", 0, Integer.MAX_VALUE);
+            if (costLowerBoundCents != null && (costLowerBoundCents < 0 || costLowerBoundCents > costCents))
+                throw new IllegalArgumentException("costLowerBoundCents must be between 0 and costCents");
         }
     }
 

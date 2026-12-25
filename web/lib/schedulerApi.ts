@@ -62,12 +62,15 @@ export const plannedLunch = z.object({ start: instant, end: instant }).strict()
   .refine(lunch => Date.parse(lunch.start) < Date.parse(lunch.end), "lunch.start must be before lunch.end");
 const plannedRoute = z.object({ technicianId: id, serviceDate, stops: z.array(z.object({ appointmentId: id, sequence: z.int().min(0),
   plannedStart: instant, plannedEnd: instant, arrivalBufferStart: instant.optional() }).strict()), lunch: plannedLunch.optional() }).strict();
+// costLowerBoundCents (spec 1.15.0) comes only when the scheduler worked it out.
 export const dailyProposal = z.object({ proposalId: id, inputRevision: z.string().regex(/^[0-9a-f]{64}$/),
   decision: z.enum(["IMPROVED", "NO_IMPROVEMENT", "REJECTED_BY_POLICY"]), reason: z.string().min(1),
   routes: z.array(plannedRoute),
   unresolvedAppointmentIds: z.array(id), skippedTechnicianDays: z.array(skippedTechnicianDay),
   costCents: z.int().min(0), overtimeMinutes: z.literal(0), stopsInsideBuffer: z.int().min(0).optional(),
-}).strict();
+  costLowerBoundCents: z.int().min(0).optional(),
+}).strict().refine(proposal => proposal.costLowerBoundCents === undefined || proposal.costLowerBoundCents <= proposal.costCents,
+  "costLowerBoundCents must be at most costCents");
 const unheldTechnicianDay = z.object({ technicianId: id, serviceDate, reason: z.enum(UNHELD_REASONS) }).strict();
 /**
  * A day's routes timed in their given order. Timed again, a day that does not hold has no routes. Kept at its planned

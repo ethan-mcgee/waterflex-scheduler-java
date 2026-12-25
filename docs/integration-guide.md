@@ -100,7 +100,7 @@ Every calculating call carries a `Snapshot` for one metro: its rates and policy,
 - Instants are RFC 3339 with an offset (`Z` or `-05:00`). Service dates are calendar dates in the metro's zone.
 - IDs are your own opaque strings, 1 to 128 characters with no leading or trailing space.
 
-**Policy and rates are the client's own**, sent with every call; the scheduler holds none. `fairnessBudget` is a share (`"0"` for none, `"0.02"` for 2 percent). `dailySearch` is `TABU_KOPT`, `TABU` or `TABU_KOPT_SIZE_3`. `costSearchSeconds` (5 to 240) and `fairnessSearchSeconds` (0 to 240, at most 240 together) set how long a proposal searches. The optional `unimprovedSearchSeconds` (1 to `costSearchSeconds`) ends each of those searches once its best plan has not improved for that long, so a day that settles early answers early; without it, each search spends its whole time. `bookingDeadlineMs` (1000 to 5000) bounds a booking search or confirm; `regularWindowThreshold` (0 to 1000) tunes its refinement pass.
+**Policy and rates are the client's own**, sent with every call; the scheduler holds none. `fairnessBudget` is a share (`"0"` for none, `"0.02"` for 2 percent). `dailySearch` is `TABU_KOPT`, `TABU` or `TABU_KOPT_SIZE_3`. `costSearchSeconds` (5 to 240) and `fairnessSearchSeconds` (0 to 240, at most 240 together) set how long a proposal searches. The optional `unimprovedSearchSeconds` (1 to `costSearchSeconds`) ends each of those searches once its best plan has not improved for that long, so a day that settles early answers early; without it, a search ends before its time only when nothing better can exist (since 1.15.0). A scheduler with a single search of its own accepts every `dailySearch`, which then has no effect. `bookingDeadlineMs` (1000 to 5000) bounds a booking search or confirm; `regularWindowThreshold` (0 to 1000) tunes its refinement pass.
 
 **The late-arrival buffer** (since 1.9.0) is the optional `rates.arrivalBuffer`, for example `"arrivalBuffer": { "percent": 25, "minMinutes": 15, "maxMinutes": 60 }`. It keeps planned arrivals away from the end of each promised window so a long repair or a stop on the way does not make the technician late. `percent` is 0 to 50 and `minMinutes` and `maxMinutes` are 0 to 240 with `minMinutes` at most `maxMinutes`; send all three or leave the object out, since a missing value is refused, never read as zero. Each window's buffer is its whole minutes times the percentage, rounded down, held between the two bounds and never more than half the window: a 1-hour window ending at 15:00 has a 15-minute buffer starting at 14:45. The scheduler never leaves a job unplanned to keep a buffer, but it plans inside one only when nothing else works (after every job and zero overtime), and a booking offers only windows that add no buffer use. Each `PlannedStop` then carries `arrivalBufferStart`, and a daily proposal and a route evaluation carry `stopsInsideBuffer`, the stops planned at or after their buffer start. Without `arrivalBuffer` none of these appear and every result is as before 1.9.0.
 
@@ -205,7 +205,7 @@ Confirming a confirmed hold again, with any `requestId`, returns the same receip
 { "requestId": "3b1f6c1e-2a7d-4f0e-8c52-9a1d7e6b4c21", "serviceDate": "2026-10-12", "snapshot": { "...": "section 3" } }
 ```
 
-It searches for about `costSearchSeconds + fairnessSearchSeconds` plus up to 5 seconds, then answers 201:
+It searches for at most about `costSearchSeconds + fairnessSearchSeconds` plus 5 seconds, then answers 201:
 
 ```json
 {
@@ -213,12 +213,14 @@ It searches for about `costSearchSeconds + fairnessSearchSeconds` plus up to 5 s
   "reason": "COST_REDUCTION: lower fleet cost within policy",
   "routes": [ { "technicianId": "tech-1", "serviceDate": "2026-10-12",
     "stops": [ { "appointmentId": "appt-7", "sequence": 0, "plannedStart": "2026-10-12T08:24:00-05:00", "plannedEnd": "2026-10-12T09:24:00-05:00" } ] } ],
-  "unresolvedAppointmentIds": [], "skippedTechnicianDays": [], "costCents": 18942, "overtimeMinutes": 0
+  "unresolvedAppointmentIds": [], "skippedTechnicianDays": [], "costCents": 18942, "overtimeMinutes": 0,
+  "costLowerBoundCents": 18710
 }
 ```
 
 - Only `IMPROVED` can be committed. `NO_IMPROVEMENT` and `REJECTED_BY_POLICY` return the current routes.
 - `reason` begins with a policy code when a plan was judged (`COST_REDUCTION`, `FAIRNESS_IMPROVEMENT`, `OVERTIME_REDUCTION`, `BUFFER_IMPROVEMENT`, `COMPLETE_ZERO_OVERTIME_DEMAND`, `NO_POLICY_IMPROVEMENT`, `COST_CEILING_EXCEEDED`, `FAIRNESS_REGRESSION_WITHIN_ALLOWANCE`, `BUFFER_REGRESSION`, `OVERTIME_PROHIBITED`, `OVERTIME_TARGET_MISMATCH`, `NO_VALID_CANDIDATE`, `INCOMPLETE_OR_INFEASIBLE_DEMAND`), then a colon and a sentence for people. Take the code from before the first colon; other decisions are a sentence only.
+- `costLowerBoundCents` (since 1.15.0) is a cost no plan for the day can beat: here the routes cost at most 1.3 percent more than the cheapest plan. It is about plans that serve every appointment without overtime and use no more late-arrival buffer than these routes. When it equals `costCents`, no cheaper plan exists. It is missing when the scheduler did not work it out in the search time; never read that as zero.
 - Skipped technician-days are not in `routes` and stay exactly as they are.
 - Routes are frozen from 6 a.m. local time on the service date: a proposal or commit after that is a 422.
 
@@ -439,4 +441,4 @@ Also: store tenant tokens only in a secret store and never log them; the managem
 
 ## Contract versioning
 
-The API is version 1 (`/api/v1`, spec version 1.14.0). Within v1, changes are additive only and raise the minor version: a new endpoint, a new optional request field, a new response field, a new `error` code or enum value. Each is listed in the spec's version history and the change table in `docs/stateless-api-design.md` before it is deployed. A reader that rejects unknown response fields (as the portal and the conformance kit do, to catch drift) must take each new minor version before the scheduler is upgraded; a lenient reader needs no change. A breaking change (a removed or renamed field, a new required request field, a changed meaning) is published as `/api/v2` beside v1, never in place, and v1 keeps being served until every host has moved. A CI check compares every change to the spec with the version it replaces and refuses one that can break a v1 client or that does not raise the version ([infra/openapi-compat/README.md](../infra/openapi-compat/README.md)). The one exception is narrowing a value's range to bounds no host sends, confirmed with WaterFlex Software before it is deployed: spec 1.7.0 narrowed the cost rates so.
+The API is version 1 (`/api/v1`, spec version 1.15.0). Within v1, changes are additive only and raise the minor version: a new endpoint, a new optional request field, a new response field, a new `error` code or enum value. Each is listed in the spec's version history and the change table in `docs/stateless-api-design.md` before it is deployed. A reader that rejects unknown response fields (as the portal and the conformance kit do, to catch drift) must take each new minor version before the scheduler is upgraded; a lenient reader needs no change. A breaking change (a removed or renamed field, a new required request field, a changed meaning) is published as `/api/v2` beside v1, never in place, and v1 keeps being served until every host has moved. A CI check compares every change to the spec with the version it replaces and refuses one that can break a v1 client or that does not raise the version ([infra/openapi-compat/README.md](../infra/openapi-compat/README.md)). The one exception is narrowing a value's range to bounds no host sends, confirmed with WaterFlex Software before it is deployed: spec 1.7.0 narrowed the cost rates so.
