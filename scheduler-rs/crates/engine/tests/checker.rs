@@ -132,6 +132,15 @@ fn refuses_wrong_visits() {
         plan.unassigned.push(plan.routes[0].trips[0].visits[0]);
         true
     });
+    refuses("a locked visit that is not where it was", |day, _| {
+        let who = &mut day.technicians[0];
+        let several = who.route.len() > 1;
+        if several {
+            who.route.swap(0, 1);
+            who.locked = 1;
+        }
+        several
+    });
     refuses("a visit the day does not have", |day, plan| {
         plan.unassigned.push(day.visits.len());
         true

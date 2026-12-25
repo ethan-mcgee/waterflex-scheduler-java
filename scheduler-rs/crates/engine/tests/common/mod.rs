@@ -3,7 +3,23 @@
 
 pub mod brute;
 
+use engine::checker::{Plan, check};
 use engine::day::{ArrivalBuffer, Day, Leg, Lunch, LunchOrder, Rates, Span, Technician, VERSION, Visit};
+use engine::problem::Problem;
+use engine::search::{Found, Limits, Tuning, search};
+use std::sync::atomic::AtomicBool;
+
+/// A plan from the search alone, without route generation, so that a short one leaves something to find. `None` when the
+/// locked visits cannot be done.
+pub fn searched(day: &Day, iterations: u64) -> Option<(Found, Plan)> {
+    let problem = Problem::new(day).expect("a valid day");
+    let limits = Limits { time: None, iterations: Some(iterations), threads: 1, seed: 1 };
+    let tuning = Tuning { proof: 0.0, ..Tuning::default() };
+    let found = search(day, &problem, limits, tuning, &AtomicBool::new(false)).ok()?;
+    let plan = found.plan(&problem).expect("a timing for every route");
+    assert_eq!(check(day, &plan), Ok(()), "{}", day.name);
+    Some((found, plan))
+}
 
 /// SplitMix64: small, fast and the same everywhere.
 pub struct Random(u64);
@@ -44,7 +60,7 @@ pub fn technician(id: usize, shift: Span) -> Technician {
         lunch: None,
         route: Vec::new(),
         locked: 0,
-        available_from: None,
+        regular_minutes: None,
         capacity: None,
     }
 }

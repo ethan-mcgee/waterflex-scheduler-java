@@ -27,8 +27,13 @@ impl Worth {
     }
 }
 
-/// Calls `each` with the timing of every order of every set of visits this technician could do, and with the set's bits.
-fn orders(day: &Day, problem: &Problem, technician: usize, mut each: impl FnMut(usize, Timing)) {
+/// The bits of these visits.
+fn set(order: &[usize]) -> usize {
+    order.iter().map(|visit| 1_usize << visit).sum()
+}
+
+/// Calls `each` with every order of every set of visits this technician could do, and with its timing.
+pub fn orders(day: &Day, problem: &Problem, technician: usize, mut each: impl FnMut(&[usize], Timing)) {
     let count = problem.visits.len();
     let locked = &day.technicians[technician].route[..day.technicians[technician].locked];
     let theirs = |visit: &usize| {
@@ -42,7 +47,7 @@ fn orders(day: &Day, problem: &Problem, technician: usize, mut each: impl FnMut(
         if order.iter().all(|&visit| problem.qualified(technician, visit))
             && let Some(timing) = solve(problem, technician, &order)
         {
-            each(order.iter().map(|visit| 1_usize << visit).sum(), timing);
+            each(&order, timing);
         }
         for visit in (0..count).filter(|visit| !order.contains(visit) && !theirs(visit)) {
             orders.push(order.iter().copied().chain([visit]).collect());
@@ -53,7 +58,8 @@ fn orders(day: &Day, problem: &Problem, technician: usize, mut each: impl FnMut(
 /// The best timing of each set of visits this technician could do, by the set's bits.
 fn sets(day: &Day, problem: &Problem, technician: usize) -> Vec<Option<Timing>> {
     let mut best: Vec<Option<Timing>> = vec![None; 1 << problem.visits.len()];
-    orders(day, problem, technician, |set, timing| {
+    orders(day, problem, technician, |order, timing| {
+        let set = set(order);
         if best[set].as_ref().is_none_or(|known| timing.value < known.value) {
             best[set] = Some(timing);
         }
@@ -78,7 +84,8 @@ pub fn every_plan(day: &Day, problem: &Problem) -> Vec<Whole> {
     let mut plans = vec![(0, Whole::default())];
     for technician in 0..problem.technicians.len() {
         let mut own: Vec<Vec<Timing>> = vec![Vec::new(); all];
-        orders(day, problem, technician, |set, timing| {
+        orders(day, problem, technician, |order, timing| {
+            let set = set(order);
             let uses = |one: &Timing| [one.paid, one.cost, one.buffer, one.overtime];
             let no_worse = |one: &Timing, two: &Timing| uses(one).iter().zip(uses(two)).all(|(one, two)| *one <= two);
             if !own[set].iter().any(|known| no_worse(known, &timing)) {

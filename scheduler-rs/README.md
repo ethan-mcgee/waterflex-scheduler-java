@@ -14,6 +14,7 @@ The engine that will plan technician days in place of Timefold, and the workspac
   - `pricing.rs`: every route of one technician that is worth more than it costs.
   - `generate.rs`: the lower bound, and the best plan that can be made of all routes seen.
   - `fairness.rs`: the fairest plan that costs little more than the cheapest one.
+  - `replan.rs`: the day after a change, for a repair or a day in progress.
   - `interrupt.rs`: stops the integer solver when a search is cancelled. This is the only unsafe code.
   - `checker.rs`: an independent check of a finished plan. The check reads the day as given and calls nothing from the timing or the derived tables.
 - **`crates/cli/`:** `scheduler-cli`, which runs the engine on day files.
@@ -26,7 +27,6 @@ Version 1 is defined by `crates/engine/src/day.rs`. Times are whole seconds afte
 
 These fields are reserved and refused by name until the engine supports them:
 
-- `availableFrom` of a technician, for replanning a day in progress
 - `capacity` of a technician and `load` of a visit, for parts
 - `prize` of a visit, for optional jobs
 - `startsWith` of a visit, for jobs that need two technicians
@@ -72,6 +72,19 @@ That nobody is busier than some share is the same as a lower paid limit for each
 
 - **One pool of routes:** the questions start from the routes that the cost search and the earlier questions found worth having.
 - **One timing for a route:** under a lower limit a route may leave later, which costs less but uses more buffer. The policy times a route the same way whoever else is busy, so every plan is judged again with its own timing before it counts.
+
+## Repairs and days in progress
+
+A day that changes after it was planned needs no mode of its own. `replan.rs` writes the change into the day, and the same search starts from the routes in it:
+
+- **`with_absence`** gives a technician more time off, for a repair. A lunch whose window the time off overlaps is dropped, as the policy has it.
+- **`in_progress`** takes the plan followed so far and the time now, and fixes what has happened. A visit that has begun keeps its minute, a technician who is driving finishes the drive, and a lunch that has begun keeps its time. Nobody at the start point leaves before now.
+
+A technician who goes home during the day needs both: the day as it stands, and time off from the moment they are back.
+
+- **Cost, bound and proof** are those of the whole day, with what has already happened in them. Only the late-arrival buffer counts from now on.
+- **Capacity:** the changed day no longer shows how long the whole day was, so `regularMinutes` keeps the minutes that fairness counts.
+- **Limit:** the day must have gone to plan until now. A plan that breaks a rule, such as an arrival after the window, is refused, and so is one where a technician left or came back at another time than the engine would plan.
 
 ## Measuring
 
@@ -132,8 +145,9 @@ The tests hold the timing and the bound to independent sources:
 - `java_parity` replays the routes Java timed and requires the same cost, times, lunch and buffer use.
 - `oracle` tries every departure and lunch minute on 20,000 short days.
 - `yardstick` prices the best known plans, most of which other code found.
-- `best` finds the best plan of 1,000 small days by trying every order of every split of the visits, and requires that no bound is above it.
+- `best` finds the best plan of 1,000 small days, and of 600 more in progress, by trying every order of every split of the visits, and requires that no bound is above it.
 - `fairness` finds the fairest plan of 400 small days the same way, at three cost ceilings each, and requires that no proof claims more than is true.
+- `replan` stops 1,000 small days at six moments each. Whatever the changed day allows must hold on the original day with the same past, and apart from the paid limit it must allow exactly what a simulation of the technicians does.
 - The tests in `pricing.rs` compare pricing with every order of every set of visits on 12,000 days of one technician.
 
 After an intended change to the Java timing, write the fixtures again from the repository root:

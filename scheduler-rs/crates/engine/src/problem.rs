@@ -172,6 +172,15 @@ fn working(start: i64, end: i64, absences: &[crate::day::Span]) -> Vec<Block> {
     blocks
 }
 
+/// The minutes of the shift without the time off and the lunch, unless the day gives them.
+pub(crate) fn regular_minutes(technician: &crate::day::Technician) -> i64 {
+    technician.regular_minutes.unwrap_or_else(|| {
+        let blocks = working(technician.shift.start, technician.shift.end, &technician.absences);
+        let working: i64 = blocks.iter().map(|block| (block.end - block.start) / 60).sum();
+        working - technician.lunch.map_or(0, |rule| rule.minutes)
+    })
+}
+
 fn derive_technician(technician: &crate::day::Technician, day: &Day) -> Result<Technician, Refused> {
     let shift = technician.shift;
     let blocks = working(shift.start, shift.end + technician.max_overtime_minutes * 60, &technician.absences);
@@ -191,12 +200,7 @@ fn derive_technician(technician: &crate::day::Technician, day: &Day) -> Result<T
             })
         }
     };
-    let regular: i64 = working(shift.start, shift.end, &technician.absences)
-        .iter()
-        .map(|block| (block.end - block.start) / 60)
-        .sum::<i64>()
-        - technician.lunch.map_or(0, |rule| rule.minutes);
-    let capacity = regular.min(technician.max_paid_minutes);
+    let capacity = regular_minutes(technician).min(technician.max_paid_minutes);
     let serves = day.visits.iter().any(|visit| technician.services.contains(&visit.service));
     Ok(Technician {
         blocks,
