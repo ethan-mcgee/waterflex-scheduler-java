@@ -347,20 +347,20 @@ mod tests {
 
     #[test]
     fn takes_only_what_looks_like_a_token() {
-        let secret = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLM-_01";
+        let letters = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLM-_01";
         let read = |value: String| {
             let headers = HeaderMap::from_iter([(AUTHORIZATION, HeaderValue::from_str(&value).expect("a header"))]);
             token(&headers).map(ToOwned::to_owned)
         };
-        assert_eq!(read(format!("Bearer wfs_{secret}")), Some(format!("wfs_{secret}")));
+        assert_eq!(read(format!("Bearer wfs_{letters}")), Some(format!("wfs_{letters}")));
         for value in [
-            format!("bearer wfs_{secret}"),
-            format!("Bearer  wfs_{secret}"),
-            format!("Bearer wfs_{secret} "),
-            format!("Bearer wfs_{secret}0"),
-            format!("Bearer wfs_{}", &secret[1..]),
-            format!("Bearer wfs_{}+", &secret[1..]),
-            format!("Bearer {secret}"),
+            format!("bearer wfs_{letters}"),
+            format!("Bearer  wfs_{letters}"),
+            format!("Bearer wfs_{letters} "),
+            format!("Bearer wfs_{letters}0"),
+            format!("Bearer wfs_{}", &letters[1..]),
+            format!("Bearer wfs_{}+", &letters[1..]),
+            format!("Bearer {letters}"),
             "Basic dXNlcjpwYXNz".into(),
         ] {
             assert_eq!(read(value.clone()), None, "{value}");

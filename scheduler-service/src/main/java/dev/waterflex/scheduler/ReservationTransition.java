@@ -85,8 +85,10 @@ public final class ReservationTransition {
                 var reference = reservedDelta != null && reservedDelta <= 0
                         ? routed.evaluate(day.baseline(), day.visits(), snapshot.rates())
                         : routed.evaluate(baseline, baselineFacts, snapshot.rates());
-                if (!reference.feasible() || evaluated.overtimeMinutes() > reference.overtimeMinutes())
-                    throw conflict("Reserved offer does not authorize additional overtime");
+                // The day may hold only with the reserved visit, when that is where the lunch has its place. Then there is
+                // nothing to compare with, and any overtime counts as additional.
+                long before = reference.feasible() ? reference.overtimeMinutes() : 0;
+                if (evaluated.overtimeMinutes() > before) throw conflict("Reserved offer does not authorize additional overtime");
             }
             Day next = new Day(day.technicians(), facts, arrangement, day.reservationVersion(), routed.roads());
             ReservationState.validate(next, snapshot.rates(), arrangement, facts, holds,

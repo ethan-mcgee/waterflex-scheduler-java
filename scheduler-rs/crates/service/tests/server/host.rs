@@ -1,12 +1,12 @@
 //! What the tests of the server have in common: a database, stubs of the services beside the scheduler, and its host.
 
 use crate::common::serve;
-use axum::Router;
 use axum::body::Bytes;
 use axum::extract::State;
 use axum::http::header::{AUTHORIZATION, RETRY_AFTER};
 use axum::http::{HeaderMap, HeaderName, Method, Request, StatusCode};
 use axum::routing::{get, post};
+use axum::{Json, Router};
 use http_body_util::{BodyExt, Full};
 use hyper_util::client::legacy::Client as HttpClient;
 use hyper_util::client::legacy::connect::HttpConnector;
@@ -146,23 +146,22 @@ impl Roads {
         if self.up.load(Ordering::SeqCst) { Ok(()) } else { Err(StatusCode::BAD_GATEWAY) }
     }
 
-    /// Reads a request for roads on this map that has the token.
-    fn read(&self, headers: &HeaderMap, body: &Bytes) -> Result<Value, StatusCode> {
+    /// Lets a request for roads in when it has the token and is about this map.
+    fn admit(&self, headers: &HeaderMap, asked: &Value) -> Result<(), StatusCode> {
         self.up()?;
         let token = headers.get(AUTHORIZATION).map(|token| token.to_str().expect("a text").to_owned());
         if token != self.token.as_ref().map(|token| format!("Bearer {token}")) {
             return Err(StatusCode::UNAUTHORIZED);
         }
-        let asked: Value = serde_json::from_slice(body).expect("JSON");
-        if asked["expectedRoutingIdentity"] == self.map.as_str() { Ok(asked) } else { Err(StatusCode::CONFLICT) }
+        if asked["expectedRoutingIdentity"] == self.map.as_str() { Ok(()) } else { Err(StatusCode::CONFLICT) }
     }
 
     pub async fn serve(self: &Arc<Self>) -> String {
         let health = async move |State(roads): State<Arc<Self>>| {
             roads.up().map(|()| json!({ "ready": true, "routingIdentity": roads.map, "metros": 1 }).to_string())
         };
-        let legs = async move |State(roads): State<Arc<Self>>, headers: HeaderMap, body: Bytes| {
-            let asked = roads.read(&headers, &body)?;
+        let legs = async move |State(roads): State<Arc<Self>>, headers: HeaderMap, Json(asked): Json<Value>| {
+            roads.admit(&headers, &asked)?;
             let pairs = asked["pairs"].as_array().expect("pairs");
             assert!((1..=256).contains(&pairs.len()));
             drop(roads.held.subscribe().wait_for(|held| !held).await);
@@ -174,8 +173,8 @@ impl Roads {
             Ok::<_, StatusCode>(json!({ "routingIdentity": roads.map, "pairs": legs.collect::<Vec<_>>() }).to_string())
         };
         // A straight line for each road.
-        let route = async move |State(roads): State<Arc<Self>>, headers: HeaderMap, body: Bytes| {
-            let asked = roads.read(&headers, &body)?;
+        let route = async move |State(roads): State<Arc<Self>>, headers: HeaderMap, Json(asked): Json<Value>| {
+            roads.admit(&headers, &asked)?;
             let points = asked["points"].as_array().expect("points");
             assert!((2..=65).contains(&points.len()));
             roads.paths.fetch_add(1, Ordering::SeqCst);

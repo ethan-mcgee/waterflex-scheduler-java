@@ -30,4 +30,5 @@ tower-layer.workspace = true
 uuid.workspace = true
 
 [dev-dependencies]
+axum = { workspace = true, features = ["json"] }
 tokio = { workspace = true, features = ["io-util", "process"] }
