@@ -1,5 +1,5 @@
 # Map tiles' builder: the pinned Planetiler with its distribution's fixes.
-FROM ghcr.io/onthegomap/planetiler:0.11.2@sha256:8700aa6806247a3272fca820f99559ff3ec8b313bb54192edad9565c9880b3cc
+FROM ghcr.io/onthegomap/planetiler:0.12.0@sha256:299c15ae274958c668d5b8fce4c162582becf7c944e7639865dc44006c996e2c
 # The day this image last took its distribution's fixes. Change it to rebuild with the current ones (docs/operations-runbook.md,
 # "Containers and images").
 ARG PATCHED=2026-12-21
