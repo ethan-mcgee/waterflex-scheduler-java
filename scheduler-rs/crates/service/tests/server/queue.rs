@@ -1,7 +1,7 @@
 //! Requests that the host does not wait for, and cancelling.
 
 use crate::common::serve;
-use crate::host::{Host, Roads, connect, endless, owner, renamed, small, until};
+use crate::host::{Host, Roads, connect, endless, owner, renamed, request, small, until};
 use crate::replica::{Replica, id, path, queue};
 use axum::http::Method;
 use axum::http::header::{CONTENT_LENGTH, LOCATION, RETRY_AFTER};
@@ -298,6 +298,27 @@ async fn cancels_a_request_that_runs_wherever_it_does() {
     replica.change(&queued, r#""cancelRequested" = TRUE"#).await;
     assert_eq!(replica.end(&queued).await.0, 409);
     replica.runs(0.0).await;
+}
+
+#[tokio::test]
+#[ignore = "needs a database"]
+async fn takes_the_next_request_as_soon_as_one_is_cancelled() {
+    let replica = Replica::new("cancels_soon", &Roads::new("map"), &[]).await;
+    // With many visits at few places the solver is slow to notice that it has to stop.
+    let mut long = request("omaha", 48, 12, json!({ "costSearchSeconds": 60 }));
+    for (index, visit) in long["snapshot"]["appointments"].as_array_mut().expect("visits").iter_mut().enumerate() {
+        visit["location"] = json!({ "lat": 41.2 + 0.02 * (index % 3) as f64, "lng": -96.05 });
+    }
+    for _ in 0..3 {
+        let long = renamed(&long);
+        let call = replica.call(&long).await;
+        replica.runs(1.0).await;
+        assert_eq!(replica.cancel(&long).await.status, 202);
+        call.await.expect("no panic").problem(409, "CANCELLED", None);
+        // The only slot is free in a moment, though the search was to go on for a minute.
+        let next = replica.host.daily(&small("omaha")).await;
+        assert_eq!(next.status, 201, "{next:?}");
+    }
 }
 
 #[tokio::test]

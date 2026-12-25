@@ -193,7 +193,7 @@ A request for a proposal goes through these steps:
 
 1. The client is the one whose token it is. Without a token every path answers 401, so that it tells nobody what exists.
 2. The request's ID is claimed. A request that was answered before gets the same answer, and one that is being worked on gets a 429.
-3. When the calculations ahead would take more than 5 seconds, the request is refused with a 429 before anything is routed. `Retry-After` says how long they are expected to take. A calculation counts with its longest time, because nobody knows whether it will end early.
+3. When the calculations ahead would take more than 5 seconds, the request is refused with a 429 before anything is routed. `Retry-After` says how long they are expected to take. A calculation counts with its longest time, because nobody knows whether it will end early. One that was cancelled counts as done.
 4. Addresses without coordinates are looked up, and roads that the store does not have are fetched, all within 30 seconds.
 5. The engine works in a thread of its own once there is a slot, for the search time that the policy allows and at most 5 seconds more.
 6. The proposal is stored together with the answer.

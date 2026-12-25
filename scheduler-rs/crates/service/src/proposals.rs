@@ -137,6 +137,7 @@ impl Scheduler {
             let _timer = Timer::start(Phase::Queue);
             self.admission.enter(policy.search_time() + OVERHEAD, WAIT).await.map_err(Refused::Busy)?
         };
+        let _waiter = slot.waiter();
         let (request, effort) = (request.clone(), effort(policy, self.threads));
         let calculation = aside(move |stop| {
             // Free only when the search has really ended, however long ago the host got its answer.
