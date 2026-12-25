@@ -35,6 +35,17 @@ These fields are reserved and refused by name until the engine supports them:
 
 The engine solves linear and integer programs with [HiGHS](https://highs.dev), which is C++ and is compiled from the sources its crate carries and linked in statically. A build needs CMake, a C++ compiler and `libclang`. macOS has the last two in the Xcode command line tools. No Windows build has been tried yet.
 
+`pgo.sh` builds with a profile of the engine at work. It builds the engine with counters in it, lets it plan the yardstick days, and builds it again, so that the compiler favors what a search really does:
+
+```sh
+RUSTFLAGS="-C target-cpu=native" ./pgo.sh -p scheduler-cli
+```
+
+- **Arguments** go to the last build, and `RUSTFLAGS` to both. Leave `target-cpu` out for a build that runs on every processor of its kind.
+- **Tool:** the script needs the compiler's own `llvm-profdata`, from `rustup component add llvm-tools`. `LLVM_PROFDATA` names another one.
+- **Training:** `scheduler-cli train` plans each day, makes it fair and plans the rest of it again three hours in, then does the same with time off, overtime, paid limits and other lunches added. The solver is C++ and gets no profile.
+- **Gain:** on an Apple M5 Pro the same search takes 11% less time on plain days and 14% less on days with more rules, measured on days the profile was not trained on. Naming the processor made no difference there. The server's processor has not been measured.
+
 ## The search
 
 `search` starts from the day's own routes. In each iteration it takes a few runs of neighboring visits out of the plan and puts each visit back where it adds least, then keeps the new plan or undoes it. It accepts a worse plan often at first and rarely at the end. This is the ruin and recreate of Christiaens and Vanden Berghe, "Slack Induction by String Removals for Vehicle Routing Problems" (Transportation Science, 2020).
@@ -45,7 +56,7 @@ The engine solves linear and integer programs with [HiGHS](https://highs.dev), w
 
 ## The lower bound
 
-Half of the time (`proof` in `Tuning`) goes to route generation, first after a short search and again at the end. It answers how far a plan can be from the best one:
+Half of the time (`proof` in `Tuning`) goes to route generation, first after a short search and again at the end. Days with up to 50 visits have one more go, after a moment of searching, and that settles most of them. Each goes on with the routes of the one before. Route generation answers how far a plan can be from the best one:
 
 1. A linear program picks the cheapest mix of the routes seen so far that covers every visit. Its prices say what each visit is worth.
 2. Pricing looks for routes that are worth more than they cost, one technician per thread, and adds them. When there are none left, the program's value is a lower bound on the cost of every plan.
@@ -64,7 +75,7 @@ Half of the time (`proof` in `Tuning`) goes to route generation, first after a s
 
 That nobody is busier than some share is the same as a lower paid limit for each technician. So each step asks the search a question: with these limits, is there a plan within the ceiling? A plan answers yes, and a lower bound above the ceiling answers no.
 
-1. The first questions halve the range between what is impossible and what the plan has.
+1. The first questions halve the range between what is impossible and what the plan has. After a proof that did not finish, the next questions search longer and keep little time for theirs, or none on a day with more than 50 visits.
 2. The last question asks for a plan that is fairer by any amount at all. A no proves that the plan is as fair as can be.
 3. The rest of the time looks for the cheapest plan that is as fair.
 
@@ -101,10 +112,10 @@ The table shows the search with and without route generation on the yardstick da
 | Technicians | Time (s) | Gap without (%) | Gap with (%) | Runs with a bound | Runs proven |
 |:------------|---------:|----------------:|-------------:|------------------:|------------:|
 | 2 to 5      |        1 |           0.000 |        0.000 |        120 of 120 |  120 of 120 |
-| 10          |        1 |           0.072 |        0.000 |          40 of 40 |    28 of 40 |
-| 20          |        1 |           0.116 |        0.118 |          37 of 40 |     0 of 40 |
-| 10          |       10 |           0.008 |        0.000 |          20 of 20 |    19 of 20 |
-| 20          |       10 |           0.036 |        0.013 |          80 of 80 |    37 of 80 |
+| 10          |        1 |           0.042 |        0.000 |          40 of 40 |    28 of 40 |
+| 20          |        1 |           0.077 |        0.080 |          37 of 40 |     0 of 40 |
+| 10          |       10 |           0.008 |        0.000 |          20 of 20 |    20 of 20 |
+| 20          |       10 |           0.031 |        0.005 |          80 of 80 |    54 of 80 |
 
 Measure the fairness phase on days listed one a line, such as `{"day": "t10-w4h-1"}`, with 10 seconds for the cost search, 5 for the fairness phase, 2 threads and 8 days at once:
 
@@ -117,8 +128,8 @@ A line may name a cost `ceiling` in cents; without one it is 2% above the cost f
 | Technicians | Days | Before | After | Least possible | Proven fairest | Cost added (%) |
 |:------------|-----:|-------:|------:|---------------:|---------------:|---------------:|
 | 2 to 5      |   30 |  0.824 | 0.747 |          0.747 |       30 of 30 |           0.96 |
-| 10          |   10 |  0.933 | 0.787 |          0.715 |        3 of 10 |           1.88 |
-| 20          |   10 |  0.972 | 0.748 |          0.486 |        0 of 10 |           1.76 |
+| 10          |   10 |  0.933 | 0.788 |          0.770 |        4 of 10 |           1.77 |
+| 20          |   10 |  0.970 | 0.742 |          0.457 |        0 of 10 |           1.83 |
 
 On 20 of these days the Java scheduler's fairness phase was recorded too. This table gives both the same cost ceilings and the same times.
 
@@ -126,7 +137,7 @@ On 20 of these days the Java scheduler's fairness phase was recorded too. This t
 |:------------|-----:|------------:|-----------:|------------:|-----------:|
 | 5           |    4 |       0.924 |      0.854 |       0.938 |      0.784 |
 | 10          |    8 |       0.953 |      0.887 |       0.942 |      0.756 |
-| 20          |    8 |       0.969 |      0.844 |       0.964 |      0.671 |
+| 20          |    8 |       0.969 |      0.844 |       0.964 |      0.674 |
 
 The mean costs are within 0.4% of each other. Java left 30 of 251 routes in an order that costs more than it has to, $42.29 in all, and the engine 1 of 252, $0.30. The comparison shows the direction and not the size of the difference: Java evens out the variance and not the highest share, and it ran in a container with 2 processors while the engine ran natively.
 
@@ -143,7 +154,7 @@ cargo test --workspace --locked
 The tests hold the timing and the bound to independent sources:
 
 - `java_parity` replays the routes Java timed and requires the same cost, times, lunch and buffer use.
-- `oracle` tries every departure and lunch minute on 20,000 short days.
+- `oracle` tries every departure and lunch minute on 40,000 short days, among them trips that begin after the shift and paid limits that only hold by leaving into the buffer.
 - `yardstick` prices the best known plans, most of which other code found.
 - `best` finds the best plan of 1,000 small days, and of 600 more in progress, by trying every order of every split of the visits, and requires that no bound is above it.
 - `fairness` finds the fairest plan of 400 small days the same way, at three cost ceilings each, and requires that no proof claims more than is true.

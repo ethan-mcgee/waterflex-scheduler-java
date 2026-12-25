@@ -2,10 +2,10 @@
 //! do each job in, for the least value ([`crate::cost`]).
 //!
 //! A *trip* is one working interval's run of visits, from the start point to the end point. A trip is walked at its
-//! earliest, and leaving later then only absorbs waiting. Leaving later than the late-arrival buffer allows for free
-//! costs more with every minute, so the best departure is known without trying the others: as late as is free, or, when
-//! that is over the paid limit, the first later minute that is not. Only a day split by time off weighs trips against
-//! each other, because their minutes share one paid limit.
+//! earliest, and leaving later then only absorbs waiting. The policy lets a technician leave later than the late-arrival
+//! buffer allows for free only when the trip is over the paid limit otherwise. So the best departure is known without
+//! trying the others: as late as is free, or the first later minute that is within the limit. Only a day split by time
+//! off weighs trips against each other, because their minutes share one paid limit.
 
 use crate::cost::numerator;
 use crate::day::LunchOrder;
@@ -144,12 +144,24 @@ pub fn solve(problem: &Problem, technician: usize, route: &[usize]) -> Option<Ti
     }
     match who.blocks.len() {
         0 => None,
-        1 => Walk::new(problem, technician, route, 0, 0).whole(),
+        1 => {
+            let walk = Walk::new(problem, technician, route, 0, 0);
+            walk.whole().map(|ending| walk.written(route.len(), &ending))
+        }
         _ => {
             let (usual, refused) = split(problem, technician, route, false);
             if refused { split(problem, technician, route, true).0 } else { usual }
         }
     }
+}
+
+/// The value of [`solve`]'s timing, for a search that weighs many routes and keeps few.
+#[inline]
+pub(crate) fn value(problem: &Problem, technician: usize, route: &[usize]) -> Option<i128> {
+    if route.is_empty() || problem.technicians[technician].blocks.len() != 1 {
+        return solve(problem, technician, route).map(|timing| timing.value);
+    }
+    Walk::new(problem, technician, route, 0, 0).whole().map(|ending| ending.value)
 }
 
 /// When the technician arrives at each visit of the route.
@@ -249,6 +261,7 @@ struct Lane {
 
 impl Lane {
     /// Eats at the first moment the lunch allows, or reports that it is too late.
+    #[inline(always)]
     fn eat(&mut self, lunch: &Lunch) -> bool {
         let start = self.free.max(lunch.earliest);
         if start > lunch.latest {
@@ -263,7 +276,39 @@ impl Lane {
     }
 }
 
+/// How a trip can end, in numbers alone: many are weighed for each one written out.
+#[derive(Debug, Clone, Copy)]
+struct Ending {
+    value: i128,
+    overtime: i64,
+    buffer: i64,
+    paid: i64,
+    meters: i64,
+    drive: i64,
+    waiting: i64,
+    cost: i64,
+    lunch: Option<i64>,
+    place: Option<Place>,
+    delay: i64,
+    departure: i64,
+    returned: i64,
+}
+
+impl Ending {
+    fn fits(&self, technician: &Technician) -> bool {
+        self.paid <= technician.max_paid && self.overtime <= technician.max_overtime
+    }
+
+    /// Smaller is better: the order of [`Timing::order`] for a single trip.
+    fn order(&self) -> impl Ord + use<> {
+        (self.value, self.waiting, self.paid, self.departure, self.lunch)
+    }
+}
+
 /// The visits from one position on, walked in one working interval.
+///
+/// A search times millions of routes a second, so the steps of the walk are always inlined into the loop over the lanes.
+/// Left to the compiler they are calls, and the search is 7% to 9% slower.
 struct Walk<'a> {
     problem: &'a Problem,
     who: &'a Technician,
@@ -300,7 +345,7 @@ impl<'a> Walk<'a> {
     }
 
     /// Goes on to the visit in this position and does its job, or returns `None` when the lane ends here.
-    #[inline]
+    #[inline(always)]
     fn step(&self, lane: &mut Lane, position: usize) -> Option<Stop> {
         let number = self.route[position];
         let visit = &self.problem.visits[number];
@@ -353,7 +398,8 @@ impl<'a> Walk<'a> {
     }
 
     /// The trip back after the visit before `end`, having left this many minutes later than the walk did.
-    fn finish(&self, lane: &Lane, end: usize, delay: i64, buffer: i64) -> Option<Timing> {
+    #[inline(always)]
+    fn finish(&self, lane: &Lane, end: usize, delay: i64, buffer: i64) -> Option<Ending> {
         let home = self.problem.homeward(self.route[end - 1], self.technician)?;
         let returned = lane.free + i64::from(home.minutes) * 60;
         if returned > self.block.end {
@@ -382,8 +428,7 @@ impl<'a> Walk<'a> {
         let overtime = ((returned - departure.max(self.who.shift_end)) / 60).max(0);
         let meters = lane.meters + i64::from(home.meters);
         let cost = numerator(&self.problem.rates, paid, overtime, meters);
-        let trip = Trip { block: self.index, first: self.first, end, place: lane.place, delay, departure, returned };
-        Some(Timing {
+        Some(Ending {
             value: self.problem.weights.value(overtime, buffer, cost),
             overtime,
             buffer,
@@ -393,17 +438,29 @@ impl<'a> Walk<'a> {
             waiting: lane.waiting - delay,
             cost,
             lunch,
-            trips: smallvec![trip],
+            place: lane.place,
+            delay,
+            departure,
+            returned,
         })
     }
 
+    /// The timing of a trip that ends like this after the visit before `end`.
+    fn written(&self, end: usize, ending: &Ending) -> Timing {
+        let &Ending { value, overtime, buffer, paid, meters, drive, waiting, cost, lunch, .. } = ending;
+        let &Ending { place, delay, departure, returned, .. } = ending;
+        let trip = Trip { block: self.index, first: self.first, end, place, delay, departure, returned };
+        Timing { value, overtime, buffer, paid, meters, drive, waiting, cost, lunch, trips: smallvec![trip] }
+    }
+
     /// The trip back, leaving as late as is free.
-    fn usual(&self, lane: &Lane, end: usize) -> Option<Timing> {
+    #[inline]
+    fn usual(&self, lane: &Lane, end: usize) -> Option<Ending> {
         self.finish(lane, end, lane.waiting.min(lane.slack).max(0), lane.buffer)
     }
 
     /// The trip back, leaving later than is free: `None` when that misses a window or the latest lunch.
-    fn later(&self, lane: &Lane, end: usize, delay: i64) -> Option<Timing> {
+    fn later(&self, lane: &Lane, end: usize, delay: i64) -> Option<Ending> {
         let (stops, ate) = self.stops(lane.place, end);
         let mut buffer = 0;
         for (stop, &number) in stops.iter().zip(&self.route[self.first..end]) {
@@ -433,23 +490,25 @@ impl<'a> Walk<'a> {
         (stops, ate)
     }
 
-    /// The best timing of the whole route in this one interval.
-    fn whole(&self) -> Option<Timing> {
+    /// The best end of the whole route in this one interval.
+    #[inline]
+    fn whole(&self) -> Option<Ending> {
         let end = self.route.len();
-        let mut best: Option<Timing> = None;
+        let mut best: Option<Ending> = None;
         self.lanes(|position, lane| {
             if position == end
-                && let Some(timing) = self.best(lane, end)
-                && best.as_ref().is_none_or(|known| timing.order(known).is_lt())
+                && let Some(ending) = self.best(lane, end)
+                && best.is_none_or(|known| ending.order() < known.order())
             {
-                best = Some(timing);
+                best = Some(ending);
             }
         });
         best
     }
 
-    /// The lane's best timing inside the paid limit.
-    fn best(&self, lane: &Lane, end: usize) -> Option<Timing> {
+    /// The lane's best end inside the paid limit.
+    #[inline]
+    fn best(&self, lane: &Lane, end: usize) -> Option<Ending> {
         let usual = self.usual(lane, end)?;
         if usual.fits(self.who) {
             return Some(usual);
@@ -461,12 +520,13 @@ impl<'a> Walk<'a> {
         // Each minute later uses more buffer and saves one paid minute, so the first that fits is the best. Only a trip
         // that leaves after the shift's end also saves overtime by leaving later, and then every minute is tried.
         let first = lane.waiting - usual.waiting + over;
-        let timing = self.later(lane, end, first)?;
-        if timing.overtime == 0 {
-            return Some(timing);
+        let ending = self.later(lane, end, first)?;
+        debug_assert!(ending.fits(self.who), "the working interval ends where the overtime does");
+        if ending.overtime == 0 {
+            return Some(ending);
         }
         let rest = (first + 1..=lane.waiting).map_while(|delay| self.later(lane, end, delay));
-        std::iter::once(timing).chain(rest).filter(|each| each.fits(self.who)).min_by(Timing::order)
+        std::iter::once(ending).chain(rest).min_by_key(Ending::order)
     }
 
     /// Hands over every trip worth weighing: one for each number of visits done and each place to eat, leaving as late
@@ -475,11 +535,11 @@ impl<'a> Walk<'a> {
         self.lanes(|end, lane| {
             let Some(usual) = self.usual(lane, end) else { return };
             let free = lane.waiting - usual.waiting;
-            each(end, usual);
+            each(end, self.written(end, &usual));
             if every {
                 for delay in free + 1..=lane.waiting {
-                    let Some(timing) = self.later(lane, end, delay) else { break };
-                    each(end, timing);
+                    let Some(ending) = self.later(lane, end, delay) else { break };
+                    each(end, self.written(end, &ending));
                 }
             }
         });

@@ -6,17 +6,22 @@
 //!
 //! `scheduler-cli yardstick <folder> <seconds> <threads> <seeds> <at once> [name=value ...]` searches every yardstick day
 //! from its booked plan and prints how far each plan is above the best known one. `name=value` changes the search's
-//! tuning: `removed`, `longest`, `hot`, `cold`, `blink`, `round`, `proof` or `only` for days whose name holds a text.
+//! tuning: `removed`, `longest`, `hot`, `cold`, `blink`, `round` or `proof`. `only` picks the days whose name holds a
+//! text, and `iterations` stops each thread after that many instead of after the time, so that a run repeats exactly.
 //!
 //! `scheduler-cli fairness <folder> <days.jsonl> <cost seconds> <fairness seconds> <threads> <at once>` runs the cost
 //! search and then the fairness phase. Each line has a yardstick `day` and the most cents a fairer plan may cost as its
 //! `ceiling`; without one that is 2% above the cost found.
+//!
+//! `scheduler-cli train <folder> <text>` works through the yardstick days whose name holds the text, for the profile that
+//! `pgo.sh` builds with. It does the same work every time.
 
 use engine::checker::check;
 use engine::cost::cents;
-use engine::day::Day;
+use engine::day::{ArrivalBuffer, Day, Lunch, LunchOrder, Span};
 use engine::fairness::{Share, busiest, fair};
 use engine::problem::Problem;
+use engine::replan::{in_progress, with_absence};
 use engine::search::{Limits, Tuning, search};
 use engine::segment::{Bound, bound_route};
 use engine::timing::{Timing, solve};
@@ -37,7 +42,8 @@ fn main() -> ExitCode {
         ["fairness", folder, days, cost, seconds, threads, at_once] => {
             fairness(folder, days, [cost, seconds], threads, at_once)
         }
-        _ => Err("usage: scheduler-cli speed <seconds> <day.json> <routes.json>\n       scheduler-cli yardstick <folder> <seconds> <threads> <seeds> <at once> [name=value ...]\n       scheduler-cli fairness <folder> <days.jsonl> <cost seconds> <fairness seconds> <threads> <at once>".into()),
+        ["train", folder, part] => train(folder, part),
+        _ => Err("usage: scheduler-cli speed <seconds> <day.json> <routes.json>\n       scheduler-cli yardstick <folder> <seconds> <threads> <seeds> <at once> [name=value ...]\n       scheduler-cli fairness <folder> <days.jsonl> <cost seconds> <fairness seconds> <threads> <at once>\n       scheduler-cli train <folder> <text>".into()),
     };
     match result {
         Ok(()) => ExitCode::SUCCESS,
@@ -141,7 +147,7 @@ fn yardstick(
     at_once: &str,
     changes: &[&str],
 ) -> Result<(), String> {
-    let time = Some(Duration::from_secs_f64(number("seconds", seconds)?));
+    let (mut time, mut iterations) = (Some(Duration::from_secs_f64(number("seconds", seconds)?)), None);
     let (threads, seeds, at_once) = (number("threads", threads)?, number("seeds", seeds)?, number("at once", at_once)?);
     let (mut tuning, mut only) = (Tuning::default(), "");
     for change in changes {
@@ -154,6 +160,7 @@ fn yardstick(
             "blink" => tuning.blink = number(name, value)?,
             "round" => tuning.round = number(name, value)?,
             "proof" => tuning.proof = number(name, value)?,
+            "iterations" => (time, iterations) = (None, Some(number(name, value)?)),
             "only" => only = value,
             _ => return Err(format!("there is no {name} to change")),
         }
@@ -169,7 +176,7 @@ fn yardstick(
         jobs.extend((0..seeds).map(|seed| (day.clone(), known, seed)));
     }
     at_the_same_time(at_once, &jobs, |(day, known, seed)| {
-        measure(day, *known, Limits { time, iterations: None, threads, seed: *seed }, tuning)
+        measure(day, *known, Limits { time, iterations, threads, seed: *seed }, tuning)
     })
 }
 
@@ -293,4 +300,78 @@ fn fairness(folder: &str, days: &str, seconds: [&str; 2], threads: &str, at_once
             about(&result.found.routes)?
         ))
     })
+}
+
+/// The day with rules that the yardstick days do not have: time off, lunch on arrival, overtime, paid limits.
+fn ruled(mut day: Day) -> Result<Day, String> {
+    for index in 0..day.technicians.len() {
+        let who = &mut day.technicians[index];
+        let at = |minutes: i64| who.shift.start + minutes * 60;
+        let (off, noon) = (Span { start: at(300), end: at(390) }, Span { start: at(180), end: at(300) });
+        if index % 4 == 0 {
+            who.max_overtime_minutes = 60;
+        }
+        if index % 5 == 0 {
+            who.max_paid_minutes = 420;
+        }
+        match index % 3 {
+            0 => day = with_absence(&day, index, off).map_err(|error| error.to_string())?,
+            1 => who.lunch = Some(Lunch { window: noon, minutes: 30, order: LunchOrder::DriveThenLunch }),
+            _ => {}
+        }
+    }
+    day.arrival_buffer.get_or_insert(ArrivalBuffer { percent: 25, min_minutes: 15, max_minutes: 60 });
+    Ok(day)
+}
+
+/// What a service does with a day: plan it, make it fair, and plan the rest of it again three hours into it.
+fn work(day: &Day) -> Result<(), String> {
+    let named = |error: &dyn std::fmt::Display| format!("{}: {error}", day.name);
+    let problem = Problem::new(day).map_err(|error| named(&error))?;
+    let never = AtomicBool::new(false);
+    let limits = Limits { time: None, iterations: Some(20_000), threads: 1, seed: 0 };
+    let searching = Tuning { proof: 0.0, ..Tuning::default() };
+    let found = search(day, &problem, limits, searching, &never).map_err(|error| named(&error))?;
+    let plan = found.plan(&problem).ok_or_else(|| named(&"a route without a timing"))?;
+    check(day, &plan).map_err(|broken| named(&broken.join("; ")))?;
+    // Proofs take long on large days and spend that time in the solver, which has no profile.
+    if day.technicians.len() <= 5 {
+        let proving = Tuning::default();
+        let found = search(day, &problem, limits, proving, &never).map_err(|error| named(&error))?;
+        fair(day, &problem, &found, plan.cost_cents * 102 / 100, limits, proving, &never)
+            .map_err(|error| named(&error))?;
+    }
+    let now = day.technicians[0].shift.start + 3 * 3_600;
+    let later = in_progress(day, &plan, now).map_err(|error| named(&error))?;
+    let problem = Problem::new(&later).map_err(|error| named(&error))?;
+    search(&later, &problem, limits, searching, &never).map_err(|error| named(&error))?;
+    Ok(())
+}
+
+fn train(folder: &str, part: &str) -> Result<(), String> {
+    let mut names = Vec::new();
+    for entry in std::fs::read_dir(format!("{folder}/days")).map_err(|error| format!("{folder}: {error}"))? {
+        let name = entry.map_err(|error| error.to_string())?.file_name().to_string_lossy().into_owned();
+        names.extend(name.contains(part).then_some(name));
+    }
+    names.sort();
+    if names.is_empty() {
+        return Err(format!("no day in {folder} is called {part}"));
+    }
+    for name in names {
+        let day =
+            Day::from_json(&read(&format!("{folder}/days/{name}"))?).map_err(|error| format!("{name}: {error}"))?;
+        work(&day)?;
+        work(&ruled(day)?)?;
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn the_training_works_through_days_of_every_kind() {
+        super::train("../../yardstick", "t3-w").expect("days that can be planned");
+        assert!(super::train("../../yardstick", "t4-").is_err(), "there are no such days");
+    }
 }
