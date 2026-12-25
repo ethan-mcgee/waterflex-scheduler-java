@@ -16,6 +16,7 @@ The engine that will plan technician days in place of Timefold, and the service 
   - `pricing.rs`: every route of one technician that is worth more than it costs.
   - `generate.rs`: the lower bound, and the best plan that can be made of all routes seen.
   - `fairness.rs`: the fairest plan that costs little more than the cheapest one.
+  - `booking.rs`: the windows a new job can have, and the offers that can be held side by side. The service does not call it yet.
   - `replan.rs`: the day after a change, for a repair or a day in progress.
   - `diagnosis.rs`: what a route that does not hold breaks, in numbers.
   - `interrupt.rs`: stops the integer solver when a search is cancelled. This is the only unsafe code.
@@ -35,7 +36,7 @@ The engine that will plan technician days in place of Timefold, and the service 
   - `store.rs`: the tables shared with the Java scheduler.
   - `roads.rs`, `places.rs`, `street.rs`, `http.rs`: roads from the routing service, and addresses from Nominatim.
 - **`crates/cli/`:** `scheduler-cli`, which runs the engine on day files.
-- **`fixtures/`:** What the Java scheduler says: `route-timings.jsonl` has routes with their timing, `proposals.jsonl` has requests for proposals with their answers, `routes.jsonl` has the same for the calls about routes, and `addresses.jsonl` has addresses with what Nominatim is asked about them and the house that is chosen. `EngineFixtureTest`, `ProposalFixtureTest`, `RouteFixtureTest` and `AddressFixtureTest` in `scheduler-service` keep them equal to what Java says.
+- **`fixtures/`:** What the Java scheduler says: `route-timings.jsonl` has routes with their timing, `proposals.jsonl` has requests for proposals with their answers, `routes.jsonl` has the same for the calls about routes, `bookings.jsonl` has dates with the windows and the offers found for a new job, and `addresses.jsonl` has addresses with what Nominatim is asked about them and the house that is chosen. `EngineFixtureTest`, `ProposalFixtureTest`, `RouteFixtureTest`, `BookingFixtureTest` and `AddressFixtureTest` in `scheduler-service` keep them equal to what Java says.
 - **`yardstick/`:** 50 made-up days from the algorithm review of 2026-12-24, with the best known plan of each and a proven lower bound on its cost (`best.json`). The bounds come from other code, so they check the ones worked out here. That code proved 43 of the plans best; the engine has since found better plans for six of the others.
 
 ## The day format
@@ -60,7 +61,7 @@ RUSTFLAGS="-C target-cpu=native" ./pgo.sh -p scheduler-cli
 
 - **Arguments** go to the last build, and `RUSTFLAGS` to both. Leave `target-cpu` out for a build that runs on every processor of its kind.
 - **Tool:** the script needs the compiler's own `llvm-profdata`, from `rustup component add llvm-tools`. `LLVM_PROFDATA` names another one.
-- **Training:** `scheduler-cli train` plans each day, makes it fair and plans the rest of it again three hours in, then does the same with time off, overtime, paid limits and other lunches added. The solver is C++ and gets no profile.
+- **Training:** `scheduler-cli train` books the visits of each day again, plans the day, makes it fair and plans the rest of it again three hours in, then does the same with time off, overtime, paid limits and other lunches added. The solver is C++ and gets no profile.
 - **Gain:** on an Apple M5 Pro the same search takes 11% less time on plain days and 14% less on days with more rules, measured on days the profile was not trained on. Naming the processor made no difference there. On a server's processor, an AMD EPYC 9V74 in GitHub's runner, it is 12% and 15%, and 14% and 16% with `x86-64-v3` named; `native` is no faster than that. The solver gets nothing out of it, so a search of 10 technicians that runs until its plan is proven takes 3% less time.
 
 ### The image
@@ -118,6 +119,20 @@ That nobody is busier than some share is the same as a lower paid limit for each
 
 - **One pool of routes:** the questions start from the routes that the cost search and the earlier questions found worth having.
 - **One timing for a route:** under a lower limit a route may leave later, which costs less but uses more buffer. The policy times a route the same way whoever else is busy, so every plan is judged again with its own timing before it counts.
+
+## The booking search
+
+`booking::search` finds arrival windows for a new job on every date of a horizon, and `booking::offer` chooses the ones to offer. Nothing here is random: the same dates give the same offers.
+
+A date is searched as a sequence of arrangements of its visits. The first is the day as it stands. The others move, swap and turn around visits of a few promising technicians, and go on from the cheapest arrangements that hold. The job is tried in every place of each, and in every window.
+
+- **What counts:** a place where the whole day still holds, with the slots held for other customers and without them, and where the day uses no more late-arrival buffer than before.
+- **What wins:** the place that adds the fewest whole cents. Between equal ones, the busiest technician whose day changes should be as little busy as can be.
+- **One sequence for all windows:** what an arrangement costs without the job does not depend on the window. A route is timed once with the job in every place and window, however many arrangements contain it.
+- **Dates take turns,** one arrangement at a time, so a search that is told to stop has looked at each of them. The day as it stands comes first, and `Reach::standing` looks at nothing else. That is the first pass, which needs few roads.
+- **Offers** are held together until the customer takes one. So those on one date share an arrangement of the other visits, and the day is timed and checked with every one of them in place.
+
+`Reach` says how far a search looks. Its defaults are the limits of the Java scheduler: the visits of 6 technicians may move, 2 moves may follow each other, the search goes on from the 8 cheapest arrangements after the first move, and it weighs 500 arrangements for a date. The last limit is the tight one. With six technicians who have four visits each there are more than a thousand moves to choose from, so on such a day no second move is tried.
 
 ## The daily decision
 
@@ -312,6 +327,39 @@ Each repair gives one technician time off: the whole day, half of it or a few ho
 | 20          |   1 |     120 |      120 |                    n/a |           n/a |
 | 10          |   5 |     120 |       99 |               13 of 21 |          0.31 |
 
+Measure bookings by taking every visit out of the booked plan of its yardstick day and looking for windows for it again, one search at a time:
+
+```sh
+cargo run --release -p scheduler-cli -- booking yardstick 1 arrangements=2000
+```
+
+The table shows what a higher limit on the arrangements finds, with 8 windows of two hours for each visit, on an Apple M5 Pro on 2026-12-25. It counts the windows that have a place, in the day as it stands and after moving other visits. "Cheaper by" compares each place with the one found at a limit of 500. The moved visits are those that go to another technician, and the times are for one date.
+
+| Technicians | Arrangements | Dates | Windows as it stands | Windows after moves | Cheaper by ($) | Moved visits | Median (ms) | p95 (ms) |
+|:------------|-------------:|------:|---------------------:|--------------------:|---------------:|-------------:|------------:|---------:|
+| 2 to 3      |          500 |   176 |         1188 of 1408 |        1333 of 1408 |            n/a |         1.90 |        0.22 |     0.56 |
+| 5           |          500 |   200 |         1368 of 1600 |        1561 of 1600 |            n/a |         1.89 |        0.24 |     0.40 |
+| 10          |          500 |   399 |         3020 of 3192 |        3146 of 3192 |            n/a |         2.04 |        0.27 |     0.51 |
+| 20          |          500 |   800 |         6163 of 6400 |        6281 of 6400 |            n/a |         1.80 |        0.31 |     0.73 |
+| 2 to 3      |         2000 |   176 |         1188 of 1408 |        1336 of 1408 |           0.48 |         1.90 |        0.28 |     0.64 |
+| 5           |         2000 |   200 |         1368 of 1600 |        1567 of 1600 |          11.11 |         2.30 |        0.70 |     1.04 |
+| 10          |         2000 |   399 |         3020 of 3192 |        3160 of 3192 |          14.46 |         2.76 |        0.79 |     1.31 |
+| 20          |         2000 |   800 |         6163 of 6400 |        6317 of 6400 |          13.98 |         2.46 |        0.92 |     1.85 |
+| 2 to 3      |        10000 |   176 |         1188 of 1408 |        1336 of 1408 |           0.48 |         1.90 |        0.28 |     0.65 |
+| 5           |        10000 |   200 |         1368 of 1600 |        1571 of 1600 |          12.38 |         2.32 |        1.24 |     1.75 |
+| 10          |        10000 |   399 |         3020 of 3192 |        3169 of 3192 |          16.91 |         2.81 |        2.16 |     3.17 |
+| 20          |        10000 |   800 |         6163 of 6400 |        6339 of 6400 |          16.84 |         2.55 |        2.71 |     4.23 |
+
+With 10000 every arrangement within two moves is weighed, and the search needs no more roads than with 500. The booked plans are far from the cheapest ones, so most of the saving is what a daily plan would find as well.
+
+On 2,000 made-up bookings the Java scheduler and the engine did the same search, both on one thread of the same machine. The table has the time for the whole horizon of a booking, 1 to 3 dates, and the choice of its offers. The first pass runs twice in the Java times.
+
+| Bookings                          | Count | Java median (ms) | Java p95 (ms) | Rust median (ms) | Rust p95 (ms) |
+|:----------------------------------|------:|-----------------:|--------------:|-----------------:|--------------:|
+| all, with limits of every size    |  2000 |             4.20 |        110.85 |            0.070 |         0.948 |
+| usual limits, up to 4 technicians |   911 |             5.22 |         68.20 |            0.128 |         0.892 |
+| usual limits, 7 to 9 technicians  |   193 |           104.11 |        451.93 |            0.679 |         1.825 |
+
 This table compares the images of both schedulers as the VM runs them: over HTTP, with 2 processors and 2 GB each. It has twelve yardstick days, four of each size, in two rounds and in rotating order, on an Apple M5 Pro on 2026-12-25. The cost search had 10 seconds, the fairness phase 5 and the fairness budget was 2%.
 
 | Technicians | Java over best (%) | Rust over best (%) | Java busiest | Rust busiest | Java time (s) | Rust time (s) |
@@ -356,6 +404,8 @@ The tests hold the engine and the service to independent sources:
 - `best` finds the best plan of 1,000 small days, and of 600 more in progress, by trying every order of every split of the visits, and requires that no bound is above it.
 - `fairness` finds the fairest plan of 400 small days the same way, at three cost ceilings each, and requires that no proof claims more than is true.
 - `daily` works out what the policy asks for from every plan of 299 small days, at five settings each, and requires the same decision. It repairs 191 of them, and a repair may only be called impossible for certain when no plan exists.
+- `booking` finds the best place in every window of 800 small dates by timing the whole day for every arrangement within two moves, and requires the same places. It chooses the offers of 400 bookings in the plainest way as well, and gives every day with offers to the checker.
+- `java_booking` searches 150 bookings that the Java scheduler searched and requires the same windows at the same cost, without a move and with. Where both chose other places of the same cost, it requires that no technician is busier in the engine's.
 - `replan` stops 1,000 small days at six moments each. Whatever the changed day allows must hold on the original day with the same past, and apart from the paid limit it must allow exactly what a simulation of the technicians does.
 - The tests in `pricing.rs` compare pricing with every order of every set of visits on 12,000 days of one technician.
 - `java_proposals` answers made-up requests that the Java scheduler answered when its search only found the current routes again. Two in three are sound and the others have one thing wrong somewhere. It requires the same digest, the same status and, apart from the words of a 400, the same text.
@@ -367,7 +417,7 @@ The tests hold the engine and the service to independent sources:
 After an intended change to the Java scheduler, write the fixtures again from the repository root:
 
 ```sh
-./mvnw -pl scheduler-service -am test -Dtest='EngineFixtureTest,ProposalFixtureTest,RouteFixtureTest,AddressFixtureTest' -Dsurefire.failIfNoSpecifiedTests=false -Dengine.fixtures=write
+./mvnw -pl scheduler-service -am test -Dtest='EngineFixtureTest,ProposalFixtureTest,RouteFixtureTest,BookingFixtureTest,AddressFixtureTest' -Dsurefire.failIfNoSpecifiedTests=false -Dengine.fixtures=write
 ```
 
 To write a larger set elsewhere, name one of the tests and add `-Dengine.fixtures.count=<cases>` and `-Dengine.fixtures.file=<absolute path>`. Replay the file by naming it in a variable:
@@ -375,4 +425,5 @@ To write a larger set elsewhere, name one of the tests and add `-Dengine.fixture
 - **Timed routes:** `ENGINE_FIXTURES` and `cargo test --test java_parity`.
 - **Proposals:** `ENGINE_FIXTURES` and `cargo test --test java_proposals`.
 - **Calls about routes:** `ENGINE_FIXTURES` and `cargo test --test java_routes`.
+- **Bookings:** `ENGINE_FIXTURES` and `cargo test --test java_booking`. In a large set the costs differ on a few dates, 2 of 12,000 in the last run. Two arrangements there cost the same in whole cents. Java went on from the one with the lower variance, and the engine from the one that costs a fraction of a cent less.
 - **Addresses:** `ADDRESS_FIXTURES` and `cargo test --test java_addresses`.

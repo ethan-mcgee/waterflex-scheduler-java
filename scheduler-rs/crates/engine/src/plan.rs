@@ -75,6 +75,11 @@ impl Route {
         let Some(timing) = solve(problem, technician, &self.visits) else { return false };
         self.value = timing.value;
         self.hash = keys.route(problem, technician, &self.visits);
+        self.measure(problem, technician)
+    }
+
+    /// Works out the bound's pieces. Returns whether roads connect the visits in this order.
+    pub(crate) fn measure(&mut self, problem: &Problem, technician: usize) -> bool {
         self.heads.clear();
         self.tails.clear();
         if self.visits.is_empty() || problem.technicians[technician].blocks.len() != 1 {
@@ -100,7 +105,7 @@ impl Route {
     }
 
     /// The least the route can cost with the visit in this position.
-    fn bound_with(&self, problem: &Problem, technician: usize, visit: usize, position: usize) -> Bound {
+    pub(crate) fn bound_with(&self, problem: &Problem, technician: usize, visit: usize, position: usize) -> Bound {
         if problem.technicians[technician].blocks.len() > 1 {
             return Bound::Unknown;
         }

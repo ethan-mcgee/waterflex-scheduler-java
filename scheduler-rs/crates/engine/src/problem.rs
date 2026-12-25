@@ -135,6 +135,15 @@ impl Problem {
         (visit.open, visit.close, visit.deadline) = (start, start + 1, start + 1);
     }
 
+    /// Moves this visit's window to another start. Its length and its late-arrival buffer stay the same.
+    pub(crate) fn promise(&mut self, visit: usize, start: i64) {
+        let visit = &mut self.visits[visit];
+        let later = start - visit.open;
+        visit.open += later;
+        visit.close += later;
+        visit.deadline += later;
+    }
+
     /// The place number of a visit.
     #[inline]
     #[must_use]

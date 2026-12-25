@@ -17,9 +17,16 @@
 //! yardstick day time off and plans the day again, this many times for each day. `off` is the number of technicians,
 //! otherwise 1, and `proof`, `seed` and `only` are the share of the time for proofs, the random numbers and the days.
 //!
+//! `scheduler-cli booking <folder> <at once> [name=value ...]` takes visits out of the booked plan of every yardstick day,
+//! one at a time, and looks for windows to book each again. It prints how many windows have a place in the day as it
+//! stands and after moving other visits, what the places cost in all, and how long both passes took. `technicians`,
+//! `moves`, `kept` and `arrangements` change the reach, `every` takes only one visit in so many, `hours` is the length of
+//! the windows and `only` picks the days.
+//!
 //! `scheduler-cli train <folder> <text>` works through the yardstick days whose name holds the text, for the profile that
 //! `pgo.sh` builds with. It does the same work every time.
 
+use engine::booking::{self, Date, Reach};
 use engine::checker::check;
 use engine::cost::cents;
 use engine::day::{ArrivalBuffer, Day, Lunch, LunchOrder, Span};
@@ -49,8 +56,9 @@ fn main() -> ExitCode {
         ["repairs", folder, seconds, threads, cases, at_once, changes @ ..] => {
             repairs(folder, seconds, [threads, cases, at_once], changes)
         }
+        ["booking", folder, at_once, changes @ ..] => book(folder, at_once, changes),
         ["train", folder, part] => train(folder, part),
-        _ => Err("usage: scheduler-cli speed <seconds> <day.json> <routes.json>\n       scheduler-cli yardstick <folder> <seconds> <threads> <seeds> <at once> [name=value ...]\n       scheduler-cli fairness <folder> <days.jsonl> <cost seconds> <fairness seconds> <threads> <at once>\n       scheduler-cli repairs <folder> <seconds> <threads> <repairs> <at once> [name=value ...]\n       scheduler-cli train <folder> <text>".into()),
+        _ => Err("usage: scheduler-cli speed <seconds> <day.json> <routes.json>\n       scheduler-cli yardstick <folder> <seconds> <threads> <seeds> <at once> [name=value ...]\n       scheduler-cli fairness <folder> <days.jsonl> <cost seconds> <fairness seconds> <threads> <at once>\n       scheduler-cli repairs <folder> <seconds> <threads> <repairs> <at once> [name=value ...]\n       scheduler-cli booking <folder> <at once> [name=value ...]\n       scheduler-cli train <folder> <text>".into()),
     };
     match result {
         Ok(()) => ExitCode::SUCCESS,
@@ -331,9 +339,14 @@ fn ruled(mut day: Day) -> Result<Day, String> {
     Ok(day)
 }
 
-/// What a service does with a day: plan it, make it fair, and plan the rest of it again three hours into it.
+/// What a service does with a day: book some of its visits, plan it, make it fair, and plan the rest of it again three
+/// hours into it.
 fn work(day: &Day) -> Result<(), String> {
     let named = |error: &dyn std::fmt::Display| format!("{}: {error}", day.name);
+    let dates = (0..day.visits.len()).filter_map(|visit| to_book(day, visit, 2, 4).transpose());
+    let dates = dates.collect::<Result<Vec<Date>, String>>()?;
+    let found = booking::search(&dates, Reach::default(), || false).map_err(|error| named(&error))?;
+    booking::offer(&dates, &found, 4).map_err(|error| named(&error))?;
     let problem = Problem::new(day).map_err(|error| named(&error))?;
     let never = AtomicBool::new(false);
     let limits = Limits { iterations: Some(20_000), ..Limits::default() };
@@ -394,15 +407,7 @@ fn repairs(folder: &str, seconds: &str, counts: [&str; 3], changes: &[&str]) -> 
         }
     }
     let mut jobs = Vec::new();
-    let mut names = Vec::new();
-    for entry in std::fs::read_dir(format!("{folder}/days")).map_err(|error| format!("{folder}: {error}"))? {
-        let name = entry.map_err(|error| error.to_string())?.file_name().to_string_lossy().into_owned();
-        names.extend(name.contains(only).then_some(name));
-    }
-    names.sort();
-    for name in &names {
-        let day =
-            Day::from_json(&read(&format!("{folder}/days/{name}"))?).map_err(|error| format!("{name}: {error}"))?;
+    for day in days(folder, only)? {
         jobs.extend((0..cases).map(|case| (day.clone(), case)));
     }
     at_the_same_time(at_once, &jobs, |(day, case)| {
@@ -434,7 +439,8 @@ fn repairs(folder: &str, seconds: &str, counts: [&str; 3], changes: &[&str]) -> 
     })
 }
 
-fn train(folder: &str, part: &str) -> Result<(), String> {
+/// The yardstick days whose name holds this text.
+fn days(folder: &str, part: &str) -> Result<Vec<Day>, String> {
     let mut names = Vec::new();
     for entry in std::fs::read_dir(format!("{folder}/days")).map_err(|error| format!("{folder}: {error}"))? {
         let name = entry.map_err(|error| error.to_string())?.file_name().to_string_lossy().into_owned();
@@ -444,9 +450,114 @@ fn train(folder: &str, part: &str) -> Result<(), String> {
     if names.is_empty() {
         return Err(format!("no day in {folder} is called {part}"));
     }
-    for name in names {
-        let day =
-            Day::from_json(&read(&format!("{folder}/days/{name}"))?).map_err(|error| format!("{name}: {error}"))?;
+    let day =
+        |name| Day::from_json(&read(&format!("{folder}/days/{name}"))?).map_err(|error| format!("{name}: {error}"));
+    names.into_iter().map(day).collect()
+}
+
+/// The day without one of its visits, which is the job to book instead: in windows of this many hours on every full hour.
+/// `None` when the rest does not hold without it, as when a lunch was only possible at that customer.
+fn to_book(day: &Day, visit: usize, hours: i64, copies: usize) -> Result<Option<Date>, String> {
+    let others = |index: &usize| *index != visit;
+    let order: Vec<usize> = (0..day.visits.len()).filter(others).chain(std::iter::repeat_n(visit, copies)).collect();
+    let places = (0..day.technicians.len()).chain(order.iter().map(|&index| day.technicians.len() + index));
+    let mut booked = Day {
+        visits: order.iter().map(|&index| day.visits[index].clone()).collect(),
+        onward: places.map(|from| order.iter().map(|&to| day.onward[from][to]).collect()).collect(),
+        homeward: order.iter().map(|&from| day.homeward[from].clone()).collect(),
+        ..day.clone()
+    };
+    for who in &mut booked.technicians {
+        who.max_overtime_minutes = 0;
+        who.route =
+            who.route.iter().filter(|&index| others(index)).map(|&index| index - usize::from(index > visit)).collect();
+    }
+    let job = booked.visits.len() - copies;
+    let shift = |who: &engine::day::Technician| who.shift.start + (-who.shift.start).rem_euclid(3600)..who.shift.end;
+    let able = booked.technicians.iter().filter(|who| who.services.contains(&booked.visits[job].service));
+    let hourly = able.flat_map(|who| shift(who).step_by(3600).filter(|start| start + hours * 3600 <= who.shift.end));
+    let starts: std::collections::BTreeSet<i64> = hourly.collect();
+    for (copy, visit) in booked.visits[job..].iter_mut().enumerate() {
+        visit.id = format!("{}-{copy}", visit.id);
+        visit.window = Span { start: 0, end: hours * 3600 };
+    }
+    let problem = Problem::new(&booked).map_err(|error| format!("{} without {visit}: {error}", day.name))?;
+    if booked.technicians.iter().enumerate().any(|(who, each)| solve(&problem, who, &each.route).is_none()) {
+        return Ok(None);
+    }
+    let detour = |(who, technician): (usize, &engine::day::Technician)| {
+        let places = std::iter::once(who).chain(technician.route.iter().map(|&index| booked.technicians.len() + index));
+        let ends = technician.route.iter().copied().map(Some).chain([None]);
+        let minutes = |from: usize, to: Option<usize>| {
+            let leg = match to {
+                Some(visit) => booked.onward[from][visit],
+                None => booked.homeward[from.checked_sub(booked.technicians.len())?][who],
+            };
+            leg.map(|leg| i64::from(leg.minutes))
+        };
+        let more = |(from, to): (usize, Option<usize>)| {
+            let direct = if technician.route.is_empty() { 0 } else { minutes(from, to)? };
+            Some((minutes(from, Some(job))? + minutes(booked.technicians.len() + job, to)? - direct) * 60)
+        };
+        places.zip(ends).filter_map(more).min()
+    };
+    let detours = booked.technicians.iter().enumerate().map(detour).collect();
+    Ok(Some(Date { starts: starts.into_iter().collect(), copies, held: Vec::new(), detours, day: booked }))
+}
+
+/// Books the visits of the yardstick days again.
+fn book(folder: &str, at_once: &str, changes: &[&str]) -> Result<(), String> {
+    let (mut reach, mut only, mut every, mut hours) = (Reach::default(), "", 1, 2);
+    for change in changes {
+        let (name, value) = change.split_once('=').ok_or_else(|| format!("{change} is not name=value"))?;
+        match name {
+            "technicians" => reach.technicians = number(name, value)?,
+            "moves" => reach.moves = number(name, value)?,
+            "kept" => reach.kept = number(name, value)?,
+            "arrangements" => reach.arrangements = number(name, value)?,
+            "every" => every = number(name, value)?,
+            "hours" => hours = number(name, value)?,
+            "only" => only = value,
+            _ => return Err(format!("there is no {name} to change")),
+        }
+    }
+    let mut jobs = Vec::new();
+    for day in days(folder, only)? {
+        jobs.extend((0..day.visits.len()).step_by(every).map(|visit| (day.clone(), visit)));
+    }
+    at_the_same_time(number("at once", at_once)?, &jobs, |(day, visit)| {
+        let named = |error: &dyn std::fmt::Display| format!("{} without {visit}: {error}", day.name);
+        let Some(date) = to_book(day, *visit, hours, 4)? else {
+            return Ok(format!("{{\"day\":\"{}\",\"job\":{visit},\"holds\":false}}", day.name));
+        };
+        let dates = [date];
+        let pass = |reach| {
+            let began = Instant::now();
+            let found = booking::search(&dates, reach, || false).map_err(|error| named(&error))?;
+            Ok::<_, String>((began.elapsed().as_secs_f64() * 1_000.0, found))
+        };
+        let (first, standing) = pass(reach.standing())?;
+        let (both, found) = pass(reach)?;
+        let began = Instant::now();
+        let offers = booking::offer(&dates, &found, 4).map_err(|error| named(&error))?;
+        let choosing = began.elapsed().as_secs_f64() * 1_000.0;
+        let best = |found: &[booking::Found]| -> Vec<Option<i64>> {
+            found[0].windows.iter().map(|places| places.first().map(|place| place.cents)).collect()
+        };
+        let (standing, moved) = (best(&standing), best(&found));
+        let list = |cents: &[Option<i64>]| serde_json::to_string(cents).map_err(|error| named(&error));
+        Ok(format!(
+            "{{\"day\":\"{}\",\"job\":{visit},\"standing\":{},\"moved\":{},\"offers\":{:?},\"firstMs\":{first:.3},\"ms\":{both:.3},\"offerMs\":{choosing:.3}}}",
+            day.name,
+            list(&standing)?,
+            list(&moved)?,
+            offers.offers.iter().map(|offer| offer.cents).collect::<Vec<_>>()
+        ))
+    })
+}
+
+fn train(folder: &str, part: &str) -> Result<(), String> {
+    for day in days(folder, part)? {
         work(&day)?;
         work(&ruled(day)?)?;
     }
@@ -459,5 +570,23 @@ mod tests {
     fn the_training_works_through_days_of_every_kind() {
         super::train("../../yardstick", "t3-w").expect("days that can be planned");
         assert!(super::train("../../yardstick", "t4-").is_err(), "there are no such days");
+    }
+
+    #[test]
+    fn books_a_visit_again_where_it_was() {
+        let days = super::days("../../yardstick", "t5-w2h").expect("yardstick days");
+        let mut again = 0;
+        for (day, visit) in days.iter().flat_map(|day| (0..day.visits.len()).map(move |visit| (day, visit))) {
+            let Some(date) = super::to_book(day, visit, 2, 4).expect("a day of its own") else { continue };
+            let found = super::booking::search(std::slice::from_ref(&date), super::Reach::default(), || false);
+            let found = found.expect("a day that holds").remove(0);
+            // It held in its own window before, so it can be booked there when that window is on the hour.
+            let window = date.starts.iter().position(|&start| start == day.visits[visit].window.start);
+            again += usize::from(window.is_some_and(|window| !found.windows[window].is_empty()));
+            assert!(window.is_none_or(|window| !found.windows[window].is_empty()), "{} without {visit}", day.name);
+        }
+        assert!(again > 50, "only {again} visits were booked again");
+        super::book("../../yardstick", "2", &["only=tiny-t2-v6", "every=3"]).expect("days to book");
+        assert!(super::book("../../yardstick", "1", &["speed=3"]).is_err(), "there is no such change");
     }
 }
