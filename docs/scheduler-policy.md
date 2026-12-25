@@ -111,9 +111,10 @@ The route timing (`RouteTimeline`, `RouteTimingSearch`) runs on long nanoseconds
 Decided by the owner on 2026-12-24 and not in force: everything above describes the Java scheduler, which stays in production until each API path moves to the Rust scheduler (`scheduler-rs/`). The Rust scheduler keeps every rule above except the ones listed here.
 
 - **One objective:** the score levels become one integer, the modeled operating cost plus a weight for each second of buffer use plus a prize for each unassigned visit. The weights are derived for each day from upper bounds on its cost and buffer use, so no saving in cost outweighs a second of buffer use and nothing outweighs a required visit. The ranking of plans that hold is the one above.
-- **Hard rules:** qualifications, windows, absences, paid limits, lunch room and zero overtime are limits the search may cross while it explores, at a price it adjusts. A returned plan never crosses one.
+- **Hard rules:** qualifications, windows, absences, paid limits, lunch room and zero overtime are limits the search never crosses. While it searches, a visit that fits nowhere is left out, at the price above. A plan that leaves out a visit is never returned.
 - **Fairness:** the measure becomes the highest utilization of any counted technician, and lower is fairer. It replaces the capacity-weighted variance. Who is counted, how workload and capacity are read, the cost ceiling from `fairnessBudget` and the buffer ceiling stay as they are. The variance can fall when a route is lengthened; the highest utilization cannot.
 - **Lower bound:** a daily plan also reports a cost no plan for that day can beat, or that the bound was not finished in the search time. An unfinished bound is reported as unfinished, never as a number.
+- **Search time:** a search ends before its seconds are over once its plan is proven to be the best one, and a repair once it is certain that a visit has no place. The seconds that a cost search leaves go to the fairness phase. `unimprovedSearchSeconds` keeps its meaning.
 - **Time:** instants are whole seconds. The Java scheduler accepts fractions of a second; the Rust scheduler refuses them.
 
 These changes to the API need WaterFlex Software's agreement before a path moves:
@@ -121,6 +122,7 @@ These changes to the API need WaterFlex Software's agreement before a path moves
 - **Fairness decisions:** the codes `FAIRNESS_IMPROVEMENT` and `FAIRNESS_REGRESSION_WITHIN_ALLOWANCE` stay and are decided on the highest utilization, so the two schedulers can judge the same plan differently. The proposal carries no fairness value today, so no field changes its meaning.
 - **Lower bound:** new optional fields on the daily proposal.
 - **`dailySearch`:** the three Timefold searches do not exist in the Rust scheduler. The field stays required and accepted, and is reported as having no effect.
+- **Search time:** a repair always spends its whole time today, and will no longer.
 - **Fractional seconds:** a request that carries them is refused with a 400.
 
 ## Search and reservation lifecycle

@@ -5,6 +5,7 @@ The engine that will plan technician days in place of Timefold, and the workspac
 ## Layout
 
 - **`crates/engine/`:** The library, with no I/O:
+  - `daily.rs`: what a service calls to improve or repair a day.
   - `day.rs`: the versioned JSON form of a day and its validation.
   - `problem.rs`: a day as the search reads it, with working intervals and leg tables.
   - `cost.rs`: the exact cost and the one weighted number that ranks plans.
@@ -15,6 +16,7 @@ The engine that will plan technician days in place of Timefold, and the workspac
   - `generate.rs`: the lower bound, and the best plan that can be made of all routes seen.
   - `fairness.rs`: the fairest plan that costs little more than the cheapest one.
   - `replan.rs`: the day after a change, for a repair or a day in progress.
+  - `diagnosis.rs`: what a route that does not hold breaks, in numbers.
   - `interrupt.rs`: stops the integer solver when a search is cancelled. This is the only unsafe code.
   - `checker.rs`: an independent check of a finished plan. The check reads the day as given and calls nothing from the timing or the derived tables.
 - **`crates/cli/`:** `scheduler-cli`, which runs the engine on day files.
@@ -51,8 +53,10 @@ RUSTFLAGS="-C target-cpu=native" ./pgo.sh -p scheduler-cli
 `search` starts from the day's own routes. In each iteration it takes a few runs of neighboring visits out of the plan and puts each visit back where it adds least, then keeps the new plan or undoes it. It accepts a worse plan often at first and rarely at the end. This is the ruin and recreate of Christiaens and Vanden Berghe, "Slack Induction by String Removals for Vehicle Routing Problems" (Transportation Science, 2020).
 
 - **Every rule holds at every step.** A visit that fits nowhere is left out, at a price above every other, and is tried again in each iteration.
+- **A visit left out** may only fit after others have moved, by way of plans that cost more. The search counts how often each visit was left out, and goes on from a plan that leaves out easier ones, whatever it costs. The idea is the paper's fleet minimization.
 - **Few routes are timed.** A route answers where a visit fits best once, and the answer is kept under a hash of the route. A new question bounds every place in constant time and times only the places that can still win.
 - **Threads** search on their own and exchange plans after a fixed number of iterations. With an iteration limit and no time limit, the same day, seed and thread count give the same plan.
+- **`unimproved`** in `Limits` ends a search that has found nothing better for that long. The search then cools down within that time, and does so again from the best plan as long as it helps.
 
 ## The lower bound
 
@@ -61,6 +65,8 @@ Half of the time (`proof` in `Tuning`) goes to route generation, first after a s
 1. A linear program picks the cheapest mix of the routes seen so far that covers every visit. Its prices say what each visit is worth.
 2. Pricing looks for routes that are worth more than they cost, one technician per thread, and adds them. When there are none left, the program's value is a lower bound on the cost of every plan.
 3. An integer program picks the best plan from every route cheap enough to be in a better one. When it finishes, the plan is proven best and the search ends early.
+
+When the best plan leaves out visits, route generation is asked something else first: is there a plan that leaves out fewer? That question goes to a copy of the day in which nothing costs anything, so any plan that keeps the rules will do. The search goes on from a plan found this way. A no settles how many visits have to stay out, which is `Found.fewest`.
 
 `Found.bound` is that bound in cents, or `None` when it was not worked out in the time:
 
@@ -83,6 +89,16 @@ That nobody is busier than some share is the same as a lower paid limit for each
 
 - **One pool of routes:** the questions start from the routes that the cost search and the earlier questions found worth having.
 - **One timing for a route:** under a lower limit a route may leave later, which costs less but uses more buffer. The policy times a route the same way whoever else is busy, so every plan is judged again with its own timing before it counts.
+
+## The daily decision
+
+`daily.rs` decides about a day as the Java scheduler does, with the fairness of the new policy:
+
+- **`current`** writes out the day's own plan. When a route does not hold, it says what every route breaks, in the numbers the Java scheduler gives: jobs the technician may not do, legs without a road, seconds late, seconds outside the shift, minutes over the limits and seconds that the lunch ends too late.
+- **`improve`** runs the cost search and then the fairness phase, which also gets the time that the cost search left. The new plan is taken when it has no overtime and improves on the day's own plan in this order: less overtime, less late-arrival buffer, a less busy busiest technician, less cost. A cheaper plan that is less fair is refused as long as the day's own plan costs no more than the fairness budget allows.
+- **`repair`** gives a technician more time off and plans the day again, in one search with the time of both phases. The plan is taken when it serves every visit without overtime. Once it is certain that a visit has no place, the search ends.
+
+An answer has the plan, the reason and the lower bound on the plan's cost. No plan leaves `daily.rs` without passing the checker.
 
 ## Repairs and days in progress
 
@@ -141,6 +157,21 @@ On 20 of these days the Java scheduler's fairness phase was recorded too. This t
 
 The mean costs are within 0.4% of each other. Java left 30 of 251 routes in an order that costs more than it has to, $42.29 in all, and the engine 1 of 252, $0.30. The comparison shows the direction and not the size of the difference: Java evens out the variance and not the highest share, and it ran in a container with 2 processors while the engine ran natively.
 
+Measure repairs with 2 seconds, 1 thread, 12 repairs of each yardstick day and 9 at once:
+
+```sh
+cargo run --release -p scheduler-cli -- repairs yardstick 2 1 12 9
+```
+
+Each repair gives one technician time off: the whole day, half of it or a few hours. `off=5` at the end gives it to five of them. The table shows how many repairs were possible, and how many of the others the engine knew to be impossible before its time was up. The mean time is about those.
+
+| Technicians | Off | Repairs | Possible | Impossible for certain | Mean time (s) |
+|:------------|----:|--------:|---------:|-----------------------:|--------------:|
+| 2 to 5      |   1 |     360 |      243 |             117 of 117 |          0.02 |
+| 10          |   1 |     120 |      120 |                    n/a |           n/a |
+| 20          |   1 |     120 |      120 |                    n/a |           n/a |
+| 10          |   5 |     120 |       99 |               13 of 21 |          0.31 |
+
 ## Checks
 
 Run these before every commit, from this folder:
@@ -153,11 +184,12 @@ cargo test --workspace --locked
 
 The tests hold the timing and the bound to independent sources:
 
-- `java_parity` replays the routes Java timed and requires the same cost, times, lunch and buffer use.
+- `java_parity` replays the routes Java timed and requires the same cost, times, lunch and buffer use. For a route that does not hold it requires the same explanation.
 - `oracle` tries every departure and lunch minute on 40,000 short days, among them trips that begin after the shift and paid limits that only hold by leaving into the buffer.
 - `yardstick` prices the best known plans, most of which other code found.
 - `best` finds the best plan of 1,000 small days, and of 600 more in progress, by trying every order of every split of the visits, and requires that no bound is above it.
 - `fairness` finds the fairest plan of 400 small days the same way, at three cost ceilings each, and requires that no proof claims more than is true.
+- `daily` works out what the policy asks for from every plan of 299 small days, at five settings each, and requires the same decision. It repairs 191 of them, and a repair may only be called impossible for certain when no plan exists.
 - `replan` stops 1,000 small days at six moments each. Whatever the changed day allows must hold on the original day with the same past, and apart from the paid limit it must allow exactly what a simulation of the technicians does.
 - The tests in `pricing.rs` compare pricing with every order of every set of visits on 12,000 days of one technician.
 

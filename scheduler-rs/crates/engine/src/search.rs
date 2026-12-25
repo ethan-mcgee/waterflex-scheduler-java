@@ -4,27 +4,31 @@
 //! The runs are the "strings" of Christiaens and Vanden Berghe's slack induction by string removals. A plan being
 //! searched keeps every rule at every step: a visit that fits nowhere is left out, at a price above every other.
 
-use crate::checker::{self, PlannedRoute};
+use crate::checker;
 use crate::cost::{NUMERATORS_PER_CENT, cents};
 use crate::day::{Day, Refused};
 use crate::generate::{NODES, Task, Uses, generate};
 use crate::plan::{Fits, Keys, Room, Route};
 use crate::problem::Problem;
 use crate::random::Random;
-use crate::timing::solve;
 use std::collections::HashSet;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 /// When to stop, and how to run.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, Default)]
 pub struct Limits {
     /// The time to search.
     pub time: Option<Duration>,
+    /// Ends a search with a time limit once it has found no better plan for this long. A search cools down over its time,
+    /// so it does that within this time, and again from the best plan as long as that helps.
+    pub unimproved: Option<Duration>,
     /// The iterations each thread may do. With this and no time limit, the same day, seed and thread count always give
     /// the same plan.
     pub iterations: Option<u64>,
-    /// The threads to search with.
+    /// Ends the search when it is certain that every plan leaves out visits, for when such a plan is of no use.
+    pub complete: bool,
+    /// The threads to search with; none counts as one.
     pub threads: usize,
     /// Which random numbers to use.
     pub seed: u64,
@@ -40,6 +44,34 @@ impl Limits {
     }
 }
 
+/// How long a search still has, which can become longer when it finds a better plan.
+pub(crate) struct Patience {
+    limits: Limits,
+    pub(crate) began: Instant,
+    /// When the best plan was found.
+    pub(crate) improved: Instant,
+}
+
+impl Patience {
+    pub(crate) fn new(limits: Limits) -> Self {
+        let now = Instant::now();
+        Self { limits, began: now, improved: now }
+    }
+
+    /// The time to go on for, or `None` when there is no limit on it.
+    pub(crate) fn left(&self) -> Option<Duration> {
+        let left = |most: Option<Duration>, since: Instant| most.map(|most| most.saturating_sub(since.elapsed()));
+        let time = left(self.limits.time, self.began)?;
+        Some(left(self.limits.unimproved, self.improved).map_or(time, |quiet| quiet.min(time)))
+    }
+
+    /// Whether a search that has used up its first time can use what is left now.
+    pub(crate) fn worthwhile(&self) -> bool {
+        let first = self.limits.time.into_iter().chain(self.limits.unimproved).min();
+        self.left().zip(first).is_some_and(|(left, first)| left > first / 20)
+    }
+}
+
 /// Technicians with a route each; a technician may come up often.
 pub type Routes = Vec<(usize, Vec<usize>)>;
 
@@ -50,6 +82,8 @@ pub struct Found {
     pub routes: Vec<Vec<usize>>,
     /// The visits that fit nowhere.
     pub unassigned: Vec<usize>,
+    /// The number of visits that every plan is known to leave out.
+    pub fewest: usize,
     /// The plan's value.
     pub value: i128,
     /// The least whole cents that any plan can cost which leaves out no more visits and uses no more buffer and
@@ -57,6 +91,8 @@ pub struct Found {
     pub bound: Option<i64>,
     /// Iterations done, over all threads.
     pub iterations: u64,
+    /// How long the search took to find this plan.
+    pub after: Duration,
     /// Routes that were worth having, with their technicians. The fairness phase starts with them.
     pub pool: Routes,
 }
@@ -65,23 +101,7 @@ impl Found {
     /// The plan with every time written out, or `None` when a route has no timing, which a search never returns.
     #[must_use]
     pub fn plan(&self, problem: &Problem) -> Option<checker::Plan> {
-        let mut plan = checker::Plan {
-            routes: Vec::with_capacity(self.routes.len()),
-            unassigned: self.unassigned.clone(),
-            cost_cents: 0,
-            overtime_minutes: 0,
-            buffer_seconds: 0,
-        };
-        let mut cost = 0;
-        for (technician, route) in self.routes.iter().enumerate() {
-            let timing = solve(problem, technician, route)?;
-            cost += timing.cost;
-            plan.overtime_minutes += timing.overtime;
-            plan.buffer_seconds += timing.buffer;
-            plan.routes.push(PlannedRoute::new(problem, technician, route, &timing));
-        }
-        plan.cost_cents = cents(cost);
-        Some(plan)
+        checker::Plan::new(problem, self.routes.iter().map(Vec::as_slice))
     }
 }
 
@@ -171,29 +191,36 @@ pub(crate) fn search_from(
     let start = setting.start(day)?;
     let mut workers: Vec<Worker> =
         (0..limits.threads.max(1)).map(|index| Worker::new(&setting, &start, limits.seed, index)).collect();
-    let began = Instant::now();
-    let mut proof = Proof { routes, ..Proof::default() };
+    let mut proof = Proof { routes, complete: limits.complete, ..Proof::default() };
     let stages = if tuning.proof > 0.0 { stages(problem) } else { &[(1.0, 0.0)] };
-    let time = limits.time;
-    let mut left = time;
+    let (mut patience, mut least) = (Patience::new(limits), start.value);
+    let mut look = |workers: &[Worker], patience: &mut Patience| {
+        let best = workers.iter().map(|worker| worker.best.value).min();
+        if let Some(best) = best.filter(|best| *best < least) {
+            (least, patience.improved) = (best, Instant::now());
+        }
+    };
     loop {
-        let limits = Limits { time: left, ..limits };
+        let limits = Limits { time: patience.left(), ..limits };
         let mut clock = Clock { began: Instant::now(), limits, kept: tuning.proof, proving: Duration::ZERO, cancel };
         for &(searched, proven) in stages {
-            clock.search(&mut workers, searched, |_| false);
+            clock.search(&mut workers, searched, |workers| {
+                look(workers, &mut patience);
+                false
+            });
             if proven > 0.0 && !clock.cancelled() {
                 let began = Instant::now();
-                proof.go_on(&setting, day, &mut workers, limits.threads.max(1), clock.until(proven), cancel);
+                proof.go_on(&setting, &mut workers, &Means::new(day, limits.threads, clock.until(proven), cancel));
                 clock.proving += began.elapsed();
             }
+            look(&workers, &mut patience);
             if proof.done {
                 break;
             }
         }
-        // A proof that ended early without settling the day leaves time to search again from the best plan.
-        left = time.map(|time| time.saturating_sub(began.elapsed()));
-        let worthwhile = time.zip(left).is_some_and(|(time, left)| left > time / 20);
-        if proof.done || clock.cancelled() || limits.iterations.is_some() || !worthwhile {
+        // A better plan, or a proof that ended early without settling the day, leaves time to search again from the best
+        // plan.
+        if proof.done || clock.cancelled() || limits.iterations.is_some() || !patience.worthwhile() {
             break;
         }
     }
@@ -203,8 +230,10 @@ pub(crate) fn search_from(
         bound: best.uses(problem).and_then(|uses| proof.holds(&uses)),
         routes: best.routes.into_iter().map(|route| route.visits).collect(),
         unassigned: best.absent,
+        fewest: proof.fewest,
         value: best.value,
         iterations,
+        after: patience.improved - patience.began,
         pool: proof.routes,
     })
 }
@@ -270,17 +299,9 @@ pub(crate) fn seek(
         }
         let began = Instant::now();
         let best = workers.iter().map(|worker| &worker.best).min_by_key(|plan| plan.value);
-        let outcome = generate(&Task {
-            problem,
-            locked: day.technicians.iter().map(|technician| &technician.route[..technician.locked]).collect(),
-            plan: best.map_or_else(|| vec![Vec::new(); problem.technicians.len()], Plan::visits),
-            wanted: Some(*wanted),
-            pool: std::mem::take(pool),
-            threads,
-            nodes: NODES,
-            until: clock.until(proven),
-            cancel,
-        });
+        let plan = best.map_or_else(|| vec![Vec::new(); problem.technicians.len()], Plan::visits);
+        let means = Means::new(day, limits.threads, clock.until(proven), cancel);
+        let outcome = generate(&means.task(problem, plan, Some(*wanted), std::mem::take(pool)));
         *pool = outcome.routes;
         clock.proving += began.elapsed();
         match outcome.plan {
@@ -313,7 +334,11 @@ struct Proof {
     /// The bound in cents on every plan within these uses.
     bound: Option<i64>,
     uses: Uses,
-    /// Whether no plan is better.
+    /// The visits that every plan leaves out at least.
+    fewest: usize,
+    /// Whether a plan that leaves out visits is of no use.
+    complete: bool,
+    /// Whether no plan is better, or none is of use.
     done: bool,
     /// The routes generated, for the next stage.
     routes: Vec<(usize, Vec<usize>)>,
@@ -326,39 +351,27 @@ impl Proof {
         self.bound.filter(|_| uses.within(&self.uses))
     }
 
-    /// Whether the bound leaves no better plan. With overtime, buffer or visits left out there may be a dearer plan that
-    /// is better, and the bound says nothing about those.
+    /// Whether the bound leaves no better plan. With overtime, buffer or more visits left out than must be, there may be
+    /// a dearer plan that is better, and the bound says nothing about those.
     fn settles(&self) -> bool {
-        self.uses.only_costs() && self.bound.is_some_and(|bound| cents(self.uses.cost) <= bound)
+        let least = Uses { absent: self.fewest, ..Uses::default() };
+        self.uses.within(&least) && self.bound.is_some_and(|bound| cents(self.uses.cost) <= bound)
     }
 
-    /// Bounds the best plan's cost, and gives the first worker a cheaper plan when there is one.
-    fn go_on(
-        &mut self,
-        setting: &Setting,
-        day: &Day,
-        workers: &mut [Worker],
-        threads: usize,
-        until: Option<Instant>,
-        cancel: &AtomicBool,
-    ) {
+    /// Bounds the best plan's cost, and gives the first worker a better plan when there is one.
+    fn go_on(&mut self, setting: &Setting, workers: &mut [Worker], means: &Means) {
         let problem = setting.problem;
         let Some(best) = workers.iter().map(|worker| &worker.best).min_by_key(|plan| plan.value).cloned() else {
             return;
         };
-        let mut pool = std::mem::take(&mut self.routes);
-        workers.iter_mut().for_each(|worker| pool.append(&mut worker.pool));
-        let outcome = generate(&Task {
-            problem,
-            locked: day.technicians.iter().map(|technician| &technician.route[..technician.locked]).collect(),
-            plan: best.visits(),
-            wanted: None,
-            pool,
-            threads,
-            nodes: NODES,
-            until,
-            cancel,
-        });
+        workers.iter_mut().for_each(|worker| self.routes.append(&mut worker.pool));
+        let best = self.serve_more(setting, best, means);
+        workers.iter_mut().for_each(|worker| worker.hopeful = best.absent.len() > self.fewest);
+        if self.complete && self.fewest > 0 {
+            self.done = true;
+            return;
+        }
+        let outcome = generate(&means.task(problem, best.visits(), None, std::mem::take(&mut self.routes)));
         let earlier = best.uses(problem).and_then(|uses| self.holds(&uses));
         self.bound = outcome.bound.max(earlier);
         self.routes = outcome.routes;
@@ -371,6 +384,43 @@ impl Proof {
             worker.best.clone_from(&plan);
             worker.take(plan);
         }
+    }
+
+    /// Serves more of the visits that this plan leaves out, or finds out that every plan leaves out as many. To serve one
+    /// more is worth more than anything else, so this comes before the cost.
+    fn serve_more(&mut self, setting: &Setting, mut best: Plan, means: &Means) -> Plan {
+        while best.absent.len() > self.fewest {
+            let wanted = Uses { absent: best.absent.len() - 1, ..Uses::default() };
+            let rules = setting.problem.only_rules();
+            let outcome = generate(&means.task(&rules, best.visits(), Some(wanted), self.routes.clone()));
+            if outcome.none {
+                self.fewest = best.absent.len();
+            }
+            let Some(more) = outcome.plan.and_then(|routes| setting.plan(routes)) else { break };
+            best = more;
+        }
+        best
+    }
+}
+
+/// What route generation may use.
+struct Means<'a> {
+    /// Each technician's locked visits.
+    locked: Vec<&'a [usize]>,
+    threads: usize,
+    until: Option<Instant>,
+    cancel: &'a AtomicBool,
+}
+
+impl<'a> Means<'a> {
+    fn new(day: &'a Day, threads: usize, until: Option<Instant>, cancel: &'a AtomicBool) -> Self {
+        let locked = day.technicians.iter().map(|technician| &technician.route[..technician.locked]);
+        Self { locked: locked.collect(), threads: threads.max(1), until, cancel }
+    }
+
+    fn task<'b>(&'b self, problem: &'b Problem, plan: Vec<Vec<usize>>, wanted: Option<Uses>, pool: Routes) -> Task<'b> {
+        let &Self { ref locked, threads, until, cancel } = self;
+        Task { problem, locked: locked.clone(), plan, wanted, pool, threads, nodes: NODES, until, cancel }
     }
 }
 
@@ -419,7 +469,7 @@ impl Clock<'_> {
     }
 
     /// Runs every worker until this share of the search is done, or `enough` of it is after a round.
-    fn search(&self, workers: &mut [Worker], share: f64, enough: impl Fn(&[Worker]) -> bool) {
+    fn search(&self, workers: &mut [Worker], share: f64, mut enough: impl FnMut(&[Worker]) -> bool) {
         let round = workers.first().map_or(1, |worker| worker.setting.tuning.round.max(1));
         let most = self.limits.iterations.map(|most| (most as f64 * share) as u64);
         loop {
@@ -523,6 +573,9 @@ struct Worker<'a> {
     out: Vec<usize>,
     fits: Fits,
     room: Room,
+    /// How often each visit was left out, and whether a plan that leaves out fewer may still be found.
+    missed: Vec<u64>,
+    hopeful: bool,
     /// The routes of every plan gone on from, with their technicians, and their hashes.
     pool: Vec<(usize, Vec<usize>)>,
     pooled: HashSet<u64>,
@@ -549,6 +602,8 @@ impl<'a> Worker<'a> {
             out: Vec::new(),
             fits: Fits::new(16),
             room: Room::default(),
+            missed: vec![0; setting.problem.visits.len()],
+            hopeful: true,
             pool: Vec::new(),
             pooled: HashSet::new(),
             done: 0,
@@ -595,7 +650,8 @@ impl<'a> Worker<'a> {
         if self.ruin() {
             self.recreate();
             let value = self.setting.value(&self.current.routes, &self.out);
-            if value < self.current.value + allowed.max(1) {
+            let easier = self.leaves_out_easier();
+            if value < self.current.value + allowed.max(1) || easier {
                 self.current.value = value;
                 std::mem::swap(&mut self.current.absent, &mut self.out);
                 for (index, _) in self.before.drain(..) {
@@ -620,6 +676,18 @@ impl<'a> Worker<'a> {
             self.current.routes[index] = route;
             self.changed[index] = false;
         }
+    }
+
+    /// Whether the plan leaves out visits that are easier to place than those the current plan leaves out: they were left
+    /// out less often. Going on from such a plan, whatever it costs, is how a visit gets its place that only fits when
+    /// others move first. The idea is that of the fleet minimization in the paper on string removals.
+    fn leaves_out_easier(&mut self) -> bool {
+        if self.out.is_empty() || !self.hopeful {
+            return false;
+        }
+        self.out.iter().for_each(|&visit| self.missed[visit] += 1);
+        let misses = |visits: &[usize]| visits.iter().map(|&visit| self.missed[visit]).sum::<u64>();
+        self.out.len() <= self.current.absent.len() && misses(&self.out) < misses(&self.current.absent)
     }
 
     /// Remembers a route before its first change in an iteration.

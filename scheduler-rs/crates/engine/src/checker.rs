@@ -4,9 +4,10 @@
 //! is given and tests each rule on them. A mistake in a table or in the timing search therefore cannot agree with
 //! itself here.
 
+use crate::cost;
 use crate::day::{Day, Leg, LunchOrder, Technician, Visit};
 use crate::problem::Problem;
-use crate::timing::{Timing, arrivals};
+use crate::timing::{Timing, arrivals, solve};
 use serde::{Deserialize, Serialize};
 
 /// One run of visits from the start point to the end point.
@@ -61,6 +62,35 @@ impl PlannedRoute {
             arrivals: all[trip.first..trip.end].to_vec(),
         });
         Self { trips: trips.collect(), lunch: timing.lunch }
+    }
+}
+
+impl Plan {
+    /// Writes out the timing of these routes, one for each technician. `None` when one of them does not hold.
+    #[must_use]
+    pub fn new<'a>(problem: &Problem, routes: impl IntoIterator<Item = &'a [usize]>) -> Option<Self> {
+        let mut plan =
+            Self { routes: Vec::new(), unassigned: Vec::new(), cost_cents: 0, overtime_minutes: 0, buffer_seconds: 0 };
+        let mut absent = vec![true; problem.visits.len()];
+        let mut total = 0;
+        for (technician, route) in routes.into_iter().enumerate() {
+            let timing = solve(problem, technician, route)?;
+            total += timing.cost;
+            plan.overtime_minutes += timing.overtime;
+            plan.buffer_seconds += timing.buffer;
+            plan.routes.push(PlannedRoute::new(problem, technician, route, &timing));
+            route.iter().for_each(|&visit| absent[visit] = false);
+        }
+        plan.cost_cents = cost::cents(total);
+        plan.unassigned = (0..absent.len()).filter(|&visit| absent[visit]).collect();
+        Some(plan)
+    }
+
+    /// Each technician's visits in order.
+    #[must_use]
+    pub fn order(&self) -> Vec<Vec<usize>> {
+        let visits = |route: &PlannedRoute| route.trips.iter().flat_map(|trip| trip.visits.iter().copied()).collect();
+        self.routes.iter().map(visits).collect()
     }
 }
 

@@ -1,9 +1,11 @@
 //! Every made-up route in `fixtures/route-timings.jsonl` is timed as the Java scheduler times it, and the checker accepts
-//! the result. Java's `EngineFixtureTest` keeps the file equal to what Java says.
+//! the result. A route that has no timing breaks the same rules by as much. Java's `EngineFixtureTest` keeps the file
+//! equal to what Java says.
 
 use engine::checker::{Plan, PlannedRoute, check};
 use engine::cost::cents;
 use engine::day::Day;
+use engine::diagnosis::{Broken, diagnose};
 use engine::problem::Problem;
 use engine::timing::{arrivals, solve};
 use serde::Deserialize;
@@ -12,6 +14,19 @@ use serde::Deserialize;
 struct Case {
     day: Day,
     expected: Option<Expected>,
+    /// What a route without a timing breaks.
+    broken: Option<Reading>,
+}
+
+#[derive(Debug, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Reading {
+    unqualified: usize,
+    roads: usize,
+    late: i64,
+    outside: i64,
+    over: i64,
+    lunch: i64,
 }
 
 #[derive(Debug, PartialEq, Deserialize)]
@@ -37,7 +52,7 @@ fn times_every_route_as_java_does() {
     let text = std::fs::read_to_string(&file).expect("the fixture file");
     let (mut timed, mut refused, mut wrong) = (0, 0, Vec::new());
     for line in text.lines() {
-        let Case { day, expected } = serde_json::from_str(line).expect("a fixture");
+        let Case { day, expected, broken } = serde_json::from_str(line).expect("a fixture");
         let problem = Problem::new(&day).expect("a valid day");
         let route = &day.technicians[0].route;
         let timing = solve(&problem, 0, route);
@@ -56,6 +71,10 @@ fn times_every_route_as_java_does() {
         if found != expected {
             wrong.push(format!("{}\n  Java {expected:?}\n  Rust {found:?}", day.name));
         }
+        let Broken { unqualified, roads, late, outside, over, lunch } = diagnose(&day, &problem, 0);
+        let reading = Reading { unqualified, roads, late, outside, over, lunch };
+        let holds = Reading { unqualified: 0, roads: 0, late: 0, outside: 0, over: 0, lunch: 0 };
+        assert_eq!(reading, broken.unwrap_or(holds), "{}: what is broken", day.name);
         let Some(timing) = timing else {
             refused += 1;
             continue;

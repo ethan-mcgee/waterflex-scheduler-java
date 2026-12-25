@@ -21,10 +21,11 @@ fn worth(problem: &Problem, found: &Found) -> Worth {
 }
 
 fn compare(name: &str, all: impl Iterator<Item = Day>) {
-    let (mut days, mut reached, mut proven, mut late, mut short, mut bounded) = (0, 0, 0, 0, 0, 0);
+    let (mut days, mut reached, mut proven, mut late, mut bounded) = (0, 0, 0, 0, 0);
+    let (mut short, mut certain) = (0, 0);
     for (seed, day) in (0..).zip(all) {
         let problem = Problem::new(&day).expect("a valid day");
-        let limits = Limits { time: None, iterations: Some(300), threads: 1, seed };
+        let limits = Limits { iterations: Some(300), seed, ..Limits::default() };
         let found = search(&day, &problem, limits, Tuning::default(), &AtomicBool::new(false));
         let Some(best) = best(&day, &problem) else {
             assert!(found.is_err(), "{}", day.name);
@@ -42,21 +43,24 @@ fn compare(name: &str, all: impl Iterator<Item = Day>) {
         days += 1;
         reached += usize::from(plan.value == best.value);
         late += usize::from(best.buffer + best.overtime > 0);
-        short += usize::from(!found.unassigned.is_empty());
+        assert!(found.fewest <= best.absent, "{}: {} visits need not be left out", day.name, found.fewest);
+        short += usize::from(best.absent > 0);
+        certain += usize::from(best.absent > 0 && found.fewest == best.absent);
         let Some(bound) = found.bound else { continue };
         bounded += 1;
         if best.absent <= plan.absent && best.buffer <= plan.buffer && best.overtime <= plan.overtime {
             assert!(bound <= cents(best.cost), "{}: a bound of {bound} above {}", day.name, cents(best.cost));
         }
-        if plan.buffer + plan.overtime == 0 && plan.absent == 0 && bound == cents(plan.cost) {
+        if plan.buffer + plan.overtime == 0 && plan.absent == found.fewest && bound == cents(plan.cost) {
             assert_eq!(cents(plan.cost), cents(best.cost), "{}: proven, but not the best", day.name);
             proven += 1;
         }
     }
     eprintln!(
-        "{name}: {days} days, {reached} at the best, {proven} proven, {late} with buffer or overtime, {short} short, {bounded} bounded"
+        "{name}: {days} days, {reached} at the best, {proven} proven, {late} with buffer or overtime, {bounded} bounded; {short} days leave out visits, {certain} for certain"
     );
-    assert!(reached * 100 >= days * 97 && proven * 3 > days && late * 20 > days, "{reached} {proven} {late} of {days}");
+    assert!(reached * 100 >= days * 97 && proven * 2 > days && late * 20 > days, "{reached} {proven} {late} of {days}");
+    assert!(certain * 100 >= short * 95 && short * 10 > days, "{certain} of {short}");
 }
 
 #[test]

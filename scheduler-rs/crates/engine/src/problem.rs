@@ -113,6 +113,22 @@ impl Problem {
         })
     }
 
+    /// The same day with nothing left but its rules: every plan costs nothing and uses no buffer and no overtime. The same
+    /// routes hold, because the working intervals already end where the overtime does. Whether some visits can be served
+    /// at all is easier to ask of this one.
+    pub(crate) fn only_rules(&self) -> Self {
+        let mut free = Self {
+            rates: Rates { regular_hourly: 0, overtime_hourly: 0, mileage_per_mile: 0 },
+            buffered: false,
+            ..self.clone()
+        };
+        free.visits.iter_mut().for_each(|visit| visit.deadline = visit.close);
+        for technician in &mut free.technicians {
+            technician.shift_end += std::mem::take(&mut technician.max_overtime) * 60;
+        }
+        free
+    }
+
     /// The place number of a visit.
     #[inline]
     #[must_use]
