@@ -4,10 +4,19 @@
 //!
 //! The rules are those of `docs/scheduler-policy.md`. Times are whole seconds after the day's origin.
 
+#[cfg(test)]
+extern crate self as engine;
+#[cfg(test)]
+#[path = "../tests/common/mod.rs"]
+mod common;
+
 pub mod checker;
 pub mod cost;
 pub mod day;
+mod generate;
+mod interrupt;
 mod plan;
+mod pricing;
 pub mod problem;
 mod random;
 pub mod search;

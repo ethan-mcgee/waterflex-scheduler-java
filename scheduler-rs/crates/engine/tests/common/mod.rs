@@ -109,6 +109,64 @@ pub fn grid_day(seed: u64) -> Day {
     }
 }
 
+/// A few technicians and six visits around a working day, with time off, a lunch in either order, a tight paid limit,
+/// overtime, a buffer, a locked start or missing roads in a share of the days. Every time is on a whole minute.
+pub fn small_day(seed: u64, technicians: usize) -> Day {
+    let random = &mut Random::new(seed ^ 0x5A11);
+    let mut team: Vec<Technician> = (0..technicians).map(|id| ruled(id, random)).collect();
+    let visits: Vec<Visit> = (0..6)
+        .map(|id| {
+            let open = 450 + random.below(420);
+            visit(id, 15 + random.below(90), open, open + 30 + random.below(180))
+        })
+        .collect();
+    if random.one_in(6) {
+        (team[0].route, team[0].locked) = (vec![0, 1], 1 + random.index(2));
+    }
+    let mut leg = || {
+        // Some roads take longer than the way around them, or than the working day has room for.
+        let minutes = if random.one_in(10) { 60 + random.below(120) } else { 3 + random.below(40) };
+        let meters = minutes * 700 + random.below(3000);
+        (!random.one_in(30)).then(|| Leg { minutes: small(minutes), meters: small(meters) })
+    };
+    let onward = (0..technicians + 6).map(|_| (0..6).map(|_| leg()).collect()).collect();
+    let homeward = (0..6).map(|_| (0..technicians).map(|_| leg()).collect()).collect();
+    Day {
+        version: VERSION,
+        name: format!("small-{seed}"),
+        rates: RATES,
+        arrival_buffer: random.one_in(2).then_some(ArrivalBuffer { percent: 25, min_minutes: 15, max_minutes: 60 }),
+        technicians: team,
+        visits,
+        onward,
+        homeward,
+    }
+}
+
+/// A technician from 8:00 to 16:00 with a few rules of their own.
+fn ruled(id: usize, random: &mut Random) -> Technician {
+    let mut who = technician(id, Span { start: 480 * 60, end: 960 * 60 });
+    if random.one_in(3) {
+        who.max_paid_minutes = 150 + random.below(250);
+    }
+    if random.one_in(4) {
+        who.max_overtime_minutes = 20 + random.below(60);
+    }
+    let off = random.one_in(3);
+    if off {
+        who.absences.push(Span { start: 700 * 60, end: (730 + random.below(60)) * 60 });
+    }
+    if random.one_in(2) {
+        let (from, to) = if off { (600, 700) } else { (630, 810) };
+        let minutes = 20 + random.below(41);
+        let earliest = from + random.below(to - from - minutes + 1);
+        let end = earliest + minutes + random.below(to - earliest - minutes + 1);
+        let order = if random.one_in(2) { LunchOrder::LunchThenDrive } else { LunchOrder::DriveThenLunch };
+        who.lunch = Some(Lunch { window: Span { start: earliest * 60, end: end * 60 }, minutes, order });
+    }
+    who
+}
+
 /// A working day of six technicians and thirty visits on a map, some technicians with lunch or time off.
 pub fn town_day(seed: u64) -> Day {
     let random = &mut Random::new(seed ^ 0xDA11);

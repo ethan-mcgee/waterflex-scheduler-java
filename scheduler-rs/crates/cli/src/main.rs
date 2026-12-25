@@ -6,7 +6,7 @@
 //!
 //! `scheduler-cli yardstick <folder> <seconds> <threads> <seeds> <at once> [name=value ...]` searches every yardstick day
 //! from its booked plan and prints how far each plan is above the best known one. `name=value` changes the search's
-//! tuning: `removed`, `longest`, `hot`, `cold`, `blink`, `round` or `only` for days whose name holds a text.
+//! tuning: `removed`, `longest`, `hot`, `cold`, `blink`, `round`, `proof` or `only` for days whose name holds a text.
 
 use engine::checker::check;
 use engine::day::Day;
@@ -100,14 +100,20 @@ fn number<T: std::str::FromStr>(name: &str, text: &str) -> Result<T, String> {
 fn measure(day: &Day, (best, bound): (i64, i64), limits: Limits, tuning: Tuning) -> Result<String, String> {
     let named = |error: &dyn std::fmt::Display| format!("{}: {error}", day.name);
     let problem = Problem::new(day).map_err(|error| named(&error))?;
+    let began = Instant::now();
     let found = search(day, &problem, limits, tuning, &AtomicBool::new(false)).map_err(|error| named(&error))?;
+    let took = began.elapsed().as_secs_f64();
     let plan = found.plan(&problem).ok_or_else(|| named(&"a route without a timing"))?;
     check(day, &plan).map_err(|broken| named(&broken.join("; ")))?;
     if plan.unassigned.is_empty() && plan.cost_cents < bound {
         return Err(named(&format!("{} cents is below the proven bound of {bound}", plan.cost_cents)));
     }
+    if found.bound.is_some_and(|least| least > best.min(plan.cost_cents)) {
+        return Err(named(&format!("a bound of {:?} is above a plan of {}", found.bound, best.min(plan.cost_cents))));
+    }
+    let least = found.bound.map_or("null".to_string(), |least| least.to_string());
     Ok(format!(
-        "{{\"day\":\"{}\",\"seed\":{},\"cents\":{},\"best\":{best},\"unassigned\":{},\"buffer\":{},\"iterations\":{},\"routes\":{:?}}}",
+        "{{\"day\":\"{}\",\"seed\":{},\"cents\":{},\"best\":{best},\"bound\":{least},\"proven\":{bound},\"seconds\":{took:.3},\"unassigned\":{},\"buffer\":{},\"iterations\":{},\"routes\":{:?}}}",
         day.name,
         limits.seed,
         plan.cost_cents,
@@ -138,6 +144,7 @@ fn yardstick(
             "cold" => tuning.heat.1 = number(name, value)?,
             "blink" => tuning.blink = number(name, value)?,
             "round" => tuning.round = number(name, value)?,
+            "proof" => tuning.proof = number(name, value)?,
             "only" => only = value,
             _ => return Err(format!("there is no {name} to change")),
         }

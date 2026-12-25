@@ -51,6 +51,8 @@ fn reaches_the_best(names: &str) {
         for day in [booked, cold] {
             let found = plan(&day, count(20_000, 1, 1));
             assert_eq!((Some(cents(&day, &found)), found.unassigned.len()), (best["bestCents"].as_i64(), 0), "{name}");
+            // Other code proved these days, and it rounded its bounds down.
+            assert!(found.bound >= best["boundCents"].as_i64() && found.bound <= best["bestCents"].as_i64(), "{name}");
         }
         days += 1;
     }
@@ -72,17 +74,31 @@ fn reaches_the_proven_best_of_days_with_lunch_and_buffer() {
 
 #[test]
 fn keeps_every_rule_on_mixed_days() {
-    let (mut left_out, mut split, mut late) = (0, 0, 0);
-    for seed in 0..40 {
-        let day = town_day(seed);
-        let found = plan(&day, count(2_000, 1, seed));
-        let plan = found.plan(&Problem::new(&day).expect("a valid day")).expect("a timing for every route");
-        left_out += usize::from(!found.unassigned.is_empty());
-        split += plan.routes.iter().filter(|route| route.trips.len() > 1).count();
-        late += usize::from(plan.overtime_minutes > 0 || plan.buffer_seconds > 0);
-    }
+    let run = |seeds: std::ops::Range<u64>| {
+        let mut seen = [0; 4];
+        for seed in seeds {
+            let day = town_day(seed);
+            let limits = Limits { time: Some(Duration::from_secs(1)), ..count(2_000, 1, seed) };
+            let began = Instant::now();
+            let found = plan(&day, limits);
+            assert!(began.elapsed() < Duration::from_secs(5), "{}: {:?}", day.name, began.elapsed());
+            let plan = found.plan(&Problem::new(&day).expect("a valid day")).expect("a timing for every route");
+            assert!(found.bound.is_none_or(|bound| bound <= plan.cost_cents), "{}: a bound above a plan", day.name);
+            seen[0] += usize::from(!found.unassigned.is_empty());
+            seen[1] += plan.routes.iter().filter(|route| route.trips.len() > 1).count();
+            seen[2] += usize::from(plan.overtime_minutes > 0 || plan.buffer_seconds > 0);
+            seen[3] += usize::from(found.bound.is_some());
+        }
+        seen
+    };
+    let parts = std::thread::scope(|scope| {
+        let parts: Vec<_> = (0..4).map(|part| scope.spawn(move || run(part * 10..part * 10 + 10))).collect();
+        parts.into_iter().map(|part| part.join().expect("every day is planned")).collect::<Vec<_>>()
+    });
+    let [left_out, split, late, bounded] = [0, 1, 2, 3].map(|kind| parts.iter().map(|part| part[kind]).sum::<usize>());
     // Days with too much work, days split by time off and days that need overtime or buffer all have to occur.
     assert!(left_out > 0 && split > 0 && late > 0, "{left_out} left out, {split} split, {late} late");
+    assert!(bounded > 0);
 }
 
 #[test]
@@ -91,12 +107,31 @@ fn the_same_seed_and_threads_give_the_same_plan() {
     let mut plans = Vec::new();
     for threads in [1, 3] {
         let (one, two) = (plan(&day, count(6_000, threads, 7)), plan(&day, count(6_000, threads, 7)));
-        assert_eq!((&one.routes, one.value, one.iterations), (&two.routes, two.value, two.iterations));
-        assert_eq!(one.iterations, 6_000 * threads as u64);
+        let result = |found: &Found| (found.routes.clone(), found.value, found.bound, found.iterations);
+        assert_eq!(result(&one), result(&two));
         plans.push(one.value);
     }
     // The first thread of three searches as the only one does until they first exchange plans.
     assert!(plans[1] <= plans[0], "three threads found a worse plan than one");
+}
+
+/// A search without a proof goes on to its last iteration, and repeats exactly as well.
+#[test]
+fn every_iteration_is_done_without_a_proof() {
+    let day = yardstick("t10-w4h-1");
+    let problem = Problem::new(&day).expect("a valid day");
+    let tuning = Tuning { proof: 0.0, ..Tuning::default() };
+    let run = || search(&day, &problem, count(5_000, 2, 9), tuning, &AtomicBool::new(false)).expect("a plan");
+    let (one, two) = (run(), run());
+    assert_eq!((&one.routes, one.value, one.iterations, one.bound), (&two.routes, two.value, 10_000, None));
+}
+
+#[test]
+fn a_search_ends_when_its_plan_is_proven() {
+    let day = yardstick("t5-w4h-2");
+    let found = plan(&day, count(1_000_000, 1, 1));
+    assert_eq!(found.bound, Some(cents(&day, &found)));
+    assert!(found.iterations < 1_000_000);
 }
 
 #[test]
@@ -178,6 +213,15 @@ fn work_nobody_can_do_is_left_out() {
     let mut unassigned = found.unassigned;
     unassigned.sort_unstable();
     assert_eq!(unassigned, [4, 7]);
+    // The bound is about the plans that leave out two visits at most, and this is the cheapest of them.
+    assert_eq!(found.bound, Some(cents(&day, &plan(&day, count(5_000, 1, 1)))));
+}
+
+#[test]
+fn a_day_with_part_minutes_has_no_bound() {
+    let mut day = yardstick("t3-w4h-1");
+    day.visits[0].window.start += 30;
+    assert_eq!(plan(&day, count(1_000, 1, 1)).bound, None);
 }
 
 #[test]
@@ -210,4 +254,36 @@ fn stops_when_told_to() {
 
     let endless = Limits { time: None, iterations: None, threads: 1, seed: 1 };
     assert!(search(&day, &problem, endless, Tuning::default(), &AtomicBool::new(false)).is_err());
+}
+
+#[test]
+fn a_cancelled_proof_ends_at_once_and_claims_nothing_wrong() {
+    // This day's proof takes far longer than the test waits, and with no time limit only the flag can end it. From the
+    // best known plan it comes to its long integer program soon.
+    let mut day = yardstick("t20-w2h-1");
+    let known: serde_json::Value =
+        serde_json::from_str(include_str!("../../../yardstick/best.json")).expect("the plans");
+    let known = &known["t20-w2h-1"];
+    let best = known["bestCents"].as_i64().expect("a cost");
+    for (technician, route) in day.technicians.iter_mut().zip(known["routes"].as_array().expect("routes")) {
+        technician.route = serde_json::from_value(route.clone()).expect("a route");
+    }
+    let problem = Problem::new(&day).expect("a valid day");
+    std::thread::scope(|scope| {
+        for wait in [500, 1_500, 2_500, 4_000] {
+            let (day, problem) = (&day, &problem);
+            scope.spawn(move || {
+                let cancel = AtomicBool::new(false);
+                std::thread::scope(|scope| {
+                    let running = scope.spawn(|| search(day, problem, count(200, 1, 1), Tuning::default(), &cancel));
+                    std::thread::sleep(Duration::from_millis(wait));
+                    let told = Instant::now();
+                    cancel.store(true, std::sync::atomic::Ordering::Relaxed);
+                    let found = running.join().expect("the search ends").expect("a plan");
+                    assert!(told.elapsed() < Duration::from_secs(1), "{wait}: {:?}", told.elapsed());
+                    assert!(found.bound.is_none_or(|bound| bound < best), "{wait}: {best} is not proven yet");
+                });
+            });
+        }
+    });
 }

@@ -7,10 +7,12 @@
 use crate::checker::{self, PlannedRoute};
 use crate::cost::{NUMERATORS_PER_CENT, cents};
 use crate::day::{Day, Refused};
+use crate::generate::{NODES, Task, Uses, generate};
 use crate::plan::{Fits, Keys, Room, Route};
 use crate::problem::Problem;
 use crate::random::Random;
 use crate::timing::solve;
+use std::collections::HashSet;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
@@ -37,6 +39,9 @@ pub struct Found {
     pub unassigned: Vec<usize>,
     /// The plan's value.
     pub value: i128,
+    /// The least whole cents that any plan can cost which leaves out no more visits and uses no more buffer and
+    /// overtime than this one, or `None` when that was not worked out in the time.
+    pub bound: Option<i64>,
     /// Iterations done, over all threads.
     pub iterations: u64,
 }
@@ -79,11 +84,13 @@ pub struct Tuning {
     pub blink: f64,
     /// Iterations between two exchanges of the threads' plans.
     pub round: u64,
+    /// The share of the time kept for a lower bound and the best plan from all routes seen; 0 leaves both out.
+    pub proof: f64,
 }
 
 impl Default for Tuning {
     fn default() -> Self {
-        Self { removed: 8.0, longest: 10, heat: (1_000.0, 10.0), blink: 0.01, round: 2_000 }
+        Self { removed: 8.0, longest: 10, heat: (1_000.0, 10.0), blink: 0.01, round: 2_000, proof: 0.5 }
     }
 }
 
@@ -94,6 +101,12 @@ struct Plan {
     /// The visits left out.
     absent: Vec<usize>,
     value: i128,
+}
+
+impl Plan {
+    fn uses(&self, problem: &Problem) -> Option<Uses> {
+        Uses::of(problem, self.routes.iter().map(|route| route.visits.as_slice()))
+    }
 }
 
 /// What every thread reads.
@@ -125,37 +138,115 @@ pub fn search(
     if limits.time.is_none() && limits.iterations.is_none() {
         return Err(Refused("a search needs a time or an iteration limit".into()));
     }
-    let clock = Clock { began: Instant::now(), limits, cancel };
     let setting = Setting::new(day, problem, tuning);
     let start = setting.start(day)?;
     let mut workers: Vec<Worker> =
         (0..limits.threads.max(1)).map(|index| Worker::new(&setting, &start, limits.seed, index)).collect();
-    let mut done = 0;
+    let began = Instant::now();
+    let mut proof = Proof::default();
+    // A short search often finds the best plan already, so the first proof comes early.
+    let stages: &[(f64, f64)] = if tuning.proof > 0.0 { &[(EARLY, EARLY), (1.0, 1.0)] } else { &[(1.0, 0.0)] };
+    let time = limits.time;
+    let mut left = time;
     loop {
-        let length = limits.iterations.map_or(tuning.round, |most| tuning.round.min(most - done));
-        if length == 0 || clock.over() {
+        let limits = Limits { time: left, ..limits };
+        let mut clock = Clock { began: Instant::now(), limits, kept: tuning.proof, proving: Duration::ZERO, cancel };
+        for &(searched, proven) in stages {
+            clock.search(&mut workers, searched);
+            if proven > 0.0 && !clock.cancelled() {
+                let began = Instant::now();
+                proof.go_on(&setting, day, &mut workers, limits.threads.max(1), clock.until(proven), cancel);
+                clock.proving += began.elapsed();
+            }
+            if proof.done {
+                break;
+            }
+        }
+        // A proof that ended early without settling the day leaves time to search again from the best plan.
+        left = time.map(|time| time.saturating_sub(began.elapsed()));
+        let worthwhile = time.zip(left).is_some_and(|(time, left)| left > time / 20);
+        if proof.done || clock.cancelled() || limits.iterations.is_some() || !worthwhile {
             break;
         }
-        if let [only] = workers.as_mut_slice() {
-            only.run(length, done, &clock);
-        } else {
-            std::thread::scope(|scope| {
-                for worker in &mut workers {
-                    scope.spawn(|| worker.run(length, done, &clock));
-                }
-            });
-        }
-        done += length;
-        share(&mut workers);
     }
     let iterations = workers.iter().map(|worker| worker.iterations).sum();
     let best = workers.into_iter().map(|worker| worker.best).min_by_key(|plan| plan.value).unwrap_or(start);
     Ok(Found {
+        bound: best.uses(problem).and_then(|uses| proof.holds(&uses)),
         routes: best.routes.into_iter().map(|route| route.visits).collect(),
         unassigned: best.absent,
         value: best.value,
         iterations,
     })
+}
+
+/// The part of the search, and of the time kept for the proof, that the first stage takes.
+const EARLY: f64 = 0.15;
+
+/// What route generation has shown so far.
+#[derive(Default)]
+struct Proof {
+    /// The bound in cents on every plan within these uses.
+    bound: Option<i64>,
+    uses: Uses,
+    /// Whether no plan is better.
+    done: bool,
+    /// The routes generated, for the next stage.
+    routes: Vec<(usize, Vec<usize>)>,
+}
+
+impl Proof {
+    /// The bound, if it is about a plan with these uses too. A better plan may use more buffer when it uses less
+    /// overtime.
+    fn holds(&self, uses: &Uses) -> Option<i64> {
+        self.bound.filter(|_| uses.within(&self.uses))
+    }
+
+    /// Whether the bound leaves no better plan. With overtime, buffer or visits left out there may be a dearer plan that
+    /// is better, and the bound says nothing about those.
+    fn settles(&self) -> bool {
+        self.uses.only_costs() && self.bound.is_some_and(|bound| cents(self.uses.cost) <= bound)
+    }
+
+    /// Bounds the best plan's cost, and gives the first worker a cheaper plan when there is one.
+    fn go_on(
+        &mut self,
+        setting: &Setting,
+        day: &Day,
+        workers: &mut [Worker],
+        threads: usize,
+        until: Option<Instant>,
+        cancel: &AtomicBool,
+    ) {
+        let problem = setting.problem;
+        let Some(best) = workers.iter().map(|worker| &worker.best).min_by_key(|plan| plan.value).cloned() else {
+            return;
+        };
+        let mut pool = std::mem::take(&mut self.routes);
+        workers.iter_mut().for_each(|worker| pool.append(&mut worker.pool));
+        let outcome = generate(&Task {
+            problem,
+            locked: day.technicians.iter().map(|technician| &technician.route[..technician.locked]).collect(),
+            plan: best.routes.iter().map(|route| route.visits.clone()).collect(),
+            pool,
+            threads,
+            nodes: NODES,
+            until,
+            cancel,
+        });
+        let earlier = best.uses(problem).and_then(|uses| self.holds(&uses));
+        self.bound = outcome.bound.max(earlier);
+        self.routes = outcome.routes;
+        let cheaper = outcome.plan.and_then(|routes| setting.plan(routes)).filter(|plan| plan.value < best.value);
+        let plan = cheaper.unwrap_or(best);
+        let Some(uses) = plan.uses(problem) else { return };
+        self.uses = uses;
+        self.done = self.settles();
+        if let Some(worker) = workers.first_mut() {
+            worker.best.clone_from(&plan);
+            worker.take(plan);
+        }
+    }
 }
 
 /// The worker with the worst current plan goes on from the best plan found.
@@ -171,22 +262,59 @@ fn share(workers: &mut [Worker]) {
     }
 }
 
+/// The time and iterations of a search, without the time spent on proofs.
 struct Clock<'a> {
     began: Instant,
     limits: Limits,
+    /// The share of the time kept for proofs, and what they have used.
+    kept: f64,
+    proving: Duration,
     cancel: &'a AtomicBool,
 }
 
 impl Clock<'_> {
-    fn over(&self) -> bool {
-        self.cancel.load(Ordering::Relaxed) || self.limits.time.is_some_and(|time| self.began.elapsed() >= time)
+    fn cancelled(&self) -> bool {
+        self.cancel.load(Ordering::Relaxed)
     }
 
     /// The share of the search that is done.
     fn progress(&self, iteration: u64) -> f64 {
         let counted = self.limits.iterations.map_or(0.0, |most| iteration as f64 / most as f64);
-        let timed = self.limits.time.map_or(0.0, |time| self.began.elapsed().as_secs_f64() / time.as_secs_f64());
+        let timed = self.limits.time.map_or(0.0, |time| {
+            (self.began.elapsed() - self.proving).as_secs_f64() / (time.as_secs_f64() * (1.0 - self.kept))
+        });
         counted.max(timed).min(1.0)
+    }
+
+    /// When a proof has to end that may use this share of the time kept for proofs, on top of what is unused.
+    fn until(&self, share: f64) -> Option<Instant> {
+        let time = self.limits.time?;
+        let end = self.began + time;
+        Some(if share < 1.0 { (Instant::now() + time.mul_f64(self.kept * share)).min(end) } else { end })
+    }
+
+    /// Runs every worker until this share of the search is done.
+    fn search(&self, workers: &mut [Worker], share: f64) {
+        let round = workers.first().map_or(1, |worker| worker.setting.tuning.round.max(1));
+        let most = self.limits.iterations.map(|most| (most as f64 * share) as u64);
+        loop {
+            let done = workers.first().map_or(0, |worker| worker.done);
+            let length = most.map_or(round, |most| round.min(most.saturating_sub(done)));
+            if length == 0 || self.cancelled() || self.progress(done) >= share {
+                break;
+            }
+            if let [only] = workers {
+                only.run(length, share, self);
+            } else {
+                std::thread::scope(|scope| {
+                    for worker in workers.iter_mut() {
+                        scope.spawn(|| worker.run(length, share, self));
+                    }
+                });
+            }
+            workers.iter_mut().for_each(|worker| worker.done = done + length);
+            crate::search::share(workers);
+        }
     }
 }
 
@@ -238,6 +366,19 @@ impl<'a> Setting<'a> {
         Ok(Plan { routes, absent, value })
     }
 
+    /// The plan with these routes, or `None` when one does not hold.
+    fn plan(&self, routes: Vec<Vec<usize>>) -> Option<Plan> {
+        let timed = |(index, visits)| {
+            let mut route = Route::new(visits);
+            route.retime(self.problem, &self.keys, index).then_some(route)
+        };
+        let routes = routes.into_iter().enumerate().map(timed).collect::<Option<Vec<_>>>()?;
+        let served: HashSet<usize> = routes.iter().flat_map(|route| route.visits.iter().copied()).collect();
+        let absent: Vec<usize> = (0..self.problem.visits.len()).filter(|visit| !served.contains(visit)).collect();
+        let value = self.value(&routes, &absent);
+        Some(Plan { routes, absent, value })
+    }
+
     fn value(&self, routes: &[Route], absent: &[usize]) -> i128 {
         routes.iter().map(|route| route.value).sum::<i128>() + self.problem.weights.unassigned * absent.len() as i128
     }
@@ -257,8 +398,16 @@ struct Worker<'a> {
     out: Vec<usize>,
     fits: Fits,
     room: Room,
+    /// The routes of every plan gone on from, with their technicians, and their hashes.
+    pool: Vec<(usize, Vec<usize>)>,
+    pooled: HashSet<u64>,
+    /// Iterations of the rounds behind it, and those really done.
+    done: u64,
     iterations: u64,
 }
+
+/// The most routes a thread remembers.
+const POOL: usize = 100_000;
 
 const NOWHERE: usize = usize::MAX;
 
@@ -275,6 +424,9 @@ impl<'a> Worker<'a> {
             out: Vec::new(),
             fits: Fits::new(16),
             room: Room::default(),
+            pool: Vec::new(),
+            pooled: HashSet::new(),
+            done: 0,
             iterations: 0,
         };
         worker.take(start.clone());
@@ -289,7 +441,8 @@ impl<'a> Worker<'a> {
         self.current = plan;
     }
 
-    fn run(&mut self, length: u64, done: u64, clock: &Clock) {
+    /// Runs this many iterations, or fewer when `share` of the search is done.
+    fn run(&mut self, length: u64, share: f64, clock: &Clock) {
         if self.setting.problem.visits.is_empty() {
             return;
         }
@@ -297,10 +450,11 @@ impl<'a> Worker<'a> {
         let mut heat = hot;
         for step in 0..length {
             if step % 32 == 0 {
-                if clock.over() {
+                let progress = clock.progress(self.done + step);
+                if clock.cancelled() || (clock.limits.time.is_some() && progress >= share) {
                     return;
                 }
-                heat = hot * (cold / hot).powf(clock.progress(done + step)) * NUMERATORS_PER_CENT as f64;
+                heat = hot * (cold / hot).powf(progress) * NUMERATORS_PER_CENT as f64;
             }
             self.iterations += 1;
             // 1 - unit() is in (0, 1], so its logarithm is a number.
@@ -321,6 +475,10 @@ impl<'a> Worker<'a> {
                 std::mem::swap(&mut self.current.absent, &mut self.out);
                 for (index, _) in self.before.drain(..) {
                     self.changed[index] = false;
+                    let route = &self.current.routes[index];
+                    if self.pool.len() < POOL && !route.visits.is_empty() && self.pooled.insert(route.hash) {
+                        self.pool.push((index, route.visits.clone()));
+                    }
                 }
                 if value < self.best.value {
                     self.best.clone_from(&self.current);
@@ -452,5 +610,41 @@ impl<'a> Worker<'a> {
             !holds
         });
         self.out = out;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const CENT: i64 = NUMERATORS_PER_CENT;
+
+    fn proof(bound: i64, uses: Uses) -> Proof {
+        Proof { bound: Some(bound), uses, ..Proof::default() }
+    }
+
+    #[test]
+    fn a_bound_is_kept_for_plans_that_use_no_more() {
+        let uses = Uses { cost: 500 * CENT, buffer: 60, overtime: 30, absent: 1 };
+        let proof = proof(400, uses);
+        for less in [Uses { overtime: 0, ..uses }, Uses { buffer: 0, ..uses }, Uses { absent: 0, ..uses }, uses] {
+            assert_eq!(proof.holds(&Uses { cost: 900 * CENT, ..less }), Some(400));
+        }
+        // Less overtime makes the first a better plan, but it is not one that the bound was worked out for.
+        for more in
+            [Uses { overtime: 0, buffer: 61, ..uses }, Uses { overtime: 31, ..uses }, Uses { absent: 2, ..uses }]
+        {
+            assert_eq!(proof.holds(&more), None);
+        }
+    }
+
+    #[test]
+    fn only_a_plan_that_just_costs_money_is_settled_by_its_cost() {
+        let plain = Uses { cost: 500 * CENT, ..Uses::default() };
+        assert!(proof(500, plain).settles() && !proof(499, plain).settles());
+        assert!(!Proof { uses: plain, ..Proof::default() }.settles());
+        for scarce in [Uses { buffer: 1, ..plain }, Uses { overtime: 1, ..plain }, Uses { absent: 1, ..plain }] {
+            assert!(!proof(500, scarce).settles(), "{scarce:?}");
+        }
     }
 }

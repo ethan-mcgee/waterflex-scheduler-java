@@ -9,7 +9,7 @@ rust-version = "1.101"
 publish = false
 
 [workspace.lints.rust]
-unsafe_code = "forbid"
+unsafe_code = "deny"
 missing_docs = "warn"
 
 [workspace.lints.clippy]
@@ -19,6 +19,9 @@ todo = "warn"
 unwrap_used = "warn"
 
 [workspace.dependencies]
+# The linear and integer programs of route generation. It compiles the HiGHS C++ sources it carries, with CMake.
+highs = "2.4"
+highs-sys = "1.16"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 smallvec = "1"
