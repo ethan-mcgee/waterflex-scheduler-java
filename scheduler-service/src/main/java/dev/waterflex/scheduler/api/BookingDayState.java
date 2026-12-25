@@ -183,6 +183,9 @@ public record BookingDayState(Map<String, TechnicianState> technicians, Map<Stri
         return new BookingDayState(technicians, Required.value(Map.of()));
     }
 
+    /** Whether a route differs from the host's, by a hold or by a move that was made for one. */
+    boolean rearranged() { return technicians.values().stream().anyMatch(technician -> !technician.route().equals(technician.expected())); }
+
     /** The same day without these holds. The moves made for them stay, as in the portal. */
     BookingDayState without(Set<String> ended) {
         Map<String, TechnicianState> remaining = new TreeMap<>();
