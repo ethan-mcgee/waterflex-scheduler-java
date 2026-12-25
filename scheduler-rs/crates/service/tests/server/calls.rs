@@ -4,6 +4,7 @@ use crate::common::serve;
 use crate::host::{
     DATABASE, Host, Roads, cable, connect, database, large, owner, renamed, request, small, until, variables,
 };
+use crate::replica::Replica;
 use axum::Router;
 use axum::extract::State;
 use axum::http::header::{ALLOW, CONTENT_LENGTH, RETRY_AFTER, WWW_AUTHENTICATE};
@@ -11,7 +12,9 @@ use axum::http::{Method, StatusCode};
 use axum::routing::get;
 use serde_json::{Value, json};
 use service::api::VERSION;
-use service::store::MIGRATIONS;
+use service::draft::Point;
+use service::settings::Settings;
+use service::store::{Drive, MIGRATIONS, Store};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
@@ -235,6 +238,39 @@ async fn asks_again_for_a_road_only_after_a_month() {
         assert_eq!(host.daily(&renamed(&request)).await.problem(422, "CURRENT_ROUTES_INFEASIBLE", None), message);
         assert_eq!(roads.asked(), 2 * asked);
     }
+}
+
+/// The time that a lookup takes must not depend on how many roads are kept, nor on how well the database knows its table.
+#[tokio::test]
+#[ignore = "needs a database"]
+async fn reads_no_more_roads_than_it_needs() {
+    let replica = Replica::new("lookup", &Roads::new("map"), &[]).await;
+    // The database has not counted the roads of this map yet, as after a change of the map.
+    let fill = r#"ALTER TABLE road_route_cache SET (autovacuum_enabled = false);
+        INSERT INTO road_route_cache
+            (id, "originKey", "destinationKey", profile, "mapVersion", seconds, meters, routable)
+        SELECT number, '41.' || 10000 + number / 200 || ',-96.00000', '41.' || 10000 + number % 200 || ',-96.10000',
+            'car', 'map', number, 1000, true
+        FROM generate_series(0, 39999) AS number"#;
+    replica.host.database.batch_execute(fill).await.expect("roads");
+    let north = |step: i32| 41.1 + f64::from(step) / 1e5;
+    let drives: Vec<Drive> =
+        (0..300).map(|step| (Point::new(north(step % 200), -96.0), Point::new(north(step / 2), -96.1))).collect();
+    let settings = Settings::read(|name| replica.variables.get(name).cloned()).map_err(|what| panic!("{what}"));
+    let store = Store::new(settings.expect("settings").database, 1);
+    let roads = store.roads("map", &drives).await.expect("roads");
+    assert_eq!(roads.len(), 300);
+    assert_eq!(roads[&drives[299]].map(|road| road.seconds), Some(99 * 200 + 149));
+    // A connection tells what it has read when it ends.
+    drop(store);
+    let mut read = 0;
+    until(async || {
+        let count = "SELECT seq_tup_read + idx_tup_fetch FROM pg_stat_user_tables WHERE relname = 'road_route_cache'";
+        read = replica.host.database.query_one(count, &[]).await.expect("the counts").get::<_, i64>(0);
+        read > 0
+    })
+    .await;
+    assert_eq!(read, 300);
 }
 
 #[tokio::test]

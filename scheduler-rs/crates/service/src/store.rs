@@ -297,10 +297,16 @@ impl Store {
     pub async fn roads(&self, map: &str, drives: &[Drive]) -> Result<HashMap<Drive, Option<Road>>, Failure> {
         within(async {
             let (from, to) = ends(drives.iter());
-            let select = r#"SELECT (at - 1)::integer, seconds, meters, routable
+            // Each road is looked up on its own. For a plain join the database would guess how many roads the map has, and
+            // when it knows too little about a new map it compares every road with every drive.
+            let select = r#"SELECT (at - 1)::integer, road.*
                 FROM unnest($2::text[], $3::text[]) WITH ORDINALITY AS drive (origin, destination, at)
-                JOIN road_route_cache ON "originKey" = origin AND "destinationKey" = destination
-                WHERE "mapVersion" = $1 AND profile = 'car' AND "fetchedAt" > CURRENT_TIMESTAMP - INTERVAL '30 days'"#;
+                CROSS JOIN LATERAL (
+                    SELECT seconds, meters, routable FROM road_route_cache
+                    WHERE "originKey" = origin AND "destinationKey" = destination AND profile = 'car'
+                        AND "mapVersion" = $1 AND "fetchedAt" > CURRENT_TIMESTAMP - INTERVAL '30 days'
+                    LIMIT 1
+                ) AS road"#;
             let mut roads = HashMap::with_capacity(drives.len());
             for row in self.0.get().await?.query(select, &[&map, &from, &to]).await? {
                 let at = usize::try_from(row.try_get::<_, i32>(0)?).ok().and_then(|at| drives.get(at));
