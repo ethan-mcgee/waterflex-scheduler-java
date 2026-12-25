@@ -240,24 +240,36 @@ async fn asks_again_for_a_road_only_after_a_month() {
     }
 }
 
-/// The time that a lookup takes must not depend on how many roads are kept, nor on how well the database knows its table.
+/// The time that a lookup takes must not depend on how many roads are kept, nor on what the database knew of its table or
+/// how it went about a lookup when there were only a few.
 #[tokio::test]
 #[ignore = "needs a database"]
 async fn reads_no_more_roads_than_it_needs() {
     let replica = Replica::new("lookup", &Roads::new("map"), &[]).await;
-    // The database has not counted the roads of this map yet, as after a change of the map.
-    let fill = r#"ALTER TABLE road_route_cache SET (autovacuum_enabled = false);
-        INSERT INTO road_route_cache
-            (id, "originKey", "destinationKey", profile, "mapVersion", seconds, meters, routable)
-        SELECT number, '41.' || 10000 + number / 200 || ',-96.00000', '41.' || 10000 + number % 200 || ',-96.10000',
-            'car', 'map', number, 1000, true
-        FROM generate_series(0, 39999) AS number"#;
-    replica.host.database.batch_execute(fill).await.expect("roads");
+    let fill = async |numbers: &str| {
+        let fill = format!(
+            r#"INSERT INTO road_route_cache
+                (id, "originKey", "destinationKey", profile, "mapVersion", seconds, meters, routable)
+            SELECT number, '41.' || 10000 + number / 200 || ',-96.00000', '41.' || 10000 + number % 200 || ',-96.10000',
+                'car', 'map', number, 1000, true
+            FROM generate_series({numbers}) AS number"#
+        );
+        replica.host.database.batch_execute(&fill).await.expect("roads");
+    };
     let north = |step: i32| 41.1 + f64::from(step) / 1e5;
     let drives: Vec<Drive> =
         (0..300).map(|step| (Point::new(north(step % 200), -96.0), Point::new(north(step / 2), -96.1))).collect();
     let settings = Settings::read(|name| replica.variables.get(name).cloned()).map_err(|what| panic!("{what}"));
     let store = Store::new(settings.expect("settings").database, 1);
+    // From here on the database counts the roads no more, as if all others were fetched at once.
+    fill("0, 4").await;
+    let count = "ALTER TABLE road_route_cache SET (autovacuum_enabled = false)";
+    replica.host.database.batch_execute(count).await.expect("a table that is left alone");
+    replica.host.database.batch_execute("VACUUM ANALYZE road_route_cache").await.expect("the count");
+    for _ in 0..10 {
+        assert_eq!(store.roads("map", &drives[..1]).await.expect("roads").len(), 1);
+    }
+    fill("5, 39999").await;
     let roads = store.roads("map", &drives).await.expect("roads");
     assert_eq!(roads.len(), 300);
     assert_eq!(roads[&drives[299]].map(|road| road.seconds), Some(99 * 200 + 149));
@@ -267,10 +279,10 @@ async fn reads_no_more_roads_than_it_needs() {
     until(async || {
         let count = "SELECT seq_tup_read + idx_tup_fetch FROM pg_stat_user_tables WHERE relname = 'road_route_cache'";
         read = replica.host.database.query_one(count, &[]).await.expect("the counts").get::<_, i64>(0);
-        read > 0
+        read >= 300
     })
     .await;
-    assert_eq!(read, 300);
+    assert!(read < 400, "{read} rows");
 }
 
 #[tokio::test]

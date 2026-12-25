@@ -3,7 +3,7 @@
 //! Whoever changes a date locks its row, and several rows in [one order](DayKey::order), so that no two calls wait for
 //! each other. A slot's offer is only changed by who has its date. The Java scheduler goes by the same rules.
 
-use super::{Claim, Declined, Failure, PATIENCE, Store, as_tenant, complete, take, within};
+use super::{Claim, Declined, Failure, PATIENCE, Store, Transaction, as_tenant, complete, take, within};
 use crate::answer::{Document, Problem, Reply};
 use crate::booking::offers::{Horizon, OfferSet};
 use crate::booking::reconcile::Ending;
@@ -11,7 +11,6 @@ use crate::booking::state::DayState;
 use crate::commit::CommitReceipt;
 use crate::json::{self, Invalid, named};
 use crate::time::{Date, Instant};
-use deadpool_postgres::Transaction;
 use jiff::Timestamp;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fmt::Display;
@@ -222,7 +221,7 @@ impl Store {
     /// When the database cannot tell.
     pub async fn booked(&self, tenant: &str, metro: &str, horizon: Horizon, job: &str) -> Result<Booked, Failure> {
         within(async {
-            let mut client = self.0.get().await?;
+            let mut client = self.connect().await?;
             let store = as_tenant(&mut client, tenant).await?;
             // In this order: a slot that comes in between is not among those that the publication knows of.
             let held = held_for(&store, tenant, job).await?;
@@ -239,7 +238,7 @@ impl Store {
     /// When the database did not do it.
     pub async fn publish(&self, claim: &Claim, publication: &Publication) -> Result<Kept, Failure> {
         within(async {
-            let mut client = self.0.get().await?;
+            let mut client = self.connect().await?;
             let store = as_tenant(&mut client, &claim.tenant).await?;
             let (tenant, Publication { metro, job, held, days, set }) = (&claim.tenant, publication);
             // Searches for one job are published one after the other, even when they have no date in common.
@@ -294,7 +293,7 @@ impl Store {
         judge: impl FnOnce(Option<&MadeSet>) -> Result<Choice, Problem> + Send,
     ) -> Result<Reply, Declined> {
         within(async {
-            let mut client = self.0.get().await?;
+            let mut client = self.connect().await?;
             let store = as_tenant(&mut client, tenant).await?;
             // Whoever sends the same request now waits for the end of the transaction, which is the end of the claim.
             let claim = take(&store, tenant, operation, own, PATIENCE).await?;
@@ -319,7 +318,7 @@ impl Store {
     /// When the database cannot tell.
     pub async fn held(&self, tenant: &str, slot: &str) -> Result<Option<Held>, Failure> {
         within(async {
-            let mut client = self.0.get().await?;
+            let mut client = self.connect().await?;
             let store = as_tenant(&mut client, tenant).await?;
             let select = r#"SELECT o.id, o.status, s.id, s.status, s."expiresAt", s."jobId", s."metroId",
                     o."serviceDate"::text, d.version, d."stateJson"::text, r."receiptJson"::text
@@ -358,7 +357,7 @@ impl Store {
     /// When the database did not do it.
     pub async fn confirm(&self, claim: &Claim, settlement: &Settlement) -> Result<Kept, Failure> {
         within(async {
-            let mut client = self.0.get().await?;
+            let mut client = self.connect().await?;
             let store = as_tenant(&mut client, &claim.tenant).await?;
             let (tenant, Settlement { day, confirmed, reply }) = (&claim.tenant, settlement);
             if let Some(day) = day
