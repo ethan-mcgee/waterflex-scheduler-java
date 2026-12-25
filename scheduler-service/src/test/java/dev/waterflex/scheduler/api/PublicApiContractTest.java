@@ -303,6 +303,18 @@ class PublicApiContractTest {
             assertThrows(IllegalArgumentException.class, () -> PublicRequests.read(Required.value(current.replace("18710", bound)), PublicResponses.DailyProposal.class), bound);
     }
 
+    @Test void aRouteSaysHowBusyItsTechnicianIsOrNothing() {
+        String current = example("DailyProposal"), minutes = "\"paidMinutes\":108,\"regularMinutes\":540,";
+        assertTrue(current.contains(minutes), current);
+        var route = Required.value(PublicRequests.read(current, PublicResponses.DailyProposal.class).routes().getFirst());
+        assertEquals(List.of(108L, 540L), List.of(Required.value(route.paidMinutes()), Required.value(route.regularMinutes())));
+        var before = PublicRequests.read(Required.value(current.replace(minutes, "")), PublicResponses.DailyProposal.class);
+        assertNull(Required.value(before.routes().getFirst()).paidMinutes());
+        assertFalse(CalculationJson.write(Required.value(before.routes().getFirst())).contains("Minutes"), "left out in a proposal stored before 1.17.0, never sent as 0 or null");
+        for (String wrong : List.of("\"paidMinutes\":108,", "\"regularMinutes\":540,", "\"paidMinutes\":541,\"regularMinutes\":540,", "\"paidMinutes\":-1,\"regularMinutes\":540,"))
+            assertThrows(IllegalArgumentException.class, () -> PublicRequests.read(Required.value(current.replace(minutes, wrong)), PublicResponses.DailyProposal.class), wrong);
+    }
+
     @Test void anOfferSetStoredBeforeTheRefinementFieldReplaysWithoutInventingOne() {
         String current = example("OfferSet");
         assertTrue(current.contains("\"refinement\":\"SHORTENED\""), current);

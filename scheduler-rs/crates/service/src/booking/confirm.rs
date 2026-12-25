@@ -194,7 +194,7 @@ fn settle(
     let mut routes = Vec::new();
     for (technician, who) in day.technicians.iter().enumerate() {
         match timed(&day, &tables, technician, &who.route)? {
-            Some(Timed { route, .. }) => routes.push(draft.route(technician, &route)),
+            Some(Timed { route, .. }) => routes.push(draft.route(&day, technician, &route)),
             None if kept.state.technicians.get(&who.id).is_some_and(|known| known.route == known.expected) => {}
             None => {
                 let kept = HostDay::from(&host).without_holds(kept);

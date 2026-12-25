@@ -92,6 +92,18 @@ test("a proposal whose route has a lunch reaches the page: every route the sched
   assert.equal(apiProposal.safeParse({ ...sent, routes: [{ ...withLunch.routes[0], lunch: null }] }).success, false, "No lunch is a missing key, never null");
 });
 
+test("a route says how busy its technician is with both numbers or with none, and both reach the page", () => {
+  const busy = (minutes: object): DailyProposal => ({ ...improved, routes: improved.routes.map(route => ({ ...route, ...minutes })) });
+  for (const [minutes, valid] of [[{}, true], [{ paidMinutes: 442, regularMinutes: 480 }, true], [{ paidMinutes: 0, regularMinutes: 0 }, true],
+    [{ paidMinutes: 481, regularMinutes: 480 }, false], [{ paidMinutes: 442 }, false], [{ regularMinutes: 480 }, false], [{ paidMinutes: null, regularMinutes: null }, false]] as const)
+    assert.equal(dailyProposal.safeParse(busy(minutes)).success, valid, JSON.stringify(minutes));
+  const { routes } = storedProposal.parse({ proposal: busy({ paidMinutes: 442, regularMinutes: 480 }), technicianDays: covered, baseline: [] }).proposal;
+  const sent = { proposalId: improved.proposalId, serviceDate: DATE, createdAt: "2026-10-11T21:04:17.123Z", decision: improved.decision,
+    reason: improved.reason, costCents: improved.costCents, state: "OPEN", committedAt: null, refusal: null, deniedAt: null, routes,
+    unresolvedAppointmentIds: [], skippedTechnicianDays: [], changes: [], overnightRunId: null };
+  assert.deepEqual(apiProposal.parse(sent).routes.map(route => [route.paidMinutes, route.regularMinutes]), [[442, 480], [442, 480]]);
+});
+
 test("a proposal's lower bound is optional, never above its cost, and kept with the stored proposal", () => {
   for (const [costLowerBoundCents, valid] of [[undefined, true], [0, true], [9000, true], [9001, false], [-1, false], [null, false]] as const)
     assert.equal(dailyProposal.safeParse({ ...improved, costLowerBoundCents }).success, valid, String(costLowerBoundCents));

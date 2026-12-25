@@ -79,6 +79,14 @@ test("a proposal's lower bound is optional and never above its cost", () => {
     assert.equal(SPEC_SCHEMAS.DailyProposal.safeParse({ ...proposal, costLowerBoundCents }).success, valid, String(costLowerBoundCents));
 });
 
+test("a route says how busy its technician is with both numbers or with none", () => {
+  const route = { technicianId: "tech-1", serviceDate: "2026-10-12", stops: [] };
+  for (const [minutes, valid] of [[{}, true], [{ paidMinutes: 108, regularMinutes: 540 }, true], [{ paidMinutes: 0, regularMinutes: 0 }, true], [{ paidMinutes: 540, regularMinutes: 540 }, true],
+    [{ paidMinutes: 541, regularMinutes: 540 }, false], [{ paidMinutes: 108 }, false], [{ regularMinutes: 540 }, false], [{ paidMinutes: -1, regularMinutes: 540 }, false],
+    [{ paidMinutes: null, regularMinutes: null }, false]] as const)
+    assert.equal(SPEC_SCHEMAS.PlannedRoute.safeParse({ ...route, ...minutes }).success, valid, JSON.stringify(minutes));
+});
+
 test("instants must carry an offset", () => {
   assert.equal(SPEC_SCHEMAS.Hold.safeParse({ holdId: "h", offerId: "o", expiresAt: "2026-10-12T15:10:00" }).success, false);
   assert.equal(SPEC_SCHEMAS.Hold.safeParse({ holdId: "h", offerId: "o", expiresAt: "2026-10-12T15:10:00-05:00" }).success, true);

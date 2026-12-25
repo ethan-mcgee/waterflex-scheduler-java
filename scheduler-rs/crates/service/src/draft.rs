@@ -1,6 +1,8 @@
 //! From the facts of a date to the engine's day, and from the engine's routes to the answer.
 
-use crate::answer::{Decision, PlannedLunch, PlannedRoute, PlannedStop, Proposal, SkipReason, SkippedTechnicianDay};
+use crate::answer::{
+    Decision, Load, PlannedLunch, PlannedRoute, PlannedStop, Proposal, SkipReason, SkippedTechnicianDay,
+};
 use crate::decimal::Decimal;
 use crate::facts::{self, Address, Appointment, Lunch, LunchOrder, Rates, Snapshot, TechnicianDay, Window};
 use crate::request::Request;
@@ -8,6 +10,7 @@ use crate::store::Drive;
 use crate::time::{Date, Instant};
 use engine::checker::Plan;
 use engine::day::{self, Day, Leg, Span};
+use engine::problem::capacity;
 use std::collections::{HashMap, HashSet};
 use std::fmt;
 use std::ops::Range;
@@ -396,18 +399,18 @@ impl<'a> Draft<'a> {
         self.buffer().and(i64::try_from(stops.filter(|stop| stop.inside_buffer()).count()).ok())
     }
 
-    /// The answer to this request with this plan's routes.
+    /// The answer to this request with this plan's routes, which are for this day.
     #[must_use]
     pub fn proposal(
         &self,
         request: &Request,
         id: String,
         (decision, reason): (Decision, &str),
-        plan: &Plan,
+        (day, plan): (&Day, &Plan),
         bound: Option<i64>,
     ) -> Proposal {
-        let routes: Vec<PlannedRoute> =
-            plan.routes.iter().enumerate().map(|(technician, route)| self.route(technician, route)).collect();
+        let routes = plan.routes.iter().enumerate().map(|(technician, route)| self.route(day, technician, route));
+        let routes: Vec<PlannedRoute> = routes.collect();
         Proposal {
             proposal_id: id,
             input_revision: request.revision(),
@@ -423,10 +426,10 @@ impl<'a> Draft<'a> {
         }
     }
 
-    /// The route of this technician as an answer tells it.
+    /// The route that this technician has on the engine's day, as an answer tells it.
     #[must_use]
-    pub fn route(&self, technician: usize, route: &engine::checker::PlannedRoute) -> PlannedRoute {
-        let (day, at) = (self.seats[technician].day, |second| self.date.at(second));
+    pub fn route(&self, day: &Day, technician: usize, route: &engine::checker::PlannedRoute) -> PlannedRoute {
+        let (who, at) = (&day.technicians[technician], |second| self.date.at(second));
         let visits = route.trips.iter().flat_map(|trip| trip.visits.iter().zip(&trip.arrivals));
         let stops = visits.zip(0..).map(|((&visit, &arrival), sequence)| {
             let stop = &self.stops[visit];
@@ -438,13 +441,13 @@ impl<'a> Draft<'a> {
                 arrival_buffer_start: self.buffer_start(stop.window),
             }
         });
-        let lunch = day.lunch.zip(route.lunch);
+        let lunch = who.lunch.zip(route.lunch);
         PlannedRoute {
-            technician_id: day.technician_id.clone(),
+            technician_id: who.id.clone(),
             service_date: self.date,
             stops: stops.collect(),
-            lunch: lunch
-                .map(|(rule, start)| PlannedLunch { start: at(start), end: at(start + rule.duration_minutes * 60) }),
+            lunch: lunch.map(|(rule, start)| PlannedLunch { start: at(start), end: at(start + rule.minutes * 60) }),
+            load: Some(Load { paid_minutes: route.paid(who), regular_minutes: capacity(who) }),
         }
     }
 }

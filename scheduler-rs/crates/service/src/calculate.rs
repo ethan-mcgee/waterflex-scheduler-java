@@ -10,6 +10,7 @@ use engine::daily::{Effort, Reason, current, improve, repair};
 use engine::day::{Day, Refused};
 use engine::diagnosis::Broken;
 use engine::problem::Problem as Tables;
+use engine::replan::with_absence;
 use engine::search::{Limits, Tuning};
 use std::sync::atomic::AtomicBool;
 use std::time::Duration;
@@ -90,7 +91,7 @@ pub fn calculate(
     };
     let nothing = |id, plan: &Plan| {
         let reason = if absence.is_none() { "No appointments to optimize" } else { "No appointments to repair" };
-        Ok(draft.proposal(request, id, (Decision::NoImprovement, reason), plan, None))
+        Ok(draft.proposal(request, id, (Decision::NoImprovement, reason), (day, plan), None))
     };
     if draft.days().len() == 0 {
         return nothing(id, &Plan::default());
@@ -109,7 +110,11 @@ pub fn calculate(
         Some((technician, off)) => repair(day, &own, technician, off, effort, cancel),
     };
     let answer = answer?;
-    Ok(draft.proposal(request, id, verdict(answer.reason), &answer.plan, answer.bound))
+    // Only the routes of a repair that was found are for the day with the new time off.
+    let changed = off.filter(|_| answer.reason == Reason::Repaired);
+    let changed = changed.map(|(technician, off)| with_absence(day, technician, off)).transpose()?;
+    let day = changed.as_ref().unwrap_or(day);
+    Ok(draft.proposal(request, id, verdict(answer.reason), (day, &answer.plan), answer.bound))
 }
 
 /// The decision and its reason: the policy's code, a colon and a sentence for a dispatcher.

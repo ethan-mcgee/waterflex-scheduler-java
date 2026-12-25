@@ -59,8 +59,12 @@ export const commitReceipt = z.object({ receiptId: id,
 // lunch (spec 1.13.0) only when the technician-day carried one.
 export const plannedLunch = z.object({ start: instant, end: instant }).strict()
   .refine(lunch => Date.parse(lunch.start) < Date.parse(lunch.end), "lunch.start must be before lunch.end");
+// paidMinutes of regularMinutes (spec 1.17.0) says how busy the technician is. A proposal stored before 1.17.0 has neither.
 const plannedRoute = z.object({ technicianId: id, serviceDate, stops: z.array(z.object({ appointmentId: id, sequence: z.int().min(0),
-  plannedStart: instant, plannedEnd: instant, arrivalBufferStart: instant.optional() }).strict()), lunch: plannedLunch.optional() }).strict();
+  plannedStart: instant, plannedEnd: instant, arrivalBufferStart: instant.optional() }).strict()), lunch: plannedLunch.optional(),
+  paidMinutes: z.int().min(0).optional(), regularMinutes: z.int().min(0).optional() }).strict()
+  .refine(route => (route.paidMinutes === undefined) === (route.regularMinutes === undefined), "paidMinutes and regularMinutes come together")
+  .refine(route => (route.paidMinutes ?? 0) <= (route.regularMinutes ?? 0), "paidMinutes must be at most regularMinutes");
 // costLowerBoundCents (spec 1.15.0) comes only when the scheduler worked it out.
 export const dailyProposal = z.object({ proposalId: id, inputRevision: z.string().regex(/^[0-9a-f]{64}$/),
   decision: z.enum(["IMPROVED", "NO_IMPROVEMENT", "REJECTED_BY_POLICY"]), reason: z.string().min(1),

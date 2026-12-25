@@ -209,6 +209,13 @@ pub(crate) fn regular_minutes(technician: &crate::day::Technician) -> i64 {
     })
 }
 
+/// The minutes a technician has for regular work: those of the shift without the time off and the lunch, and at most the
+/// paid limit. Fairness compares paid minutes with these.
+#[must_use]
+pub fn capacity(technician: &crate::day::Technician) -> i64 {
+    regular_minutes(technician).min(technician.max_paid_minutes)
+}
+
 fn derive_technician(technician: &crate::day::Technician, day: &Day) -> Result<Technician, Refused> {
     let shift = technician.shift;
     let blocks = working(shift.start, shift.end + technician.max_overtime_minutes * 60, &technician.absences);
@@ -228,7 +235,7 @@ fn derive_technician(technician: &crate::day::Technician, day: &Day) -> Result<T
             })
         }
     };
-    let capacity = regular_minutes(technician).min(technician.max_paid_minutes);
+    let capacity = capacity(technician);
     let serves = day.visits.iter().any(|visit| technician.services.contains(&visit.service));
     Ok(Technician {
         blocks,

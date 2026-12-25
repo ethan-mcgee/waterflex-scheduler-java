@@ -7,10 +7,12 @@ import dev.waterflex.scheduler.optimizer.DayPlan;
 import dev.waterflex.scheduler.optimizer.PlanFacts;
 import dev.waterflex.scheduler.optimizer.PlanVisit;
 import dev.waterflex.scheduler.optimizer.RouteEvaluator;
+import dev.waterflex.scheduler.optimizer.SchedulingPolicy;
 import dev.waterflex.scheduler.optimizer.TechRoute;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
@@ -44,17 +46,23 @@ public final class PublicResponses {
 
     /**
      * {@code lunch} (spec 1.13.0) is when the technician takes the day's unpaid lunch break, present exactly when the
-     * technician-day carried one.
+     * technician-day carried one. {@code paidMinutes} of {@code regularMinutes} (spec 1.17.0) says how busy the technician
+     * is; both are null only in a proposal stored before 1.17.0.
      */
     public record PlannedRoute(String technicianId, LocalDate serviceDate, List<PlannedStop> stops,
-                               @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL) @Nullable PlannedLunch lunch) {
+                               @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL) @Nullable PlannedLunch lunch,
+                               @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL) @Nullable Long paidMinutes,
+                               @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL) @Nullable Long regularMinutes) {
         public PlannedRoute {
             Input.id(technicianId, "technicianId");
             Input.present(serviceDate, "serviceDate");
             stops = Input.list(stops, "stops");
+            if ((paidMinutes == null) != (regularMinutes == null)) throw new IllegalArgumentException("paidMinutes and regularMinutes come together");
+            if (paidMinutes != null && regularMinutes != null && (paidMinutes < 0 || paidMinutes > regularMinutes))
+                throw new IllegalArgumentException("paidMinutes must be between 0 and regularMinutes");
         }
-        /** A route whose technician-day has no lunch break. */
-        public PlannedRoute(String technicianId, LocalDate serviceDate, List<PlannedStop> stops) { this(technicianId, serviceDate, stops, null); }
+        /** A route from before spec 1.17.0 whose technician-day has no lunch break. */
+        public PlannedRoute(String technicianId, LocalDate serviceDate, List<PlannedStop> stops) { this(technicianId, serviceDate, stops, null, null, null); }
     }
 
     /** The lunch break the scheduler chose, inside the technician-day's lunch window. */
@@ -129,6 +137,16 @@ public final class PublicResponses {
         if (rule == null) return null;
         Instant start = Required.value(evaluation.lunches().get(route.getId()), "lunch for " + route.getId());
         return new PlannedLunch(start, Required.value(start.plus(Duration.ofMinutes(rule.durationMinutes()))));
+    }
+    /** A route as an answer tells it, from an evaluation in which it holds. */
+    static PlannedRoute route(DayPlan plan, TechRoute route, LocalDate serviceDate, RouteEvaluator.Result evaluation) {
+        List<PlannedStop> stops = new ArrayList<>();
+        for (int index = 0; index < route.getVisits().size(); index++) {
+            PlanVisit visit = Required.value(route.getVisits().get(index));
+            stops.add(stop(plan, visit, index, Required.value(evaluation.arrivals().get(visit.getId()), "arrival for " + visit.getId())));
+        }
+        return new PlannedRoute(route.getId(), serviceDate, Required.value(List.copyOf(stops)), lunch(route, evaluation),
+                evaluation.paidMinutes(route), SchedulingPolicy.regularCapacity(route));
     }
     /** The stops planned inside their late-arrival buffer, or null when the plan has no buffer. */
     static @Nullable Integer stopsInsideBuffer(DayPlan plan, List<PlannedRoute> routes) {

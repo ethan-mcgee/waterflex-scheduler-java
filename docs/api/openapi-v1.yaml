@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: WaterFlex Scheduler public API
-  version: 1.16.0
+  version: 1.17.0
   summary: Stateless scheduling and booking for WaterFlex Software.
   description: |
     Version 1 of the scheduler's public contract. docs/integration-guide.md shows how to use it; the design is in
@@ -46,6 +46,9 @@ info:
     minor version before the scheduler is upgraded. A breaking change is published as /api/v2 beside v1, never in place.
 
     Version history:
+    - 1.17.0 (2026-12-25): PlannedRoute gains `paidMinutes` and `regularMinutes`, so a host can see how busy each
+      technician is and who is the busiest. Daily and repair proposals and route evaluations carry them. A replay of an
+      answer given before 1.17.0 leaves both out.
     - 1.16.0 (2026-12-25): SkippedTechnicianDay gains the reason CURRENT_ROUTE_INFEASIBLE, which only a booking
       search gives. The appointments that a technician-day already has do not hold with the facts sent, so nothing is
       offered on it, and every other technician-day is still searched. One such day used to fail the whole search
@@ -1140,6 +1143,19 @@ components:
         lunch:
           $ref: '#/components/schemas/PlannedLunch'
           description: Since 1.13.0. Present exactly when the technician-day carries a lunch.
+        paidMinutes:
+          type: integer
+          minimum: 0
+          description: >-
+            Since 1.17.0. The paid minutes of this route: its jobs, its drives with the client's travel buffer and the
+            waiting between them, without the lunch. Never above regularMinutes, because no route has overtime.
+        regularMinutes:
+          type: integer
+          minimum: 0
+          description: >-
+            Since 1.17.0. The minutes this technician-day has for paid work: its shift without its absences and its
+            lunch, and at most maxPaidMinutes. paidMinutes divided by regularMinutes says how busy the technician is. 0
+            when nothing is left of the shift. Both fields are present, or neither is.
     PlannedLunch:
       type: object
       additionalProperties: false
@@ -1857,10 +1873,14 @@ components:
             serviceDate: '2026-10-12'
             stops:
               - { appointmentId: appt-7, sequence: 0, plannedStart: '2026-10-12T13:24:00Z', plannedEnd: '2026-10-12T14:24:00Z' }
+            paidMinutes: 108
+            regularMinutes: 540
           - technicianId: tech-2
             serviceDate: '2026-10-12'
             stops:
               - { appointmentId: appt-8, sequence: 0, plannedStart: '2026-10-12T18:10:00Z', plannedEnd: '2026-10-12T18:55:00Z' }
+            paidMinutes: 65
+            regularMinutes: 480
         unresolvedAppointmentIds: []
         skippedTechnicianDays: []
         costCents: 18942
@@ -1878,10 +1898,14 @@ components:
             serviceDate: '2026-10-12'
             stops:
               - { appointmentId: appt-7, sequence: 0, plannedStart: '2026-10-12T13:24:00Z', plannedEnd: '2026-10-12T14:24:00Z' }
+            paidMinutes: 108
+            regularMinutes: 540
           - technicianId: tech-2
             serviceDate: '2026-10-12'
             stops:
               - { appointmentId: appt-8, sequence: 0, plannedStart: '2026-10-12T18:10:00Z', plannedEnd: '2026-10-12T18:55:00Z' }
+            paidMinutes: 65
+            regularMinutes: 480
         skippedTechnicianDays: []
         costCents: 18942
         overtimeMinutes: 0

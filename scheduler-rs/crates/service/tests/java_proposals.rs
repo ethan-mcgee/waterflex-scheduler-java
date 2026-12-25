@@ -70,12 +70,22 @@ fn answer(case: &Case) -> Answer {
     match calculate(&request, &draft, &day, PROPOSAL.into(), &effort, &AtomicBool::new(false)) {
         Ok(found) => {
             assert_eq!(json::read(&stored(&found), Proposal::read), Ok(found.clone()), "{}", case.name);
+            // How long everybody can work is about the day and not about the routes. Only a repair that is found changes it.
+            let java = json::read(&case.answer, Proposal::read).ok();
+            if let Some(java) = java.filter(|java| !case.repair || java.decision == found.decision) {
+                assert_eq!(regular(&found), regular(&java), "{}", case.name);
+            }
             let text = json::write(&unimproved(case, &request, &draft, &day).unwrap_or(found.clone()));
             Answer { digest, status: 201, text, reason: Some(found.reason) }
         }
         Err(Failed::Facts(problem)) => refused(digest, problem),
         Err(Failed::Broken(what)) => panic!("{}: {what}", case.name),
     }
+}
+
+/// The minutes that everybody has for paid work.
+fn regular(proposal: &Proposal) -> Vec<Option<i64>> {
+    proposal.routes.iter().map(|route| route.load.map(|load| load.regular_minutes)).collect()
 }
 
 /// The proposal as the database gives it back, which keeps an object's fields in another order.
@@ -94,7 +104,7 @@ fn unimproved(case: &Case, request: &Request, draft: &Draft, day: &Day) -> Optio
     });
     let day = changed.as_ref().unwrap_or(day);
     let own = current(day, &Tables::new(day).expect("a valid day")).expect("routes that hold");
-    Some(draft.proposal(request, PROPOSAL.into(), (java.decision, &java.reason), &own, None))
+    Some(draft.proposal(request, PROPOSAL.into(), (java.decision, &java.reason), (day, &own), None))
 }
 
 #[test]

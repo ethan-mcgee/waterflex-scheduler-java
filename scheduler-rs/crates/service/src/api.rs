@@ -31,7 +31,7 @@ use tokio::time::timeout;
 use tower_layer::Layer;
 
 /// The version of the contract, which every answer under `/api/v1` names.
-pub const VERSION: &str = "1.16.0";
+pub const VERSION: &str = "1.17.0";
 
 /// How much is read of what a call has left of its body: all that the proxy lets through, which is more than a call takes.
 const UNREAD_BYTES: usize = 2 * MAX_BYTES;

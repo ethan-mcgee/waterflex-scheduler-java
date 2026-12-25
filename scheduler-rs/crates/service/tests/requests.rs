@@ -42,8 +42,8 @@ const REQUEST: &str = r#"{"requestId":"5f0f2a1e-3c1f-4b57-9d0a-0d9d1f1c2b3a","se
 const PROPOSAL: &str = r#"{"proposalId":"prop-1","inputRevision":"00000000000000000000000000000000000000000000000000000000000000ff",
 "decision":"IMPROVED","reason":"COST_REDUCTION: lower fleet cost within policy","routes":[{"technicianId":"tech-1",
 "serviceDate":"2026-10-12","stops":[{"appointmentId":"appt-1","sequence":0,"plannedStart":"2026-10-12T14:15:00Z",
-"plannedEnd":"2026-10-12T15:00:00Z"}],"lunch":{"start":"2026-10-12T17:00:00Z","end":"2026-10-12T18:00:00Z"}}],
-"unresolvedAppointmentIds":[],"skippedTechnicianDays":[{"technicianId":"tech-2","serviceDate":"2026-10-12",
+"plannedEnd":"2026-10-12T15:00:00Z"}],"lunch":{"start":"2026-10-12T17:00:00Z","end":"2026-10-12T18:00:00Z"},
+"paidMinutes":108,"regularMinutes":420}],"unresolvedAppointmentIds":[],"skippedTechnicianDays":[{"technicianId":"tech-2","serviceDate":"2026-10-12",
 "reason":"LOCATION_UNRESOLVED","message":"No coordinates"}],"costCents":5000,"overtimeMinutes":0,"costLowerBoundCents":4900}"#;
 
 #[test]
@@ -212,8 +212,21 @@ fn names_what_is_wrong_with_a_stored_proposal() {
             ("\"overtimeMinutes\":0", "\"overtimeMinutes\":1", "overtimeMinutes must be between 0 and 0"),
             ("T15:00:00Z", "T14:15:00Z", "plannedStart must be before plannedEnd at $.routes[0].stops[0]"),
             ("T18:00:00Z", "T17:00:00Z", "lunch.start must be before lunch.end at $.routes[0].lunch"),
+            ("108", "421", "paidMinutes must be between 0 and 420 at $.routes[0]"),
+            (",\"regularMinutes\":420", "", "paidMinutes and regularMinutes come together at $.routes[0]"),
+            ("\"paidMinutes\":108,", "", "paidMinutes and regularMinutes come together at $.routes[0]"),
         ],
     );
+}
+
+#[test]
+fn a_proposal_from_before_the_minutes_is_given_again_without_them() {
+    let before = PROPOSAL.replace(",\n\"paidMinutes\":108,\"regularMinutes\":420", "").replace('\n', "");
+    let read = json::read(&before, Proposal::read).expect("an older answer");
+    assert_eq!(read.routes[0].load, None);
+    assert_eq!(json::write(&read), before);
+    let now = json::read(PROPOSAL, Proposal::read).expect("a sound answer");
+    assert_eq!(json::write(&now), PROPOSAL.replace('\n', ""));
 }
 
 /// The facts of the sound request.

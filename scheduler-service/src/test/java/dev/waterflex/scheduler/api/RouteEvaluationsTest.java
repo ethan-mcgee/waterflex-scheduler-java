@@ -49,6 +49,9 @@ class RouteEvaluationsTest {
             assertEquals(given, route.stops().stream().map(stop -> Required.value(stop).appointmentId()).toList(), "Each technician keeps exactly its own appointments, in order");
             for (PublicResponses.PlannedStop stop : route.stops()) assertTrue(stop.plannedEnd().isAfter(stop.plannedStart()));
         }
+        // Three drives of 14 minutes with the travel buffer, and jobs of 60 and 45 minutes, without waiting. An absence takes an hour from tech-2.
+        assertEquals(List.of(147L, 0L), evaluation.routes().stream().map(route -> Required.value(route).paidMinutes()).toList());
+        assertEquals(List.of(540L, 480L), evaluation.routes().stream().map(route -> Required.value(route).regularMinutes()).toList());
         assertEquals(List.of(), evaluation.skippedTechnicianDays());
     }
 

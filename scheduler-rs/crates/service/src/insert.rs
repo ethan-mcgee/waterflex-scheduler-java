@@ -341,7 +341,8 @@ impl<'a> Trial<'a> {
                 starts,
             });
         }
-        let route = given.as_ref().filter(|_| self.request.routes).map(|given| self.draft.route(0, &given.route));
+        let route =
+            given.as_ref().filter(|_| self.request.routes).map(|given| self.draft.route(&self.day, 0, &given.route));
         Ok(InsertionDay {
             technician_id: self.day.technicians[0].id.clone(),
             service_date: self.draft.date(),
@@ -393,7 +394,7 @@ impl<'a> Trial<'a> {
                 continue;
             }
             let stops = request.routes.then(|| {
-                let mut stops = self.draft.route(0, &found.route).stops;
+                let mut stops = self.draft.route(&self.day, 0, &found.route).stops;
                 stops[position].arrival_buffer_start = self.draft.buffer_start(window);
                 stops
             });
