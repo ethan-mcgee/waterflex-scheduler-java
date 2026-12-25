@@ -132,7 +132,7 @@ pub struct SkippedTechnicianDay {
 }
 
 impl SkippedTechnicianDay {
-    fn read(node: Node) -> Result<Self, Invalid> {
+    pub(crate) fn read(node: Node) -> Result<Self, Invalid> {
         let object = node.object("", &["technicianId", "serviceDate", "reason", "message"])?;
         Ok(Self {
             technician_id: object.id("technicianId")?,

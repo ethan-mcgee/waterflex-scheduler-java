@@ -58,7 +58,7 @@ fn answer(case: &Case) -> Answer {
     if let Some(problem) = frozen(request.date(), &request.snapshot.time_zone, now) {
         return refused(digest, problem);
     }
-    let points = points(&request.snapshot);
+    let points = points(request.snapshot.addresses());
     let draft = Draft::new(&request.snapshot, request.date(), &points);
     let drives = draft.drives();
     let day = draft.day(|from, to| {

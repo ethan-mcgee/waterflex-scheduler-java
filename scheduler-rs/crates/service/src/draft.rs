@@ -106,7 +106,7 @@ pub struct Seat<'a> {
 }
 
 /// The facts of one date in the engine's order: technicians by their ID, and each one's visits in the current order.
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct Draft<'a> {
     rates: &'a Rates,
     date: Date,
@@ -175,6 +175,21 @@ impl<'a> Draft<'a> {
             let seats = vec![Seat { route: 0..stops.len(), ..seat.clone() }];
             Self { rates: self.rates, date: self.date, seats, stops, skipped: Vec::new() }
         })
+    }
+
+    /// The same technician-days with other visits, of which `stops` tells each technician's in order. `None` when it does not
+    /// know them.
+    pub fn with_routes<'b>(&self, stops: impl Fn(&str) -> Option<Vec<Stop<'b>>>) -> Option<Draft<'b>>
+    where
+        'a: 'b,
+    {
+        let mut draft = Draft { stops: Vec::with_capacity(self.stops.len()), ..self.clone() };
+        for seat in &mut draft.seats {
+            let first = draft.stops.len();
+            draft.stops.extend(stops(&seat.day.technician_id)?);
+            seat.route = first..draft.stops.len();
+        }
+        Some(draft)
     }
 
     /// Adds a visit that is in nobody's route, and tells its position among all of them.

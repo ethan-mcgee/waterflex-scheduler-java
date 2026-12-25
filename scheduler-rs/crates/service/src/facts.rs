@@ -2,7 +2,7 @@
 
 use crate::decimal::Decimal;
 use crate::draft::{Point, Road};
-use crate::json::{Invalid, Node, named};
+use crate::json::{Invalid, Node, Object, named};
 use crate::time::{Date, Instant, Zone};
 use serde::Serialize;
 use std::collections::{HashMap, HashSet};
@@ -443,6 +443,47 @@ impl Appointment {
             sequence: object.whole("sequence", 0..=i32::MAX.into())?,
             planned_start: object.required("plannedStart", Node::instant)?,
         })
+    }
+}
+
+/// A job that is looking for a place.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Job {
+    /// The host's ID.
+    pub id: String,
+    /// The service it needs.
+    pub service_id: String,
+    /// How long it takes.
+    pub duration_minutes: i64,
+    /// Where.
+    pub location: Location,
+}
+
+impl Job {
+    /// The names of its fields.
+    pub(crate) const FIELDS: [&str; 4] = ["id", "serviceId", "durationMinutes", "location"];
+
+    /// Takes the fields from an object, which may have others as well.
+    pub(crate) fn of(object: &Object) -> Result<Self, Invalid> {
+        Ok(Self {
+            id: object.id("id")?,
+            service_id: object.id("serviceId")?,
+            duration_minutes: object.whole("durationMinutes", 1..=720)?,
+            location: object.required("location", Location::read)?,
+        })
+    }
+
+    /// Checks that nothing in the snapshot has the job's ID yet.
+    pub(crate) fn new_to(&self, snapshot: &Snapshot) -> Result<(), String> {
+        let id = &self.id;
+        if snapshot.technician_days.iter().any(|day| day.technician_id == *id) {
+            Err(format!("job.id {id} is also a technician ID"))
+        } else if snapshot.appointments.iter().any(|visit| visit.id == *id) {
+            Err(format!("job.id {id} is already an appointment in the snapshot"))
+        } else {
+            Ok(())
+        }
     }
 }
 

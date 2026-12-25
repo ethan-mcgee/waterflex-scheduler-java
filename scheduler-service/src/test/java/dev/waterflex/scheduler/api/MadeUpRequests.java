@@ -148,6 +148,35 @@ final class MadeUpRequests {
         return request;
     }
 
+    /** When the date of a technician-day begins. */
+    static ZonedDateTime midnight(JsonNode day, ObjectNode snapshot) {
+        return Required.value(LocalDate.parse(day.path("serviceDate").asText()).atStartOfDay(ZoneId.of(snapshot.path("timeZone").asText())));
+    }
+
+    /** Adds the same technician-days once more, this many days later and with appointments of their own. */
+    static void repeatLater(ObjectNode snapshot, int days) {
+        for (String name : List.of("technicianDays", "appointments")) {
+            ArrayNode all = (ArrayNode) Required.value(snapshot.get(name));
+            for (JsonNode each : List.copyOf(all.valueStream().toList())) {
+                ObjectNode later = (ObjectNode) Required.value(moved(Required.value(each), days));
+                if (name.equals("appointments")) later.put("id", later.path("id").asText() + "-later");
+                all.add(later);
+            }
+        }
+    }
+
+    /** The same value with every date and instant in it this many days later. */
+    private static JsonNode moved(JsonNode value, int days) {
+        JsonNode copy = Required.value(value.deepCopy());
+        if (copy instanceof ObjectNode object) object.properties().forEach(field -> field.setValue(moved(Required.value(field.getValue()), days)));
+        else if (copy instanceof ArrayNode array) for (int index = 0; index < array.size(); index++) array.set(index, moved(Required.value(array.get(index)), days));
+        else if (copy.isTextual() && copy.textValue().matches("\\d{4}-\\d\\d-\\d\\d.*")) {
+            String text = Required.value(copy.textValue());
+            return Required.value(NODES.textNode(LocalDate.parse(text.substring(0, 10)).plusDays(days) + text.substring(10)));
+        }
+        return copy;
+    }
+
     /** The request as it arrives. One that is spoiled has something wrong somewhere, or something unusual that the contract allows. */
     static String body(ObjectNode request, boolean spoiled, Random random) {
         if (spoiled) spoil(request, random);

@@ -31,12 +31,13 @@ The engine that will plan technician days in place of Timefold, and the service 
   - `api.rs`, `health.rs`, `log.rs`: the calls with their tokens and headers, `/health`, and the log.
   - `proposals.rs`, `admission.rs`: a request from its body to its answer, and how many are worked out at once.
   - `commit.rs`: the visits of a proposal that a host has to write.
+  - `booking.rs`, `booking/`: requests for the arrival windows of a new job, and what is kept of each date: the held slots, and how they go on when the host changes its routes. No call uses it yet.
   - `evaluate.rs`, `geometry.rs`, `insert.rs`: whether the routes of a host hold and what they cost, their lines on the map, and every place that another job could have in them.
   - `refused.rs`: what a host is told when it does not get what it asked for.
   - `store.rs`: the tables shared with the Java scheduler.
   - `roads.rs`, `places.rs`, `street.rs`, `http.rs`: roads from the routing service, and addresses from Nominatim.
 - **`crates/cli/`:** `scheduler-cli`, which runs the engine on day files.
-- **`fixtures/`:** What the Java scheduler says: `route-timings.jsonl` has routes with their timing, `proposals.jsonl` has requests for proposals with their answers, `routes.jsonl` has the same for the calls about routes, `bookings.jsonl` has dates with the windows and the offers found for a new job, and `addresses.jsonl` has addresses with what Nominatim is asked about them and the house that is chosen. `EngineFixtureTest`, `ProposalFixtureTest`, `RouteFixtureTest`, `BookingFixtureTest` and `AddressFixtureTest` in `scheduler-service` keep them equal to what Java says.
+- **`fixtures/`:** What the Java scheduler says: `route-timings.jsonl` has routes with their timing, `proposals.jsonl` has requests for proposals with their answers, `routes.jsonl` has the same for the calls about routes, `bookings.jsonl` has dates with the windows and the offers found for a new job, `booking-days.jsonl` has requests for offers with what was stored of their dates and what becomes of it, and `addresses.jsonl` has addresses with what Nominatim is asked about them and the house that is chosen. `EngineFixtureTest`, `ProposalFixtureTest`, `RouteFixtureTest`, `BookingFixtureTest`, `BookingDayFixtureTest` and `AddressFixtureTest` in `scheduler-service` keep them equal to what Java says.
 - **`yardstick/`:** 50 made-up days from the algorithm review of 2026-12-24, with the best known plan of each and a proven lower bound on its cost (`best.json`). The bounds come from other code, so they check the ones worked out here. That code proved 43 of the plans best; the engine has since found better plans for six of the others.
 
 ## The day format
@@ -410,6 +411,8 @@ The tests hold the engine and the service to independent sources:
 - The tests in `pricing.rs` compare pricing with every order of every set of visits on 12,000 days of one technician.
 - `java_proposals` answers made-up requests that the Java scheduler answered when its search only found the current routes again. Two in three are sound and the others have one thing wrong somewhere. It requires the same digest, the same status and, apart from the words of a 400, the same text.
 - `java_routes` does the same for requests to evaluate routes, to draw them and to find places for a job. It leaves out what the two schedulers say differently on purpose.
+- `java_booking_days` reads 100 made-up requests for offers and what was stored of their dates, with held slots, moves that the host does not know of and faults. It requires that the service refuses the same snapshots as late as the Java scheduler does, that it goes on with the same state, and that the same slots are lost for the same reason. Both schedulers work on the same rows, so it must also write a state and an answer byte for byte as Java does.
+- `booking_days` goes through the rules by which a held slot stands or is lost one at a time, and through the words of a refusal.
 - `java_addresses` asks a made-up Nominatim about 200 addresses. It requires the searches that the Java scheduler makes and the house that it chooses, or none.
 - `server` calls the program's API over HTTP with a real database and made-up services beside it. It covers tokens, answers that are kept, requests that are given back, a busy scheduler, a host that hangs up, a database that goes away, the queue, cancelling, commits, the metrics, what is deleted at night and the end of the program. It takes every place that is offered for a job and requires that the day holds with it, at the cost that was told.
 - `requests` has the words of a 400, and what the Java scheduler has no answer to compare with: fractions of a second, the hour that freezes a day, and the two requests above that make it fail.
@@ -417,7 +420,7 @@ The tests hold the engine and the service to independent sources:
 After an intended change to the Java scheduler, write the fixtures again from the repository root:
 
 ```sh
-./mvnw -pl scheduler-service -am test -Dtest='EngineFixtureTest,ProposalFixtureTest,RouteFixtureTest,BookingFixtureTest,AddressFixtureTest' -Dsurefire.failIfNoSpecifiedTests=false -Dengine.fixtures=write
+./mvnw -pl scheduler-service -am test -Dtest='EngineFixtureTest,ProposalFixtureTest,RouteFixtureTest,BookingFixtureTest,BookingDayFixtureTest,AddressFixtureTest' -Dsurefire.failIfNoSpecifiedTests=false -Dengine.fixtures=write
 ```
 
 To write a larger set elsewhere, name one of the tests and add `-Dengine.fixtures.count=<cases>` and `-Dengine.fixtures.file=<absolute path>`. Replay the file by naming it in a variable:
@@ -425,5 +428,6 @@ To write a larger set elsewhere, name one of the tests and add `-Dengine.fixture
 - **Timed routes:** `ENGINE_FIXTURES` and `cargo test --test java_parity`.
 - **Proposals:** `ENGINE_FIXTURES` and `cargo test --test java_proposals`.
 - **Calls about routes:** `ENGINE_FIXTURES` and `cargo test --test java_routes`.
+- **Stored booking days:** `ENGINE_FIXTURES` and `cargo test --test java_booking_days`.
 - **Bookings:** `ENGINE_FIXTURES` and `cargo test --test java_booking`. In a large set the costs differ on a few dates, 2 of 12,000 in the last run. Two arrangements there cost the same in whole cents. Java went on from the one with the lower variance, and the engine from the one that costs a fraction of a cent less.
 - **Addresses:** `ADDRESS_FIXTURES` and `cargo test --test java_addresses`.

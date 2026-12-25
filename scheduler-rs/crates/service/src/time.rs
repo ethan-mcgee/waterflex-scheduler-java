@@ -22,6 +22,12 @@ impl Date {
     pub fn second(self) -> i64 {
         self.0.duration_since(civil::date(1970, 1, 1)).as_secs()
     }
+
+    /// The date after this one. `None` at the end of the year 9999.
+    #[must_use]
+    pub fn next(self) -> Option<Self> {
+        self.0.tomorrow().ok().map(Self)
+    }
 }
 
 impl fmt::Display for Date {
@@ -85,6 +91,18 @@ impl Instant {
             civil::DateTime::new(year, small(month)?, small(day)?, small(hour)?, small(minute)?, small(second)?, nanos);
         let local = local.ok()?.to_zoned(TimeZone::UTC).ok()?.timestamp();
         Timestamp::new(local.as_second().checked_sub(offset)?, local.subsec_nanosecond()).ok().map(Self)
+    }
+
+    /// The moment this many nanoseconds after the beginning of 1970, in UTC.
+    #[must_use]
+    pub fn from_nanoseconds(nanoseconds: i64) -> Self {
+        Self(Timestamp::UNIX_EPOCH + SignedDuration::from_nanos(nanoseconds))
+    }
+
+    /// The nanoseconds since the beginning of 1970, in UTC.
+    #[must_use]
+    pub fn nanoseconds(self) -> i128 {
+        self.0.as_nanosecond()
     }
 
     /// The moment to the millisecond, as the log writes it.
@@ -239,6 +257,11 @@ mod tests {
         }
         assert_eq!(Date::parse("1970-01-03").expect("a date").second(), 2 * 86_400);
         assert_eq!(Date::parse("1969-12-31").expect("a date").second(), -86_400);
+        for (date, next) in
+            [("2026-12-31", Some("2027-01-01")), ("2028-02-28", Some("2028-02-29")), ("9999-12-31", None)]
+        {
+            assert_eq!(Date::parse(date).expect("a date").next(), next.and_then(Date::parse), "after {date}");
+        }
         for text in ["2026-02-29", "2026-13-01", "2026-1-01", "26-10-12", "2026-10-12T00:00:00Z", "2026/10/12", ""] {
             assert_eq!(Date::parse(text), None, "{text}");
         }
@@ -294,6 +317,22 @@ mod tests {
         let (start, end) = (instant("2026-10-12T08:00:00.5Z"), instant("2026-10-12T10:00:00Z"));
         assert_eq!(end.minutes_since(start), 119);
         assert_eq!(start.minutes_after(-30).to_string(), "2026-10-12T07:30:00.500Z");
+    }
+
+    #[test]
+    fn counts_nanoseconds() {
+        for (text, nanoseconds) in [
+            ("1970-01-01T00:00:00Z", 0),
+            ("2026-12-28T18:05:19.247Z", 1_798_481_119_247_000_000),
+            ("1970-01-01T00:00:01.000000001Z", 1_000_000_001),
+            ("1969-12-31T23:59:59.999999999Z", -1),
+            ("2262-04-11T23:47:16.854775807Z", i64::MAX),
+        ] {
+            let moment = Instant::parse(text).expect("an instant");
+            assert_eq!((moment.nanoseconds(), moment), (nanoseconds.into(), Instant::from_nanoseconds(nanoseconds)));
+        }
+        let late = Instant::parse("2262-04-11T23:47:16.854775808Z").expect("an instant");
+        assert_eq!(late.nanoseconds(), i128::from(i64::MAX) + 1);
     }
 
     #[test]
