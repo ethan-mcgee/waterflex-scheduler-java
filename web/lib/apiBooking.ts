@@ -119,7 +119,24 @@ export async function writeBookingReceipt(clientId: string, jobId: string, offer
   });
 }
 
-/** Selects an offer, confirms its hold against a fresh snapshot of its date and writes the booking. */
+/**
+ * Gives up a booking that the scheduler has confirmed, or may have, but that was not written here. Until its offer is
+ * released the scheduler waits for the write and refuses every search and confirm on that date. The booking has failed
+ * either way, so a release that fails as well is only logged.
+ */
+async function giveUp(clientId: string, offerSetId: string, offerId: string): Promise<void> {
+  try {
+    await releaseBookingOffer(clientId, offerId, randomUUID());
+    await prisma.portalApiOfferSet.update({ where: { id: offerSetId }, data: { endedAt: new Date() } });
+  } catch (error) {
+    console.error("An offer whose booking was not written could not be released", offerId, error instanceof Error ? error.message : error);
+  }
+}
+
+/**
+ * Selects an offer, confirms its hold against a fresh snapshot of its date and writes the booking. When the write fails,
+ * or the confirm's answer never comes, the offer is released.
+ */
 export async function bookApiOffer(clientId: string, jobId: string, offerId: string) {
   const offer = await prisma.portalApiOffer.findFirst({ where: { id: offerId, offerSet: { jobId, clientId } },
     select: { id: true, serviceDate: true, windowStart: true, windowEnd: true,
@@ -142,8 +159,16 @@ export async function bookApiOffer(clientId: string, jobId: string, offerId: str
     const holdId = held.holdId;
     ({ result: receipt } = await onCurrentRecords(async requestId =>
       confirmBookingHold(clientId, holdId, requestId, await buildClientSnapshot(clientId, set.metroId, [serviceDate]))));
-  } catch (error) { return refusedFor(error); }
-  await writeBookingReceipt(clientId, jobId, { serviceDate, windowStart: offer.windowStart, windowEnd: offer.windowEnd }, receipt);
+  } catch (error) {
+    if (error instanceof SchedulerApiError && error.code === "TRANSPORT") await giveUp(clientId, set.id, offerId);
+    return refusedFor(error);
+  }
+  try {
+    await writeBookingReceipt(clientId, jobId, { serviceDate, windowStart: offer.windowStart, windowEnd: offer.windowEnd }, receipt);
+  } catch (error) {
+    await giveUp(clientId, set.id, offerId);
+    throw error;
+  }
   await prisma.portalApiOfferSet.update({ where: { id: set.id }, data: { receiptId: receipt.receiptId, endedAt: new Date() } });
   return { ...booked, holdId: held.holdId, expiresAt: held.expiresAt };
 }

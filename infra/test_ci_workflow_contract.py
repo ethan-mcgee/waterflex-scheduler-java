@@ -13,7 +13,7 @@ WORKFLOW = Path(__file__).resolve().parents[1] / ".github/workflows/ci.yml"
 SOLVER_WORKFLOW = WORKFLOW.parent / "solver-assertions.yml"
 # The jobs a run may leave out, by the output of `changes` that chooses each (infra/ci_scope.py).
 CHOSEN = {"infrastructure-evidence": "evidence", "api-compatibility": "api", "java-javac": "java", "java-nullability": "java", "rust-engine": "engine", "portal-checks": "portal", "portal-image": "image",
-          "integration-core": "integration", "vm-stack": "vm", "rust-daily-pool": "pool", "browser-regressions": "browser"}
+          "integration-core": "integration", "vm-stack": "vm", "rust-pools": "pool", "browser-regressions": "browser"}
 
 
 class ParallelCiContractTest(unittest.TestCase):
@@ -75,7 +75,7 @@ class ParallelCiContractTest(unittest.TestCase):
     def test_aggregates_require_success_from_every_dependency(self):
         groups = {
             "build-and-unit": ["java-javac", "java-nullability", "rust-engine", "portal-checks", "portal-image", "infrastructure-evidence", "api-compatibility"],
-            "booking-and-optimizer-integration": ["integration-core", "vm-stack", "rust-daily-pool"],
+            "booking-and-optimizer-integration": ["integration-core", "vm-stack", "rust-pools"],
         }
         for gate, dependencies in groups.items():
             with self.subTest(gate=gate):
@@ -156,14 +156,14 @@ class ParallelCiContractTest(unittest.TestCase):
         self.assertEqual(re.findall(r"(?m)^if runs ([\w-]+); then$", script), parts)
         self.assertIn(f"case $part in all | {' | '.join(parts)})", script)
 
-    def test_the_rust_daily_pool_gets_the_vm_stacks_checks(self):
-        job = self.jobs["rust-daily-pool"]
-        self.assertRegex(self.text, r"(?m)^  rust-daily-pool:\n(?:    .*\n)+    steps: \*vm-stack-steps\n")
+    def test_the_rust_pools_get_the_vm_stacks_checks(self):
+        job = self.jobs["rust-pools"]
+        self.assertRegex(self.text, r"(?m)^  rust-pools:\n(?:    .*\n)+    steps: \*vm-stack-steps\n")
         self.assertEqual(list(self.steps(job)), list(self.steps(self.jobs["vm-stack"])))
-        self.assertIn("      PART: proxy\n      SCHEDULER_DAILY_ENGINE: rs\n", job)
+        self.assertIn("      PART: proxy\n      SCHEDULER_BOOKING_ENGINE: rs\n      SCHEDULER_DAILY_ENGINE: rs\n", job)
         self.assertNotIn("matrix.", job, "this job has no matrix, so each value of one would be empty")
         # Only here: the other job runs the Java scheduler in both pools, and has no use for the Rust one's image.
-        self.assertNotIn("SCHEDULER_DAILY_ENGINE:", self.jobs["vm-stack"])
+        self.assertNotRegex(self.jobs["vm-stack"], r"SCHEDULER_\w+_ENGINE:")
         self.assertIn("if: env.SCHEDULER_DAILY_ENGINE == 'rs'\n", self.steps(job)["Build the Rust scheduler's image"])
         # The image to take the compiled program from is the one images.yml keeps under this tag.
         images = (WORKFLOW.parent / "images.yml").read_text(encoding="utf-8")
@@ -171,7 +171,14 @@ class ParallelCiContractTest(unittest.TestCase):
         self.assertIn('/waterflex-scheduler-rs:cache" .\n', job)
         # Without this the job would pass with the Java scheduler in both pools.
         script = (WORKFLOW.parents[2] / "infra/check-vm-stack.sh").read_text(encoding="utf-8")
-        self.assertIn('expect "$service runs the scheduler it is set to"', script)
+        self.assertIn('expect "$1 runs the scheduler it is set to"', script)
+        for pool in ("booking", "daily"):
+            self.assertIn(f'  engine scheduler-{pool} "${{SCHEDULER_{pool.upper()}_ENGINE:-}}"\n', script)
+        # The kit, the way back to the Java scheduler in the booking pool, and the kit again on what the Rust one stored.
+        steps = ['  kit "conformance kit" ', 'SCHEDULER_BOOKING_ENGINE="" "${compose[@]}" up ', '    engine scheduler-booking ""\n',
+                 '    kit "conformance kit after the change" ']
+        self.assertEqual([script.count(step) for step in steps], [1] * len(steps))
+        self.assertEqual(sorted(steps, key=script.index), steps)
 
     def test_the_vm_stack_builds_the_third_party_images_it_cannot_pull(self):
         job = self.jobs["vm-stack"]

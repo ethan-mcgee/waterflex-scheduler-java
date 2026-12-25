@@ -69,14 +69,15 @@ function geometry(fixture: Fixture, phase: "current" | "proposal", costCents: nu
   const seconds = features.length * 1200, meters = features.length * 10729;
   return { type: "FeatureCollection", routingIdentity: "board-test", serviceDate: date, phase, features, stops,
     endpoints: [endpoint(first.id, firstHome), endpoint(second.id, secondHome)], skippedTechnicianDays: [],
-    totals: costCents === null ? { seconds, meters, costCents: null, costUnavailableReason: "The current plan does not hold within its shifts" } : { seconds, meters, costCents } };
+    totals: costCents === null ? { seconds, meters, costCents: null, costUnavailableReason: "The current plan does not hold within its shifts" }
+      : { seconds, meters, costCents, busiest: moved ? { technicianId: second.id, paidMinutes: 355, regularMinutes: 480 } : { technicianId: first.id, paidMinutes: 442, regularMinutes: 480 } } };
 }
 
 function proposal(fixture: Fixture, state: "OPEN" | "COMMITTED" = "OPEN") {
   return { proposalId: "board-proposal", serviceDate: DATE, createdAt: "2026-10-04T15:00:00Z", decision: "IMPROVED", reason: "Lower modeled cost", costCents: 150000,
-    state, committedAt: state === "COMMITTED" ? "2026-10-04T15:05:00Z" : null, refusal: null, deniedAt: null,
-    routes: [{ technicianId: fixture.first.id, serviceDate: DATE, stops: [{ appointmentId: fixture.north, sequence: 0, plannedStart: at(15, 15), plannedEnd: at(16) }] },
-      { technicianId: fixture.second.id, serviceDate: DATE, stops: [{ appointmentId: fixture.south, sequence: 0, plannedStart: at(17, 5), plannedEnd: at(17, 50) }] }],
+    costLowerBoundCents: 147650, state, committedAt: state === "COMMITTED" ? "2026-10-04T15:05:00Z" : null, refusal: null, deniedAt: null,
+    routes: [{ technicianId: fixture.first.id, serviceDate: DATE, stops: [{ appointmentId: fixture.north, sequence: 0, plannedStart: at(15, 15), plannedEnd: at(16) }], paidMinutes: 230, regularMinutes: 480 },
+      { technicianId: fixture.second.id, serviceDate: DATE, stops: [{ appointmentId: fixture.south, sequence: 0, plannedStart: at(17, 5), plannedEnd: at(17, 50) }], paidMinutes: 355, regularMinutes: 480 }],
     unresolvedAppointmentIds: [], skippedTechnicianDays: [],
     changes: [{ appointmentId: fixture.south, fromTechnicianId: fixture.first.id, toTechnicianId: fixture.second.id, fromSequence: 1, toSequence: 0, fromStart: at(17, 15), toStart: at(17, 5) }],
     overnightRunId: null };
@@ -313,8 +314,66 @@ test("a day that changed after the proposal cannot be committed, and an unpriced
     await expect(notice).toHaveCount(0);
     await expect(page.getByRole("button", { name: "Commit Optimized Plan" })).toBeDisabled();
     await expect(page.getByRole("group", { name: "Plan shown on map" })).toHaveCount(0);
+    await expect(page.getByRole("group", { name: "Savings Left" }), "What was proven was about the day before it changed").toHaveCount(0);
     await page.getByRole("button", { name: "Discard" }).click();
     await expect(page.getByRole("heading", { name: "Ready to Optimize" })).toBeVisible();
+  } finally { await fixture.cleanup(); }
+});
+
+test("the figures say how busy the busiest technician is, and what another plan could still save", async ({ page }) => {
+  const fixture = await seed();
+  try {
+    await mockApis(page, fixture);
+    await page.goto(`/work-orders/optimize?metroId=${fixture.metroId}&date=${DATE}`);
+    const busiest = page.getByRole("group", { name: "Busiest Technician" }), left = page.getByRole("group", { name: "Savings Left" });
+    await expect(busiest).toContainText("92%");
+    await expect(busiest.getByTitle("Board First Tech works 7h 22m of 8h 00m.")).toBeVisible();
+    await expect(left).toHaveCount(0);
+
+    await page.getByRole("button", { name: "Optimize Routes" }).click();
+    await expect(page.getByRole("heading", { name: "Optimized Plan Ready to Review" })).toBeVisible();
+    // The busiest of the new plan is another technician. The old share is struck through.
+    await expect(busiest.locator("[class*=metricBefore]")).toHaveText("Current plan 92%");
+    await expect(busiest.getByTitle("Board Second Tech works 5h 55m of 8h 00m.")).toContainText("74%");
+    await expect(busiest.locator("[class*=deltaGood]")).toHaveText("−18 pts");
+    // $1,500.00 and at least $1,476.50: rounded so that it never promises too little or proves too much.
+    await expect(left).toContainText("Up to $24");
+    await expect(left.getByTitle("No plan that keeps to the rules can cost less than $1,476. Sharing the work evenly can be part of the difference.")).toBeVisible();
+
+    // Discarding the plan leaves the current one, about which nothing was proven.
+    await page.getByRole("button", { name: "Discard" }).click();
+    await expect(page.getByRole("heading", { name: "Ready to Optimize" })).toBeVisible();
+    await expect(left).toHaveCount(0);
+    await expect(busiest).toContainText("92%");
+
+    // A cheaper plan that shares the work less evenly was found and not taken: the day costs more than it has to.
+    await page.route(url => url.pathname === "/api/dispatch/proposals", route => route.fulfill(json(route.request().method() === "GET" ? { proposals: [] }
+      : { ...proposal(fixture), decision: "REJECTED_BY_POLICY", state: "NOT_COMMITTABLE", reason: "FAIRNESS_REGRESSION_WITHIN_ALLOWANCE: the cheaper plan found spreads work less evenly",
+        costCents: 184600, costLowerBoundCents: 184550, changes: [] })));
+    await page.getByRole("button", { name: "Optimize Routes" }).click();
+    await expect(page.getByRole("heading", { name: "The optimized plan was not accepted" })).toBeVisible();
+    await expect(left).toContainText("Under $1");
+  } finally { await fixture.cleanup(); }
+});
+
+test("a scheduler that does not say how busy anyone is, or what the lowest cost is, leaves no figure for either", async ({ page }) => {
+  const fixture = await seed();
+  try {
+    await mockApis(page, fixture);
+    const silent = (phase: "current" | "proposal", costCents: number) => { const drawn = geometry(fixture, phase, costCents);
+      return { ...drawn, totals: { seconds: drawn.totals.seconds, meters: drawn.totals.meters, costCents } }; };
+    const said = proposal(fixture);
+    await page.route("**/api/dispatch/geometry?**", route => route.fulfill(json(silent("current", 184600))));
+    await page.route("**/api/dispatch/proposals/board-proposal/geometry", route => route.fulfill(json(silent("proposal", 150000))));
+    await page.route(url => url.pathname === "/api/dispatch/proposals", route => route.fulfill(json(route.request().method() === "GET" ? { proposals: [] }
+      : { ...said, costLowerBoundCents: null, routes: said.routes.map(({ technicianId, serviceDate, stops }) => ({ technicianId, serviceDate, stops })) })));
+    await page.goto(`/work-orders/optimize?metroId=${fixture.metroId}&date=${DATE}`);
+    const figures = page.getByRole("group", { name: /^(Estimated Cost|Savings Left|Drive Time|Distance|Busiest Technician)$/ });
+    await expect(page.getByText("$1,846", { exact: true })).toBeVisible();
+    await expect(figures).toHaveCount(3);
+    await page.getByRole("button", { name: "Optimize Routes" }).click();
+    await expect(page.getByRole("heading", { name: "Optimized Plan Ready to Review" })).toBeVisible();
+    await expect(figures).toHaveCount(3);
   } finally { await fixture.cleanup(); }
 });
 
@@ -813,6 +872,34 @@ test("a visit moved elsewhere redraws the board's routes, and the overnight plan
   } finally { await night.cleanup(); await fixture.cleanup(); }
 });
 
+test("a visit moved elsewhere updates the busiest technician, and takes away what was proven about the day before", async ({ page }) => {
+  const fixture = await seed(addCalendarDays(todayInTz("America/Chicago"), 1));
+  try {
+    await mockApis(page, fixture);
+    let changed = false;
+    await page.route("**/api/dispatch/geometry?**", route => { const drawn = geometry(fixture, "current", 184600);
+      return route.fulfill(json(changed ? { ...drawn, totals: { ...drawn.totals, busiest: { technicianId: fixture.first.id, paidMinutes: 456, regularMinutes: 480 } } } : drawn)); });
+    // The scheduler finds nothing better, because nothing better exists.
+    await page.route(url => url.pathname === "/api/dispatch/proposals", route => route.fulfill(json(route.request().method() === "GET" ? { proposals: [] }
+      : { ...proposal(fixture), serviceDate: fixture.date, decision: "REJECTED_BY_POLICY", state: "NOT_COMMITTABLE", reason: "NO_POLICY_IMPROVEMENT: the current routes are already as good as any plan found",
+        costCents: 184600, costLowerBoundCents: 184600, changes: [] })));
+    await page.goto(`/work-orders/optimize?metroId=${fixture.metroId}&date=${fixture.date}`);
+    await page.getByRole("button", { name: "Optimize Routes" }).click();
+    await expect(page.getByRole("heading", { name: "Your current plan is already the best found" })).toBeVisible({ timeout: 20_000 });
+    const busiest = page.getByRole("group", { name: "Busiest Technician" }), left = page.getByRole("group", { name: "Savings Left" });
+    await expect(left).toContainText("None");
+    await expect(left.getByTitle("No plan that keeps to the rules can cost less.")).toBeVisible();
+    await expect(busiest).toContainText("92%");
+    await markDocument(page);
+
+    changed = true;
+    await prisma.appointment.update({ where: { id: fixture.north }, data: { sequence: 0 } });
+    await expect(busiest).toContainText("95%", PUSHED);
+    await expect(left).toHaveCount(0);
+    expect(await documentKept(page)).toBe(true);
+  } finally { await fixture.cleanup(); }
+});
+
 /**
  * An overnight plan whose day changed shows as the current plan only: no changes, no optimized figures, nothing to
  * approve. A warning says so for five seconds, then goes by itself.
@@ -824,6 +911,7 @@ async function expectOutOfDate(page: Page) {
   await expect(page.getByText(/Optimized routes could not be drawn/)).toHaveCount(0);
   await expect(page.getByRole("complementary", { name: "What Changed" })).toHaveCount(0);
   await expect(page.getByRole("group", { name: "Estimated Cost" }).locator("[class*=metricBefore]")).toHaveCount(0);
+  await expect(page.getByRole("group", { name: "Savings Left" })).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Approve Plan" })).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Optimize This Day Again" })).toBeVisible();
   await expect(page.getByRole("button", { name: "Deny" })).toBeEnabled();

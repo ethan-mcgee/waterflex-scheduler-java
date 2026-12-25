@@ -18,7 +18,6 @@ import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.time.Clock;
 import java.time.Duration;
-import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
 import java.util.ArrayList;
@@ -494,15 +493,7 @@ public class DailyProposals {
         var evaluation = RouteEvaluator.evaluate(plan);
         if (evaluation.overtimeMinutes() != 0) throw new IllegalStateException("A proposal must never carry overtime");
         List<PlannedRoute> routes = new ArrayList<>();
-        for (TechRoute route : plan.getRoutes()) {
-            List<PlannedStop> stops = new ArrayList<>();
-            for (int index = 0; index < route.getVisits().size(); index++) {
-                PlanVisit visit = Required.value(route.getVisits().get(index));
-                Instant start = Required.value(evaluation.arrivals().get(visit.getId()), "arrival for " + visit.getId());
-                stops.add(PublicResponses.stop(plan, visit, index, start));
-            }
-            routes.add(new PlannedRoute(route.getId(), request.serviceDate(), Required.value(List.copyOf(stops)), PublicResponses.lunch(route, evaluation)));
-        }
+        for (TechRoute route : plan.getRoutes()) routes.add(PublicResponses.route(plan, Required.value(route), request.serviceDate(), evaluation));
         return new DailyProposal(proposalId, revision, outcome.decision(), outcome.reason(), Required.value(List.copyOf(routes)),
                 plan.getUnassignedVisitIds(), outcome.prepared().skipped(), evaluation.costCents(), 0, PublicResponses.stopsInsideBuffer(plan, routes), null);
     }

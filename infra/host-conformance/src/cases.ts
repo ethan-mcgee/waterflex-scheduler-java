@@ -311,6 +311,9 @@ export const CASES: readonly Case[] = [
       check(evaluation.stopsInsideBuffer === undefined && evaluation.routes.every(route => route.stops.every(stop => stop.arrivalBufferStart === undefined)),
         "Route evaluation: buffer fields without Rates.arrivalBuffer");
       check(evaluation.routes.every(route => route.lunch === undefined), "Route evaluation: a lunch on a day that carries none");
+      // Each visit is 45 minutes of work.
+      const { paidMinutes, regularMinutes } = evaluation.routes.find(route => route.technicianId === id("tech")) ?? fail("Route evaluation: the day was not timed");
+      check(paidMinutes !== undefined && paidMinutes >= 90 && regularMinutes !== undefined, `Route evaluation: ${paidMinutes} of ${regularMinutes} minutes do not say how busy the technician is`);
     },
   },
   {

@@ -124,15 +124,24 @@ class PublicApiContractTest {
         assertMatches("BookingOffersRequest.horizon", map(map(map(SCHEMAS.get("BookingOffersRequest")).get("properties")).get("horizon")), PublicRequests.Horizon.class);
     }
 
-    /** The error codes the scheduler answers are exactly the ones the spec lists, so a host can switch on every one. */
-    @Test void everyErrorCodeIsInTheSpecAndNoOther() {
-        Object listed = map(map(map(SCHEMAS.get("Problem")).get("properties")).get("error")).get("enum");
-        assertInstanceOf(List.class, listed);
-        Set<String> spec = new TreeSet<>();
-        for (Object code : (List<?>) Required.value(listed)) spec.add(String.valueOf(code));
-        Set<String> java = new TreeSet<>();
-        for (PublicResponses.ErrorCode code : PublicResponses.ErrorCode.values()) java.add(code.name());
-        assertEquals(spec, java);
+    /** The error codes and skip reasons the scheduler knows are exactly the ones the spec lists, so a host can switch on every one. */
+    @Test void everyErrorCodeAndSkipReasonIsInTheSpecAndNoOther() {
+        assertEquals(listed("Problem", "error"), names(PublicResponses.ErrorCode.values()));
+        assertEquals(listed("SkippedTechnicianDay", "reason"), names(PublicResponses.SkipReason.values()));
+    }
+
+    private static Set<String> listed(String schema, String field) {
+        Object values = map(map(map(SCHEMAS.get(schema)).get("properties")).get(field)).get("enum");
+        assertInstanceOf(List.class, values);
+        Set<String> names = new TreeSet<>();
+        for (Object value : (List<?>) Required.value(values)) names.add(String.valueOf(value));
+        return names;
+    }
+
+    private static Set<String> names(Enum<?>[] values) {
+        Set<String> names = new TreeSet<>();
+        for (Enum<?> value : values) names.add(Required.value(value).name());
+        return names;
     }
 
     /** The X-Scheduler-Version header names the contract this build serves (spec 1.11.0). */
@@ -292,6 +301,18 @@ class PublicApiContractTest {
         PublicRequests.read(Required.value(current.replace("18710", "18942")), PublicResponses.DailyProposal.class);
         for (String bound : List.of("18943", "-1"))
             assertThrows(IllegalArgumentException.class, () -> PublicRequests.read(Required.value(current.replace("18710", bound)), PublicResponses.DailyProposal.class), bound);
+    }
+
+    @Test void aRouteSaysHowBusyItsTechnicianIsOrNothing() {
+        String current = example("DailyProposal"), minutes = "\"paidMinutes\":108,\"regularMinutes\":540,";
+        assertTrue(current.contains(minutes), current);
+        var route = Required.value(PublicRequests.read(current, PublicResponses.DailyProposal.class).routes().getFirst());
+        assertEquals(List.of(108L, 540L), List.of(Required.value(route.paidMinutes()), Required.value(route.regularMinutes())));
+        var before = PublicRequests.read(Required.value(current.replace(minutes, "")), PublicResponses.DailyProposal.class);
+        assertNull(Required.value(before.routes().getFirst()).paidMinutes());
+        assertFalse(CalculationJson.write(Required.value(before.routes().getFirst())).contains("Minutes"), "left out in a proposal stored before 1.17.0, never sent as 0 or null");
+        for (String wrong : List.of("\"paidMinutes\":108,", "\"regularMinutes\":540,", "\"paidMinutes\":541,\"regularMinutes\":540,", "\"paidMinutes\":-1,\"regularMinutes\":540,"))
+            assertThrows(IllegalArgumentException.class, () -> PublicRequests.read(Required.value(current.replace(minutes, wrong)), PublicResponses.DailyProposal.class), wrong);
     }
 
     @Test void anOfferSetStoredBeforeTheRefinementFieldReplaysWithoutInventingOne() {

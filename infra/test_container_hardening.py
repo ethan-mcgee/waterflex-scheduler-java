@@ -17,8 +17,8 @@ SERVICES = ["scheduler-service", "scheduler-rs", "routing-service"]
 # Images built from this repository are tagged locally, so they carry no registry digest.
 # Built here and tagged by commit: a literal tag, or the release's commit with dev as the default.
 LOCAL_TAG = r"(?:[\w.-]+|\$\{[A-Z_]+:-[\w.-]+\})"
-# The daily pool's image is named after the scheduler it runs (SCHEDULER_DAILY_ENGINE).
-LOCAL_NAME = r"waterflex-[\w-]+(?:\$\{SCHEDULER_DAILY_ENGINE:-engine\})?"
+# A pool's image is named after the scheduler it runs (SCHEDULER_BOOKING_ENGINE, SCHEDULER_DAILY_ENGINE).
+LOCAL_NAME = r"waterflex-[\w-]+(?:\$\{SCHEDULER_(?:BOOKING|DAILY)_ENGINE:-engine\})?"
 LOCAL_IMAGE = re.compile(rf"^({LOCAL_NAME}:{LOCAL_TAG}|\$\{{SCHEDULER_IMAGE:-{LOCAL_NAME}:{LOCAL_TAG}\}})$")
 PINNED = re.compile(r"^(?P<name>[\w./-]+:[\w.-]+)@sha256:[0-9a-f]{64}$")
 

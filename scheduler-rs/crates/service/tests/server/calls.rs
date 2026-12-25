@@ -4,6 +4,7 @@ use crate::common::serve;
 use crate::host::{
     DATABASE, Host, Roads, cable, connect, database, large, owner, renamed, request, small, until, variables,
 };
+use crate::replica::Replica;
 use axum::Router;
 use axum::extract::State;
 use axum::http::header::{ALLOW, CONTENT_LENGTH, RETRY_AFTER, WWW_AUTHENTICATE};
@@ -11,11 +12,13 @@ use axum::http::{Method, StatusCode};
 use axum::routing::get;
 use serde_json::{Value, json};
 use service::api::VERSION;
-use service::store::MIGRATIONS;
+use service::draft::Point;
+use service::settings::Settings;
+use service::store::{Drive, MIGRATIONS, Store};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
-use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio::net::TcpStream;
 use tokio::time::sleep;
 use uuid::Uuid;
@@ -34,11 +37,11 @@ async fn tells_whether_it_can_work() {
     let up = |detail: Value| json!({ "status": "up", "detail": detail });
     let answer = health().await;
     assert_eq!(answer.status, 200, "{answer:?}");
-    assert!(answer.body.contains(r#""role":"daily""#));
+    assert!(answer.body.contains(r#""role":"all""#));
     assert_eq!(
         answer.json(),
         json!({
-            "status": "ok", "role": "daily", "release": "dev", "revision": "0123abc",
+            "status": "ok", "role": "all", "release": "dev", "revision": "0123abc",
             "components": {
                 "database": up(Value::Null), "schema": up(Value::Null), "geocoding": up(Value::Null),
                 "routing:single": up("map-1".into()), "routing:double": up("map-1 (2 of 2 replicas)".into()),
@@ -67,6 +70,50 @@ async fn tells_whether_it_can_work() {
     assert_eq!((answer.status, &answer.json()["components"]), (503, &json!({ "database": failed, "schema": failed })));
     let message = lost.daily(&small("omaha")).await.problem(503, "SERVICE_UNAVAILABLE", Some("1"));
     assert_eq!(message, "The scheduler could not check the token; retry after the Retry-After seconds");
+}
+
+#[tokio::test]
+#[ignore = "needs a database"]
+async fn hears_a_host_out() {
+    let host = Host::start(&[]).await;
+    let (known, unknown) = (host.token.as_str(), format!("wfs_{}", "x".repeat(43)));
+    let stream = TcpStream::connect(host.base.trim_start_matches("http://")).await.expect("a connection");
+    // As a proxy does it: a call goes out as a whole, and only then does it look at the answer. The connection serves the
+    // next call only if nothing of the last one was left in it.
+    let mut stream = BufReader::new(stream);
+    for (call, token, megabytes, status) in [
+        ("POST /api/v1/daily/proposals", unknown.as_str(), 1, 401),
+        ("POST /api/v1/nothing", known, 1, 404),
+        ("DELETE /api/v1/repairs/proposals", known, 1, 405),
+        ("POST /api/v1/routes/evaluate", known, 15, 413),
+        ("POST /api/v1/daily/proposals", unknown.as_str(), 15, 401),
+        ("GET /api/v1/whoami", known, 1, 200),
+        ("GET /health/live", known, 1, 200),
+    ] {
+        for chunked in [false, true] {
+            let body = " ".repeat(megabytes << 20);
+            let size = body.len();
+            let (length, body) = if chunked {
+                ("transfer-encoding: chunked".into(), format!("{size:x}\r\n{body}\r\n0\r\n\r\n"))
+            } else {
+                (format!("content-length: {size}"), body)
+            };
+            let head =
+                format!("{call} HTTP/1.1\r\nhost: scheduler\r\nauthorization: Bearer {token}\r\n{length}\r\n\r\n");
+            stream.write_all(head.as_bytes()).await.expect("a connection that still stands");
+            stream.write_all(body.as_bytes()).await.expect("somebody who listens to the end");
+            let (mut answer, mut length) = (String::new(), 0);
+            while !answer.ends_with("\r\n\r\n") {
+                let from = answer.len();
+                assert!(stream.read_line(&mut answer).await.expect("an answer") > 0, "{call} {chunked}: {answer}");
+                if let Some(value) = answer[from..].to_lowercase().strip_prefix("content-length:") {
+                    length = value.trim().parse().expect("a length");
+                }
+            }
+            assert!(answer.starts_with(&format!("HTTP/1.1 {status} ")), "{call} {chunked}: {answer}");
+            stream.read_exact(&mut vec![0; length]).await.expect("the body of the answer");
+        }
+    }
 }
 
 #[tokio::test]
@@ -174,7 +221,7 @@ async fn answers_a_request_once_and_keeps_the_answer() {
     let row = host.database.query_one(select, &[&host.tenant, &id]).await.expect("the proposal");
     let texts: Vec<&str> = (0..6).map(|column| row.get(column)).collect();
     let (date, revision) = (&request["serviceDate"], &proposal["inputRevision"]);
-    let wanted = ["PROPOSED", "omaha", "America/Chicago", date.as_str().expect("a date"), &roads.map];
+    let wanted = ["PROPOSED", "omaha", "America/Chicago", date.as_str().expect("a date"), &roads.map()];
     assert_eq!((&texts[..5], texts[5]), (&wanted[..], revision.as_str().expect("a digest")));
     let mut days: Vec<String> = row.get(7);
     days.sort_unstable();
@@ -225,7 +272,7 @@ async fn asks_again_for_a_road_only_after_a_month() {
     assert_eq!(asked, 6 * 5 + 2 * 2 * 6);
     let aged = async |days: i32| {
         let age = r#"UPDATE road_route_cache SET "fetchedAt" = CURRENT_TIMESTAMP - $2 * INTERVAL '1 day' WHERE "mapVersion" = $1"#;
-        host.database.execute(age, &[&roads.map, &f64::from(days)]).await.expect("the store")
+        host.database.execute(age, &[&roads.map(), &f64::from(days)]).await.expect("the store")
     };
     assert_eq!(aged(29).await, asked as u64);
     assert_eq!(host.daily(&renamed(&request)).await.problem(422, "CURRENT_ROUTES_INFEASIBLE", None), message);
@@ -235,6 +282,51 @@ async fn asks_again_for_a_road_only_after_a_month() {
         assert_eq!(host.daily(&renamed(&request)).await.problem(422, "CURRENT_ROUTES_INFEASIBLE", None), message);
         assert_eq!(roads.asked(), 2 * asked);
     }
+}
+
+/// The time that a lookup takes must not depend on how many roads are kept, nor on what the database knew of its table or
+/// how it went about a lookup when there were only a few.
+#[tokio::test]
+#[ignore = "needs a database"]
+async fn reads_no_more_roads_than_it_needs() {
+    let replica = Replica::new("lookup", &Roads::new("map"), &[]).await;
+    let fill = async |numbers: &str| {
+        let fill = format!(
+            r#"INSERT INTO road_route_cache
+                (id, "originKey", "destinationKey", profile, "mapVersion", seconds, meters, routable)
+            SELECT number, '41.' || 10000 + number / 200 || ',-96.00000', '41.' || 10000 + number % 200 || ',-96.10000',
+                'car', 'map', number, 1000, true
+            FROM generate_series({numbers}) AS number"#
+        );
+        replica.host.database.batch_execute(&fill).await.expect("roads");
+    };
+    let north = |step: i32| 41.1 + f64::from(step) / 1e5;
+    let drives: Vec<Drive> =
+        (0..300).map(|step| (Point::new(north(step % 200), -96.0), Point::new(north(step / 2), -96.1))).collect();
+    let settings = Settings::read(|name| replica.variables.get(name).cloned()).map_err(|what| panic!("{what}"));
+    let store = Store::new(settings.expect("settings").database, 1);
+    // From here on the database counts the roads no more, as if all others were fetched at once.
+    fill("0, 4").await;
+    let count = "ALTER TABLE road_route_cache SET (autovacuum_enabled = false)";
+    replica.host.database.batch_execute(count).await.expect("a table that is left alone");
+    replica.host.database.batch_execute("VACUUM ANALYZE road_route_cache").await.expect("the count");
+    for _ in 0..10 {
+        assert_eq!(store.roads("map", &drives[..1]).await.expect("roads").len(), 1);
+    }
+    fill("5, 39999").await;
+    let roads = store.roads("map", &drives).await.expect("roads");
+    assert_eq!(roads.len(), 300);
+    assert_eq!(roads[&drives[299]].map(|road| road.seconds), Some(99 * 200 + 149));
+    // A connection tells what it has read when it ends.
+    drop(store);
+    let mut read = 0;
+    until(async || {
+        let count = "SELECT seq_tup_read + idx_tup_fetch FROM pg_stat_user_tables WHERE relname = 'road_route_cache'";
+        read = replica.host.database.query_one(count, &[]).await.expect("the counts").get::<_, i64>(0);
+        read >= 300
+    })
+    .await;
+    assert!(read < 400, "{read} rows");
 }
 
 #[tokio::test]

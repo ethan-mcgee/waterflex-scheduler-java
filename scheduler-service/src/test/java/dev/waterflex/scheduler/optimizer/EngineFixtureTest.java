@@ -96,6 +96,7 @@ class EngineFixtureTest {
         assertEquals(checked.lunches().get(route.getId()), scored.lunch(), "lunch of " + name);
         assertEquals(List.of(checked.paidMinutes(), checked.overtimeMinutes(), checked.bufferSeconds(), checked.waitingMinutes()),
                 List.of(scored.paidMinutes(), scored.overtimeMinutes(), scored.bufferSeconds(), scored.waitingMinutes()), "resources of " + name);
+        assertEquals(checked.paidMinutes(), checked.paidMinutes(route), "the only route's paid minutes of " + name);
         write(Required.value(line.putObject("expected")), route, checked);
     }
 
@@ -105,8 +106,10 @@ class EngineFixtureTest {
         ArrayNode starts = line.putArray("starts");
         for (PlanVisit visit : route.getVisits()) starts.add(EngineDays.seconds(Required.value(visit.getOriginalPlannedStart()), MIDNIGHT));
         var kept = RouteEvaluator.evaluateAtPlannedStarts(plan);
-        if (kept.feasible()) write(Required.value(line.putObject("kept")), route, kept);
-        else line.put("unheld", Required.value(kept.unheld().get(route.getId())).name());
+        if (kept.feasible()) {
+            assertEquals(kept.paidMinutes(), kept.paidMinutes(route), "the only route's paid minutes at its planned starts");
+            write(Required.value(line.putObject("kept")), route, kept);
+        } else line.put("unheld", Required.value(kept.unheld().get(route.getId())).name());
     }
 
     private static void write(ObjectNode expected, TechRoute route, RouteEvaluator.Result checked) {

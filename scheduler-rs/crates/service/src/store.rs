@@ -9,9 +9,15 @@
 //! the same claim. Whatever changes both does so in one transaction. It locks the job first, as the schema's own functions
 //! do, except where a request is [queued](Store::enqueue): that needs the claim before there is a job.
 
+mod bookings;
 mod commits;
+mod connection;
 mod jobs;
 
+pub use bookings::{
+    Booked, Choice, Confirmed, DayKey, DayWrite, Held, Kept, Made, MadeSet, OfferStatus, Publication, SetStatus,
+    Settlement, StoredDay,
+};
 pub use commits::Stored;
 pub use jobs::{Job, Standing};
 
@@ -19,8 +25,9 @@ use crate::answer::{Document, Problem, Proposal, Reply};
 use crate::context::{Phase, Timer};
 use crate::draft::{Point, Road};
 use crate::json;
-use crate::request::{Operation, Request, digest};
-use deadpool_postgres::{Manager, ManagerConfig, Object, Pool, PoolError, RecyclingMethod, Runtime, Transaction};
+use crate::request::{Request, digest};
+use connection::{Connection, Transaction};
+use deadpool_postgres::{Manager, ManagerConfig, Pool, PoolError, RecyclingMethod, Runtime};
 use futures_util::FutureExt;
 use std::collections::HashMap;
 use std::error::Error;
@@ -44,6 +51,8 @@ const WAIT: Duration = Duration::from_secs(1);
 const CONNECT: Duration = Duration::from_secs(2);
 /// How long one round of cleaning up may take, which nobody waits for.
 const CLEANING: Duration = Duration::from_secs(60);
+/// Gives the statements of a transaction this many milliseconds.
+const TAKE_TIME: &str = "SELECT set_config('statement_timeout', $1, true)";
 /// How many rows of a table one round of cleaning up deletes at most, and how many roads.
 const ROUND: i32 = 5_000;
 const ROUND_OF_ROADS: i64 = 50_000;
@@ -138,8 +147,9 @@ impl Store {
     #[must_use]
     pub fn new(mut database: Config, connections: usize) -> Self {
         database.application_name("scheduler").connect_timeout(CONNECT);
-        // Times without a zone are meant in UTC.
-        database.options("-c TimeZone=UTC -c statement_timeout=5000");
+        // Times without a zone are meant in UTC. A statement is planned anew for each call, because a plan that was made
+        // while a table was small would go on reading all of it when it is large.
+        database.options("-c TimeZone=UTC -c statement_timeout=5000 -c plan_cache_mode=force_custom_plan");
         // A connection whose other end is gone fails after this long instead of after a quarter of an hour.
         database.keepalives_idle(Duration::from_secs(30)).tcp_user_timeout(Duration::from_secs(10));
         let checks = ManagerConfig { recycling_method: RecyclingMethod::Fast };
@@ -151,12 +161,17 @@ impl Store {
         Self(pool.build().expect("a pool with a clock"))
     }
 
+    /// A connection that nobody else uses until it is dropped.
+    async fn connect(&self) -> Result<Connection, PoolError> {
+        Ok(self.0.get().await?.into())
+    }
+
     /// Checks that the database answers.
     ///
     /// # Errors
     /// When it does not.
     pub async fn ready(&self) -> Result<(), Failure> {
-        within(async { Ok(self.0.get().await?.simple_query("SELECT 1").await.map(drop)?) }).await
+        within(async { Ok(self.connect().await?.execute("SELECT 1", &[]).await.map(drop)?) }).await
     }
 
     /// The first migration that the store was written for and the database does not have, or has in another form.
@@ -166,7 +181,7 @@ impl Store {
     pub async fn missing(&self) -> Result<Option<&'static str>, Failure> {
         within(async {
             let query = "SELECT version, checksum FROM flyway_schema_history WHERE success AND version IS NOT NULL";
-            let rows = self.0.get().await?.query(query, &[]).await?;
+            let rows = self.connect().await?.query(query, &[]).await?;
             let applied: Vec<(String, Option<i32>)> =
                 rows.iter().map(|row| Ok((row.try_get(0)?, row.try_get(1)?))).collect::<Result<_, Failure>>()?;
             let there = |version: &str, checksum| applied.iter().any(|row| row.0 == version && row.1 == Some(checksum));
@@ -183,28 +198,28 @@ impl Store {
         within(async {
             let query = r#"SELECT t.id FROM tenant_api_token k JOIN tenant t ON t.id = k."tenantId"
                 WHERE k."tokenSha256" = $1 AND k."revokedAt" IS NULL AND t."disabledAt" IS NULL"#;
-            let found = self.0.get().await?.query_opt(query, &[&digest(token)]).await?;
+            let found = self.connect().await?.query_opt(query, &[&digest(token)]).await?;
             Ok(found.map(|row| row.try_get(0)).transpose()?)
         })
         .await
     }
 
-    /// Takes a request on for as long as the lease lasts, unless it was answered already or somebody works on it.
+    /// Takes a request on for as long as the lease lasts, unless it was answered already or somebody works on it. The
+    /// digest is of all that it asks for.
     ///
     /// # Errors
     /// With what speaks against it.
     pub async fn claim(
         &self,
         tenant: &str,
-        operation: Operation,
-        request: &Request,
+        operation: &str,
+        (id, digest): (&str, &str),
         lease: Duration,
     ) -> Result<Claim, Declined> {
         within(async {
-            let mut client = self.0.get().await?;
+            let mut client = self.connect().await?;
             let store = as_tenant(&mut client, tenant).await?;
-            let digest = digest(&json::write(request));
-            let claim = take(&store, tenant, operation.name(), (&request.request_id, &digest), lease).await?;
+            let claim = take(&store, tenant, operation, (id, digest), lease).await?;
             store.commit().await?;
             Ok(claim)
         })
@@ -218,7 +233,7 @@ impl Store {
     /// When the database cannot be reached. The claim then ends with its lease.
     pub async fn release(&self, claim: &Claim, end: &Reply) -> Result<(), Failure> {
         within(async {
-            let mut client = self.0.get().await?;
+            let mut client = self.connect().await?;
             let store = as_tenant(&mut client, &claim.tenant).await?;
             let close = r#"UPDATE api_daily_job SET state = 'DONE', "finishedAt" = clock_timestamp(),
                 "resultStatus" = $4, "resultJson" = $5::text::jsonb, "retryAfterSeconds" = $6
@@ -239,7 +254,7 @@ impl Store {
     /// When the answer was not kept.
     pub async fn refuse(&self, claim: &Claim, problem: &Problem) -> Result<bool, Failure> {
         within(async {
-            let mut client = self.0.get().await?;
+            let mut client = self.connect().await?;
             let store = as_tenant(&mut client, &claim.tenant).await?;
             complete(store, claim, problem.error.status(), &json::write(problem)).await
         })
@@ -259,7 +274,7 @@ impl Store {
         proposal: &Proposal,
     ) -> Result<bool, Failure> {
         within(async {
-            let mut client = self.0.get().await?;
+            let mut client = self.connect().await?;
             let store = as_tenant(&mut client, &claim.tenant).await?;
             let (tenant, id, body) = (&claim.tenant, &proposal.proposal_id, json::write(proposal));
             let (snapshot, date) = (&request.snapshot, request.date().to_string());
@@ -292,12 +307,18 @@ impl Store {
     pub async fn roads(&self, map: &str, drives: &[Drive]) -> Result<HashMap<Drive, Option<Road>>, Failure> {
         within(async {
             let (from, to) = ends(drives.iter());
-            let select = r#"SELECT (at - 1)::integer, seconds, meters, routable
+            // Each road is looked up on its own. For a plain join the database would guess how many roads the map has, and
+            // when it knows too little about a new map it compares every road with every drive.
+            let select = r#"SELECT (at - 1)::integer, road.*
                 FROM unnest($2::text[], $3::text[]) WITH ORDINALITY AS drive (origin, destination, at)
-                JOIN road_route_cache ON "originKey" = origin AND "destinationKey" = destination
-                WHERE "mapVersion" = $1 AND profile = 'car' AND "fetchedAt" > CURRENT_TIMESTAMP - INTERVAL '30 days'"#;
+                CROSS JOIN LATERAL (
+                    SELECT seconds, meters, routable FROM road_route_cache
+                    WHERE "originKey" = origin AND "destinationKey" = destination AND profile = 'car'
+                        AND "mapVersion" = $1 AND "fetchedAt" > CURRENT_TIMESTAMP - INTERVAL '30 days'
+                    LIMIT 1
+                ) AS road"#;
             let mut roads = HashMap::with_capacity(drives.len());
-            for row in self.0.get().await?.query(select, &[&map, &from, &to]).await? {
+            for row in self.connect().await?.query(select, &[&map, &from, &to]).await? {
                 let at = usize::try_from(row.try_get::<_, i32>(0)?).ok().and_then(|at| drives.get(at));
                 let drive = *at.ok_or_else(|| Failure::Broken("a road that was not asked for".into()))?;
                 let (seconds, meters): (Option<i32>, Option<i32>) = (row.try_get(1)?, row.try_get(2)?);
@@ -331,7 +352,7 @@ impl Store {
                 ON CONFLICT ("originKey", "destinationKey", profile, "mapVersion") DO UPDATE SET
                     seconds = EXCLUDED.seconds, meters = EXCLUDED.meters, routable = EXCLUDED.routable,
                     "fetchedAt" = CURRENT_TIMESTAMP"#;
-            self.0.get().await?.execute(insert, &[&map, &from, &to, &seconds, &meters]).await?;
+            self.connect().await?.execute(insert, &[&map, &from, &to, &seconds, &meters]).await?;
             Ok(())
         })
         .await
@@ -344,9 +365,9 @@ impl Store {
     /// When the database did not do it.
     pub async fn purge(&self, days: i32) -> Result<usize, Failure> {
         at_leisure(async {
-            let mut client = self.0.get().await?;
+            let mut client = self.connect().await?;
             let store = client.transaction().await?;
-            store.batch_execute(&format!("SET LOCAL statement_timeout = {}", CLEANING.as_millis())).await?;
+            store.execute(TAKE_TIME, &[&CLEANING.as_millis().to_string()]).await?;
             let purge = "SELECT scheduler_purge(clock_timestamp() - make_interval(days => $1), $2)";
             let deleted: i32 = store.query_one(purge, &[&days, &ROUND]).await?.try_get(0)?;
             store.commit().await?;
@@ -362,9 +383,9 @@ impl Store {
     /// When the database did not do it.
     pub async fn purge_roads(&self, days: i32, most: i64) -> Result<usize, Failure> {
         at_leisure(async {
-            let mut client = self.0.get().await?;
+            let mut client = self.connect().await?;
             let store = client.transaction().await?;
-            store.batch_execute(&format!("SET LOCAL statement_timeout = {}", CLEANING.as_millis())).await?;
+            store.execute(TAKE_TIME, &[&CLEANING.as_millis().to_string()]).await?;
             // Without a road beyond the most, only the age counts. Roads that were fetched together are equally old, so a
             // few more than the most can stay. Rows that somebody writes just now are left alone, or the two could wait
             // for each other.
@@ -400,7 +421,7 @@ async fn limited<T, E: From<Failure>>(
 }
 
 /// Begins a transaction that sees the rows of one client and no others.
-async fn as_tenant<'a>(client: &'a mut Object, tenant: &str) -> Result<Transaction<'a>, Failure> {
+async fn as_tenant<'a>(client: &'a mut Connection, tenant: &str) -> Result<Transaction<'a>, Failure> {
     let transaction = client.transaction().await?;
     become_tenant(&transaction, tenant).await?;
     Ok(transaction)

@@ -52,7 +52,7 @@ Run the same command again with the same `-Run` to resume: a cell with a `cell.j
 
 A stage can run commits that are not released, which is how a paired study compares two builds on the VM: give `vm-stage.sh` `SCHEDULER_REVISION=<commit>` and `ROUTING_REVISION=<commit>` (and `VENDOR_REVISION=<commit>` for nginx and Postgres) as `infra/image-revisions.sh` prints them (12 characters each), and alternate the two builds' stages. An image not on the VM yet is pulled from GHCR (`SCHEDULER_IMAGE_REGISTRY`, default `ghcr.io/ethan-mcgee`) or shipped first with `infra/ship-images.sh`, and its revision label is checked before the stage starts. The live `.env` is never edited, and `vm-restore.sh` puts the release back. `/health` names the release `unreleased` while a pinned stage runs.
 
-`SCHEDULER_DAILY_ENGINE=rs` runs the Rust scheduler in the daily pool for the stage, and an empty value the Java one, so a study can alternate the two on one commit. The image is brought like the others. The Rust scheduler leaves no flight recording, collector log or study receipt, and the live release's Compose file has to know the setting.
+`SCHEDULER_BOOKING_ENGINE=rs` and `SCHEDULER_DAILY_ENGINE=rs` run the Rust scheduler in that pool for the stage, and an empty value the Java one, so a study can alternate the two on one commit. The image is brought like the others. The Rust scheduler leaves no flight recording, collector log or study receipt, and the live release's Compose file has to know the setting.
 
 The runner checks nothing about migrations. Check before pinning a commit whose migrations differ from the live release's: `scheduler-admin` would apply them to the production database. `infra/deploy-vm.ps1 -Test <commit>` makes that check, backs the database up with `-AllowMigration`, and leaves the dump's path in `~/perf-test/restore-database.dump`, which `vm-restore.sh` (and so the dead-man timer) restores before it starts the release again.
 
@@ -71,7 +71,7 @@ Open a `.jfr` file in JDK Mission Control for the deep dive.
 ## Safety on the VM
 
 - The live `deploy/vm/.env` and the checkout are only read. Stage env files hold the live secrets, so they stay in `~/perf-test/stages` with mode 600 and never leave the VM.
-- A stage may set only CPU, memory, admission, pool and per-solve recording settings, the images' commits and the daily pool's scheduler (`vm-stage.sh` refuses any other key).
+- A stage may set only CPU, memory, admission, pool and per-solve recording settings, the images' commits and the scheduler of each pool (`vm-stage.sh` refuses any other key).
 - No stage starts under 3 GB of free disk, and the sampler raises `out/DISK_LOW`, which stops the run.
 - The dead-man timer restores the live layout after `-DeadmanHours` (11 by default). Each arming has its own ID, so a timer from an earlier run never fires into a later one.
 - The watchdog cron stays on: a replica it restarts under load is one of the limits the run reports.

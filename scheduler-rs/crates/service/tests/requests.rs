@@ -1,17 +1,20 @@
 //! What the comparison with Java's answers does not show: the words of a refusal, the requests that Java cannot answer, and
 //! what those requests happen not to have.
 
+mod faults;
+
 use engine::daily::Effort;
 use engine::day::Span;
 use engine::search::Limits;
+use faults::refuses;
 use serde_json::Value;
 use service::answer::{Decision, Document, ErrorCode, Problem, Proposal, SkippedTechnicianDay};
 use service::calculate::{calculate, effort, frozen};
 use service::commit::{CommitReceipt, CommitRequest};
 use service::draft::{Draft, Point, Road};
 use service::evaluate::{Evaluation, EvaluationRequest, evaluate};
-use service::facts::{Appointment, Snapshot, TechnicianDay};
-use service::insert::{Gap, InsertionDay, InsertionRequest, Job, insertions};
+use service::facts::{Appointment, Job, Snapshot, TechnicianDay};
+use service::insert::{Gap, InsertionDay, InsertionRequest, insertions};
 use service::json::{self, Invalid, MAX_BYTES};
 use service::request::{Operation, Request};
 use service::time::Instant;
@@ -39,23 +42,9 @@ const REQUEST: &str = r#"{"requestId":"5f0f2a1e-3c1f-4b57-9d0a-0d9d1f1c2b3a","se
 const PROPOSAL: &str = r#"{"proposalId":"prop-1","inputRevision":"00000000000000000000000000000000000000000000000000000000000000ff",
 "decision":"IMPROVED","reason":"COST_REDUCTION: lower fleet cost within policy","routes":[{"technicianId":"tech-1",
 "serviceDate":"2026-10-12","stops":[{"appointmentId":"appt-1","sequence":0,"plannedStart":"2026-10-12T14:15:00Z",
-"plannedEnd":"2026-10-12T15:00:00Z"}],"lunch":{"start":"2026-10-12T17:00:00Z","end":"2026-10-12T18:00:00Z"}}],
-"unresolvedAppointmentIds":[],"skippedTechnicianDays":[{"technicianId":"tech-2","serviceDate":"2026-10-12",
+"plannedEnd":"2026-10-12T15:00:00Z"}],"lunch":{"start":"2026-10-12T17:00:00Z","end":"2026-10-12T18:00:00Z"},
+"paidMinutes":108,"regularMinutes":420}],"unresolvedAppointmentIds":[],"skippedTechnicianDays":[{"technicianId":"tech-2","serviceDate":"2026-10-12",
 "reason":"LOCATION_UNRESOLVED","message":"No coordinates"}],"costCents":5000,"overtimeMinutes":0,"costLowerBoundCents":4900}"#;
-
-/// Puts one text for another in a document that is sound, and compares what the reader then says.
-fn refuses<T>(sound: &str, read: impl Fn(&str) -> Result<T, Invalid>, faults: &[(&str, &str, &str)]) {
-    assert_eq!(read(sound).err(), None);
-    let mut wrong = Vec::new();
-    for (old, new, what) in faults {
-        assert!(sound.contains(old), "{old} is not in the document");
-        let said = read(&sound.replacen(old, new, 1)).err().map(|Invalid(message)| message);
-        if said.as_deref() != Some(what) {
-            wrong.push(format!("{new} for {old}: {said:?}, not {what:?}"));
-        }
-    }
-    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
-}
 
 #[test]
 fn names_what_is_wrong_with_a_request() {
@@ -71,7 +60,11 @@ fn names_what_is_wrong_with_a_request() {
                 "Malformed JSON: expected a comma or the end of the object and found the end at line 16, column 95",
             ),
             ("}]}}", "}]}} {}", "Unexpected content after the JSON value at line 16, column 97"),
-            ("\"metroId\"", "\"timeZone\":\"UTC\",\"metroId\"", "Duplicate field 'timeZone' at line 2, column 46"),
+            (
+                "\"metroId\"",
+                "\"timeZone\":\"UTC\",\"metroId\"",
+                "Duplicate field 'timeZone' in the object that ends at line 16, column 95",
+            ),
             // The shape.
             ("\"serviceDate\":\"2026-10-12\",", "", "Missing serviceDate"),
             ("\"snapshot\"", "\"facts\"", "Unknown field \"facts\""),
@@ -219,8 +212,21 @@ fn names_what_is_wrong_with_a_stored_proposal() {
             ("\"overtimeMinutes\":0", "\"overtimeMinutes\":1", "overtimeMinutes must be between 0 and 0"),
             ("T15:00:00Z", "T14:15:00Z", "plannedStart must be before plannedEnd at $.routes[0].stops[0]"),
             ("T18:00:00Z", "T17:00:00Z", "lunch.start must be before lunch.end at $.routes[0].lunch"),
+            ("108", "421", "paidMinutes must be between 0 and 420 at $.routes[0]"),
+            (",\"regularMinutes\":420", "", "paidMinutes and regularMinutes come together at $.routes[0]"),
+            ("\"paidMinutes\":108,", "", "paidMinutes and regularMinutes come together at $.routes[0]"),
         ],
     );
+}
+
+#[test]
+fn a_proposal_from_before_the_minutes_is_given_again_without_them() {
+    let before = PROPOSAL.replace(",\n\"paidMinutes\":108,\"regularMinutes\":420", "").replace('\n', "");
+    let read = json::read(&before, Proposal::read).expect("an older answer");
+    assert_eq!(read.routes[0].load, None);
+    assert_eq!(json::write(&read), before);
+    let now = json::read(PROPOSAL, Proposal::read).expect("a sound answer");
+    assert_eq!(json::write(&now), PROPOSAL.replace('\n', ""));
 }
 
 /// The facts of the sound request.
@@ -341,9 +347,11 @@ fn refuses_documents_that_are_too_large() {
     let read = |text: &str| Request::read(Operation::DailyProposal, text).expect_err("a refusal").0;
     assert_eq!(read(&" ".repeat(MAX_BYTES + 1)), "The document exceeds 8 MiB");
     assert_eq!(read(&"[".repeat(100_000)), "Values lie more than 64 deep in each other at line 1, column 65");
-    // Every field is compared with the others, so there must not be many.
+    // Names are looked for twice in an object however many it has, without comparing each with all others.
     let fields: Vec<String> = (0..500_000).map(|field| format!("\"{field}\":1")).collect();
-    assert_eq!(read(&format!("{{{}}}", fields.join(","))), "An object has more than 64 fields at line 1, column 440");
+    let object = |last: &str| read(&format!("{{{},\"{last}\":1}}", fields.join(",")));
+    assert_eq!(object("500000"), "Unknown field \"0\"");
+    assert_eq!(object("499999"), "Duplicate field '499999' in the object that ends at line 1, column 5388903");
 }
 
 /// The sound request with these texts in the place of others.
@@ -467,9 +475,9 @@ fn places(snapshot: Snapshot) -> (Vec<InsertionDay>, Vec<SkippedTechnicianDay>) 
         service_id: "install".into(),
         duration_minutes: 46,
         location: snapshot.appointments[0].location.clone(),
-        window: None,
     };
-    let request = InsertionRequest { snapshot, job, window_minutes: 120, step_minutes: 60, routes: false };
+    let request =
+        InsertionRequest { snapshot, job, promised: None, window_minutes: 120, step_minutes: 60, routes: false };
     insertions(&request, &HashMap::new(), road, &AtomicBool::new(false)).expect("places")
 }
 
@@ -533,4 +541,28 @@ fn searches_as_long_as_the_client_asked() {
         [("\"fairnessSearchSeconds\":5", "\"fairnessSearchSeconds\":0"), (",\"unimprovedSearchSeconds\":3", "")];
     let found = effort(&request(&changes).snapshot.policy, 1);
     assert_eq!((found.cost, found.fairness), (Limits { time: seconds(10), threads: 1, ..Limits::default() }, None));
+}
+
+#[test]
+fn keeps_the_problems_that_would_come_back_every_time() {
+    let kept = |code: &&str| ErrorCode::named(code).expect("a code").settles();
+    let codes = [
+        "INVALID_REQUEST",
+        "NOT_FOUND",
+        "STALE",
+        "NOT_COMMITTABLE",
+        "HOLD_UNAVAILABLE",
+        "INCOMPLETE_FACTS",
+        "CURRENT_ROUTES_INFEASIBLE",
+    ];
+    assert!(codes.iter().all(kept));
+    let codes = [
+        "BUSY",
+        "ROUTING_UNAVAILABLE",
+        "CALCULATION_UNAVAILABLE",
+        "SERVICE_UNAVAILABLE",
+        "CANCELLED",
+        "INTERNAL_ERROR",
+    ];
+    assert!(!codes.iter().any(kept));
 }

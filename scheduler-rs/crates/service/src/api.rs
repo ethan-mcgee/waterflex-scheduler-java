@@ -9,7 +9,7 @@ use crate::refused::{failed, unstored};
 use crate::request::Operation;
 use crate::scheduler::Scheduler;
 use crate::store::Failure;
-use axum::body::{Body, HttpBody, to_bytes};
+use axum::body::{Body, Bytes, HttpBody, to_bytes};
 use axum::extract::rejection::PathRejection;
 use axum::extract::{Extension, FromRequest, MatchedPath, OriginalUri, Path, Request, State};
 use axum::http::header::{ALLOW, AUTHORIZATION, CONTENT_LENGTH, CONTENT_TYPE, LOCATION, RETRY_AFTER, WWW_AUTHENTICATE};
@@ -18,15 +18,26 @@ use axum::middleware::{Next, from_fn, from_fn_with_state};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{Router, get, post};
 use futures_util::FutureExt;
-use http_body_util::LengthLimitError;
+use http_body::{Frame, SizeHint};
+use http_body_util::{BodyExt, LengthLimitError, Limited};
 use std::error::Error;
+use std::ops::DerefMut;
 use std::panic::AssertUnwindSafe;
-use std::sync::Arc;
-use std::time::Instant;
+use std::pin::Pin;
+use std::sync::{Arc, Mutex};
+use std::task::{Context as Waiting, Poll};
+use std::time::{Duration, Instant};
+use tokio::time::timeout;
 use tower_layer::Layer;
 
 /// The version of the contract, which every answer under `/api/v1` names.
-pub const VERSION: &str = "1.15.0";
+pub const VERSION: &str = "1.17.0";
+
+/// How much is read of what a call has left of its body: all that the proxy lets through, which is more than a call takes.
+const UNREAD_BYTES: usize = 2 * MAX_BYTES;
+
+/// How long it is read.
+const UNREAD_TIME: Duration = Duration::from_secs(10);
 
 /// The client that a call's token belongs to.
 #[derive(Clone)]
@@ -39,6 +50,10 @@ pub fn router(scheduler: Arc<Scheduler>) -> Router {
         .route("/daily/proposals", post(daily))
         .route("/daily/proposals/{proposalId}/commit", post(commit))
         .route("/repairs/proposals", post(repair))
+        .route("/booking/offers", post(offer))
+        .route("/booking/offers/{offerId}/select", post(select))
+        .route("/booking/offers/{offerId}/release", post(release))
+        .route("/booking/holds/{holdId}/confirm", post(confirm))
         .route("/routes/evaluate", post(evaluate))
         .route("/routes/geometry", post(draw))
         .route("/routes/insertions", post(insert))
@@ -54,6 +69,7 @@ pub fn router(scheduler: Arc<Scheduler>) -> Router {
         .route("/health/live", get(async || json(StatusCode::OK, r#"{"status":"ok"}"#.into())))
         .with_state(scheduler)
         .nest_service("/api/v1", operations)
+        .layer(from_fn(hear_out))
 }
 
 /// What the operator's monitoring calls.
@@ -108,6 +124,41 @@ async fn commit(
     scheduler.commit(&tenant, &named(id), &body).await
 }
 
+async fn offer(
+    State(scheduler): State<Arc<Scheduler>>,
+    Extension(Tenant(tenant)): Extension<Tenant>,
+    Text(body): Text,
+) -> Reply {
+    scheduler.offer(&tenant, &body).await
+}
+
+async fn select(
+    State(scheduler): State<Arc<Scheduler>>,
+    Extension(Tenant(tenant)): Extension<Tenant>,
+    id: Result<Path<String>, PathRejection>,
+    Text(body): Text,
+) -> Reply {
+    scheduler.select(&tenant, &named(id), &body).await
+}
+
+async fn release(
+    State(scheduler): State<Arc<Scheduler>>,
+    Extension(Tenant(tenant)): Extension<Tenant>,
+    id: Result<Path<String>, PathRejection>,
+    Text(body): Text,
+) -> Reply {
+    scheduler.give_back(&tenant, &named(id), &body).await
+}
+
+async fn confirm(
+    State(scheduler): State<Arc<Scheduler>>,
+    Extension(Tenant(tenant)): Extension<Tenant>,
+    id: Result<Path<String>, PathRejection>,
+    Text(body): Text,
+) -> Reply {
+    scheduler.confirm(&tenant, &named(id), &body).await
+}
+
 async fn evaluate(State(scheduler): State<Arc<Scheduler>>, Text(body): Text) -> Reply {
     scheduler.evaluate(&body).await
 }
@@ -156,6 +207,50 @@ async fn health(State(scheduler): State<Arc<Scheduler>>) -> Response {
     let health = scheduler.health().await;
     let status = if health.sound() { StatusCode::OK } else { StatusCode::SERVICE_UNAVAILABLE };
     json(status, serde_json::to_string(&health).expect("always JSON"))
+}
+
+/// Reads what a call has left of its body before it is answered. Whoever sends a large body looks at the answer when all
+/// of it is sent, and a connection that is closed with something unread is reset: the proxy would take the replica for a
+/// broken one, and the host would get a 503 in place of a 401 or a 413.
+async fn hear_out(request: Request, next: Next) -> Response {
+    let (head, body) = request.into_parts();
+    let body = Lent(Arc::new(Mutex::new(body)));
+    let answer = next.run(Request::from_parts(head, Body::new(body.clone()))).await;
+    discard(body).await;
+    answer
+}
+
+/// Reads a body to its end, as far as that is within reason.
+async fn discard(body: impl HttpBody<Error = axum::Error> + Unpin) {
+    let mut body = Limited::new(body, UNREAD_BYTES);
+    let _ = timeout(UNREAD_TIME, async { while let Some(Ok(_)) = body.frame().await {} }).await;
+}
+
+/// A body that somebody else reads on when its reader has had enough.
+#[derive(Clone)]
+struct Lent(Arc<Mutex<Body>>);
+
+impl Lent {
+    fn body(&self) -> impl DerefMut<Target = Body> {
+        self.0.lock().expect("no panic with the lock")
+    }
+}
+
+impl HttpBody for Lent {
+    type Data = Bytes;
+    type Error = axum::Error;
+
+    fn poll_frame(self: Pin<&mut Self>, waiting: &mut Waiting<'_>) -> Poll<Option<Result<Frame<Bytes>, axum::Error>>> {
+        Pin::new(&mut *self.body()).poll_frame(waiting)
+    }
+
+    fn is_end_stream(&self) -> bool {
+        self.body().is_end_stream()
+    }
+
+    fn size_hint(&self) -> SizeHint {
+        self.body().size_hint()
+    }
 }
 
 /// Works on a call to its end, and tells the log and the metrics of it.
@@ -289,15 +384,38 @@ impl IntoResponse for Reply {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::answer::{ErrorCode, SkipReason};
+    use futures_util::{StreamExt, stream};
+    use std::convert::Infallible;
     use std::fs;
     use std::path::Path;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use tokio::time::Instant;
+
+    fn contract() -> String {
+        let contract = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../docs/api/openapi-v1.yaml");
+        fs::read_to_string(contract).expect("the contract")
+    }
 
     #[test]
     fn names_the_version_of_the_contract() {
-        let contract = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../docs/api/openapi-v1.yaml");
-        let contract = fs::read_to_string(contract).expect("the contract");
+        let contract = contract();
         let version = contract.lines().find_map(|line| line.strip_prefix("  version: ")).expect("a version");
         assert_eq!(version.trim_matches(['\'', '"']), VERSION);
+    }
+
+    #[test]
+    fn knows_every_code_and_reason_of_the_contract() {
+        let contract = contract();
+        let listed = |schema: &str| {
+            let (_, schema) = contract.split_once(&format!("\n    {schema}:\n")).expect("a schema");
+            let (_, names) = schema.split_once("enum: [").expect("a list of names");
+            let (names, _) = names.split_once(']').expect("its end");
+            names.split(',').map(str::trim).collect::<Vec<_>>()
+        };
+        let (codes, reasons) = (listed("Problem"), listed("SkippedTechnicianDay"));
+        assert!(codes.len() > 10 && codes.iter().all(|name| ErrorCode::named(name).is_some()), "{codes:?}");
+        assert!(reasons.len() > 1 && reasons.iter().all(|name| SkipReason::named(name).is_some()), "{reasons:?}");
     }
 
     #[tokio::test]
@@ -309,6 +427,25 @@ mod tests {
         assert_eq!(parts(4).await.map(|text| text.len()), Ok(MAX_BYTES));
         assert_eq!(parts(5).await.map_err(|refused| refused.status), Err(413));
         assert_eq!(text(Body::from(&b"\xFFx"[..])).await.as_deref(), Ok("\u{FFFD}x"));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn does_not_read_forever_what_nobody_wants() {
+        let part = Bytes::from(vec![b'x'; MAX_BYTES / 8]);
+        let read = Arc::new(AtomicUsize::new(0));
+        let count = read.clone();
+        let parts = stream::repeat_with(move || {
+            count.fetch_add(1, Ordering::Relaxed);
+            Ok::<_, Infallible>(part.clone())
+        });
+        let started = Instant::now();
+        discard(Body::from_stream(parts.clone().take(12))).await;
+        assert_eq!(read.swap(0, Ordering::Relaxed), 12, "to its end");
+        discard(Body::from_stream(parts)).await;
+        assert_eq!(read.load(Ordering::Relaxed), 17, "to the first part beyond the limit");
+        assert_eq!(started.elapsed(), Duration::ZERO);
+        discard(Body::from_stream(stream::pending::<Result<Bytes, Infallible>>())).await;
+        assert_eq!(started.elapsed(), UNREAD_TIME);
     }
 
     #[test]

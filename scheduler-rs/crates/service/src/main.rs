@@ -40,9 +40,11 @@ async fn serve(settings: Settings) -> Result<(), String> {
     let (port, management_port) = (settings.port, settings.management_port);
     let (calls, monitoring) = (listen(port).await?, listen(management_port).await?);
     log::info(format_args!("Scheduler release {} at commit {}", settings.release, settings.revision));
+    let (role, bookings) = (settings.role.name(), settings.bookings);
     let (searches, threads) = (settings.searches, settings.threads);
+    log::info(format_args!("Role {role}, port {port}, metrics on port {management_port}"));
     log::info(format_args!(
-        "Port {port}, metrics on port {management_port}; calculations at once: {searches}, threads for each: {threads}"
+        "Bookings at once: {bookings}, calculations at once: {searches}, threads for each: {threads}"
     ));
     let scheduler = Arc::new(Scheduler::new(settings));
     let closing = scheduler.clone();

@@ -36,10 +36,12 @@ impl Replica {
         Self { host: Host::of(&base, database).await, scheduler, variables, name }
     }
 
-    /// Another scheduler with the same database and settings, for the same client.
-    pub async fn another(&self) -> Self {
-        let (scheduler, base) = Self::start(&self.variables).await;
-        Self { host: self.client(&base).await, scheduler, variables: self.variables.clone(), name: self.name.clone() }
+    /// Another scheduler with the same database for the same client, and with these settings beside or instead of its own.
+    pub async fn another(&self, settings: &[(&str, &str)]) -> Self {
+        let mut variables = self.variables.clone();
+        variables.extend(settings.iter().map(|(name, value)| ((*name).to_owned(), (*value).to_owned())));
+        let (scheduler, base) = Self::start(&variables).await;
+        Self { host: self.client(&base).await, scheduler, variables, name: self.name.clone() }
     }
 
     async fn start(variables: &HashMap<String, String>) -> (Arc<Scheduler>, String) {

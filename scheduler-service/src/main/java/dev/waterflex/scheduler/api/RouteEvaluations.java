@@ -9,11 +9,9 @@ import dev.waterflex.scheduler.api.PublicRequests.DailyProposalRequest;
 import dev.waterflex.scheduler.api.PublicRequests.RouteEvaluationRequest;
 import dev.waterflex.scheduler.api.PublicResponses.*;
 import dev.waterflex.scheduler.optimizer.DailyOperation;
-import dev.waterflex.scheduler.optimizer.PlanVisit;
 import dev.waterflex.scheduler.optimizer.RouteEvaluator;
 import dev.waterflex.scheduler.optimizer.TechRoute;
 import java.time.Duration;
-import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
@@ -94,13 +92,7 @@ public class RouteEvaluations {
                 unheld.add(new UnheldTechnicianDay(route.getId(), request.serviceDate(), UnheldReason.valueOf(reason.name())));
                 continue;
             }
-            List<PlannedStop> stops = new ArrayList<>();
-            for (int index = 0; index < route.getVisits().size(); index++) {
-                PlanVisit visit = Required.value(route.getVisits().get(index));
-                Instant start = Required.value(result.arrivals().get(visit.getId()), "arrival for " + visit.getId());
-                stops.add(PublicResponses.stop(plan, visit, index, start));
-            }
-            routes.add(new PlannedRoute(route.getId(), request.serviceDate(), Required.value(List.copyOf(stops)), PublicResponses.lunch(route, result)));
+            routes.add(PublicResponses.route(plan, route, request.serviceDate(), result));
         }
         return new RouteEvaluation(result.feasible(), Required.value(List.copyOf(routes)), prepared.skipped(), result.costCents(), Math.toIntExact(result.overtimeMinutes()),
                 result.feasible() ? PublicResponses.stopsInsideBuffer(plan, routes) : null, kept ? Required.value(List.copyOf(unheld)) : null);
