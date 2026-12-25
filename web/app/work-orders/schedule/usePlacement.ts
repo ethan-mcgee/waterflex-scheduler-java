@@ -33,7 +33,7 @@ export type PlacementState = {
     timingError: string | null;
     /** Said after the schedule changed under the placement and its places were asked again. */
     notice: string | null;
-    /** Whether that change took the place that was picked, which is then no longer chosen. */
+    /** Whether such a change took the place that was picked, which is then no longer chosen. True until another is picked. */
     pickGone: boolean }
 );
 
@@ -231,7 +231,7 @@ export function usePlacement(metroId: string | null, monday: string, shown: read
   /**
    * Asks the week again for the placement on screen, after the schedule changed underneath it. The panel stays as it
    * is until the answer arrives. A chosen place the new answer still offers is kept; one that is gone is cleared and
-   * said. A refusal (the visit was cancelled, or someone else placed the job) is shown in its place.
+   * said, until another is picked. A refusal (the visit was cancelled, or someone else placed the job) is shown in its place.
    */
   const refresh = useCallback(() => {
     if (stored === null || stored.status !== "ready" || stored.monday !== monday || stored.saving) return;
@@ -249,10 +249,11 @@ export function usePlacement(metroId: string | null, monday: string, shown: read
           const { chosen } = current;
           const found = chosen === null ? undefined : findGap(preview.answer, chosen.spot);
           const holds = chosen !== null && found !== undefined && (chosen.plannedStart === null || findStart(found.gap, chosen.plannedStart) !== undefined);
+          // One change can ask twice. What the first answer took is then no longer chosen, but it is still news.
+          const pickGone = chosen === null ? current.pickGone : !holds;
           return { ...current, preview, timedDates: [...shownDates], timingError: null, chosen: holds ? chosen : null,
-            acknowledged: holds && current.acknowledged, sameDayAcknowledged: holds && current.sameDayAcknowledged, saveError: null,
-            pickGone: chosen !== null && !holds,
-            notice: chosen !== null && !holds ? "The schedule changed and that place is gone. Pick again." : "The schedule changed. These places are up to date." };
+            acknowledged: holds && current.acknowledged, sameDayAcknowledged: holds && current.sameDayAcknowledged, saveError: null, pickGone,
+            notice: pickGone ? "The schedule changed and that place is gone. Pick again." : "The schedule changed. These places are up to date." };
         });
       })
       .catch((error: unknown) => {
