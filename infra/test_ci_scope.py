@@ -25,7 +25,7 @@ NAMES = {
     "image": ["Portal image"],
     "integration": ["Database and core workflows (contracts)", "Database and core workflows (public-api)", "Database and core workflows (portal)"],
     "vm": ["VM stack over HTTPS (proxy)", "VM stack over HTTPS (failover)"],
-    "pool": ["Rust daily pool over HTTPS"],
+    "pool": ["Rust pools over HTTPS"],
     "browser": ["Browser regressions (schedule)", "Browser regressions (other)"],
 }
 

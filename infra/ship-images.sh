@@ -2,9 +2,9 @@
 # Copies one commit's images from GHCR to the scheduler VM through this workstation, for a VM that cannot reach the
 # registry itself: pulls them here, checks their revision labels, and loads them into the VM's Docker over SSH under the
 # local names Compose runs. infra/release-vm.sh (and a test stage) then finds them and reuses them ("== Reusing ...").
-# Prometheus, Nominatim and the Rust scheduler go only to a VM that runs them; SCHEDULER_DAILY_ENGINE=rs in this shell
-# sends the last one anyway. The bytes are the ones GitHub Actions built (.github/workflows/images.yml); nothing is
-# built here.
+# Prometheus, Nominatim and the Rust scheduler go only to a VM that runs them; SCHEDULER_BOOKING_ENGINE=rs or
+# SCHEDULER_DAILY_ENGINE=rs in this shell sends the last one anyway. The bytes are the ones GitHub Actions built
+# (.github/workflows/images.yml); nothing is built here.
 #
 #   bash infra/ship-images.sh <tag or commit> <user@vm>
 #
@@ -24,9 +24,10 @@ git fetch --quiet --tags origin
 read -r engine routing vendor rust < <(bash infra/image-revisions.sh "$ref")
 images=("waterflex-scheduler-engine:$engine" "waterflex-scheduler-routing:$routing")
 # Run by the VM now, or named in its env file (the lines read are never printed).
-optional=$(ssh -o BatchMode=yes "$target" "docker ps --all --filter label=com.docker.compose.project=scheduler-vm --format '{{.Label \"com.docker.compose.service\"}}'; grep -E '^(COMPOSE_PROFILES|SCHEDULER_DAILY_ENGINE)=' waterflex-scheduler-java/deploy/vm/.env || true")
-# "none" for a commit older than the Rust scheduler's image, whose daily pool runs the Java one whatever the setting says.
-if [[ $rust != none ]] && { [[ ${SCHEDULER_DAILY_ENGINE:-} == rs ]] || grep -qE "^SCHEDULER_DAILY_ENGINE=[\"']?rs[\"']?([[:space:]]|\$)" <<<"$optional"; }; then
+optional=$(ssh -o BatchMode=yes "$target" "docker ps --all --filter label=com.docker.compose.project=scheduler-vm --format '{{.Label \"com.docker.compose.service\"}}'; grep -E '^(COMPOSE_PROFILES|SCHEDULER_(BOOKING|DAILY)_ENGINE)=' waterflex-scheduler-java/deploy/vm/.env || true")
+# "none" for a commit older than the Rust scheduler's image, whose pools run the Java one whatever the settings say.
+if [[ $rust != none ]] && { [[ ${SCHEDULER_BOOKING_ENGINE:-} == rs || ${SCHEDULER_DAILY_ENGINE:-} == rs ]] \
+    || grep -qE "^SCHEDULER_(BOOKING|DAILY)_ENGINE=[\"']?rs[\"']?([[:space:]]|\$)" <<<"$optional"; }; then
   images+=("waterflex-scheduler-rs:$rust")
 fi
 # "none" for a commit older than infra/images, whose stack runs the upstream images.

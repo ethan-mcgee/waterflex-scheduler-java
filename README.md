@@ -31,7 +31,7 @@ The top-level paths and what each holds:
 - **`scheduler-service/`:** Maven module: the Spring Boot service behind `/api/v1`, its Flyway migrations (`src/main/resources/db/migration`) and its admin commands.
 - **`routing-service/`:** Maven module: GraphHopper road matrix, legs and geometry for one metro's prepared map.
 - **`campaign-benchmark/`:** Maven module, built only with `-Pcampaign-benchmark`: the Timefold audit benchmark adapters.
-- **`scheduler-rs/`:** Cargo workspace: the Rust engine and service that will replace the Timefold search and the Java scheduler. `scheduler-daily` runs them with `SCHEDULER_DAILY_ENGINE=rs`, and the Java scheduler without it ([scheduler-rs/README.md](scheduler-rs/README.md)).
+- **`scheduler-rs/`:** Cargo workspace: the Rust engine and service that will replace the Timefold search and the Java scheduler. `scheduler-booking` runs them with `SCHEDULER_BOOKING_ENGINE=rs` and `scheduler-daily` with `SCHEDULER_DAILY_ENGINE=rs`; without the setting a pool runs the Java scheduler ([scheduler-rs/README.md](scheduler-rs/README.md)).
 - **`web/`:** The Next.js portal: booking, dispatch, technicians, dealerships, time off and the Optimizer Settings page. Prisma schema and migrations are in `web/prisma`.
 - **`infra/`:** Map preparation and activation scripts, `map-import` image, routing fixture, experiment and study harnesses, CI helpers and their Python tests, and the [host conformance kit](infra/host-conformance/README.md).
 - **`deploy/vm/`:** The production VM's Compose stack, `.env.example` and the local rehearsal override.

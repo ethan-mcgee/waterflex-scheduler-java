@@ -21,11 +21,13 @@ pub enum Phase {
     Calculation,
     /// The store. Calls to it at the same time count one by one.
     Database,
+    /// Storing the offers that a search has found, for which it keeps some of its time.
+    Commit,
 }
 
 impl Phase {
     /// Every phase, in the order of the log.
-    pub const ALL: [Self; 4] = [Self::Queue, Self::Routing, Self::Calculation, Self::Database];
+    const ALL: [Self; 5] = [Self::Queue, Self::Routing, Self::Calculation, Self::Database, Self::Commit];
 
     /// Its name in the metrics, and with `Ms` behind it in the log.
     #[must_use]
@@ -35,6 +37,7 @@ impl Phase {
             Self::Routing => "routing",
             Self::Calculation => "calculation",
             Self::Database => "db",
+            Self::Commit => "commit",
         }
     }
 }
@@ -45,7 +48,7 @@ pub struct Context {
     tenant: OnceLock<String>,
     request: OnceLock<String>,
     route: OnceLock<String>,
-    nanos: [AtomicU64; 4],
+    nanos: [AtomicU64; Phase::ALL.len()],
     calls: AtomicU64,
     roads: AtomicU64,
     fetched: AtomicU64,
@@ -82,14 +85,20 @@ impl Context {
         Duration::from_nanos(self.nanos[phase as usize].load(Ordering::Relaxed))
     }
 
+    /// The phases that there are for this work, with the time of each.
+    pub fn phases(&self) -> impl Iterator<Item = (Phase, Duration)> {
+        let phases = Phase::ALL.into_iter().map(|phase| (phase, self.time(phase)));
+        phases.filter(|(phase, time)| *phase != Phase::Commit || *time > Duration::ZERO)
+    }
+
     /// Where the time went, as the request log of the Java scheduler tells it.
     #[must_use]
     pub fn breakdown(&self) -> String {
         let count = |number: &AtomicU64| number.load(Ordering::Relaxed);
         let (roads, fetched) = (count(&self.roads), count(&self.fetched));
         let mut text = String::new();
-        for phase in Phase::ALL {
-            let _ = write!(text, " {}Ms={}", phase.name(), self.time(phase).as_millis());
+        for (phase, time) in self.phases() {
+            let _ = write!(text, " {}Ms={}", phase.name(), time.as_millis());
         }
         let hits = roads.saturating_sub(fetched);
         let _ = write!(text, " dbCalls={} routingPairs={roads} cacheHits={hits} fetched={fetched}", count(&self.calls));
@@ -189,6 +198,8 @@ mod tests {
             " queueMs=0 routingMs={routing} calculationMs=0 dbMs=0 dbCalls=2 routingPairs=12 cacheHits=7 fetched=5"
         );
         assert_eq!(context.breakdown(), told);
+        within(context.clone(), async { drop(Timer::start(Phase::Commit)) }).await;
+        assert_eq!(context.breakdown(), told.replace(" dbCalls", " commitMs=0 dbCalls"));
     }
 
     #[test]

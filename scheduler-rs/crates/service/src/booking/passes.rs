@@ -72,7 +72,10 @@ impl Scheduler {
                 Ok(publication) => publication,
                 Err(refused) => return self.settle(claim, refused).await,
             };
-            match self.store.publish(claim, &publication).await? {
+            let storing = Timer::start(Phase::Commit);
+            let kept = self.store.publish(claim, &publication).await?;
+            drop(storing);
+            match kept {
                 Kept::All => return Ok(Reply::new(OfferSet::STATUS, &publication.set)),
                 Kept::Cancelled => return Err(self.cancel_counted()),
                 Kept::Moved if Instant::now() < until.searched => {}
@@ -107,6 +110,7 @@ impl Scheduler {
         let search = aside(move |_| dates.stand(roads)).await??;
         let timings = StageTimings { insertion_ms: milliseconds(began), refinement_ms: None };
         let (search, passes) = self.refine(metro, request, search, timings, until).await?;
+        let _timer = Timer::start(Phase::Commit);
         Ok(aside(move |_| search.offer(passes)).await??)
     }
 

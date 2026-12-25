@@ -13,7 +13,7 @@ use crate::places::Places;
 use crate::queue::Queue;
 use crate::refused::Refused;
 use crate::roads::{self, Found, Metro, Roads};
-use crate::settings::Settings;
+use crate::settings::{Role, Settings};
 use crate::store::{Drive, Store};
 use crate::time::Date;
 use serde::Serialize;
@@ -30,6 +30,7 @@ const MOST_DRIVES: usize = 100_000;
 /// The scheduler with its connections to the database and to the services beside it.
 #[derive(Debug)]
 pub struct Scheduler {
+    pub(crate) role: Role,
     pub(crate) store: Store,
     pub(crate) roads: Roads,
     pub(crate) places: Places,
@@ -108,6 +109,7 @@ impl Scheduler {
     pub fn new(settings: Settings) -> Self {
         let caller = Caller::default();
         Self {
+            role: settings.role,
             store: Store::new(settings.database, settings.connections),
             roads: Roads::new(settings.metros, settings.routing_token, caller.clone()),
             places: Places::new(settings.geocoder, caller),

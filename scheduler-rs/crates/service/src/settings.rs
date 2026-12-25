@@ -11,8 +11,38 @@ use std::time::Duration;
 use tokio::sync::Notify;
 use tokio_postgres::Config;
 
+/// What a replica is deployed for. Every replica answers every call, so a proxy that sends one to the wrong pool still gets
+/// the right answer.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Role {
+    /// The calls that somebody waits for. It leaves the queue to other replicas.
+    Booking,
+    /// Proposals, and the queue.
+    Daily,
+    /// Both, as one replica alone has to.
+    All,
+}
+
+impl Role {
+    /// Its name in the settings, in the metrics and for `/health`.
+    #[must_use]
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Booking => "booking",
+            Self::Daily => "daily",
+            Self::All => "all",
+        }
+    }
+
+    fn find(name: &str) -> Option<Self> {
+        [Self::Booking, Self::Daily, Self::All].into_iter().find(|role| role.name().eq_ignore_ascii_case(name))
+    }
+}
+
 /// The settings.
 pub struct Settings {
+    /// `SCHEDULER_ROLE`: what this replica is deployed for.
+    pub role: Role,
     /// `SERVER_PORT`: where the API listens.
     pub port: u16,
     /// `MANAGEMENT_PORT`: where the metrics are, which are not for hosts.
@@ -64,10 +94,9 @@ impl Settings {
     pub fn read(variable: impl Fn(&str) -> Option<String>) -> Result<Self, String> {
         let set = |name: &str| variable(name).map(|value| value.trim().to_owned()).filter(|value| !value.is_empty());
         let text = |name: &str, default: &str| set(name).unwrap_or_else(|| default.into());
-        let role = text("SCHEDULER_ROLE", "daily");
-        if role != "daily" {
-            return Err(format!("SCHEDULER_ROLE must be daily, the only role this scheduler has, and is {role}"));
-        }
+        let role = text("SCHEDULER_ROLE", "all");
+        let role =
+            Role::find(&role).ok_or_else(|| format!("SCHEDULER_ROLE must be booking, daily or all and is {role}"))?;
         let database = text("JDBC_DATABASE_URL", "jdbc:postgresql://localhost:5433/waterflex");
         let mut database = postgres(&database).ok_or_else(|| {
             format!("JDBC_DATABASE_URL must be jdbc:postgresql://<host>:<port>/<database> and is {database}")
@@ -101,8 +130,9 @@ impl Settings {
             );
         }
         let millis = |name, default, range| whole(set, name, default, range).map(Duration::from_millis);
+        let workers = whole(set, "SCHEDULER_DAILY_QUEUE_WORKERS", 1, 0..=8)?;
         let queue = Queue {
-            workers: whole(set, "SCHEDULER_DAILY_QUEUE_WORKERS", 1, 0..=8)?,
+            workers: if role == Role::Booking { 0 } else { workers },
             name: text("HOSTNAME", "scheduler"),
             poll: millis("SCHEDULER_DAILY_QUEUE_POLL_MS", 500, 50..=60_000)?,
             longest_wait: Duration::from_secs(60 * whole(set, "SCHEDULER_DAILY_QUEUE_MAX_WAIT_MINUTES", 15, 1..=1440)?),
@@ -114,6 +144,7 @@ impl Settings {
         let grace = text("SCHEDULER_SHUTDOWN_GRACE", "30s");
         let grace = grace.strip_suffix('s').and_then(|seconds| seconds.parse().ok()).map(Duration::from_secs);
         Ok(Self {
+            role,
             port: whole(set, "SERVER_PORT", 8000, 0..=u16::MAX)?,
             management_port: whole(set, "MANAGEMENT_PORT", 9000, 0..=u16::MAX)?,
             database,
@@ -200,7 +231,7 @@ mod tests {
     #[test]
     fn has_a_default_for_everything_but_the_metros() {
         let settings = read(&[("NOMINATIM_URL", "nothing"), ("SCHEDULER_DB_POOL_SIZE", " ")]).expect("defaults");
-        assert_eq!((settings.port, settings.connections), (8000, 10));
+        assert_eq!((settings.role, settings.port, settings.connections), (Role::All, 8000, 10));
         assert_eq!((settings.searches, settings.insertions, settings.bookings), (1, 4, 8));
         assert_eq!((settings.refinement, settings.storing), (Duration::from_secs(2), Duration::from_secs(1)));
         assert_eq!(settings.threads, available_parallelism().map_or(1, usize::from));
@@ -288,9 +319,18 @@ mod tests {
     }
 
     #[test]
+    fn leaves_the_queue_to_others_as_a_booking_replica() {
+        for (name, role, workers) in [("booking", Role::Booking, 0), (" Daily ", Role::Daily, 2), ("ALL", Role::All, 2)]
+        {
+            let settings = read(&[("SCHEDULER_ROLE", name), ("SCHEDULER_DAILY_QUEUE_WORKERS", "2")]).expect(name);
+            assert_eq!((settings.role, settings.queue.workers), (role, workers));
+        }
+    }
+
+    #[test]
     fn says_which_setting_is_wrong() {
         for (name, value, what) in [
-            ("SCHEDULER_ROLE", "booking", "must be daily, the only role this scheduler has, and is booking"),
+            ("SCHEDULER_ROLE", "bookings", "must be booking, daily or all and is bookings"),
             ("SERVER_PORT", "70000", "must be a whole number from 0 to 65535 and is 70000"),
             ("SCHEDULER_DB_POOL_SIZE", "1", "must be a whole number from 2 to 1000 and is 1"),
             ("SCHEDULER_INSERTIONS_CONCURRENT_LIMIT", "0", "must be a whole number from 1 to 64 and is 0"),

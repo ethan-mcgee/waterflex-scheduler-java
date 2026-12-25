@@ -1,6 +1,6 @@
 # Rust scheduler
 
-The engine that will plan technician days in place of Timefold, and the service that will replace the Java scheduler. The service answers every call of the contract over HTTP. The daily pool of the VM and of the local stack runs it when `SCHEDULER_DAILY_ENGINE` is `rs` ([the runbook](../docs/operations-runbook.md#the-rust-scheduler)), and no deployment has it set yet. The policy it implements is in [docs/scheduler-policy.md](../docs/scheduler-policy.md), "Planned policy for the Rust scheduler".
+The engine that will plan technician days in place of Timefold, and the service that will replace the Java scheduler. The service answers every call of the contract over HTTP. The pools of the VM and of the local stack run it when `SCHEDULER_BOOKING_ENGINE` or `SCHEDULER_DAILY_ENGINE` is `rs` ([the runbook](../docs/operations-runbook.md#the-rust-scheduler)), and no deployment has them set yet. The policy it implements is in [docs/scheduler-policy.md](../docs/scheduler-policy.md), "Planned policy for the Rust scheduler".
 
 ## Layout
 
@@ -232,9 +232,9 @@ An answer that the same request would get every time is kept, a 409 too. The two
 - `GET /api/v1/whoami`
 - `GET /health` and `GET /health/live`
 
-The proxies send the daily pool only the proposals and the requests. The others go to the booking pool, which still runs the Java scheduler.
+The proxies send the proposals and the requests to the daily pool and every other call to the booking pool. A replica of either answers all of them, so a call that ends up in the other pool gets the same answer. Only the queue is left to the daily pool.
 
-It works beside a Java scheduler on the same database and needs its migrations: `/health` names a migration that is missing or was changed. The Java scheduler also issues the tokens.
+The program works beside a Java scheduler on the same database and needs its migrations: `/health` names a migration that is missing or was changed. The Java scheduler also issues the tokens.
 
 A request for a proposal goes through these steps:
 
@@ -273,7 +273,7 @@ When the program is told to stop, it goes through these stages:
 
 `GET /actuator/prometheus` on the management port has the metrics, under the names of the Java scheduler. `GET /actuator/health` there says `UP` or `DOWN`.
 
-The log has a line for every call and for every request that a worker has dealt with. When something was worked out, the line says where the time went. The time of the store is also in that of the routing, which reads the known roads and keeps the new ones:
+The log has a line for every call and for every request that a worker has dealt with. When something was worked out, the line says where the time went. The time of the store is also in that of the routing, which reads the known roads and keeps the new ones. A search for offers has a `commitMs` as well, for checking and storing what it has found, which `SCHEDULER_BOOKING_PUBLISH_RESERVE_MS` has to be enough for:
 
 ```text
 2026-12-25T06:27:03.070Z  INFO [tenant=omaha request=d78ef4ee-f648-48a5-90f8-b2ff462d5416] api operation="POST /api/v1/daily/proposals" status=201 elapsedMs=46 queueMs=0 routingMs=10 calculationMs=26 dbMs=19 dbCalls=5 routingPairs=54 cacheHits=0 fetched=54
@@ -302,7 +302,7 @@ The settings have the names that the Java scheduler gives them, so one deploymen
 - **`SCHEDULER_DAILY_QUEUE_MAX_WAIT_MINUTES`, `SCHEDULER_DAILY_QUEUE_TENANT_LIMIT`:** 15 minutes and 50 requests.
 - **`SCHEDULER_DAILY_QUEUE_DRAIN_MS`, `SCHEDULER_SHUTDOWN_GRACE`:** 25000 milliseconds for requests from the queue when the program is told to stop, and then 30s for calls.
 - **`LOGGING_STRUCTURED_FORMAT_CONSOLE`:** `ecs` writes the log in JSON, with the names of the Elastic Common Schema.
-- **`SCHEDULER_ROLE`:** `daily`, the only role so far.
+- **`SCHEDULER_ROLE`:** `all`. With `booking` the queue is left to other replicas. `daily` only says which pool a replica belongs to.
 - **`SCHEDULER_RELEASE`, `SCHEDULER_REVISION`:** what `/health` says it is.
 
 ## Measuring
@@ -415,6 +415,17 @@ This table compares how long the calls about routes take, with the roads already
 | geometry   |              10 |     60 |       2.4 |       1.6 |
 | insertions |              10 |     60 |      18.5 |       4.2 |
 | insertions |              70 |    350 |      95.6 |       7.4 |
+
+This table compares the images of both schedulers in the booking pool, with 2 processors each and the settings of the VM. Eight offices with 9 technicians booked once a second each, on 5 dates that filled up. The numbers are the median of three rounds of 160 bookings, in rotating order and after a round to warm up, on an Apple M5 Pro on 2026-12-25. Selecting and confirming is the work of the database in both.
+
+| Booking pool                      |  Java |  Rust |
+|:----------------------------------|------:|------:|
+| Search for offers, median (ms)    |  70.0 |  16.4 |
+| Search for offers, p95 (ms)       | 125.0 |  20.9 |
+| Select, median (ms)               |   6.7 |   6.6 |
+| Confirm, median (ms)              |   7.7 |   8.0 |
+| Processor time for a booking (ms) |  71.0 |   4.3 |
+| Most memory (MB)                  |   856 |    12 |
 
 ## Checks
 

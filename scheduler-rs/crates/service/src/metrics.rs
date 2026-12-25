@@ -99,8 +99,8 @@ impl Metrics {
     /// Counts where the time went for a request that was worked on.
     pub fn worked(&self, operation: &str, context: &Context) {
         let mut phases = look(&self.phases);
-        for phase in Phase::ALL {
-            phases.entry((operation.into(), phase)).or_default().add(context.time(phase));
+        for (phase, time) in context.phases() {
+            phases.entry((operation.into(), phase)).or_default().add(time);
         }
     }
 }
@@ -110,7 +110,13 @@ impl Scheduler {
     #[must_use]
     pub fn metrics(&self) -> String {
         let (mut page, metrics) = (Page::default(), &self.metrics);
-        page.one("scheduler_replica_info", "gauge", "What this replica does; always 1.", &[("role", "daily")], 1);
+        page.one(
+            "scheduler_replica_info",
+            "gauge",
+            "What this replica does; always 1.",
+            &[("role", self.role.name())],
+            1,
+        );
         let ((running, waiting), (booking, queued)) = (self.admission.load(), self.bookings.load());
         let limit = self.admission.slots();
         for (name, help, value) in [

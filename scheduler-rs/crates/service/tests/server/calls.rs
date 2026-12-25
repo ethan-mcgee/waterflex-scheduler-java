@@ -37,11 +37,11 @@ async fn tells_whether_it_can_work() {
     let up = |detail: Value| json!({ "status": "up", "detail": detail });
     let answer = health().await;
     assert_eq!(answer.status, 200, "{answer:?}");
-    assert!(answer.body.contains(r#""role":"daily""#));
+    assert!(answer.body.contains(r#""role":"all""#));
     assert_eq!(
         answer.json(),
         json!({
-            "status": "ok", "role": "daily", "release": "dev", "revision": "0123abc",
+            "status": "ok", "role": "all", "release": "dev", "revision": "0123abc",
             "components": {
                 "database": up(Value::Null), "schema": up(Value::Null), "geocoding": up(Value::Null),
                 "routing:single": up("map-1".into()), "routing:double": up("map-1 (2 of 2 replicas)".into()),

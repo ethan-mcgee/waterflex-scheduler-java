@@ -8,8 +8,9 @@
 #   bash infra/check-vm-stack.sh [<output directory> [all | proxy | failover]]
 #
 # CI runs the two parts on separate runners: "proxy" is every check up to the conformance kit, "failover" the two on
-# replicas that hang or stop. Without a part, both run. With SCHEDULER_DAILY_ENGINE=rs in its environment the daily pool
-# runs the Rust scheduler (CI's "Rust daily pool over HTTPS" runs "proxy" so).
+# replicas that hang or stop. Without a part, both run. With SCHEDULER_BOOKING_ENGINE=rs or SCHEDULER_DAILY_ENGINE=rs in
+# its environment that pool runs the Rust scheduler. CI's "Rust pools over HTTPS" runs "proxy" with both. When the booking
+# pool runs it, the kit comes a second time after that pool has changed back to the Java scheduler.
 #
 # It checks that every service is healthy and runs with the users and capabilities deploy/vm/docker-compose.yml sets;
 # that Prometheus accepts its configuration and scrapes both pools; the proxy's TLS versions, HTTP/2 and JSON refusals;
@@ -43,6 +44,11 @@ expect() { # <label> <expected> <actual>
 }
 container() { "${compose[@]}" ps -q "$1"; }
 runs() { [ "$part" = all ] || [ "$part" = "$1" ]; }
+# What a pool runs is the title of its image.
+engine() { # <service> <engine setting, empty for the Java scheduler>
+  expect "$1 runs the scheduler it is set to" "waterflex-scheduler-${2:-engine}" \
+    "$(docker inspect --format '{{index .Config.Labels "org.opencontainers.image.title"}}' "$(container "$1")")"
+}
 
 ca="$out/sandbox-ca.pem"
 status() { curl --silent --output "$out/body" --write-out '%{http_code}' --cacert "$ca" "$@"; }
@@ -70,12 +76,8 @@ if runs proxy; then
     esac
     expect "$service cannot gain privileges" 1 "$no_new_privileges"
   done
-  for service in scheduler-booking scheduler-daily; do
-    engine=engine
-    if [ "$service" = scheduler-daily ]; then engine=${SCHEDULER_DAILY_ENGINE:-engine}; fi
-    expect "$service runs the scheduler it is set to" "waterflex-scheduler-$engine" \
-      "$(docker inspect --format '{{index .Config.Labels "org.opencontainers.image.title"}}' "$(container "$service")")"
-  done
+  engine scheduler-booking "${SCHEDULER_BOOKING_ENGINE:-}"
+  engine scheduler-daily "${SCHEDULER_DAILY_ENGINE:-}"
 
   echo "== Prometheus"
   if docker exec "$(container prometheus)" promtool check config /etc/prometheus/prometheus.yml > /dev/null; then pass "promtool accepts prometheus.yml"
@@ -138,9 +140,25 @@ if runs proxy; then
   unset issued
   if [ -n "${GITHUB_ACTIONS:-}" ]; then echo "::add-mask::$SCHEDULER_STUDY_TOKEN"; fi
   (cd infra/host-conformance && npm ci --no-audit --no-fund --silent)
-  if (cd infra/host-conformance && NODE_EXTRA_CA_CERTS="$ca" npx tsx conformance.ts --url "$public" --token-env SCHEDULER_STUDY_TOKEN \
-      --metro sandbox --time-zone America/Chicago --points fixture --out "$out/kit"); then pass "conformance kit"
-  else fail "conformance kit (report in $out/kit)"; fi
+  kit() { # <label> <report folder>
+    if (cd infra/host-conformance && NODE_EXTRA_CA_CERTS="$ca" npx tsx conformance.ts --url "$public" --token-env SCHEDULER_STUDY_TOKEN \
+        --metro sandbox --time-zone America/Chicago --points fixture --out "$2"); then pass "$1"
+    else fail "$1 (report in $2)"; fi
+  }
+  kit "conformance kit" "$out/kit"
+  if [ "${SCHEDULER_BOOKING_ENGINE:-}" = rs ]; then
+    echo "== The booking pool back on the Java scheduler"
+    # The way back that docs/operations-runbook.md, "The Rust scheduler", promises, on the running stack. The Java
+    # scheduler goes on from the days, slots and answers that the Rust one has stored for the same client, and commits
+    # what a daily pool on the Rust one proposes.
+    if SCHEDULER_BOOKING_ENGINE="" "${compose[@]}" up -d --wait --wait-timeout 300 --no-deps scheduler-booking > /dev/null 2>&1
+    then pass "the booking pool changed back"; else fail "the booking pool did not change back"; fi
+    engine scheduler-booking ""
+    engine scheduler-daily "${SCHEDULER_DAILY_ENGINE:-}"
+    # nginx looks the pool up again every 10 s (resolver valid=10s).
+    sleep 12
+    kit "conformance kit after the change" "$out/kit-after-the-change"
+  fi
   unset SCHEDULER_STUDY_TOKEN
   "${compose[@]}" run --rm --no-deps -T scheduler-admin --command=revoke-token "$token_id" > /dev/null && pass "kit token revoked" || fail "kit token $token_id not revoked"
 fi

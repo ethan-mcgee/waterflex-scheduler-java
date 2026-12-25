@@ -11,6 +11,8 @@ use futures_util::future::join_all;
 use serde_json::{Value, json};
 use service::time::Instant;
 use std::collections::BTreeSet;
+use std::time::Duration;
+use tokio::time::sleep;
 use uuid::Uuid;
 
 #[tokio::test]
@@ -205,12 +207,15 @@ async fn a_search_ends_slots_that_it_did_not_know_of() {
     database.batch_execute(&format!("SELECT pg_advisory_lock{lock}")).await.expect("a lock");
     let store = async {
         replica.waits().await;
+        sleep(Duration::from_millis(50)).await;
         office.change(&offers("LOST", "HELD")).await;
         database.batch_execute(&format!("SELECT pg_advisory_unlock{lock}")).await.expect("no lock");
     };
     let request = office.search_on(&dates[0], &work);
     let (answer, ()) = tokio::join!(office.post("offers", &request), store);
     assert_eq!(answer.status, 201, "{answer:?}");
+    let storing = r#"scheduler_request_phase_seconds_sum{operation="POST /api/v1/booking/offers",phase="commit"}"#;
+    assert!(replica.number(storing).is_some_and(|seconds| seconds >= 0.05), "the time for storing is known");
     assert_eq!(slots().await, [4, 0]);
     assert_eq!(office.standing(&rival).await, ("SUPERSEDED".into(), vec!["SUPERSEDED".to_owned(); 4]));
 
@@ -382,6 +387,11 @@ async fn searches_take_turns() {
         assert_eq!(replica.number("scheduler_booking_refinement_shed_total"), Some(1.0));
         assert_eq!((load("active"), load("queued")), (Some(0.0), Some(0.0)));
     }
+    let phase = |phase: &str| {
+        let labels = format!(r#"operation="POST /api/v1/booking/offers",phase="{phase}""#);
+        replica.number(&format!("scheduler_request_phase_seconds_count{{{labels}}}"))
+    };
+    assert_eq!([phase("queue"), phase("routing"), phase("commit")], [Some(4.0); 3], "all but those without a turn");
 }
 
 #[tokio::test]
