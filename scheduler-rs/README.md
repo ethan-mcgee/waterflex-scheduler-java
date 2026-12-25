@@ -207,7 +207,7 @@ A search goes through these steps:
 2. It reads its dates with their versions, the addresses and the roads.
 3. The first pass tries the job in the days as they stand. The engine needs a few milliseconds for that, so it is never cut short. When the roads come too late for the deadline, the search ends with a 503.
 4. The second pass moves other visits as well, until a second before the deadline. When the first pass has found more windows than the client's `regularWindowThreshold`, the search could do without it. Then it has `bookingRefinementMs`, or else 2 seconds, and is left out while another booking waits for its turn.
-5. The offers are stored if no other booking has written the dates of their slots since step 2. Otherwise the search goes back there, and when that has happened three times it ends with a 429.
+5. The offers are stored if no other booking has written the dates of their slots since step 2. Otherwise the search goes back there while it has time. When that has happened 20 times it ends with a 429.
 
 So nobody waits for a search to think. A date is only locked to be written, and several dates in one order that the Java scheduler shares. Two searches for one job are stored one after the other, so that only the slots of the last one are held.
 
@@ -217,6 +217,7 @@ An answer that the same request would get every time is kept, a 409 too. The two
 - **Receipts that the host could not write:** Releasing the offer ends the wait for them. In Java a date can answer every booking with a 409 `STALE` until 10 minutes after the confirm, although the host has nothing newer.
 - **Shifts that start within an hour:** The windows start on the hour, as the contract says. In Java they start at the minute of the shift.
 - **Time:** Java gives up when the first pass is not done a second before the deadline. Here it may go on until the deadline itself. A confirm takes no turn, because it is done within milliseconds.
+- **Dates that others change meanwhile:** A search or a confirm begins up to 20 times. Java gives up after three with a 429. The searches here are so fast and even that those of several customers begin again at the same moment, and only one of them wins each round.
 - **Versions:** A `lastModified` before 1970 or after 2262 is a 400. Java cannot store it and fails with a 500.
 
 ## The server

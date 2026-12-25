@@ -22,7 +22,8 @@ use std::time::Duration;
 
 /// How many minutes a slot is held.
 const HOLD: i64 = 10;
-/// How often a call begins, at the most, when other bookings change its dates before it is done.
-const ATTEMPTS: usize = 3;
+/// How often a call begins, at the most, when other bookings change its dates before it is done. Each time one of them was
+/// stored, so all that come at the same moment are through after as many rounds as there are of them.
+const ATTEMPTS: usize = 20;
 /// How much longer than the call may take its claim lasts.
 const LEASE: Duration = Duration::from_secs(10);

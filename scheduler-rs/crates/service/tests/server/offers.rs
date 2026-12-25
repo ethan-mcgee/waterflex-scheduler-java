@@ -252,7 +252,7 @@ async fn leaves_out_a_date_that_only_the_host_has_changed() {
 
     // The job's own slot there has to end with its new search.
     let message = office.post("offers", &office.search(&work)).await.problem(429, "BUSY", Some("1"));
-    assert_eq!((message.as_str(), office.tries().await), ("Other bookings kept changing these dates; retry", 4));
+    assert_eq!((message.as_str(), office.tries().await), ("Other bookings kept changing these dates; retry", 21));
 }
 
 #[tokio::test]
@@ -268,17 +268,17 @@ async fn begins_again_when_a_date_has_changed() {
     office.race("nextval('tries') > 0").await;
     let request = office.search(&job("next", 60));
     let message = office.post("offers", &request).await.problem(429, "BUSY", Some("1"));
-    assert_eq!((message.as_str(), office.tries().await), ("Other bookings kept changing these dates; retry", 3));
+    assert_eq!((message.as_str(), office.tries().await), ("Other bookings kept changing these dates; retry", 20));
     assert_eq!(office.host.stored(&request).await, None, "the same request may come again");
     let message = office.confirm(slot, &office.dates[0]).await.problem(429, "BUSY", Some("1"));
-    assert_eq!((message.as_str(), office.tries().await), ("Other bookings kept changing this date; retry", 6));
+    assert_eq!((message.as_str(), office.tries().await), ("Other bookings kept changing this date; retry", 40));
     assert_eq!(office.day(&office.dates[0]).await, before);
 
-    office.race("nextval('tries') % 3 <> 0").await;
+    office.race("nextval('tries') % 20 <> 0").await;
     assert_eq!(office.post("offers", &request).await.status, 201);
-    assert_eq!(office.tries().await, 3);
+    assert_eq!(office.tries().await, 20);
     assert_eq!(office.confirm(slot, &office.dates[0]).await.status, 200);
-    assert_eq!((office.tries().await, holds(&office.day(&office.dates[0]).await.1).len()), (6, 4));
+    assert_eq!((office.tries().await, holds(&office.day(&office.dates[0]).await.1).len()), (40, 4));
 }
 
 /// Puts the first pass's roads into the store, so that only the second pass asks for more.
