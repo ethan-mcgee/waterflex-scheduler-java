@@ -60,7 +60,8 @@ impl Replica {
         tokio::spawn(async move { host.daily(&request).await })
     }
 
-    /// Lets the workers begin.
+    /// Lets the workers begin. A request that is queued from now on may end before the host is told that it waits, and
+    /// the host is told how it ended instead.
     pub fn work(&self) -> JoinHandle<()> {
         tokio::spawn(self.scheduler.clone().work())
     }
