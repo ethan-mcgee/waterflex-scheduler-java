@@ -3,6 +3,7 @@ package dev.waterflex.scheduler;
 import dev.waterflex.scheduler.BookingSnapshot.*;
 import dev.waterflex.scheduler.optimizer.DayPlan;
 import dev.waterflex.scheduler.optimizer.SchedulingPolicy;
+import dev.waterflex.scheduler.optimizer.TechRoute;
 import java.time.Instant;
 import java.time.ZoneId;
 import java.time.LocalDate;
@@ -57,6 +58,43 @@ class ReservedOvertimeTest {
                 Required.value(Map.of(date, Map.of())), result, Required.value(captured.plusSeconds(600)), 4, () -> { });
         assertTrue(bundle.offers().isEmpty(), "Reducing existing overtime does not authorize new overtime work");
     }
+
+    /**
+     * The technician eats on arrival, and is still on the first job when the lunch could start at home. Only the held
+     * job nearby leaves the lunch a place, so the day without it does not hold. That is no overtime.
+     */
+    @Test void aHoldThatGivesTheLunchItsOnlyPlaceCanBeConfirmed() {
+        var date = Required.value(LocalDate.parse("2026-10-26"));
+        var start = Required.value(Instant.parse("2026-10-26T13:00:00Z"));
+        var point = new RoadPoint(41.25, -95.93);
+        var lunch = new TechRoute.Lunch(minutes(start, 240), minutes(start, 360), 60, TechRoute.LunchOrder.DRIVE_THEN_LUNCH);
+        var technician = new Technician("tech", start, minutes(start, 540), 540, 0, Required.value(Set.of("service")),
+                Required.value(List.of()), point, point, 1, lunch);
+        var first = new Visit("first", "first-job", "service", start, minutes(start, 60), 260, point, "tech", start, false);
+        var held = new Visit("hold", "job", "service", minutes(start, 300), minutes(start, 420), 30, point, "tech", minutes(start, 340), true);
+        Map<String, DayPlan.RoadLeg> legs = new HashMap<>();
+        for (String from : List.of("tech", "first", "hold", "appointment"))
+            for (String to : List.of("first", "hold", "appointment", "tech:return"))
+                legs.put(from + ">" + to, new DayPlan.RoadLeg(from.equals("first") && to.equals("tech:return") ? 2400 : 600, 100));
+        var day = new Day(Required.value(Map.of("tech", technician)), Required.value(Map.of("first", first, "hold", held)),
+                new Arrangement(Required.value(Map.of("tech", List.of("first", "hold")))), 1, new Roads(legs, Required.value(Set.of())));
+        var rates = new Rates(30, 45, 0, 0, 0);
+        var without = new Arrangement(Required.value(Map.of("tech", List.of("first"))));
+        assertTrue(day.evaluate(day.baseline(), day.visits(), rates).feasible());
+        assertFalse(day.evaluate(without, Required.value(Map.of("first", first)), rates).feasible(), "the lunch has no place without the hold");
+        var facts = new ReservationTransition.Facts("metro", start, "configuration", "roads", SchedulingPolicy.Rules.defaults(), rates,
+                Required.value(Map.of(date, day)), Required.value(Map.of(date, Map.of("hold", new ReservationState.Hold("job", "offer", minutes(start, 10), false)))));
+        var routing = mock(SnapshotRouting.class, invocation -> {
+            assertEquals("arrangements", invocation.getMethod().getName());
+            return day;
+        });
+        var confirmed = Required.value(new ReservationTransition(routing).prepare(facts, "job", new ReservationTransition.Confirmation("hold", "appointment")).get(date));
+        assertEquals(List.of("first", "appointment"), confirmed.day().baseline().routes().get("tech"));
+        assertEquals(minutes(start, 340), confirmed.validation().arrivals().get("appointment"), "the lunch comes first");
+        assertEquals(0, confirmed.validation().overtimeMinutes());
+    }
+
+    private static Instant minutes(Instant from, int minutes) { return Required.value(from.plusSeconds(minutes * 60L)); }
 
     @Test void oldAuthorizationCannotOverrideZeroOvertimePolicy() {
         for (boolean authorized : List.of(false, true)) for (int limit : List.of(10, 60)) {
