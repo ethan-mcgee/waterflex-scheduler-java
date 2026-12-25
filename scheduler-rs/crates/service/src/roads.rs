@@ -4,7 +4,7 @@
 //! routing service checks with every call, so roads of two maps never end up in the same day.
 
 use crate::context;
-use crate::draft::Road;
+use crate::draft::{Point, Road};
 use crate::http::{Base, Caller, Unanswered, get};
 use crate::metrics::Counter;
 use crate::store::{self, Drive, Store};
@@ -23,8 +23,10 @@ use tokio::sync::Semaphore;
 
 /// The most drives that the routing service takes at once.
 const BATCH: usize = 256;
-/// How many batches are fetched at the same time, for all requests together.
-const BATCHES: usize = 8;
+/// The most points that it draws a road through at once.
+const POINTS: usize = 65;
+/// How many of either are asked for at the same time, for all requests together.
+const AT_ONCE: usize = 8;
 /// How long the routing service may take for a batch, and to tell which map it has.
 const PATIENCE: Duration = Duration::from_secs(10);
 const MAP_PATIENCE: Duration = Duration::from_secs(5);
@@ -68,6 +70,23 @@ pub struct Found {
     pub map: String,
     /// The road for each drive, or `None` where the map has none.
     pub roads: HashMap<Drive, Option<Road>>,
+}
+
+impl Found {
+    /// The road from one point to another, if there is one and it was asked for.
+    #[must_use]
+    pub fn road(&self, from: Point, to: Point) -> Option<Road> {
+        self.roads.get(&(from, to)).copied().flatten()
+    }
+}
+
+/// The road from one point of a path to the next, with its line.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Drawn {
+    /// The road.
+    pub road: Road,
+    /// Its line, in degrees east and north as `GeoJSON` has them.
+    pub line: Vec<[f64; 2]>,
 }
 
 /// The routing services of all metros.
@@ -128,6 +147,20 @@ struct Place {
     lng: f64,
 }
 
+impl From<Point> for Place {
+    fn from(point: Point) -> Self {
+        let (lat, lng) = point.degrees();
+        Self { lat, lng }
+    }
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct AskedPath<'a> {
+    points: Vec<Place>,
+    expected_routing_identity: &'a str,
+}
+
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct Answer {
@@ -146,6 +179,26 @@ struct Leg {
     routable: bool,
     seconds: Option<i32>,
     meters: Option<i32>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Path {
+    routing_identity: String,
+    legs: Vec<PathLeg>,
+}
+
+#[derive(Deserialize)]
+struct PathLeg {
+    seconds: i32,
+    meters: i32,
+    geometry: Geometry,
+}
+
+#[derive(Deserialize)]
+#[serde(tag = "type")]
+enum Geometry {
+    LineString { coordinates: Vec<[f64; 2]> },
 }
 
 impl Metro {
@@ -187,7 +240,7 @@ impl Roads {
             asked: Asks::default(),
         };
         let metros = metros.into_iter().map(|(id, bases)| (id, metro(bases))).collect();
-        Self { metros, token, caller, turns: Semaphore::new(BATCHES) }
+        Self { metros, token, caller, turns: Semaphore::new(AT_ONCE) }
     }
 
     /// Every metro that has a routing service, by its ID.
@@ -243,28 +296,49 @@ impl Roads {
         batch: &[Drive],
     ) -> Result<Vec<(Drive, Option<Road>)>, Failure> {
         let _turn = self.turns.acquire().await.expect("never closed");
-        let place = |(lat, lng)| Place { lat, lng };
-        let pairs = batch.iter().enumerate().map(|(index, (from, to))| AskedPair {
+        let pairs = batch.iter().enumerate().map(|(index, &(from, to))| AskedPair {
             id: index.to_string(),
-            origin: place(from.degrees()),
-            destination: place(to.degrees()),
+            origin: from.into(),
+            destination: to.into(),
         });
-        let asked = Asked { pairs: pairs.collect(), expected_routing_identity: map };
-        let asked = Bytes::from(serde_json::to_vec(&asked).expect("always JSON"));
+        let asked = body(&Asked { pairs: pairs.collect(), expected_routing_identity: map });
         let request = |base: &Base| {
             metro.asked.calls.add(1);
             metro.asked.drives.add(batch.len());
-            let url = format!("{base}/internal/legs");
-            let mut request = Request::post(url).header(header::CONTENT_TYPE, "application/json");
-            if let Some(token) = &self.token {
-                request = request.header(header::AUTHORIZATION, format!("Bearer {token}"));
-            }
-            request.body(Full::new(asked.clone())).expect("a URL and a token without spaces")
+            self.post(base, "/internal/legs", &asked)
         };
         let roads = |answer| sound(answer, map, batch).ok_or(Unanswered::Malformed);
         let roads = self.ask(metro, PATIENCE, request, roads).await?;
         store.keep_roads(map, &roads).await?;
         Ok(roads)
+    }
+
+    /// The roads along a path on this map, from each of its points to the next.
+    ///
+    /// # Errors
+    /// When they cannot be had. It is [refused](Unanswered::Refused) as unprocessable when no road leads along the path.
+    pub async fn along(&self, metro: &Metro, map: &str, path: &[Point]) -> Result<Vec<Drawn>, Unanswered> {
+        // Each part begins where the one before it ends.
+        let parts = (1..path.len()).step_by(POINTS - 1).map(|to| &path[to - 1..path.len().min(to - 1 + POINTS)]);
+        let drawn = try_join_all(parts.map(|part| self.draw(metro, map, part))).await?;
+        Ok(drawn.into_iter().flatten().collect())
+    }
+
+    async fn draw(&self, metro: &Metro, map: &str, path: &[Point]) -> Result<Vec<Drawn>, Unanswered> {
+        let _turn = self.turns.acquire().await.expect("never closed");
+        let points = path.iter().map(|&point| point.into()).collect();
+        let asked = body(&AskedPath { points, expected_routing_identity: map });
+        let request = |base: &Base| self.post(base, "/internal/route", &asked);
+        let drawn = |answer| drawn(answer, map, path.len() - 1).ok_or(Unanswered::Malformed);
+        self.ask(metro, PATIENCE, request, drawn).await
+    }
+
+    fn post(&self, base: &Base, operation: &str, body: &Bytes) -> Request<Full<Bytes>> {
+        let mut request = Request::post(format!("{base}{operation}")).header(header::CONTENT_TYPE, "application/json");
+        if let Some(token) = &self.token {
+            request = request.header(header::AUTHORIZATION, format!("Bearer {token}"));
+        }
+        request.body(Full::new(body.clone())).expect("a URL and a token without spaces")
     }
 
     /// Sends a request to the replicas of a metro until one of them has a sound answer.
@@ -279,12 +353,32 @@ impl Roads {
         for replica in metro.order() {
             match self.caller.read(request(&replica.base), patience).await.and_then(&sound) {
                 Ok(answer) => return Ok(answer),
+                // The replica is well and the request is not, so the others would say the same.
+                Err(refused @ Unanswered::Refused(StatusCode::UNPROCESSABLE_ENTITY)) => return Err(refused),
                 Err(failed) => why = failed,
             }
             *replica.rests_until.lock().expect("no panic with the lock") = Some(Instant::now() + REST);
         }
         Err(why)
     }
+}
+
+fn body(asked: &impl Serialize) -> Bytes {
+    serde_json::to_vec(asked).expect("always JSON").into()
+}
+
+/// The roads of a path with this many legs, unless the answer is for another map or another path.
+fn drawn(answer: Path, map: &str, legs: usize) -> Option<Vec<Drawn>> {
+    if answer.routing_identity != map || answer.legs.len() != legs {
+        return None;
+    }
+    let drawn = answer.legs.into_iter().map(|PathLeg { seconds, meters, geometry }| {
+        let Geometry::LineString { coordinates: line } = geometry;
+        let on_earth = line.iter().all(|[lng, lat]| lng.abs() <= 180.0 && lat.abs() <= 90.0);
+        let road = Road::new(Some(seconds), Some(meters))?;
+        (line.len() >= 2 && on_earth).then_some(Drawn { road, line })
+    });
+    drawn.collect()
 }
 
 /// The road for each drive of the batch, unless the answer is for another map or not for exactly these drives.
@@ -305,7 +399,6 @@ fn sound(answer: Answer, map: &str, batch: &[Drive]) -> Option<Vec<(Drive, Optio
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::draft::Point;
 
     fn metro(replicas: &[&str]) -> Metro {
         let bases = replicas.iter().map(|url| Base::parse(url).expect("a URL")).collect();
@@ -365,5 +458,36 @@ mod tests {
         }
         let other = Answer { routing_identity: "other".into(), pairs: vec![] };
         assert!(sound(other, "map", &[]).is_none());
+    }
+
+    #[test]
+    fn takes_only_a_line_for_every_road_of_the_path() {
+        let read = |map: &str, legs: &str| {
+            let answer = format!(r#"{{"routingIdentity":"{map}","legs":[{legs}],"more":1}}"#);
+            drawn(serde_json::from_str(&answer).ok()?, "map", 2)
+        };
+        let leg = r#"{"seconds":600,"meters":3000,"geometry":{"type":"LineString","coordinates":[[-96.01,41.25],[-180,90]]}}"#;
+        let road = Drawn { road: Road { seconds: 600, meters: 3000 }, line: vec![[-96.01, 41.25], [-180.0, 90.0]] };
+        assert_eq!(read("map", &format!("{leg},{leg}")), Some(vec![road.clone(), road]));
+        assert_eq!(read("other", &format!("{leg},{leg}")), None);
+        assert_eq!(read("map", leg), None);
+        assert_eq!(read("map", &format!("{leg},{leg},{leg}")), None);
+        for (old, new) in [
+            ("600", "-1"),
+            ("600", "null"),
+            ("3000", "0.5"),
+            ("LineString", "Point"),
+            (",[-180,90]", ""),
+            ("[-96.01,41.25],[-180,90]", ""),
+            ("-180", "-180.1"),
+            ("-180", "180.1"),
+            ("90", "90.1"),
+            ("90", "-90.1"),
+            ("90", "null"),
+            ("90]", "90,250]"),
+        ] {
+            assert!(leg.contains(old), "{old}");
+            assert_eq!(read("map", &format!("{leg},{}", leg.replacen(old, new, 1))), None, "{new} for {old}");
+        }
     }
 }

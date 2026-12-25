@@ -129,6 +129,12 @@ impl Problem {
         free
     }
 
+    /// Lets a technician arrive at this visit in one second only, none of it late-arrival buffer.
+    pub fn hold(&mut self, visit: usize, start: i64) {
+        let visit = &mut self.visits[visit];
+        (visit.open, visit.close, visit.deadline) = (start, start + 1, start + 1);
+    }
+
     /// The place number of a visit.
     #[inline]
     #[must_use]

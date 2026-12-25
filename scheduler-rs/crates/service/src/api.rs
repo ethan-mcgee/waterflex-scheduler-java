@@ -5,13 +5,13 @@ use crate::answer::{ErrorCode, Problem, Reply};
 use crate::context::{self, Context};
 use crate::json::MAX_BYTES;
 use crate::log;
-use crate::proposals::{failed, unstored};
+use crate::refused::{failed, unstored};
 use crate::request::Operation;
 use crate::scheduler::Scheduler;
 use crate::store::Failure;
 use axum::body::{Body, HttpBody, to_bytes};
 use axum::extract::rejection::PathRejection;
-use axum::extract::{Extension, MatchedPath, OriginalUri, Path, Request, State};
+use axum::extract::{Extension, FromRequest, MatchedPath, OriginalUri, Path, Request, State};
 use axum::http::header::{ALLOW, AUTHORIZATION, CONTENT_LENGTH, CONTENT_TYPE, LOCATION, RETRY_AFTER, WWW_AUTHENTICATE};
 use axum::http::{HeaderMap, HeaderValue, Method, StatusCode};
 use axum::middleware::{Next, from_fn, from_fn_with_state};
@@ -35,8 +35,13 @@ struct Tenant(String);
 /// Everything that hosts can call.
 pub fn router(scheduler: Arc<Scheduler>) -> Router {
     let operations = Router::new()
+        .route("/whoami", get(whoami))
         .route("/daily/proposals", post(daily))
+        .route("/daily/proposals/{proposalId}/commit", post(commit))
         .route("/repairs/proposals", post(repair))
+        .route("/routes/evaluate", post(evaluate))
+        .route("/routes/geometry", post(draw))
+        .route("/routes/insertions", post(insert))
         .route("/requests/{requestId}", get(describe).delete(cancel))
         .route_layer(from_fn(name))
         .fallback(unknown)
@@ -67,11 +72,16 @@ pub fn management(scheduler: Arc<Scheduler>) -> Router {
     router.with_state(scheduler)
 }
 
-async fn daily(state: State<Arc<Scheduler>>, tenant: Extension<Tenant>, headers: HeaderMap, body: Body) -> Reply {
+/// Tells a host whose token it uses.
+async fn whoami(Extension(Tenant(tenant)): Extension<Tenant>) -> Reply {
+    Reply::new(200, &serde_json::json!({ "tenantId": tenant }))
+}
+
+async fn daily(state: State<Arc<Scheduler>>, tenant: Extension<Tenant>, headers: HeaderMap, body: Text) -> Reply {
     propose(state, tenant, Operation::DailyProposal, &headers, body).await
 }
 
-async fn repair(state: State<Arc<Scheduler>>, tenant: Extension<Tenant>, headers: HeaderMap, body: Body) -> Reply {
+async fn repair(state: State<Arc<Scheduler>>, tenant: Extension<Tenant>, headers: HeaderMap, body: Text) -> Reply {
     propose(state, tenant, Operation::RepairProposal, &headers, body).await
 }
 
@@ -80,13 +90,34 @@ async fn propose(
     Extension(Tenant(tenant)): Extension<Tenant>,
     operation: Operation,
     headers: &HeaderMap,
-    body: Body,
+    Text(body): Text,
 ) -> Reply {
-    match text(body).await {
-        Err(refused) => refused,
-        Ok(body) if respond_async(headers) => scheduler.enqueue(&tenant, operation, &body).await,
-        Ok(body) => scheduler.propose(&tenant, operation, &body).await,
+    if respond_async(headers) {
+        scheduler.enqueue(&tenant, operation, &body).await
+    } else {
+        scheduler.propose(&tenant, operation, &body).await
     }
+}
+
+async fn commit(
+    State(scheduler): State<Arc<Scheduler>>,
+    Extension(Tenant(tenant)): Extension<Tenant>,
+    id: Result<Path<String>, PathRejection>,
+    Text(body): Text,
+) -> Reply {
+    scheduler.commit(&tenant, &named(id), &body).await
+}
+
+async fn evaluate(State(scheduler): State<Arc<Scheduler>>, Text(body): Text) -> Reply {
+    scheduler.evaluate(&body).await
+}
+
+async fn draw(State(scheduler): State<Arc<Scheduler>>, Text(body): Text) -> Reply {
+    scheduler.draw(&body).await
+}
+
+async fn insert(State(scheduler): State<Arc<Scheduler>>, Text(body): Text) -> Reply {
+    scheduler.insert(&body).await
 }
 
 async fn describe(
@@ -213,6 +244,16 @@ fn misused(method: &Method, path: &str, headers: &HeaderMap) -> Response {
 }
 
 /// The body of a call, unless it is too large.
+struct Text(String);
+
+impl<S: Sync> FromRequest<S> for Text {
+    type Rejection = Reply;
+
+    async fn from_request(request: Request, _: &S) -> Result<Self, Reply> {
+        text(request.into_body()).await.map(Self)
+    }
+}
+
 async fn text(body: Body) -> Result<String, Reply> {
     let refused = |status, what: String| Reply { status, ..Problem::new(ErrorCode::InvalidRequest, what).into() };
     let large = || refused(413, format!("The request body exceeds {MAX_BYTES} bytes"));

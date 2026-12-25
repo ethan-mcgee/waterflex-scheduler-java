@@ -37,6 +37,13 @@ pub struct Slot {
     permit: Option<OwnedSemaphorePermit>,
 }
 
+/// What somebody holds who waits for a calculation. Once it is dropped nobody does, so the calculation is about to end.
+#[derive(Debug)]
+pub struct Waiter {
+    number: u64,
+    line: Arc<Mutex<Line>>,
+}
+
 impl Admission {
     /// This many slots, at least one.
     #[must_use]
@@ -84,11 +91,7 @@ impl Admission {
         let mut slot = self.join(lasts);
         if let Ok(Ok(permit)) = timeout(patience, self.free.clone().acquire_owned()).await {
             slot.permit = Some(permit);
-            let mut line = look(&self.line);
-            if let Some(place) = line.places.iter_mut().find(|place| place.number == slot.number) {
-                place.ends = Some(Instant::now() + lasts);
-            }
-            drop(line);
+            look(&self.line).end(slot.number, Instant::now() + lasts);
             return Ok(slot);
         }
         drop(slot);
@@ -110,9 +113,32 @@ impl Admission {
     }
 }
 
+impl Slot {
+    /// For whoever waits for the calculation in this slot, which has to stop when they give up.
+    #[must_use]
+    pub fn waiter(&self) -> Waiter {
+        Waiter { number: self.number, line: self.line.clone() }
+    }
+}
+
 impl Drop for Slot {
     fn drop(&mut self) {
         look(&self.line).places.retain(|place| place.number != self.number);
+    }
+}
+
+impl Drop for Waiter {
+    fn drop(&mut self) {
+        look(&self.line).end(self.number, Instant::now());
+    }
+}
+
+impl Line {
+    /// Expects a calculation to end then, if it has not ended already.
+    fn end(&mut self, number: u64, ends: Instant) {
+        if let Some(place) = self.places.iter_mut().find(|place| place.number == number) {
+            place.ends = Some(ends);
+        }
     }
 }
 
@@ -192,5 +218,22 @@ mod tests {
         assert!(!free().await);
         drop(next);
         assert!(free().await);
+    }
+
+    #[tokio::test]
+    async fn expects_an_end_soon_when_nobody_waits_for_a_calculation() {
+        let admission = Admission::new(1);
+        let slot = admission.enter(LONG, NOW).await.expect("a slot");
+        let waiter = slot.waiter();
+        assert_eq!(seconds(admission.wait()), 60);
+        drop(waiter);
+        assert_eq!((admission.wait(), admission.load()), (Duration::ZERO, (1, 0)));
+        assert_eq!(admission.enter(SHORT, NOW).await.map(drop), Err(Duration::ZERO), "it still runs");
+        let waiter = slot.waiter();
+        drop(slot);
+        let next = admission.enter(SHORT, NOW).await.expect("a slot");
+        drop(waiter);
+        assert_eq!((seconds(admission.wait()), admission.load()), (20, (1, 0)), "that is somebody else's");
+        drop(next);
     }
 }

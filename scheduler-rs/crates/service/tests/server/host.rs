@@ -103,17 +103,34 @@ pub struct Roads {
     up: AtomicBool,
     held: watch::Sender<bool>,
     pairs: AtomicUsize,
+    paths: AtomicUsize,
     pub token: Option<String>,
+}
+
+/// The seconds and meters from one place to another, if there is a road.
+fn road(from: &Value, to: &Value) -> Option<(i64, i64)> {
+    let degree = |place: &Value, axis: &str| place[axis].as_f64().expect("a coordinate");
+    let along = |axis| (degree(from, axis) - degree(to, axis)).abs();
+    let far = along("lat") + along("lng");
+    let north = degree(from, "lat").max(degree(to, "lat"));
+    (north <= 42.0).then(|| ((far * 6e3).round() as i64, (far * 1e5).round() as i64))
 }
 
 impl Roads {
     pub fn new(map: &str) -> Arc<Self> {
-        let (up, held, pairs) = (AtomicBool::new(true), watch::Sender::new(false), AtomicUsize::new(0));
-        Arc::new(Self { map: map.into(), up, held, pairs, token: None })
+        let (up, held) = (AtomicBool::new(true), watch::Sender::new(false));
+        let (pairs, paths) = (AtomicUsize::new(0), AtomicUsize::new(0));
+        Arc::new(Self { map: map.into(), up, held, pairs, paths, token: None })
     }
 
+    /// How many roads were asked for.
     pub fn asked(&self) -> usize {
         self.pairs.load(Ordering::SeqCst)
+    }
+
+    /// How many times roads were drawn.
+    pub fn drawn(&self) -> usize {
+        self.paths.load(Ordering::SeqCst)
     }
 
     pub fn turn(&self, on: bool) {
@@ -125,37 +142,53 @@ impl Roads {
         self.held.send_replace(on);
     }
 
+    fn up(&self) -> Result<(), StatusCode> {
+        if self.up.load(Ordering::SeqCst) { Ok(()) } else { Err(StatusCode::BAD_GATEWAY) }
+    }
+
+    /// Lets a request for roads in when it has the token and is about this map.
+    fn admit(&self, headers: &HeaderMap, asked: &Value) -> Result<(), StatusCode> {
+        self.up()?;
+        let token = headers.get(AUTHORIZATION).map(|token| token.to_str().expect("a text").to_owned());
+        if token != self.token.as_ref().map(|token| format!("Bearer {token}")) {
+            return Err(StatusCode::UNAUTHORIZED);
+        }
+        if asked["expectedRoutingIdentity"] == self.map.as_str() { Ok(()) } else { Err(StatusCode::CONFLICT) }
+    }
+
     pub async fn serve(self: &Arc<Self>) -> String {
-        let up = |roads: &Self| if roads.up.load(Ordering::SeqCst) { Ok(()) } else { Err(StatusCode::BAD_GATEWAY) };
         let health = async move |State(roads): State<Arc<Self>>| {
-            up(&roads).map(|()| json!({ "ready": true, "routingIdentity": roads.map, "metros": 1 }).to_string())
+            roads.up().map(|()| json!({ "ready": true, "routingIdentity": roads.map, "metros": 1 }).to_string())
         };
         let legs = async move |State(roads): State<Arc<Self>>, headers: HeaderMap, Json(asked): Json<Value>| {
-            up(&roads)?;
-            let token = headers.get(AUTHORIZATION).map(|token| token.to_str().expect("a text").to_owned());
-            if token != roads.token.as_ref().map(|token| format!("Bearer {token}")) {
-                return Err(StatusCode::UNAUTHORIZED);
-            }
-            if asked["expectedRoutingIdentity"] != roads.map.as_str() {
-                return Err(StatusCode::CONFLICT);
-            }
+            roads.admit(&headers, &asked)?;
             let pairs = asked["pairs"].as_array().expect("pairs");
             assert!((1..=256).contains(&pairs.len()));
             drop(roads.held.subscribe().wait_for(|held| !held).await);
             roads.pairs.fetch_add(pairs.len(), Ordering::SeqCst);
             let legs = pairs.iter().map(|pair| {
-                let degree = |end: &str, axis: &str| pair[end][axis].as_f64().expect("a coordinate");
-                let along = |axis| (degree("origin", axis) - degree("destination", axis)).abs();
-                let far = along("lat") + along("lng");
-                if degree("origin", "lat").max(degree("destination", "lat")) > 42.0 {
-                    return json!({ "id": pair["id"], "leg": { "routable": false, "seconds": null, "meters": null } });
-                }
-                let leg = json!({ "routable": true, "seconds": (far * 6e3).round() as i64, "meters": (far * 1e5).round() as i64 });
-                json!({ "id": pair["id"], "leg": leg })
+                let (seconds, meters) = road(&pair["origin"], &pair["destination"]).unzip();
+                json!({ "id": pair["id"], "leg": { "routable": seconds.is_some(), "seconds": seconds, "meters": meters } })
             });
-            Ok(json!({ "routingIdentity": roads.map, "pairs": legs.collect::<Vec<_>>() }).to_string())
+            Ok::<_, StatusCode>(json!({ "routingIdentity": roads.map, "pairs": legs.collect::<Vec<_>>() }).to_string())
         };
-        let router = Router::new().route("/health", get(health)).route("/internal/legs", post(legs));
+        // A straight line for each road.
+        let route = async move |State(roads): State<Arc<Self>>, headers: HeaderMap, Json(asked): Json<Value>| {
+            roads.admit(&headers, &asked)?;
+            let points = asked["points"].as_array().expect("points");
+            assert!((2..=65).contains(&points.len()));
+            roads.paths.fetch_add(1, Ordering::SeqCst);
+            let legs = points.windows(2).map(|ends| {
+                let (seconds, meters) = road(&ends[0], &ends[1])?;
+                let line = [0, 1].map(|end| [&ends[end]["lng"], &ends[end]["lat"]]);
+                let geometry = json!({ "type": "LineString", "coordinates": line });
+                Some(json!({ "seconds": seconds, "meters": meters, "geometry": geometry }))
+            });
+            let legs: Vec<Value> = legs.collect::<Option<_>>().ok_or(StatusCode::UNPROCESSABLE_ENTITY)?;
+            Ok::<_, StatusCode>(json!({ "routingIdentity": roads.map, "legs": legs }).to_string())
+        };
+        let router = Router::new().route("/health", get(health));
+        let router = router.route("/internal/legs", post(legs)).route("/internal/route", post(route));
         serve(router.with_state(self.clone())).await.to_string()
     }
 }

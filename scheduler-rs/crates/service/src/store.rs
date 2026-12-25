@@ -9,11 +9,13 @@
 //! the same claim. Whatever changes both does so in one transaction. It locks the job first, as the schema's own functions
 //! do, except where a request is [queued](Store::enqueue): that needs the claim before there is a job.
 
+mod commits;
 mod jobs;
 
+pub use commits::Stored;
 pub use jobs::{Job, Standing};
 
-use crate::answer::{Problem, Proposal, Reply};
+use crate::answer::{Document, Problem, Proposal, Reply};
 use crate::context::{Phase, Timer};
 use crate::draft::{Point, Road};
 use crate::json;
@@ -201,7 +203,8 @@ impl Store {
         within(async {
             let mut client = self.0.get().await?;
             let store = as_tenant(&mut client, tenant).await?;
-            let claim = take(&store, tenant, operation, request, lease).await?;
+            let digest = digest(&json::write(request));
+            let claim = take(&store, tenant, operation.name(), (&request.request_id, &digest), lease).await?;
             store.commit().await?;
             Ok(claim)
         })
@@ -276,7 +279,7 @@ impl Store {
                 SELECT $1, $2, technician, $3::text::date, modified
                 FROM unnest($4::text[], $5::text[]) AS day (technician, modified)"#;
             store.execute(insert, &[tenant, id, &date, &technicians, &modified]).await?;
-            complete(store, claim, 201, &body).await
+            complete(store, claim, Proposal::STATUS, &body).await
         })
         .await
     }
@@ -410,26 +413,26 @@ async fn become_tenant(transaction: &Transaction<'_>, tenant: &str) -> Result<()
     Ok(())
 }
 
-/// Takes a request on once the transaction is committed.
+/// Takes a request on once the transaction is committed. The digest is of all that it asks for, so that another request
+/// with its ID is known.
 async fn take(
     store: &Transaction<'_>,
     tenant: &str,
-    operation: Operation,
-    request: &Request,
+    operation: &str,
+    (id, digest): (&str, &str),
     lease: Duration,
 ) -> Result<Claim, Declined> {
-    let (id, digest, owner) = (&request.request_id, digest(&json::write(request)), Uuid::new_v4().to_string());
-    let lease = lease.as_secs_f64();
+    let (owner, lease) = (Uuid::new_v4().to_string(), lease.as_secs_f64());
     let insert = r#"INSERT INTO api_request
         ("tenantId", "requestId", operation, "requestSha256", state, "ownerToken", "leaseExpiresAt")
         VALUES ($1, $2, $3, $4, 'IN_PROGRESS', $5, clock_timestamp() + make_interval(secs => $6)) ON CONFLICT DO NOTHING"#;
-    if store.execute(insert, &[&tenant, id, &operation.name(), &digest, &owner, &lease]).await? == 0 {
+    if store.execute(insert, &[&tenant, &id, &operation, &digest, &owner, &lease]).await? == 0 {
         let select = r#"SELECT operation, "requestSha256", "responseStatus", "responseJson"::text,
             "leaseExpiresAt" < clock_timestamp()
             FROM api_request WHERE "tenantId" = $1 AND "requestId" = $2 FOR UPDATE"#;
         // When it has just been given back, it did run until now.
-        let row = store.query_opt(select, &[&tenant, id]).await?.ok_or(Declined::Running)?;
-        if row.try_get::<_, &str>(0)? != operation.name() || row.try_get::<_, &str>(1)? != digest {
+        let row = store.query_opt(select, &[&tenant, &id]).await?.ok_or(Declined::Running)?;
+        if (row.try_get::<_, &str>(0)?, row.try_get::<_, &str>(1)?) != (operation, digest) {
             return Err(Declined::Taken);
         }
         if let (Some(status), Some(body)) = (row.try_get(2)?, row.try_get(3)?) {
@@ -441,9 +444,9 @@ async fn take(
         // Whoever had the request is gone.
         let update = r#"UPDATE api_request SET "ownerToken" = $3, "cancelRequestedAt" = NULL,
             "leaseExpiresAt" = clock_timestamp() + make_interval(secs => $4) WHERE "tenantId" = $1 AND "requestId" = $2"#;
-        store.execute(update, &[&tenant, id, &owner, &lease]).await?;
+        store.execute(update, &[&tenant, &id, &owner, &lease]).await?;
     }
-    Ok(Claim { tenant: tenant.into(), request: id.clone(), owner })
+    Ok(Claim { tenant: tenant.into(), request: id.into(), owner })
 }
 
 /// Keeps the answer to a request, which ends its claim and its job. `false` when the host has cancelled the request:

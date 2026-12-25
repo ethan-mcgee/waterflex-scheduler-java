@@ -139,7 +139,7 @@ fn java_double(value: f64) -> String {
 #[derive(Debug)]
 enum Value<'a> {
     Null,
-    Boolean,
+    Boolean(bool),
     Number(&'a str),
     Text(Cow<'a, str>),
     List(Vec<Value<'a>>),
@@ -228,6 +228,11 @@ impl<'a> Node<'a> {
         self.numeric("a number")
     }
 
+    /// The truth value here.
+    pub fn boolean(self) -> Result<bool, Invalid> {
+        if let Value::Boolean(value) = self.value { Ok(*value) } else { Err(self.refuse("Expected true or false")) }
+    }
+
     /// The decimal here, which is written as text.
     pub fn decimal(self) -> Result<Decimal, Invalid> {
         self.parsed("a canonical decimal string", Decimal::parse)
@@ -250,7 +255,8 @@ impl<'a> Node<'a> {
         self.parsed(&format!("one of {}", all.join(", ")), value)
     }
 
-    fn list<T>(self, field: &str, read: impl Fn(Node) -> Result<T, Invalid>) -> Result<Vec<T>, Invalid> {
+    /// The list here, whose items are read like this. `field` is its name in a message about an item that is null.
+    pub fn list<T>(self, field: &str, read: impl Fn(Node) -> Result<T, Invalid>) -> Result<Vec<T>, Invalid> {
         let Value::List(items) = self.value else { return Err(self.refuse("Expected an array")) };
         let items = items.iter().enumerate().map(|(index, value)| match value {
             Value::Null => Err(self.refuse(format_args!("Missing {field} item"))),
@@ -361,7 +367,7 @@ impl Object<'_> {
 }
 
 /// Whether the text can be an identifier. Its length counts as Java counts it, in units of UTF-16.
-fn is_id(text: &str) -> bool {
+pub(crate) fn is_id(text: &str) -> bool {
     let space = |character: Option<char>| character.is_none_or(|one| matches!(one, ' ' | '\t'..='\r'));
     !space(text.chars().next()) && !space(text.chars().next_back()) && text.encode_utf16().count() <= 128
 }
@@ -418,7 +424,7 @@ impl<'a> Parser<'a> {
             Some(b'"') => self.string().map(Value::Text),
             Some(b'-' | b'0'..=b'9') => self.number(),
             _ => {
-                let words = [("null", Value::Null), ("true", Value::Boolean), ("false", Value::Boolean)];
+                let words = [("null", Value::Null), ("true", Value::Boolean(true)), ("false", Value::Boolean(false))];
                 for (word, value) in words {
                     if self.text[self.at..].starts_with(word) {
                         self.at += word.len();

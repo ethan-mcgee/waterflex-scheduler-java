@@ -1,14 +1,21 @@
-//! What Java's answers do not show: the words of a refusal, and the requests that Java cannot answer.
+//! What the comparison with Java's answers does not show: the words of a refusal, the requests that Java cannot answer, and
+//! what those requests happen not to have.
 
 use engine::daily::Effort;
 use engine::day::Span;
 use engine::search::Limits;
-use service::answer::{Decision, ErrorCode, Problem, Proposal};
+use serde_json::Value;
+use service::answer::{Decision, Document, ErrorCode, Problem, Proposal, SkippedTechnicianDay};
 use service::calculate::{calculate, effort, frozen};
-use service::draft::{Draft, Road};
+use service::commit::{CommitReceipt, CommitRequest};
+use service::draft::{Draft, Point, Road};
+use service::evaluate::{Evaluation, EvaluationRequest, evaluate};
+use service::facts::{Appointment, Snapshot, TechnicianDay};
+use service::insert::{Gap, InsertionDay, InsertionRequest, Job, insertions};
 use service::json::{self, Invalid, MAX_BYTES};
 use service::request::{Operation, Request};
 use service::time::Instant;
+use std::collections::HashMap;
 use std::sync::atomic::AtomicBool;
 use std::time::Duration;
 
@@ -216,6 +223,119 @@ fn names_what_is_wrong_with_a_stored_proposal() {
     );
 }
 
+/// The facts of the sound request.
+fn snapshot() -> &'static str {
+    let (_, snapshot) = REQUEST.split_once("\"snapshot\":").expect("the facts");
+    snapshot.strip_suffix('}').expect("an object")
+}
+
+/// A request for the places that a job could have among these facts.
+fn insertion() -> String {
+    let job =
+        r#"{"id":"job","serviceId":"install","durationMinutes":720,"location":{"lat":41.3,"lng":-96.1},"window":null}"#;
+    let snapshot = snapshot();
+    format!(r#"{{"job":{job},"windowMinutes":120,"startStepMinutes":15,"routes":false,"snapshot":{snapshot}}}"#)
+}
+
+#[test]
+fn names_what_is_wrong_with_an_evaluation() {
+    let snapshot = snapshot();
+    refuses(
+        &format!(r#"{{"serviceDate":"2026-10-12","snapshot":{snapshot},"keepPlannedStarts":true}}"#),
+        EvaluationRequest::read,
+        &[
+            ("true}", "\"true\"}", "Expected true or false at $.keepPlannedStarts"),
+            ("true}", "1}", "Expected true or false at $.keepPlannedStarts"),
+            ("{\"serviceDate\"", "{\"requestId\":\"x\",\"serviceDate\"", "Unknown field \"requestId\""),
+            ("2026-10-12", "2026-10-13", "Technician-day tech-1 on 2026-10-12 is outside serviceDate"),
+        ],
+    );
+}
+
+#[test]
+fn names_what_is_wrong_with_an_insertion() {
+    refuses(
+        &insertion(),
+        InsertionRequest::read,
+        &[
+            ("\"id\":\"job\",", "", "Missing job.id at $.job"),
+            (":720,", ":721,", "job.durationMinutes must be between 1 and 720 at $.job"),
+            (":null}", ":{\"start\":\"2026-10-12T09:00:00Z\"}}", "Missing window.end at $.job.window"),
+            (":120,", ":0,", "windowMinutes must be between 60 and 480"),
+            (":120,", ":540,", "windowMinutes must be between 60 and 480"),
+            (":120,", ":90,", "windowMinutes must be whole hours"),
+            (":15,", ":20,", "startStepMinutes must be 15, 30 or 60"),
+            ("\"routes\":false,", "", "Missing routes"),
+            (":false", ":null", "Missing routes"),
+            ("\"id\":\"job\"", "\"id\":\"tech-1\"", "job.id tech-1 is also a technician ID"),
+            ("\"id\":\"job\"", "\"id\":\"appt-1\"", "job.id appt-1 is already an appointment in the snapshot"),
+        ],
+    );
+    let mut request: Value = serde_json::from_str(&insertion()).expect("JSON");
+    for list in ["technicians", "technicianDays"] {
+        let facts = request["snapshot"][list].as_array_mut().expect("a list");
+        let name = if list == "technicians" { "id" } else { "technicianId" };
+        for other in 2..=201 {
+            let mut another = facts[0].clone();
+            another[name] = format!("tech-{other}").into();
+            facts.push(another);
+        }
+    }
+    let refused = |request: &Value| InsertionRequest::read(&request.to_string()).err().map(|Invalid(what)| what);
+    assert_eq!(refused(&request).as_deref(), Some("A route insertion covers at most 200 technician-days"));
+    request["snapshot"]["technicianDays"].as_array_mut().expect("a list").pop();
+    assert_eq!(refused(&request), None);
+}
+
+#[test]
+fn names_what_is_wrong_with_a_commit() {
+    let day = r#"{"technicianId":"tech-1","serviceDate":"2026-10-12","lastModified":"2026-10-11T21:04:17.123456Z"}"#;
+    let commit = format!(r#"{{"requestId":"0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d","technicianDays":[{day}]}}"#);
+    let twice = format!("{day},{}", day.replace("21:04:17", "09:00:00"));
+    refuses(
+        &commit,
+        CommitRequest::read,
+        &[
+            ("0a1b2c3d", "0A1B2C3D", "requestId must be a lowercase canonical UUID"),
+            (day, "", "technicianDays must not be empty"),
+            (day, &twice, "Duplicate technician-day tech-1 on 2026-10-12"),
+            ("tech-1", " tech-1", "Invalid technicianDay.technicianId at $.technicianDays[0]"),
+            (",\"lastModified\"", ",\"modified\"", "Unknown field \"modified\" at $.technicianDays[0]"),
+            ("{\"requestId\"", "{\"tenantId\":\"x\",\"requestId\"", "Unknown field \"tenantId\""),
+        ],
+    );
+}
+
+#[test]
+fn names_what_is_wrong_with_a_stored_receipt() {
+    let receipt = r#"{"receiptId":"rcpt-1","assignments":[{"appointmentId":"appt-1","technicianId":"tech-1",
+        "serviceDate":"2026-10-12","sequence":0,"plannedStart":"2026-10-12T14:15:00Z","plannedEnd":"2026-10-12T15:00:00Z"}],
+        "technicianDays":[{"technicianId":"tech-1","serviceDate":"2026-10-12","lastModified":"2026-10-11T21:04:17Z"}]}"#;
+    refuses(
+        receipt,
+        |text| json::read(text, CommitReceipt::read),
+        &[
+            ("\"rcpt-1\"", "\"\"", "Invalid receiptId"),
+            (":0,", ":-1,", "sequence must be between 0 and 2147483647 at $.assignments[0]"),
+            ("T15:00:00Z", "T14:15:00Z", "plannedStart must be before plannedEnd at $.assignments[0]"),
+        ],
+    );
+    let stale = r#"{"error":"STALE","message":"Technician-day changed since the proposal was computed","retryable":false,
+        "changed":[{"technicianId":"tech-1","serviceDate":"2026-10-12","lastModified":"2026-10-11T21:04:17Z"}]}"#;
+    refuses(
+        stale,
+        |text| json::read(text, Problem::read),
+        &[
+            ("STALE", "NOT_COMMITTABLE", "changed goes with STALE"),
+            (
+                "{\"technicianId\":\"tech-1\",\"serviceDate\":\"2026-10-12\",\"lastModified\":\"2026-10-11T21:04:17Z\"}",
+                "",
+                "changed goes with STALE",
+            ),
+        ],
+    );
+}
+
 #[test]
 fn refuses_documents_that_are_too_large() {
     let read = |text: &str| Request::read(Operation::DailyProposal, text).expect_err("a refusal").0;
@@ -235,12 +355,17 @@ fn request(changes: &[(&str, &str)]) -> Request {
     Request::read(Operation::DailyProposal, &body).expect("a sound request")
 }
 
-/// The answer to a request when every drive takes ten minutes and no address is known.
+/// Every drive takes ten minutes, for which the client plans fourteen.
+fn road(_: Point, _: Point) -> Option<Road> {
+    Some(Road { seconds: 600, meters: 8000 })
+}
+
+/// The answer to a request on these roads when no address is known.
 fn answer(request: &Request) -> Proposal {
-    let draft = Draft::new(request, |_| None);
-    let day = draft.day(|_, _| Some(Road { seconds: 600, meters: 8000 }));
+    let draft = Draft::new(&request.snapshot, request.date(), &HashMap::new());
+    let day = draft.day(road);
     let effort = Effort { cost: Limits { iterations: Some(20), ..Limits::default() }, ..Effort::default() };
-    calculate(&draft, &day, "prop-1".into(), &effort, &AtomicBool::new(false)).expect("a proposal")
+    calculate(request, &draft, &day, "prop-1".into(), &effort, &AtomicBool::new(false)).expect("a proposal")
 }
 
 /// The end of the technician's day at coordinates instead of an address.
@@ -289,7 +414,7 @@ fn tightens_fractions_of_a_second() {
         ("T11:00:00-", "T11:00:00.5-"),
         ("T13:00:00-", "T13:00:00.5-"),
     ]);
-    let draft = Draft::new(&request, |_| None);
+    let draft = Draft::new(&request.snapshot, request.date(), &HashMap::new());
     let day = draft.day(|_, _| None);
     // Seconds after midnight in UTC, which is five hours ahead.
     let span = |start: i64, end: i64| Span { start: start + 5 * 3600, end: end + 5 * 3600 };
@@ -301,10 +426,98 @@ fn tightens_fractions_of_a_second() {
     assert_eq!(day.visits[0].window, span(9 * 3600 + 1, 11 * 3600 + 1));
 }
 
+/// The routes of the sound request, timed as they are after a change to its visit, which may become several.
+fn timed(keep_starts: bool, change: impl FnOnce(Appointment) -> Vec<Appointment>) -> Evaluation {
+    let mut request = request(&[HOME]);
+    request.snapshot.appointments = change(request.snapshot.appointments.remove(0));
+    let request = EvaluationRequest { date: request.date(), snapshot: request.snapshot, keep_starts };
+    evaluate(&request, &HashMap::new(), road).expect("an evaluation")
+}
+
+#[test]
+fn keeps_a_start_to_the_fraction_of_a_second() {
+    let start = Instant::parse("2026-10-12T14:15:00.25Z").expect("an instant");
+    let evaluation = timed(true, |visit| vec![Appointment { planned_start: start, ..visit }]);
+    let stop = &evaluation.routes[0].stops[0];
+    assert_eq!((stop.planned_start, stop.planned_end), (start, start.minutes_after(45)));
+}
+
+#[test]
+fn tells_no_more_overtime_than_the_contract_has_a_number_for() {
+    let overtime = |visits| {
+        let visit = |visit: &Appointment, sequence| Appointment {
+            id: format!("appt-{sequence}"),
+            sequence,
+            duration_minutes: 720,
+            ..visit.clone()
+        };
+        let evaluation = timed(false, |first| (0..visits).map(|sequence| visit(&first, sequence)).collect());
+        assert!(!evaluation.feasible && evaluation.routes.is_empty());
+        evaluation.overtime_minutes
+    };
+    // Twelve hours from nine o'clock and the way home, when the shift ends at five.
+    assert_eq!(overtime(1), (9 + 12 - 17) * 60 + 14);
+    assert_eq!(overtime(3), 1440);
+}
+
+/// The places among these facts for a job of 46 minutes, with a start on every full hour.
+fn places(snapshot: Snapshot) -> (Vec<InsertionDay>, Vec<SkippedTechnicianDay>) {
+    let job = Job {
+        id: "job".into(),
+        service_id: "install".into(),
+        duration_minutes: 46,
+        location: snapshot.appointments[0].location.clone(),
+        window: None,
+    };
+    let request = InsertionRequest { snapshot, job, window_minutes: 120, step_minutes: 60, routes: false };
+    insertions(&request, &HashMap::new(), road, &AtomicBool::new(false)).expect("places")
+}
+
+#[test]
+fn offers_a_start_until_the_shift_is_just_long_enough() {
+    let mut snapshot = request(&[HOME]).snapshot;
+    snapshot.technician_days[0].absences.clear();
+    let (days, _) = places(snapshot);
+    let starts = |gap: &Gap| gap.starts.iter().map(|start| start.planned_start.to_string()).collect::<Vec<_>>();
+    let [before, after] = &days[0].gaps[..] else { panic!("two gaps") };
+    // Any later and the visit that follows would begin after eleven o'clock.
+    assert_eq!(starts(before), ["2026-10-12T14:00:00Z"]);
+    // At noon the lunch has no place. The last start brings the technician home at five o'clock.
+    let hours = [15, 16, 18, 19, 20, 21];
+    assert_eq!(starts(after), hours.map(|hour| format!("2026-10-12T{hour}:00:00Z")));
+}
+
+#[test]
+fn names_what_is_left_out_in_order() {
+    let mut snapshot = request(&[]).snapshot;
+    let day = snapshot.technician_days[0].clone();
+    let another = |id: &str| TechnicianDay { technician_id: id.into(), ..day.clone() };
+    snapshot.technician_days.splice(0..0, ["tech-2", "tech-3"].map(another));
+    let (days, skipped) = places(snapshot.clone());
+    let who: Vec<_> = skipped.iter().map(|day| day.technician_id.as_str()).collect();
+    assert_eq!((days.len(), who), (0, vec!["tech-1", "tech-2", "tech-3"]));
+
+    // The visits of a day are named as they were sent, whatever their order in the route.
+    let visit = snapshot.appointments.remove(0);
+    let location = snapshot.technician_days[0].end.clone();
+    for (id, sequence) in [("last", 2), ("first", 0), ("next", 1)] {
+        snapshot.appointments.push(Appointment {
+            id: id.into(),
+            sequence,
+            location: location.clone(),
+            ..visit.clone()
+        });
+    }
+    let draft = Draft::new(&snapshot, visit.service_date, &HashMap::new());
+    let what = "end location, appointment last, appointment first, appointment next";
+    assert!(draft.skipped()[2].message.contains(what), "{:?}", draft.skipped());
+}
+
 #[test]
 fn freezes_routes_at_six_in_the_morning() {
     let request = request(&[]);
-    let at = |now| frozen(&request, Instant::parse(now).expect("an instant"));
+    let zone = &request.snapshot.time_zone;
+    let at = |now| frozen(request.date(), zone, Instant::parse(now).expect("an instant"));
     assert_eq!(at("2026-10-12T10:59:59.999Z"), None);
     let words = "Routes for 2026-10-12 are frozen from 6 a.m. local time";
     assert_eq!(at("2026-10-12T11:00:00Z"), Some(Problem::new(ErrorCode::IncompleteFacts, words)));

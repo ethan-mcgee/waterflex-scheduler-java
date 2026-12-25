@@ -1,11 +1,12 @@
 # Rust scheduler
 
-The engine that will plan technician days in place of Timefold, and the service that will replace the Java scheduler. The service answers daily and repair proposals over HTTP. The daily pool of the VM and of the local stack runs it when `SCHEDULER_DAILY_ENGINE` is `rs` ([the runbook](../docs/operations-runbook.md#the-rust-scheduler)), and no deployment has it set yet. The policy it implements is in [docs/scheduler-policy.md](../docs/scheduler-policy.md), "Planned policy for the Rust scheduler".
+The engine that will plan technician days in place of Timefold, and the service that will replace the Java scheduler. The service answers every call of the contract over HTTP but those for bookings. The daily pool of the VM and of the local stack runs it when `SCHEDULER_DAILY_ENGINE` is `rs` ([the runbook](../docs/operations-runbook.md#the-rust-scheduler)), and no deployment has it set yet. The policy it implements is in [docs/scheduler-policy.md](../docs/scheduler-policy.md), "Planned policy for the Rust scheduler".
 
 ## Layout
 
 - **`crates/engine/`:** The library, with no I/O:
   - `daily.rs`: what a service calls to improve or repair a day.
+  - `evaluate.rs`: the timing of a route as it is, or with every visit at the start it has, and why it does not hold.
   - `day.rs`: the versioned JSON form of a day and its validation.
   - `problem.rs`: a day as the search reads it, with working intervals and leg tables.
   - `cost.rs`: the exact cost and the one weighted number that ranks plans.
@@ -28,10 +29,13 @@ The engine that will plan technician days in place of Timefold, and the service 
   - `main.rs`, `settings.rs`, `scheduler.rs`: the program, what it is started with, and its connections.
   - `api.rs`, `health.rs`, `log.rs`: the calls with their tokens and headers, `/health`, and the log.
   - `proposals.rs`, `admission.rs`: a request from its body to its answer, and how many are worked out at once.
+  - `commit.rs`: the visits of a proposal that a host has to write.
+  - `evaluate.rs`, `geometry.rs`, `insert.rs`: whether the routes of a host hold and what they cost, their lines on the map, and every place that another job could have in them.
+  - `refused.rs`: what a host is told when it does not get what it asked for.
   - `store.rs`: the tables shared with the Java scheduler.
   - `roads.rs`, `places.rs`, `street.rs`, `http.rs`: roads from the routing service, and addresses from Nominatim.
 - **`crates/cli/`:** `scheduler-cli`, which runs the engine on day files.
-- **`fixtures/`:** What the Java scheduler says: `route-timings.jsonl` has routes with their timing, `proposals.jsonl` has requests with their answers, and `addresses.jsonl` has addresses with what Nominatim is asked about them and the house that is chosen. `EngineFixtureTest`, `ProposalFixtureTest` and `AddressFixtureTest` in `scheduler-service` keep them equal to what Java says.
+- **`fixtures/`:** What the Java scheduler says: `route-timings.jsonl` has routes with their timing, `proposals.jsonl` has requests for proposals with their answers, `routes.jsonl` has the same for the calls about routes, and `addresses.jsonl` has addresses with what Nominatim is asked about them and the house that is chosen. `EngineFixtureTest`, `ProposalFixtureTest`, `RouteFixtureTest` and `AddressFixtureTest` in `scheduler-service` keep them equal to what Java says.
 - **`yardstick/`:** 50 made-up days from the algorithm review of 2026-12-24, with the best known plan of each and a proven lower bound on its cost (`best.json`). The bounds come from other code, so they check the ones worked out here. That code proved 43 of the plans best; the engine has since found better plans for six of the others.
 
 ## The day format
@@ -145,23 +149,51 @@ The service reads and writes what the Java scheduler does, byte for byte. While 
 - **Reading is strict.** An unknown field, a field given twice, a number for a text and a decimal with extra zeros are refused, with the place in the document. The contract is the measure: the Java scheduler lets a few values of the wrong type through, which [the policy](../docs/scheduler-policy.md) lists.
 - **Fractions of a second** cannot be planned with. A shift, a lunch or a window is tightened to the whole seconds in it, and time off is widened to those around it. The answer's `arrivalBufferStart` still comes from the window as it was sent.
 - **Roads** are looked up between points with five decimal places, rounded as the Java scheduler rounds them, so that both use the same rows of the road cache.
-- **What Java cannot answer:** a request without technician-days, or with a technician and an appointment of the same ID, makes the Java scheduler fail with a 500. Here the first has nothing to optimize and the second is a day like any other.
+- **What Java cannot answer:** a proposal request without technician-days, or with a technician and an appointment of the same ID, makes the Java scheduler fail with a 500. Here the first has nothing to optimize and the second is a day like any other.
+
+## Routes as they are
+
+Three calls answer questions about routes that a host already has. Nothing is planned and nothing is kept:
+
+- **`POST /api/v1/routes/evaluate`:** Times each route in the order it has. With `keepPlannedStarts` every visit keeps its start and only the lunch is placed. That needs no second timing: the visit's window is narrowed to the second of its start, and the late-arrival buffer is still counted in the real window.
+- **`POST /api/v1/routes/geometry`:** Draws the routes on the map. The points of a long route go to the routing service in parts of 65, each of which begins where the one before it ends.
+- **`POST /api/v1/routes/insertions`:** Tries a job in every gap of every route, at every start on the client's clock. A start is offered when the whole day holds with it and uses no more of the late-arrival buffer than before. An evaluation of the day with that start gives the same cost.
+
+Each answer is a function of the request, the places and the roads alone, so the tests compare it with Java's without a network. The two differ in these places:
+
+- **Days that do not hold:** Their cost is only a hint. Here it is that of driving the routes anyway, and in Java that of the part before the first visit that a route cannot reach.
+- **Waiting:** No call waits for a calculation to end, because each is done within milliseconds. In Java an evaluation or a drawing gets a 429 when there is no slot. Insertions have a limit of their own in both.
+- **Places that no road reaches:** A drawing with one is a 422 that names the technician. Java answers with a 503, as if it could go better the next time.
+- **Order of drawn routes:** They come in the order of the technicians' IDs. In Java they come in that of the request.
+
+## Commits
+
+`POST /api/v1/daily/proposals/{proposalId}/commit` gives the host every visit of a proposal to write, if nothing that the proposal was worked out from has changed since. It takes proposals of either scheduler. A commit is one transaction, from the claim of the request's ID to the receipt:
+
+- **Two commits at once:** One gets the receipt and the other a 409, because the first locks the proposal's row.
+- **The same commit sent twice at once:** Both calls get the same receipt, because the second waits for the first. Java gives the second a 429.
+- **A scheduler that ends in between:** Nothing has happened then, and the request can be sent again at once.
 
 ## The server
 
 `scheduler` answers these calls, and every other path of the contract with a 404:
 
 - `POST /api/v1/daily/proposals` and `POST /api/v1/repairs/proposals`
+- `POST /api/v1/daily/proposals/{proposalId}/commit`
+- `POST /api/v1/routes/evaluate`, `POST /api/v1/routes/geometry` and `POST /api/v1/routes/insertions`
 - `GET` and `DELETE /api/v1/requests/{requestId}`
+- `GET /api/v1/whoami`
 - `GET /health` and `GET /health/live`
+
+The proxies send the daily pool only the proposals and the requests. The others go to the booking pool, which has to answer soon, so the Rust scheduler gets them once it can take that pool as a whole.
 
 It works beside a Java scheduler on the same database and needs its migrations: `/health` names a migration that is missing or was changed. The Java scheduler also issues the tokens.
 
-A request goes through these steps:
+A request for a proposal goes through these steps:
 
 1. The client is the one whose token it is. Without a token every path answers 401, so that it tells nobody what exists.
 2. The request's ID is claimed. A request that was answered before gets the same answer, and one that is being worked on gets a 429.
-3. When the calculations ahead would take more than 5 seconds, the request is refused with a 429 before anything is routed. `Retry-After` says how long they are expected to take. A calculation counts with its longest time, because nobody knows whether it will end early.
+3. When the calculations ahead would take more than 5 seconds, the request is refused with a 429 before anything is routed. `Retry-After` says how long they are expected to take. A calculation counts with its longest time, because nobody knows whether it will end early. One that was cancelled counts as done.
 4. Addresses without coordinates are looked up, and roads that the store does not have are fetched, all within 30 seconds.
 5. The engine works in a thread of its own once there is a slot, for the search time that the policy allows and at most 5 seconds more.
 6. The proposal is stored together with the answer.
@@ -192,7 +224,7 @@ When the program is told to stop, it goes through these stages:
 
 `GET /actuator/prometheus` on the management port has the metrics, under the names of the Java scheduler. `GET /actuator/health` there says `UP` or `DOWN`.
 
-The log has a line for every call and for every request that a worker has dealt with. When a proposal was worked out, the line says where the time went. The time of the store is also in that of the routing, which reads the known roads and keeps the new ones:
+The log has a line for every call and for every request that a worker has dealt with. When something was worked out, the line says where the time went. The time of the store is also in that of the routing, which reads the known roads and keeps the new ones:
 
 ```text
 2026-12-25T06:27:03.070Z  INFO [tenant=omaha request=d78ef4ee-f648-48a5-90f8-b2ff462d5416] api operation="POST /api/v1/daily/proposals" status=201 elapsedMs=46 queueMs=0 routingMs=10 calculationMs=26 dbMs=19 dbCalls=5 routingPairs=54 cacheHits=0 fetched=54
@@ -211,6 +243,7 @@ The settings have the names that the Java scheduler gives them, so one deploymen
 - **`ROUTING_METRO_URLS`, `ROUTING_AUTH_TOKEN`:** the routing service of each metro. Only `http` addresses are taken.
 - **`GEOCODING_MODE`, `NOMINATIM_URL`:** `NOMINATIM` looks addresses up. Without it, a place needs coordinates.
 - **`SCHEDULER_SEARCH_BACKGROUND_LIMIT`:** 1 calculation at once.
+- **`SCHEDULER_INSERTIONS_CONCURRENT_LIMIT`:** 4 calls at once that look for a job's places, beside the calculations.
 - **`SCHEDULER_SEARCH_THREADS`:** the threads of one calculation, which the Java scheduler does not have. By default the calculations share the processors.
 - **`SCHEDULER_DAILY_QUEUE_WORKERS`:** 1 worker. With 0 the queue is left to other replicas.
 - **`SCHEDULER_DAILY_QUEUE_POLL_MS`:** 500 milliseconds between looks into the queue. A request that comes through this replica is taken at once.
@@ -289,6 +322,15 @@ This table compares the images of both schedulers as the VM runs them: over HTTP
 
 The cost is that of the fairer plan, compared with the best plan known without a fairness phase. Rust's plan was cheaper in all 24 pairs, and in 22 its busiest technician was less busy as well. In the other two, both rounds of one day, the Java plan was fairer and cost 4.6% more than the best one. Every Rust answer had a lower bound. The memory peaked at 727 MB for Java and at 330 MB for Rust.
 
+This table compares how long the calls about routes take, with the roads already in the store. Both services ran natively on one database, on an Apple M5 Pro on 2026-12-25, and were asked in turns. Each number is the median of 100 calls after 200 others.
+
+| Call       | Technician-days | Visits | Java (ms) | Rust (ms) |
+|:-----------|----------------:|-------:|----------:|----------:|
+| evaluate   |              10 |     60 |       7.6 |       2.5 |
+| geometry   |              10 |     60 |       2.4 |       1.6 |
+| insertions |              10 |     60 |      18.5 |       4.2 |
+| insertions |              70 |    350 |      95.6 |       7.4 |
+
 ## Checks
 
 Run these before every commit, from this folder:
@@ -317,18 +359,20 @@ The tests hold the engine and the service to independent sources:
 - `replan` stops 1,000 small days at six moments each. Whatever the changed day allows must hold on the original day with the same past, and apart from the paid limit it must allow exactly what a simulation of the technicians does.
 - The tests in `pricing.rs` compare pricing with every order of every set of visits on 12,000 days of one technician.
 - `java_proposals` answers made-up requests that the Java scheduler answered when its search only found the current routes again. Two in three are sound and the others have one thing wrong somewhere. It requires the same digest, the same status and, apart from the words of a 400, the same text.
+- `java_routes` does the same for requests to evaluate routes, to draw them and to find places for a job. It leaves out what the two schedulers say differently on purpose.
 - `java_addresses` asks a made-up Nominatim about 200 addresses. It requires the searches that the Java scheduler makes and the house that it chooses, or none.
-- `server` calls the program's API over HTTP with a real database and made-up services beside it. It covers tokens, answers that are kept, requests that are given back, a busy scheduler, a host that hangs up, a database that goes away, the queue, cancelling, the metrics, what is deleted at night and the end of the program.
+- `server` calls the program's API over HTTP with a real database and made-up services beside it. It covers tokens, answers that are kept, requests that are given back, a busy scheduler, a host that hangs up, a database that goes away, the queue, cancelling, commits, the metrics, what is deleted at night and the end of the program. It takes every place that is offered for a job and requires that the day holds with it, at the cost that was told.
 - `requests` has the words of a 400, and what the Java scheduler has no answer to compare with: fractions of a second, the hour that freezes a day, and the two requests above that make it fail.
 
 After an intended change to the Java scheduler, write the fixtures again from the repository root:
 
 ```sh
-./mvnw -pl scheduler-service -am test -Dtest='EngineFixtureTest,ProposalFixtureTest,AddressFixtureTest' -Dsurefire.failIfNoSpecifiedTests=false -Dengine.fixtures=write
+./mvnw -pl scheduler-service -am test -Dtest='EngineFixtureTest,ProposalFixtureTest,RouteFixtureTest,AddressFixtureTest' -Dsurefire.failIfNoSpecifiedTests=false -Dengine.fixtures=write
 ```
 
 To write a larger set elsewhere, name one of the tests and add `-Dengine.fixtures.count=<cases>` and `-Dengine.fixtures.file=<absolute path>`. Replay the file by naming it in a variable:
 
-- **Routes:** `ENGINE_FIXTURES` and `cargo test --test java_parity`.
+- **Timed routes:** `ENGINE_FIXTURES` and `cargo test --test java_parity`.
 - **Proposals:** `ENGINE_FIXTURES` and `cargo test --test java_proposals`.
+- **Calls about routes:** `ENGINE_FIXTURES` and `cargo test --test java_routes`.
 - **Addresses:** `ADDRESS_FIXTURES` and `cargo test --test java_addresses`.

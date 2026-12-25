@@ -1,7 +1,7 @@
 //! Requests for a daily proposal and for a repair.
 
 use crate::facts::{Snapshot, Window};
-use crate::json::{self, Invalid, Node, named};
+use crate::json::{self, Invalid, Node, Object, named};
 use crate::time::Date;
 use serde::Serialize;
 use sha2::{Digest, Sha256};
@@ -73,7 +73,7 @@ impl Request {
             let task = if operation == Operation::DailyProposal { "serviceDate" } else { "absence" };
             let object = node.object("", &["requestId", task, "snapshot"])?;
             let request = Self {
-                request_id: request_id(&object.text("requestId")?).ok_or_else(|| object.refuse(REQUEST_ID))?,
+                request_id: own_id(&object)?,
                 task: match operation {
                     Operation::DailyProposal => Task::Day(object.required(task, Node::date)?),
                     Operation::RepairProposal => Task::Repair(object.required(task, Absence::read)?),
@@ -86,10 +86,7 @@ impl Request {
             {
                 return Err(object.refuse("Absent technician-day is not in the snapshot"));
             }
-            if let Some(day) = days.iter().find(|day| day.service_date != request.date()) {
-                let (technician, date) = (&day.technician_id, day.service_date);
-                return Err(object.refuse(format_args!("Technician-day {technician} on {date} is outside serviceDate")));
-            }
+            request.snapshot.only_on(request.date()).map_err(|what| object.refuse(what))?;
             Ok(request)
         })
     }
@@ -129,6 +126,11 @@ pub fn request_id(text: &str) -> Option<String> {
             _ => matches!(byte, b'0'..=b'9' | b'a'..=b'f'),
         });
     uuid.then(|| text.into())
+}
+
+/// The ID that a request gives itself.
+pub(crate) fn own_id(request: &Object) -> Result<String, Invalid> {
+    request_id(&request.text("requestId")?).ok_or_else(|| request.refuse(REQUEST_ID))
 }
 
 /// The SHA-256 of a text in lowercase hexadecimal digits.

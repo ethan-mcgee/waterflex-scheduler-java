@@ -1,11 +1,12 @@
 //! Requests that the host does not wait for. They stand in the [store](crate::store) until a worker takes them, of this
 //! replica or another, and a Java one is as good. The host asks what became of them.
 
-use crate::answer::{Answer, ErrorCode, Problem, Progress, Reply, RequestResult, RequestStatus};
+use crate::answer::{Answer, ErrorCode, Problem, Progress, Proposal, Reply, RequestResult, RequestStatus};
 use crate::context::{self, Context};
 use crate::json::Invalid;
 use crate::log;
-use crate::proposals::{Refused, cancelled, failed, lease, read, unstored};
+use crate::proposals::{cancelled, lease, read};
+use crate::refused::{Refused, failed, unstored};
 use crate::request::{Operation, REQUEST_ID, request_id};
 use crate::scheduler::{Scheduler, Stage};
 use crate::store::{Declined, Failure, Job};
@@ -63,12 +64,12 @@ impl Scheduler {
         match self.store.enqueue(tenant, operation, &request, lease(&request), rules).await {
             Ok(()) => self.queue.wake.notify_one(),
             Err(Declined::Running) => {}
-            Err(declined) => return declined.into(),
+            Err(declined) => return declined.reply::<Proposal>(),
         }
         let status = match self.status(tenant, &request.request_id).await {
             Ok(Some(status)) => status,
             // It ended just now, without an answer.
-            Ok(None) => return Declined::Running.into(),
+            Ok(None) => return Declined::Running.reply::<Proposal>(),
             Err(problem) => return problem.into(),
         };
         match status.result {
