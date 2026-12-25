@@ -2,6 +2,7 @@
 
 use crate::admission::Admission;
 use crate::answer::{ErrorCode, Problem, Reply};
+use crate::booking::Turns;
 use crate::context::{Phase, Timer};
 use crate::draft::Point;
 use crate::facts::{Address, Snapshot};
@@ -12,7 +13,7 @@ use crate::places::Places;
 use crate::queue::Queue;
 use crate::refused::Refused;
 use crate::roads::{self, Found, Metro, Roads};
-use crate::settings::Settings;
+use crate::settings::{Role, Settings};
 use crate::store::{Drive, Store};
 use crate::time::Date;
 use serde::Serialize;
@@ -29,12 +30,18 @@ const MOST_DRIVES: usize = 100_000;
 /// The scheduler with its connections to the database and to the services beside it.
 #[derive(Debug)]
 pub struct Scheduler {
+    pub(crate) role: Role,
     pub(crate) store: Store,
     pub(crate) roads: Roads,
     pub(crate) places: Places,
     pub(crate) admission: Admission,
     /// How many more insertions may be worked out now.
     pub(crate) insertions: Semaphore,
+    pub(crate) bookings: Turns,
+    /// How long the second pass of a search for offers may take when it could be left out.
+    pub(crate) refinement: Duration,
+    /// How much of its time a search for offers keeps for storing them.
+    pub(crate) storing: Duration,
     pub(crate) queue: Queue,
     pub(crate) metrics: Metrics,
     /// How many threads a calculation has.
@@ -102,11 +109,15 @@ impl Scheduler {
     pub fn new(settings: Settings) -> Self {
         let caller = Caller::default();
         Self {
+            role: settings.role,
             store: Store::new(settings.database, settings.connections),
             roads: Roads::new(settings.metros, settings.routing_token, caller.clone()),
             places: Places::new(settings.geocoder, caller),
             admission: Admission::new(settings.searches),
             insertions: Semaphore::new(settings.insertions),
+            bookings: Turns::new(settings.bookings),
+            refinement: settings.refinement,
+            storing: settings.storing,
             queue: settings.queue,
             metrics: Metrics::default(),
             threads: settings.threads,

@@ -122,6 +122,7 @@ async function main() {
 
     const fresh = await proposeApiDay(clientId, METRO, DATE);
     assert.equal(fresh.decision, "IMPROVED", fresh.reason);
+    assert.deepEqual(fresh.routes.filter(route => route.paidMinutes === undefined || route.regularMinutes === undefined), [], "The scheduler says how busy every technician is");
     await assert.rejects(commitApiProposal(otherClientId, fresh.proposalId), refusedWith(404), "Another client cannot apply this client's proposal");
     assert.equal((await apiProposalHistory(otherClientId, METRO, DATE)).length, 0, "Another client does not see this client's proposals");
     const versionsBefore = await prisma.scheduleDay.findMany({ where: { technicianId: { in: [id("a"), id("b")] }, serviceDate: stamp(DATE) } });

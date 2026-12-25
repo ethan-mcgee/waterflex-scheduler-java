@@ -27,7 +27,7 @@ JOBS = {
     "image": "Portal image",
     "integration": "Database and core workflows",
     "vm": "VM stack over HTTPS",
-    "pool": "Rust daily pool over HTTPS",
+    "pool": "Rust pools over HTTPS",
     "browser": "Browser regressions",
 }
 LABELS = {**ALWAYS, **JOBS}

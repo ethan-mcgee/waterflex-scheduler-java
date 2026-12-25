@@ -1,13 +1,12 @@
 //! Proposals that are committed.
 
-use super::{Declined, Failure, PATIENCE, Store, as_tenant, complete, take, within};
+use super::{Declined, Failure, PATIENCE, Store, Transaction, as_tenant, complete, take, within};
 use crate::answer::{Document, Problem, Proposal};
 use crate::commit::{CommitReceipt, CommitRequest};
 use crate::facts::TechnicianDayVersion;
 use crate::json::{self, Invalid};
 use crate::request::digest;
 use crate::time::{Date, Instant, Zone};
-use deadpool_postgres::Transaction;
 use std::fmt::Display;
 
 /// A stored proposal that somebody wants to commit.
@@ -41,7 +40,7 @@ impl Store {
         judge: impl FnOnce(Option<Stored>) -> Result<CommitReceipt, Problem> + Send,
     ) -> Result<Result<CommitReceipt, Problem>, Declined> {
         within(async {
-            let mut client = self.0.get().await?;
+            let mut client = self.connect().await?;
             let store = as_tenant(&mut client, tenant).await?;
             let own = (request.request_id.as_str(), &*digest(&format!("{proposal}\n{}", json::write(request))));
             // Whoever sends the same request now waits for the end of the transaction, which is the end of the claim.

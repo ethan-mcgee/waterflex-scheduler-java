@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { isValidPhone } from "./phone";
-import { routeInsertions } from "./insertionContract";
+import { routeInsertions, skipReason } from "./insertionContract";
 import { CATEGORY_COLORS } from "./categoryColors";
 import { MAX_CATEGORY_NAME } from "./reasonCodeCategories";
 import { MAX_DURATION_MIN, MAX_REASON_CODES, MIN_DURATION_MIN } from "./reasonCodesCore";
@@ -153,16 +153,18 @@ const proposalLunch = z.object({ start: instant, end: instant }).strict()
 // A daily proposal from the public scheduling API, as the portal keeps it (lib/apiDispatch.ts).
 export const apiProposal = z.object({ proposalId: text, serviceDate: date, createdAt: instant,
   decision: z.enum(["IMPROVED", "NO_IMPROVEMENT", "REJECTED_BY_POLICY"]), reason: text, costCents: z.int().nonnegative(),
+  costLowerBoundCents: z.int().nonnegative().nullable(),
   state: z.enum(["OPEN", "COMMITTED", "REFUSED", "DENIED", "NOT_COMMITTABLE"]), committedAt: instant.nullable(), refusal: text.nullable(),
   deniedAt: instant.nullable(),
   routes: z.array(z.object({ technicianId: text, serviceDate: date, stops: z.array(z.object({ appointmentId: text, sequence: z.int().nonnegative(),
-    plannedStart: instant, plannedEnd: instant, arrivalBufferStart: instant.optional() }).strict()), lunch: proposalLunch.optional() }).strict()),
+    plannedStart: instant, plannedEnd: instant, arrivalBufferStart: instant.optional() }).strict()), lunch: proposalLunch.optional(),
+    paidMinutes: z.int().nonnegative().optional(), regularMinutes: z.int().nonnegative().optional() }).strict()),
   unresolvedAppointmentIds: z.array(text),
-  skippedTechnicianDays: z.array(z.object({ technicianId: text, serviceDate: date, reason: z.literal("LOCATION_UNRESOLVED"), message: text }).strict()),
+  skippedTechnicianDays: z.array(z.object({ technicianId: text, serviceDate: date, reason: skipReason, message: text }).strict()),
   changes: z.array(z.object({ appointmentId: text, fromTechnicianId: text, toTechnicianId: text, fromSequence: z.int().nonnegative(),
     toSequence: z.int().nonnegative(), fromStart: instant, toStart: instant }).strict()),
   overnightRunId: text.nullable(),
-}).strict();
+}).strict().refine(proposal => proposal.costLowerBoundCents === null || proposal.costLowerBoundCents <= proposal.costCents, "No plan costs less than the lowest possible cost");
 export const apiProposals = z.object({ proposals: z.array(apiProposal) }).strict();
 /**
  * Where an overnight run stands (lib/overnight.ts). QUEUED waits for a worker and RUNNING is being worked; the rest have

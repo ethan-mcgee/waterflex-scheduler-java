@@ -6,7 +6,7 @@
 use crate::answer::{ErrorCode, PlannedStop, Problem, Reply, SkippedTechnicianDay};
 use crate::calculate::Failed;
 use crate::draft::{Draft, Point, Road, Stop};
-use crate::facts::{Address, Location, Snapshot, Window};
+use crate::facts::{Address, Job, Snapshot, Window};
 use crate::json::{self, Invalid, Node};
 use crate::refused::Refused;
 use crate::scheduler::{Scheduler, aside, in_time};
@@ -27,34 +27,6 @@ const PATIENCE: Duration = Duration::from_secs(5);
 /// The most technician-days of a request.
 const MOST_DAYS: usize = 200;
 
-/// The job that is looking for a place.
-#[derive(Debug, Clone, PartialEq)]
-pub struct Job {
-    /// The host's ID.
-    pub id: String,
-    /// The service it needs.
-    pub service_id: String,
-    /// How long it takes.
-    pub duration_minutes: i64,
-    /// Where.
-    pub location: Location,
-    /// The arrival window that its customer was promised; `None` when there was no promise yet.
-    pub window: Option<Window>,
-}
-
-impl Job {
-    fn read(node: Node) -> Result<Self, Invalid> {
-        let object = node.object("job.", &["id", "serviceId", "durationMinutes", "location", "window"])?;
-        Ok(Self {
-            id: object.id("id")?,
-            service_id: object.id("serviceId")?,
-            duration_minutes: object.whole("durationMinutes", 1..=720)?,
-            location: object.required("location", Location::read)?,
-            window: object.optional("window", Window::read)?,
-        })
-    }
-}
-
 /// A request for every place that a job could have.
 #[derive(Debug, Clone, PartialEq)]
 pub struct InsertionRequest {
@@ -62,6 +34,8 @@ pub struct InsertionRequest {
     pub snapshot: Snapshot,
     /// The job.
     pub job: Job,
+    /// The arrival window that its customer was promised; `None` when there was no promise yet.
+    pub promised: Option<Window>,
     /// How long the arrival windows are that the client promises, in whole hours.
     pub window_minutes: i64,
     /// How far apart two starts are.
@@ -78,9 +52,15 @@ impl InsertionRequest {
     pub fn read(body: &str) -> Result<Self, Invalid> {
         json::read(body, |node| {
             let object = node.object("", &["snapshot", "job", "windowMinutes", "startStepMinutes", "routes"])?;
+            let snapshot = object.required("snapshot", Snapshot::read)?;
+            let (job, promised) = object.required("job", |node| {
+                let object = node.object("job.", &[&Job::FIELDS[..], &["window"]].concat())?;
+                Ok((Job::of(&object)?, object.optional("window", Window::read)?))
+            })?;
             let request = Self {
-                snapshot: object.required("snapshot", Snapshot::read)?,
-                job: object.required("job", Job::read)?,
+                snapshot,
+                job,
+                promised,
                 window_minutes: object.whole("windowMinutes", 60..=480)?,
                 step_minutes: object.required("startStepMinutes", Node::whole)?,
                 routes: object.required("routes", Node::boolean)?,
@@ -91,19 +71,14 @@ impl InsertionRequest {
     }
 
     fn check(&self) -> Result<(), String> {
-        let (id, days) = (&self.job.id, &self.snapshot.technician_days);
         if self.window_minutes % 60 != 0 {
             Err("windowMinutes must be whole hours".into())
         } else if ![15, 30, 60].contains(&self.step_minutes) {
             Err("startStepMinutes must be 15, 30 or 60".into())
-        } else if days.len() > MOST_DAYS {
+        } else if self.snapshot.technician_days.len() > MOST_DAYS {
             Err(format!("A route insertion covers at most {MOST_DAYS} technician-days"))
-        } else if days.iter().any(|day| day.technician_id == *id) {
-            Err(format!("job.id {id} is also a technician ID"))
-        } else if self.snapshot.appointments.iter().any(|visit| visit.id == *id) {
-            Err(format!("job.id {id} is already an appointment in the snapshot"))
         } else {
-            Ok(())
+            self.snapshot.lacks(&self.job.id)
         }
     }
 
@@ -366,7 +341,8 @@ impl<'a> Trial<'a> {
                 starts,
             });
         }
-        let route = given.as_ref().filter(|_| self.request.routes).map(|given| self.draft.route(0, &given.route));
+        let route =
+            given.as_ref().filter(|_| self.request.routes).map(|given| self.draft.route(&self.day, 0, &given.route));
         Ok(InsertionDay {
             technician_id: self.day.technicians[0].id.clone(),
             service_date: self.draft.date(),
@@ -418,7 +394,7 @@ impl<'a> Trial<'a> {
                 continue;
             }
             let stops = request.routes.then(|| {
-                let mut stops = self.draft.route(0, &found.route).stops;
+                let mut stops = self.draft.route(&self.day, 0, &found.route).stops;
                 stops[position].arrival_buffer_start = self.draft.buffer_start(window);
                 stops
             });
@@ -437,13 +413,13 @@ impl<'a> Trial<'a> {
     /// the start lies in it, and else one of the client's that opens on the full hour. `None` when the start would lie in
     /// the window's late-arrival buffer.
     fn promise(&self, start: Instant) -> Option<(Window, Option<bool>)> {
-        let InsertionRequest { snapshot, job, window_minutes, .. } = self.request;
-        let kept = job.window.filter(|promised| (promised.start..promised.end).contains(&start));
+        let InsertionRequest { snapshot, promised, window_minutes, .. } = self.request;
+        let kept = promised.filter(|promised| (promised.start..promised.end).contains(&start));
         let window = kept.unwrap_or_else(|| {
             let opens = snapshot.time_zone.full_hour(start);
             Window { start: opens, end: opens.minutes_after(*window_minutes) }
         });
         let late = self.draft.buffer_start(window).is_some_and(|buffer| start >= buffer);
-        (!late).then(|| (window, job.window.map(|_| kept.is_some())))
+        (!late).then(|| (window, promised.map(|_| kept.is_some())))
     }
 }

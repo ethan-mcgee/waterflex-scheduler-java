@@ -95,16 +95,36 @@ pub struct PlannedRoute {
     /// The lunch; `None` when the day has none.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub lunch: Option<PlannedLunch>,
+    /// How much of the regular working time the route takes; `None` only in an answer from before contract 1.17.0.
+    #[serde(flatten)]
+    pub load: Option<Load>,
+}
+
+/// How busy a technician is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Load {
+    /// The paid minutes of the route.
+    pub paid_minutes: i64,
+    /// The minutes that the technician-day has for paid work.
+    pub regular_minutes: i64,
 }
 
 impl PlannedRoute {
     fn read(node: Node) -> Result<Self, Invalid> {
-        let object = node.object("", &["technicianId", "serviceDate", "stops", "lunch"])?;
+        let known = ["technicianId", "serviceDate", "stops", "lunch", "paidMinutes", "regularMinutes"];
+        let object = node.object("", &known)?;
+        let regular = object.optional_whole("regularMinutes", 0..=i64::MAX)?;
+        let paid = object.optional_whole("paidMinutes", 0..=regular.unwrap_or(i64::MAX))?;
+        if paid.is_some() != regular.is_some() {
+            return Err(object.refuse("paidMinutes and regularMinutes come together"));
+        }
         Ok(Self {
             technician_id: object.id("technicianId")?,
             service_date: object.required("serviceDate", Node::date)?,
             stops: object.list("stops", PlannedStop::read)?,
             lunch: object.optional("lunch", PlannedLunch::read)?,
+            load: paid.zip(regular).map(|(paid_minutes, regular_minutes)| Load { paid_minutes, regular_minutes }),
         })
     }
 }
@@ -114,6 +134,8 @@ named! {
     pub enum SkipReason {
         /// One of its places has no coordinates, and its address was not found for certain.
         LocationUnresolved = "LOCATION_UNRESOLVED",
+        /// Its own appointments do not hold, so a search for offers leaves it out.
+        CurrentRouteInfeasible = "CURRENT_ROUTE_INFEASIBLE",
     }
 }
 
@@ -132,7 +154,7 @@ pub struct SkippedTechnicianDay {
 }
 
 impl SkippedTechnicianDay {
-    fn read(node: Node) -> Result<Self, Invalid> {
+    pub(crate) fn read(node: Node) -> Result<Self, Invalid> {
         let object = node.object("", &["technicianId", "serviceDate", "reason", "message"])?;
         Ok(Self {
             technician_id: object.id("technicianId")?,
@@ -251,7 +273,7 @@ impl ErrorCode {
     /// Whether the same request would meet this problem every time, so that it is the request's answer.
     #[must_use]
     pub fn settles(self) -> bool {
-        matches!(self, Self::IncompleteFacts | Self::CurrentRoutesInfeasible)
+        !(self.retryable() || matches!(self, Self::Cancelled | Self::InternalError))
     }
 
     /// The HTTP status that a problem with this code is answered with, unless the protocol itself has a closer one.

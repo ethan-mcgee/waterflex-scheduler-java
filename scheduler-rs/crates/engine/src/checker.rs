@@ -51,7 +51,25 @@ pub struct Plan {
     pub buffer_seconds: i64,
 }
 
+impl PlannedTrip {
+    /// The lunch from and to these seconds, if any of it falls between leaving and coming back.
+    fn eaten(&self, lunch: Option<(i64, i64)>) -> Option<(i64, i64)> {
+        lunch.filter(|&(start, end)| start < self.returned && self.departure < end)
+    }
+
+    fn paid(&self, lunch: Option<(i64, i64)>) -> i64 {
+        (self.returned - self.departure) / 60 - self.eaten(lunch).map_or(0, |(start, end)| (end - start) / 60)
+    }
+}
+
 impl PlannedRoute {
+    /// The paid minutes of this technician's route: from leaving to coming back, without a lunch in between.
+    #[must_use]
+    pub fn paid(&self, who: &Technician) -> i64 {
+        let lunch = self.lunch.zip(who.lunch).map(|(start, rule)| (start, start + rule.minutes * 60));
+        self.trips.iter().map(|trip| trip.paid(lunch)).sum()
+    }
+
     /// Writes out a route's timing.
     #[must_use]
     pub fn new(problem: &Problem, technician: usize, route: &[usize], timing: &Timing) -> Self {
@@ -200,11 +218,9 @@ pub fn check_route(day: &Day, index: usize, route: &PlannedRoute, broken: &mut V
                 fail(format!("the trip from {from} to {to} overlaps time off"));
             }
         }
-        // The lunch belongs to this trip when any of it falls between leaving and returning.
-        let eaten = lunch.filter(|&(start, end)| start < to && from < end);
-        used.paid += (to - from) / 60 - eaten.map_or(0, |(start, end)| (end - start) / 60);
+        used.paid += trip.paid(lunch);
         used.overtime += ((to - from.max(who.shift.end)) / 60).max(0);
-        check_trip(day, index, trip, eaten, &mut used, &mut fail);
+        check_trip(day, index, trip, trip.eaten(lunch), &mut used, &mut fail);
     }
     if used.paid > who.max_paid_minutes {
         fail(format!("{} paid minutes exceed {}", used.paid, who.max_paid_minutes));

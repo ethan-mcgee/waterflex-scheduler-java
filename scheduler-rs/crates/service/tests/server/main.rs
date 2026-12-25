@@ -13,8 +13,11 @@ mod commits;
 #[path = "../common/mod.rs"]
 mod common;
 mod host;
+mod offers;
+mod office;
 mod program;
 mod queue;
 mod replica;
 mod routes;
+mod slots;
 mod upkeep;

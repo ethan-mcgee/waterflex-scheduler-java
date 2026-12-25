@@ -1,14 +1,18 @@
 import type { GeometryResponse, RouteAnchor } from "./dispatchGeometry";
+import type { Workload } from "./planDiff";
 import type { PublicLocation, PublicSnapshot } from "./publicApi";
 import type { RouteGeometry } from "./schedulerApi";
 
 const point = (location: PublicLocation): { lat: number; lng: number } | null => "lat" in location ? { lat: location.lat, lng: location.lng } : null;
 
-/** How a drawing is labelled: which plan it shows, each technician's route anchors, and the day's cost or why it has none. */
+/**
+ * How a drawing is labelled: which plan it shows, each technician's route anchors, and the day's cost, with its busiest
+ * technician when the scheduler says who that is, or why the day has no cost.
+ */
 export type GeometryOptions = {
   phase: "current" | "proposal";
   anchors: (technicianId: string) => { departure: RouteAnchor; returnTo: RouteAnchor };
-  cost: { costCents: number } | { unavailableReason: string };
+  cost: { costCents: number; busiest: Workload | null } | { unavailableReason: string };
 };
 
 /**
@@ -49,7 +53,7 @@ export function dispatchGeometryOf(serviceDate: string, snapshot: PublicSnapshot
     }
   }
   result.totals = "costCents" in options.cost
-    ? { seconds, meters, costCents: options.cost.costCents }
+    ? { seconds, meters, costCents: options.cost.costCents, ...(options.cost.busiest === null ? {} : { busiest: options.cost.busiest }) }
     : { seconds, meters, costCents: null, costUnavailableReason: options.cost.unavailableReason };
   return result;
 }

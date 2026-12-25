@@ -174,14 +174,15 @@ The certificate is made on the first start and kept until `down -v`. Never turn 
 
 ## Try the Rust scheduler
 
-The Rust scheduler is planned to take over daily and repair proposals. The sandbox can already run it for them, so you can check that your client copes with what changes, which [the policy](scheduler-policy.md#planned-policy-for-the-rust-scheduler) lists. Set the variable before you start the sandbox; the first build takes a few minutes longer:
+The Rust scheduler is planned to take over every call. The sandbox can already run it, so you can check that your client copes with what changes, which [the policy](scheduler-policy.md#planned-policy-for-the-rust-scheduler) lists. `SCHEDULER_DAILY_ENGINE` is for daily and repair proposals, and `SCHEDULER_BOOKING_ENGINE` is for bookings, commits and route calls. Set one or both before you start the sandbox; the first build takes a few minutes longer:
 
 ```powershell
 $env:SCHEDULER_DAILY_ENGINE = 'rs'
+$env:SCHEDULER_BOOKING_ENGINE = 'rs'
 docker compose -f deploy/vm/docker-compose.yml -f deploy/vm/sandbox.override.yml --env-file deploy/vm/sandbox.env up -d --build
 ```
 
-To go back, remove the variable (`Remove-Item Env:SCHEDULER_DAILY_ENGINE`) and run the same command. Tenants, tokens and stored answers stay.
+To go back, remove the variables (`Remove-Item Env:SCHEDULER_*_ENGINE`) and run the same command. Tenants, tokens, held slots and stored answers stay.
 
 ## Stop or reset it
 

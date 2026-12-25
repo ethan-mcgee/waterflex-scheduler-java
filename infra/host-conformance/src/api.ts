@@ -13,7 +13,7 @@ export const ERROR_CODES = ["INVALID_REQUEST", "NOT_FOUND", "STALE", "NOT_COMMIT
 export type ErrorCode = (typeof ERROR_CODES)[number];
 
 /** The contract this kit proves: a scheduler's X-Scheduler-Version must be this or a later 1.x (spec 1.11.0). */
-export const CONTRACT_VERSION = "1.15.0";
+export const CONTRACT_VERSION = "1.17.0";
 
 /** The codes a host may retry unchanged, with the same requestId; every Problem's retryable says so (spec 1.11.0). */
 export const RETRYABLE_CODES: ReadonlySet<ErrorCode> = new Set<ErrorCode>(["BUSY", "ROUTING_UNAVAILABLE", "CALCULATION_UNAVAILABLE", "SERVICE_UNAVAILABLE"]);
@@ -26,7 +26,7 @@ export const TechnicianDayVersion = z.strictObject({ technicianId: Id, serviceDa
 export const StaleProblem = z.strictObject({ error: z.literal("STALE"), message: z.string().min(1), retryable: z.literal(false),
   changed: z.array(TechnicianDayVersion).min(1) });
 
-export const SkippedTechnicianDay = z.strictObject({ technicianId: Id, serviceDate: ServiceDate, reason: z.enum(["LOCATION_UNRESOLVED"]),
+export const SkippedTechnicianDay = z.strictObject({ technicianId: Id, serviceDate: ServiceDate, reason: z.enum(["LOCATION_UNRESOLVED", "CURRENT_ROUTE_INFEASIBLE"]),
   message: z.string().min(1) });
 
 // arrivalBufferStart and stopsInsideBuffer (1.9.0) are present only when the snapshot carries Rates.arrivalBuffer.
@@ -36,7 +36,11 @@ export const PlannedStop = z.strictObject({ appointmentId: Id, sequence: z.int()
 // lunch (1.13.0) is present only when the technician-day carries TechnicianDay.lunch.
 export const PlannedLunch = z.strictObject({ start: Instant, end: Instant });
 
-export const PlannedRoute = z.strictObject({ technicianId: Id, serviceDate: ServiceDate, stops: z.array(PlannedStop), lunch: PlannedLunch.optional() });
+// paidMinutes and regularMinutes (1.17.0) are missing only in a replay of an older answer, and then both are.
+export const PlannedRoute = z.strictObject({ technicianId: Id, serviceDate: ServiceDate, stops: z.array(PlannedStop), lunch: PlannedLunch.optional(),
+  paidMinutes: z.int().min(0).optional(), regularMinutes: z.int().min(0).optional() })
+  .refine(route => (route.paidMinutes === undefined) === (route.regularMinutes === undefined), "paidMinutes and regularMinutes come together")
+  .refine(route => (route.paidMinutes ?? 0) <= (route.regularMinutes ?? 0), "paidMinutes must be at most regularMinutes");
 
 // costLowerBoundCents (1.15.0) is present only when the scheduler worked it out.
 export const DailyProposal = z.strictObject({

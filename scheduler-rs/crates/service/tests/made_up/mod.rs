@@ -1,9 +1,10 @@
+#![allow(dead_code, reason = "each test file uses its own part")]
 //! The roads and addresses that Java's `MadeUpRequests` makes up for its fixtures, and what the tests against them have in
 //! common.
 
 use service::answer::{ErrorCode, Problem};
 use service::draft::{Point, Road};
-use service::facts::{Address, Snapshot};
+use service::facts::Address;
 use service::json;
 use std::collections::HashMap;
 
@@ -20,13 +21,13 @@ pub fn road(from: Point, to: Point) -> Option<Road> {
     (!missing).then(|| Road { seconds: 60 + number(&pair, 1500), meters: 500 + number(&format!("{pair}m"), 30_000) })
 }
 
-/// Where the addresses of these facts are. One whose street has no number is not found.
-pub fn points(snapshot: &Snapshot) -> HashMap<Address, Point> {
-    snapshot.addresses().filter_map(|address| Some((address.clone(), locate(address)?))).collect()
+/// Where these addresses are. One whose street has no number is not found.
+pub fn points<'a>(addresses: impl Iterator<Item = &'a Address>) -> HashMap<Address, Point> {
+    addresses.filter_map(|address| Some((address.clone(), locate(address)?))).collect()
 }
 
 /// Where an address is, unless its street has no number.
-pub fn locate(address: &Address) -> Option<Point> {
+fn locate(address: &Address) -> Option<Point> {
     let line = &address.line1;
     let degrees =
         |from: i32, text: &str| f64::from(from + i32::try_from(number(text, 50_000)).expect("a small number")) / 1e5;

@@ -83,7 +83,7 @@ impl Scheduler {
         let up = components.values().all(|component| component.status == "up");
         Health {
             status: if up { "ok" } else { "degraded" },
-            role: "daily",
+            role: self.role.name(),
             release: self.release.clone(),
             revision: self.revision.clone(),
             components,

@@ -21,7 +21,7 @@ import StopDetail, { type StopPlacement } from "@/app/dispatch/StopDetail";
 import SaveToast from "@/app/work-orders/schedule/SaveToast";
 import { TOAST_MS, type SaveToastState } from "@/app/work-orders/schedule/useSaveNotice";
 import { shiftDate, shortDate } from "@/app/dispatch/format";
-import { changedAppointmentIds, changedRouteTechnicianIds } from "@/lib/planDiff";
+import { busiest, changedAppointmentIds, changedRouteTechnicianIds, formatDuration, sharePercent, type CostProof, type Workload } from "@/lib/planDiff";
 import { columnFolded, columnRunId, foldsByItself, nextToReview, reviewPosition, toReview, type DaysChoice, type OvernightReview } from "@/lib/overnightReviewCore";
 import type { ActiveRun } from "@/lib/overnightCore";
 import { useLiveHold, useLiveRefresh } from "@/app/portal/LiveChanges";
@@ -49,21 +49,37 @@ type BoardProps = { metroId: string; timezone: string; date: string; searchSecon
 const LOADING: Metric = { state: "loading" };
 const committable = (proposal: ApiProposal) => proposal.decision === "IMPROVED" && proposal.state === "OPEN";
 
-/** Tile numbers from a plan's geometry: loading until it arrives, unavailable with the reason when it cannot be drawn or priced. */
-function metricsOf(result: GeometryResult | null, knownCost?: number): PlanMetrics {
-  const cost: Metric | null = knownCost === undefined ? null : { state: "known", value: knownCost };
-  if (result === null) return { costCents: cost ?? LOADING, seconds: LOADING, meters: LOADING };
+/** The share of the working time that a plan's busiest technician works; null when the scheduler does not say. */
+function shareOf(most: Workload | null, names: ReadonlyMap<string, string>): Metric | null {
+  if (most === null) return null;
+  return { state: "known", value: sharePercent(most),
+    detail: `${names.get(most.technicianId) ?? most.technicianId} works ${formatDuration(most.paidMinutes * 60)} of ${formatDuration(most.regularMinutes * 60)}.` };
+}
+
+/**
+ * Tile numbers from a plan's geometry: loading until it arrives, unavailable with the reason when it cannot be drawn or
+ * priced. A proposal says its cost and how busy its technicians are itself, before its routes are drawn.
+ */
+function metricsOf(result: GeometryResult | null, names: ReadonlyMap<string, string>, own?: ApiProposal): PlanMetrics {
+  const known: Pick<PlanMetrics, "costCents" | "busiest"> | null = own === undefined ? null
+    : { costCents: { state: "known", value: own.costCents }, busiest: shareOf(busiest(own.routes), names) };
+  if (result === null) return { seconds: LOADING, meters: LOADING, ...(known ?? { costCents: LOADING, busiest: LOADING }) };
   if ("error" in result) {
     const unavailable: Metric = { state: "unavailable", reason: result.error };
-    return { costCents: cost ?? unavailable, seconds: unavailable, meters: unavailable };
+    return { seconds: unavailable, meters: unavailable, ...(known ?? { costCents: unavailable, busiest: unavailable }) };
   }
   const { totals } = result.geometry;
   if (totals === undefined) {
     const unreported: Metric = { state: "unavailable", reason: "The server did not report route totals." };
-    return { costCents: cost ?? unreported, seconds: unreported, meters: unreported };
+    return { seconds: unreported, meters: unreported, ...(known ?? { costCents: unreported, busiest: unreported }) };
   }
-  return { seconds: { state: "known", value: totals.seconds }, meters: { state: "known", value: totals.meters },
-    costCents: cost ?? (totals.costCents === null ? { state: "unavailable", reason: totals.costUnavailableReason ?? "The day could not be priced." } : { state: "known", value: totals.costCents }) };
+  const drawn = { seconds: { state: "known", value: totals.seconds }, meters: { state: "known", value: totals.meters } } as const;
+  if (known !== null) return { ...drawn, ...known };
+  if (totals.costCents === null) {
+    const unpriced: Metric = { state: "unavailable", reason: totals.costUnavailableReason ?? "The day could not be priced." };
+    return { ...drawn, costCents: unpriced, busiest: unpriced };
+  }
+  return { ...drawn, costCents: { state: "known", value: totals.costCents }, busiest: shareOf(totals.busiest ?? null, names) };
 }
 
 /** Which anchors the shown plan's routes use, so the legend lists only what the map draws. */
@@ -149,10 +165,12 @@ export default function DispatchBoard({ metroId, timezone, date, searchSeconds, 
   // approval, a denial or a cancel in progress holds the checks; the change is applied when it ends.
   const refresh = useLiveRefresh();
   useLiveHold(phase.kind === "running" || committing || denying || cancelling || approving !== null);
-  useScheduleVersion(metroId, schedule.monday, schedule.version, () => { refresh(); setRevision(value => value + 1); });
+  /** Whether the week changed since the result on the board came, so that what the scheduler proved about the day may no longer hold. */
+  const [changedSince, setChangedSince] = useState(false);
+  useScheduleVersion(metroId, schedule.monday, schedule.version, () => { refresh(); setRevision(value => value + 1); setChangedSince(true); });
 
   const showResult = useCallback((proposal: ApiProposal) => {
-    setProposalGeometry(null); setCommitError(null); setFocus(null); setSelected(null); setToast(null);
+    setProposalGeometry(null); setCommitError(null); setFocus(null); setSelected(null); setToast(null); setChangedSince(false);
     setView(committable(proposal) ? "compare" : "current");
     // An improved proposal is mapped before its result shows; anything else has no optimized routes to draw.
     setPhase(committable(proposal) ? { kind: "running", step: "mapping", startedAt: Date.now(), proposal } : { kind: "result", proposal });
@@ -350,8 +368,14 @@ export default function DispatchBoard({ metroId, timezone, date, searchSeconds, 
   const proposalNotice = !outOfDate && proposalGeometry !== null && "error" in proposalGeometry && proposalGeometry.status !== 409
     ? `Optimized routes could not be drawn: ${proposalGeometry.error}` : null;
 
-  const optimized: PlanMetrics | null = phase.kind === "result" && committable(phase.proposal) ? metricsOf(proposalGeometry, phase.proposal.costCents) : null;
-  const current = metricsOf(currentGeometry);
+  const optimized: PlanMetrics | null = phase.kind === "result" && committable(phase.proposal) ? metricsOf(proposalGeometry, names, phase.proposal) : null;
+  const current = metricsOf(currentGeometry, names);
+  // An improved plan whose day changed is refused above. A result that keeps the current plan has nothing to refuse, so
+  // any change to the week takes its proof away. Once a plan is decided, what could still be saved is not the question.
+  const provenNow = phase.kind === "result" && !outOfDate && geometryRefusal === null
+    && (committable(phase.proposal) || phase.proposal.state === "NOT_COMMITTABLE" && !changedSince);
+  const proof: CostProof | null = provenNow && phase.proposal.costLowerBoundCents !== null
+    ? { costCents: phase.proposal.costCents, lowestCents: phase.proposal.costLowerBoundCents } : null;
 
   const placement = selected === null ? null : placementOf(selected.id, selected.plan, appointments, technicians, proposal);
   const selectedAppointment = selected === null ? undefined : appointments.find(item => item.id === selected.id);
@@ -373,7 +397,7 @@ export default function DispatchBoard({ metroId, timezone, date, searchSeconds, 
           approving={approving} onApproveAll={() => void approveAll()} folded={daysFolded} onFold={foldDays}
           onCancelled={message => { setToast({ id: ++toastId.current, message, tone: "saved", undoId: null }); router.refresh(); }}
           onCancelRefused={message => notifyRefused(`Run not cancelled. ${message}`)} />}
-        <OptimizePanel phase={phase} timezone={timezone} current={current} optimized={optimized} searchSeconds={searchSeconds} blockers={blockers} warnings={warnings}
+        <OptimizePanel phase={phase} timezone={timezone} current={current} optimized={optimized} proof={proof} searchSeconds={searchSeconds} blockers={blockers} warnings={warnings}
           commitBlockedReason={commitBlockedReason} committing={committing || approving !== null} denying={denying} review={place} outOfDate={outOfDate}
           routes={<RouteList geometry={currentDrawn} failure={currentFailure} technicians={technicians} />}
           changes={reviewed === null ? null : <ChangesPanel proposal={reviewed} appointments={appointments} technicians={technicians} timezone={timezone} focusTechnicianId={focus}

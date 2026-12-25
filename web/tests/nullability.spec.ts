@@ -171,7 +171,7 @@ test("sequential runs default to a fixed 30-mile radius and submit the selected 
 /** A daily proposal as the testing page receives it. */
 const proposalFixture = (overrides: Record<string, unknown> = {}) => ({ proposalId: "proposal-ui-test", serviceDate: "2026-10-05",
   createdAt: "2026-09-21T12:00:00Z", decision: "IMPROVED", reason: "Lower modeled cost", costCents: 12345, state: "OPEN", committedAt: null,
-  refusal: null, deniedAt: null, routes: [], unresolvedAppointmentIds: [], skippedTechnicianDays: [], changes: [], overnightRunId: null, ...overrides });
+  refusal: null, deniedAt: null, routes: [], unresolvedAppointmentIds: [], skippedTechnicianDays: [], changes: [], overnightRunId: null, costLowerBoundCents: null, ...overrides });
 
 /** A booked sequential request on 2026-10-05 as the testing page receives it. */
 const bookedRequestFixture = (runId: string, ordinal: number) => {

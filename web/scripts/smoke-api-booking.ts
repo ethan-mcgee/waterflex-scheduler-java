@@ -1,6 +1,7 @@
 // Booking through the public scheduling API, end to end against a running scheduler and the fixture router: search,
-// book (select, confirm with a fresh snapshot, write the receipt), book a second job on the same day, release, and a
-// stale receipt that writes nothing. The scheduler must route this smoke's metro to the fixture router:
+// book (select, confirm with a fresh snapshot, write the receipt), book a second job on the same day, release, a stale
+// receipt that writes nothing, and bookings that fail after the scheduler confirmed them. The scheduler must route this
+// smoke's metro to the fixture router:
 //   ROUTING_METRO_URLS=api-booking-smoke=http://127.0.0.1:18001   SCHEDULER_TEST_URL=http://127.0.0.1:18000
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
@@ -70,6 +71,21 @@ async function job(name: string, lat: number, lng: number): Promise<string> {
   return id(`job-${name}`);
 }
 
+/** Books an offer while `meddle` gets hold of each confirm's answer. Gives the error and the offers released meanwhile. */
+async function bookingThatFails(jobId: string, offerId: string, meddle: (answer: Response) => Promise<Response>) {
+  const original = globalThis.fetch;
+  const released: string[] = [];
+  globalThis.fetch = async (input, init) => {
+    const path = new URL(String(input)).pathname, answer = await original(input, init);
+    if (path.endsWith("/release")) released.push(path);
+    return path.endsWith("/confirm") && answer.ok ? meddle(answer) : answer;
+  };
+  try {
+    const error = await bookApiOffer(clientId, jobId, offerId).then(() => assert.fail("Booked"), (failed: unknown) => failed);
+    return { error, released };
+  } finally { globalThis.fetch = original; }
+}
+
 async function main() {
   await setUp();
   try {
@@ -120,7 +136,11 @@ async function main() {
     const listed = snapshot.technicianDays.find(day => day.technicianId === id("tech"));
     assert.ok(listed);
     // Any write to an appointment on the day moves its lastModified, even one that rewrites the same value.
-    await prisma.appointment.update({ where: { id: first }, data: { plannedStart: appointment.plannedStart } });
+    const touchDay = async () => {
+      const { plannedStart } = await prisma.appointment.findUniqueOrThrow({ where: { id: first } });
+      await prisma.appointment.update({ where: { id: first }, data: { plannedStart } });
+    };
+    await touchDay();
     await assert.rejects(writeBookingReceipt(clientId, third, { serviceDate: chosen.date, windowStart: appointment.windowStart, windowEnd: appointment.windowEnd }, {
       receiptId: "stale", technicianDays: [{ technicianId: listed.technicianId, serviceDate: listed.serviceDate, lastModified: listed.lastModified }],
       assignments: [{ appointmentId: third, technicianId: listed.technicianId, serviceDate: chosen.date, sequence: 5,
@@ -128,6 +148,21 @@ async function main() {
     assert.equal(await prisma.appointment.count({ where: { jobId: third } }), 0, "A stale receipt writes nothing");
     assert.equal((await prisma.job.findUniqueOrThrow({ where: { id: third } })).status, "PENDING");
     assert.equal((await prisma.job.findUniqueOrThrow({ where: { id: third } })).manualFollowUpStatus, "PENDING", "A stale receipt leaves the follow-up open");
+
+    // The scheduler has confirmed these bookings when they fail, so the portal releases their offers and nobody is refused.
+    const failures: Array<[string, (answer: Response) => Promise<Response>, (error: unknown) => boolean]> = [
+      ["a dispatcher writes the day first", async answer => { await touchDay(); return answer; }, error => error instanceof StaleReceipt],
+      ["the answer never comes", async () => { throw new TypeError("fetch failed"); }, error => error instanceof BookingRefused && error.status === 503],
+    ];
+    for (const [what, meddle, expected] of failures) {
+      const search = await searchApiOffers(clientId, third, chosen.date);
+      const offer = required(search.offers[0]);
+      const { error, released } = await bookingThatFails(third, offer.offerId, meddle);
+      assert.ok(expected(error), `When ${what}: ${String(error)}`);
+      assert.deepEqual(released, [`/api/v1/booking/offers/${offer.offerId}/release`], `When ${what}, the offer is released once`);
+      assert.ok((await prisma.portalApiOffer.findUniqueOrThrow({ where: { id: offer.offerId }, select: { offerSet: true } })).offerSet.endedAt);
+      assert.equal(await prisma.appointment.count({ where: { jobId: third } }), 0, `When ${what}, nothing is written`);
+    }
 
     const otherJob = await prisma.job.findFirst({ where: { id: first, customer: { clientId: otherClientId } } });
     assert.equal(otherJob, null);

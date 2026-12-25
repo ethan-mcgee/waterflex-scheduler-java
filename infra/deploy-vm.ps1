@@ -11,7 +11,8 @@
 #                    goes back to that dump on -Restore (or the dead-man timer's restore). With -Release: a rollback to
 #                    a release that lacks migrations the live one applied (docs/operations-runbook.md, "Start, stop and
 #                    upgrade", says what that needs).
-#   -RustDaily       with -Test: the daily pool runs the commit's Rust scheduler, whatever the live release runs there
+#   -RustDaily, -RustBooking
+#                    with -Test: that pool runs the commit's Rust scheduler, whatever the live release runs there
 #                    (docs/operations-runbook.md, "The Rust scheduler")
 #   -DryRun          checks the commit and the images, then prints what it would do on the VM, and changes nothing
 #
@@ -25,6 +26,7 @@ param(
     [switch]$Ship,
     [switch]$AllowMigration,
     [Parameter(ParameterSetName = 'Test')][switch]$RustDaily,
+    [Parameter(ParameterSetName = 'Test')][switch]$RustBooking,
     # With -Test: when the VM puts its live release back by itself if -Restore never runs (infra/vm-perf/vm-arm.sh).
     [ValidateRange(1, 24)][int]$DeadmanHours = 4,
     [ValidatePattern('^[a-z0-9.-]+(:[0-9]+)?(/[a-z0-9._-]+)*$')][string]$Registry = 'ghcr.io/ethan-mcgee',
@@ -38,6 +40,8 @@ $repo = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
 Import-Module (Join-Path $PSScriptRoot 'vm-ssh.psm1') -Force
 $migrations = 'scheduler-service/src/main/resources/db/migration'
 $checkout = '~/waterflex-scheduler-java'
+# The settings of the pools that a test runs on the Rust scheduler.
+$rustEngines = @(if ($RustDaily) { 'SCHEDULER_DAILY_ENGINE' }; if ($RustBooking) { 'SCHEDULER_BOOKING_ENGINE' })
 $logDir = Join-Path $repo '.scratch/deploy-vm'
 New-Item -ItemType Directory -Force -Path $logDir | Out-Null
 $log = Join-Path $logDir ('{0}.log' -f (Get-Date).ToUniversalTime().ToString('yyyyMMddTHHmmssZ'))
@@ -147,7 +151,7 @@ function Invoke-Ship([string]$Ref) {
     Write-Step "Shipping the images of $Ref through this workstation"
     $env:SCHEDULER_IMAGE_REGISTRY = $Registry
     # Sends the Rust scheduler's image to a VM whose live release does not run it.
-    if ($RustDaily) { $env:SCHEDULER_DAILY_ENGINE = 'rs' }
+    foreach ($setting in $rustEngines) { Set-Item "Env:$setting" 'rs' }
     $ErrorActionPreference = 'Continue'
     & $gitBash (Join-Path $repo 'infra/ship-images.sh').Replace('\', '/') $Ref $Vm 2>&1 | Tee-Object -FilePath $log -Append | Write-Host
     $code = $LASTEXITCODE
@@ -210,7 +214,7 @@ if ($PSCmdlet.ParameterSetName -eq 'Test') {
     # images.yml checks the commit out on GitHub, so it must be pushed.
     if ((Invoke-Git -Arguments @('branch', '-r', '--contains', $commit)) -eq '') { throw "$commit is on no branch of origin; push it first" }
     $revisions = Get-ImageRevision $commit
-    if ($RustDaily -and $revisions.Rust -eq 'none') { throw "$Test is older than the Rust scheduler's image (scheduler-rs/Dockerfile)" }
+    if ($rustEngines.Count -gt 0 -and $revisions.Rust -eq 'none') { throw "$Test is older than the Rust scheduler's image (scheduler-rs/Dockerfile)" }
     Write-Step "$Test is $($revisions.Images -join ', ')"
     Confirm-RegistryImage $commit $revisions
 
@@ -241,7 +245,7 @@ if ($PSCmdlet.ParameterSetName -eq 'Test') {
     try {
         Invoke-VmStep ("SCHEDULER_IMAGE_REGISTRY=$Registry bash ~/perf-test/vm-stage.sh $stage " +
             "SCHEDULER_REVISION=$($revisions.Engine) ROUTING_REVISION=$($revisions.Routing)$(if ($revisions.Vendor -ne 'none') { " VENDOR_REVISION=$($revisions.Vendor)" })" +
-            "$(if ($RustDaily) { ' SCHEDULER_DAILY_ENGINE=rs' })") 'The test stage' | Out-Null
+            "$(-join ($rustEngines | ForEach-Object { " $_=rs" }))") 'The test stage' | Out-Null
     } catch {
         Write-Warning 'The test stage did not start; putting the live release back'
         Invoke-VmStep 'bash ~/perf-test/vm-restore.sh deploy-vm-failed-test' 'The restore' | Out-Null

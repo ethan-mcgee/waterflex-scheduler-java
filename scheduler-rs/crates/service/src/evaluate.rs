@@ -154,7 +154,7 @@ pub fn evaluate(
         match found {
             Ok(Timed { timing, route }) => {
                 used += Used::from(&timing);
-                let mut route = own.route(0, &route);
+                let mut route = own.route(&day, 0, &route);
                 for (stop, answer) in own.stops().iter().zip(&mut route.stops).filter(|_| *keep_starts) {
                     // The engine knows a start to the second, and the host may know it better.
                     answer.planned_start = planned[stop.id];

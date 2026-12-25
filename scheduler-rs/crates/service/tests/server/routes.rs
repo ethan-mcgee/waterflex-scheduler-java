@@ -154,7 +154,7 @@ async fn finds_places_for_a_job_that_hold_when_they_are_taken() {
     let request = day(small("omaha"));
     let asked = job(&request, json!({ "lat": 41.23, "lng": -96.05 }));
     let places = host.told("insertions", &asked).await;
-    assert_eq!((&places["routingIdentity"], &places["skippedTechnicianDays"]), (&json!(roads.map), &json!([])));
+    assert_eq!((&places["routingIdentity"], &places["skippedTechnicianDays"]), (&json!(roads.map()), &json!([])));
     // As for timing the routes, and from everywhere to the job and back.
     assert_eq!(roads.asked(), 16 + 2 * (4 + 1) + 2 * (2 + 1));
     let days = list(&places["technicianDays"]);
