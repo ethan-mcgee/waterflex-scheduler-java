@@ -14,7 +14,7 @@ use crate::cost::{NUMERATORS_PER_CENT, cents};
 use crate::day::{Day, Refused};
 use crate::generate::Uses;
 use crate::problem::Problem;
-use crate::search::{Answer, Found, Limits, Tuning, search_from, seek};
+use crate::search::{Answer, Found, Limits, Question, Tuning, search_from, seek};
 use crate::timing::solve;
 use std::cmp::Ordering;
 use std::sync::atomic::{self, AtomicBool};
@@ -142,24 +142,26 @@ pub fn fair(
         // The last question is the one whose answer proves the plan fairest, so it gets all the time left for asking.
         let one = if limits.time.is_some() { TIMED } else { COUNTED };
         let part = if halfway.is_some() { one } else { one.max(ASKING - spent) };
-        let question = Limits {
-            time: limits.time.map(|time| time.mul_f64(part)),
-            iterations: limits.iterations.map(|most| (most as f64 * part) as u64),
-            seed: limits.seed.wrapping_add(asked),
-            ..limits
+        let question = Question {
+            wanted,
+            limits: Limits {
+                time: limits.time.map(|time| time.mul_f64(part)),
+                iterations: limits.iterations.map(|most| (most as f64 * part) as u64),
+                seed: limits.seed.wrapping_add(asked),
+                ..limits
+            },
+            // After a proof that was not finished the next one is more likely not to be, until one is.
+            thorough: proofs || halfway.is_none(),
         };
-        // Once a proof has not been finished in this time, the next ones will not be either.
-        let proof = if proofs || halfway.is_none() { tuning.proof } else { 0.0 };
         (counted, asked) = (counted + part, asked + 1);
-        let start = starting_from(day, &best);
-        match seek(&start, &limited, wanted, question, Tuning { proof, ..tuning }, cancel, &mut pool) {
+        match seek(&starting_from(day, &best), &limited, &question, tuning, cancel, &mut pool) {
             Answer::Plan(routes) => {
                 if let Some(now) = judged(&routes).filter(|now| *now < busy) {
                     (busy, best) = (now, routes);
                     continue;
                 }
             }
-            Answer::None => least = least.max(over(problem, &limited).unwrap_or(least)),
+            Answer::None => (least, proofs) = (least.max(over(problem, &limited).unwrap_or(least)), true),
             Answer::Unknown => proofs = false,
         }
         match halfway {

@@ -27,6 +27,10 @@ const SHARES: [f64; 3] = [0.1, 0.4, 1.0];
 const PATIENCE: f64 = 0.8;
 /// What the solver may take for each route before it looks at the clock at all: 25 to 45 microseconds on a fast laptop.
 const BLIND: Duration = Duration::from_micros(80);
+/// Switches off the solver's probing, `kPresolveRuleProbing` in HiGHS 1.16.1. It tries out each route to see which others
+/// that rules out, which takes longer than it saves here. Look the number up again when the solver is upgraded: another
+/// rule in its place would only cost time.
+const WITHOUT_PROBING: i32 = 1 << 15;
 /// The most a visit or a technician may be priced at, about 90,000 dollars, so that what a route is worth stays far inside
 /// the range. A price that is held lower can only weaken the bound.
 pub(crate) const TOP: i64 = 1 << 52;
@@ -595,6 +599,7 @@ fn pick(task: &Task, mut choices: Vec<Column>, start: &[Vec<usize>], limits: &Us
     model.try_set_option("mip_rel_gap", relative).ok()?;
     model.try_set_option("mip_abs_gap", absolute).ok()?;
     model.try_set_option("mip_max_nodes", task.nodes).ok()?;
+    model.try_set_option("presolve_rule_off", WITHOUT_PROBING).ok()?;
     if let Some(until) = task.until {
         model
             .try_set_option(

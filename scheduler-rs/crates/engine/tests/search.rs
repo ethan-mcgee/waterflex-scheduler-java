@@ -126,12 +126,13 @@ fn every_iteration_is_done_without_a_proof() {
     assert_eq!((&one.routes, one.value, one.iterations, one.bound), (&two.routes, two.value, 10_000, None));
 }
 
+/// On a small day the proof that comes after a moment of searching settles it.
 #[test]
 fn a_search_ends_when_its_plan_is_proven() {
     let day = yardstick("t5-w4h-2");
     let found = plan(&day, count(1_000_000, 1, 1));
     assert_eq!(found.bound, Some(cents(&day, &found)));
-    assert!(found.iterations < 1_000_000);
+    assert!(found.iterations < 20_000, "{} iterations", found.iterations);
 }
 
 #[test]

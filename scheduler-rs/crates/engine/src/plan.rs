@@ -4,7 +4,7 @@ use crate::day::Leg;
 use crate::problem::Problem;
 use crate::random::mix;
 use crate::segment::{Bound, Stretch, bound};
-use crate::timing::solve;
+use crate::timing::{solve, value};
 
 /// A technician's visits, timed.
 #[derive(Debug, Clone, Default)]
@@ -155,10 +155,10 @@ impl Route {
             room.order.extend_from_slice(&self.visits[..position]);
             room.order.push(visit);
             room.order.extend_from_slice(&self.visits[position..]);
-            if let Some(timing) = solve(problem, technician, &room.order)
-                && best.is_none_or(|best| timing.value < best.value)
+            if let Some(value) = value(problem, technician, &room.order)
+                && best.is_none_or(|best| value < best.value)
             {
-                best = Some(Fit { value: timing.value, position });
+                best = Some(Fit { value, position });
             }
         }
         best

@@ -127,6 +127,21 @@ pub fn grid_day(seed: u64) -> Day {
     }
 }
 
+/// A [`grid_day`] without time off whose shift ends early, so that most trips come back in the overtime and many leave in
+/// it as well.
+pub fn evening_day(seed: u64) -> Day {
+    let mut day = grid_day(seed);
+    day.name = format!("evening-{seed}");
+    let random = &mut Random::new(seed ^ 0xE7E);
+    let who = &mut day.technicians[0];
+    who.absences.clear();
+    who.shift.end = (20 + random.below(60)) * 60;
+    who.max_overtime_minutes = 60 + random.below(120);
+    who.max_paid_minutes = 40 + random.below(110);
+    who.lunch = who.lunch.filter(|lunch| lunch.window.end <= who.shift.end);
+    day
+}
+
 /// A few technicians and six visits around a working day, with time off, a lunch in either order, a tight paid limit,
 /// overtime, a buffer, a locked start or missing roads in a share of the days. Every time is on a whole minute.
 pub fn small_day(seed: u64, technicians: usize) -> Day {

@@ -49,8 +49,9 @@ impl Stretch {
         Self { duration: 0, warp: 0, early, late, busy: 0, meters: 0 }
     }
 
-    /// This stretch, the road, then the other stretch.
-    #[inline]
+    /// This stretch, the road, then the other stretch. Always inlined, like [`bound`]: a search asks this for every place
+    /// it tries, and a call each time makes it 7% to 10% slower.
+    #[inline(always)]
     #[must_use]
     pub fn join(&self, road: Leg, next: &Self) -> Self {
         let travel = i64::from(road.minutes) * 60;
@@ -80,6 +81,7 @@ pub enum Bound {
 }
 
 /// Bounds the technician's route over this stretch, given the roads out and back.
+#[inline(always)]
 #[must_use]
 pub fn bound(problem: &Problem, technician: usize, out: Leg, visits: &Stretch, back: Leg) -> Bound {
     let who = &problem.technicians[technician];

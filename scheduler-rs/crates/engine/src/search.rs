@@ -173,8 +173,7 @@ pub(crate) fn search_from(
         (0..limits.threads.max(1)).map(|index| Worker::new(&setting, &start, limits.seed, index)).collect();
     let began = Instant::now();
     let mut proof = Proof { routes, ..Proof::default() };
-    // A short search often finds the best plan already, so the first proof comes early.
-    let stages: &[(f64, f64)] = if tuning.proof > 0.0 { &[(EARLY, EARLY), (1.0, 1.0)] } else { &[(1.0, 0.0)] };
+    let stages = if tuning.proof > 0.0 { stages(problem) } else { &[(1.0, 0.0)] };
     let time = limits.time;
     let mut left = time;
     loop {
@@ -221,63 +220,92 @@ pub(crate) enum Answer {
     Unknown,
 }
 
-/// Looks for any plan within these uses that costs at most as much, from the day's own routes, or for a proof that there
-/// is none. Without time for a proof (`proof` in the tuning) it only searches. The routes in `pool` are tried too, and
-/// those this search found worth having are left in it.
+/// Whether there is a plan like this.
+pub(crate) struct Question {
+    /// What it may use, and the most it may cost.
+    pub(crate) wanted: Uses,
+    pub(crate) limits: Limits,
+    /// Whether to spend all the time kept for a proof on it. If not, a small day gets a short proof and a large one none.
+    pub(crate) thorough: bool,
+}
+
+/// Looks for such a plan, from the day's own routes, or for a proof that there is none. Without time for a proof
+/// (`proof` in the tuning) it only searches. The routes in `pool` are tried too, and those this search found worth having
+/// are left in it.
 pub(crate) fn seek(
     day: &Day,
     problem: &Problem,
-    wanted: Uses,
-    limits: Limits,
+    question: &Question,
     tuning: Tuning,
     cancel: &AtomicBool,
     pool: &mut Routes,
 ) -> Answer {
+    let Question { wanted, limits, thorough } = question;
     let setting = Setting::new(day, problem, tuning);
     let threads = limits.threads.max(1);
-    let clock = Clock { began: Instant::now(), limits, kept: tuning.proof, proving: Duration::ZERO, cancel };
-    let mut plan = vec![Vec::new(); problem.technicians.len()];
+    let (stages, part): (Stages, _) = match thorough {
+        true => (stages(problem), 1.0),
+        false if problem.visits.len() <= SMALL => (&[(EARLY, 1.0), (1.0, 0.0)], EARLY),
+        false => (&[(1.0, 0.0)], 0.0),
+    };
+    let kept = tuning.proof * part;
+    let mut clock = Clock { began: Instant::now(), limits: *limits, kept, proving: Duration::ZERO, cancel };
     // When the locked visits alone break a limit there is nothing to search, but maybe something to prove.
-    if let Ok(start) = setting.start(day) {
-        let mut workers: Vec<Worker> =
-            (0..threads).map(|index| Worker::new(&setting, &start, limits.seed, index)).collect();
-        let fits =
-            |plan: &Plan| plan.uses(problem).is_some_and(|uses| uses.within(&wanted) && uses.cost <= wanted.cost);
-        clock.search(&mut workers, 1.0, |workers| workers.iter().any(|worker| fits(&worker.best)));
+    let start = setting.start(day).ok();
+    let worker = |index| start.as_ref().map(|start| Worker::new(&setting, start, limits.seed, index));
+    let mut workers: Vec<Worker> = (0..threads).filter_map(worker).collect();
+    let fits = |plan: &Plan| plan.uses(problem).is_some_and(|uses| uses.within(wanted) && uses.cost <= wanted.cost);
+    for &(searched, proven) in stages {
+        if !workers.is_empty() {
+            clock.search(&mut workers, searched, |workers| workers.iter().any(|worker| fits(&worker.best)));
+        }
         workers.iter_mut().for_each(|worker| pool.append(&mut worker.pool));
         // The latest routes are the ones for the lowest limits.
         pool.drain(..pool.len().saturating_sub(POOL));
-        if let Some(best) = workers.iter().map(|worker| &worker.best).min_by_key(|plan| plan.value) {
-            plan = best.visits();
-        }
         if let Some(worker) = workers.iter().find(|worker| fits(&worker.best)) {
             return Answer::Plan(worker.best.visits());
         }
+        if kept * proven <= 0.0 || clock.cancelled() {
+            continue;
+        }
+        let began = Instant::now();
+        let best = workers.iter().map(|worker| &worker.best).min_by_key(|plan| plan.value);
+        let outcome = generate(&Task {
+            problem,
+            locked: day.technicians.iter().map(|technician| &technician.route[..technician.locked]).collect(),
+            plan: best.map_or_else(|| vec![Vec::new(); problem.technicians.len()], Plan::visits),
+            wanted: Some(*wanted),
+            pool: std::mem::take(pool),
+            threads,
+            nodes: NODES,
+            until: clock.until(proven),
+            cancel,
+        });
+        *pool = outcome.routes;
+        clock.proving += began.elapsed();
+        match outcome.plan {
+            Some(plan) => return Answer::Plan(plan),
+            None if outcome.none => return Answer::None,
+            None => {}
+        }
     }
-    if tuning.proof <= 0.0 {
-        return Answer::Unknown;
-    }
-    let outcome = generate(&Task {
-        problem,
-        locked: day.technicians.iter().map(|technician| &technician.route[..technician.locked]).collect(),
-        plan,
-        wanted: Some(wanted),
-        pool: std::mem::take(pool),
-        threads,
-        nodes: NODES,
-        until: clock.until(1.0),
-        cancel,
-    });
-    *pool = outcome.routes;
-    match outcome.plan {
-        Some(plan) => Answer::Plan(plan),
-        None if outcome.none => Answer::None,
-        None => Answer::Unknown,
-    }
+    Answer::Unknown
 }
 
-/// The part of the search, and of the time kept for the proof, that the first stage takes.
+/// The part of the search, and of the time kept for proofs, that comes before most of the search.
 const EARLY: f64 = 0.15;
+/// Short proofs are for days with up to this many visits. On the yardstick days with 40 they cost nothing and often tell
+/// something, on those with 80 they only take time from the search.
+const SMALL: usize = 50;
+
+/// When to try a proof: the share of the search that comes before it, and the share of the time kept for proofs that it
+/// may take.
+type Stages = &'static [(f64, f64)];
+
+fn stages(problem: &Problem) -> Stages {
+    const ALL: Stages = &[(0.01, 0.01), (EARLY, EARLY), (1.0, 1.0)];
+    if problem.visits.len() <= SMALL { ALL } else { &ALL[1..] }
+}
 
 /// What route generation has shown so far.
 #[derive(Default)]
