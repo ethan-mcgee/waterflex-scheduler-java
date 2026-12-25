@@ -9,9 +9,14 @@
 //! the same claim. Whatever changes both does so in one transaction. It locks the job first, as the schema's own functions
 //! do, except where a request is [queued](Store::enqueue): that needs the claim before there is a job.
 
+mod bookings;
 mod commits;
 mod jobs;
 
+pub use bookings::{
+    Booked, Choice, Confirmed, DayKey, DayWrite, Held, Kept, Made, MadeSet, OfferStatus, Publication, SetStatus,
+    Settlement, StoredDay,
+};
 pub use commits::Stored;
 pub use jobs::{Job, Standing};
 
@@ -19,7 +24,7 @@ use crate::answer::{Document, Problem, Proposal, Reply};
 use crate::context::{Phase, Timer};
 use crate::draft::{Point, Road};
 use crate::json;
-use crate::request::{Operation, Request, digest};
+use crate::request::{Request, digest};
 use deadpool_postgres::{Manager, ManagerConfig, Object, Pool, PoolError, RecyclingMethod, Runtime, Transaction};
 use futures_util::FutureExt;
 use std::collections::HashMap;
@@ -189,22 +194,22 @@ impl Store {
         .await
     }
 
-    /// Takes a request on for as long as the lease lasts, unless it was answered already or somebody works on it.
+    /// Takes a request on for as long as the lease lasts, unless it was answered already or somebody works on it. The
+    /// digest is of all that it asks for.
     ///
     /// # Errors
     /// With what speaks against it.
     pub async fn claim(
         &self,
         tenant: &str,
-        operation: Operation,
-        request: &Request,
+        operation: &str,
+        (id, digest): (&str, &str),
         lease: Duration,
     ) -> Result<Claim, Declined> {
         within(async {
             let mut client = self.0.get().await?;
             let store = as_tenant(&mut client, tenant).await?;
-            let digest = digest(&json::write(request));
-            let claim = take(&store, tenant, operation.name(), (&request.request_id, &digest), lease).await?;
+            let claim = take(&store, tenant, operation, (id, digest), lease).await?;
             store.commit().await?;
             Ok(claim)
         })

@@ -174,7 +174,7 @@ async fn answers_a_request_once_and_keeps_the_answer() {
     let row = host.database.query_one(select, &[&host.tenant, &id]).await.expect("the proposal");
     let texts: Vec<&str> = (0..6).map(|column| row.get(column)).collect();
     let (date, revision) = (&request["serviceDate"], &proposal["inputRevision"]);
-    let wanted = ["PROPOSED", "omaha", "America/Chicago", date.as_str().expect("a date"), &roads.map];
+    let wanted = ["PROPOSED", "omaha", "America/Chicago", date.as_str().expect("a date"), &roads.map()];
     assert_eq!((&texts[..5], texts[5]), (&wanted[..], revision.as_str().expect("a digest")));
     let mut days: Vec<String> = row.get(7);
     days.sort_unstable();
@@ -225,7 +225,7 @@ async fn asks_again_for_a_road_only_after_a_month() {
     assert_eq!(asked, 6 * 5 + 2 * 2 * 6);
     let aged = async |days: i32| {
         let age = r#"UPDATE road_route_cache SET "fetchedAt" = CURRENT_TIMESTAMP - $2 * INTERVAL '1 day' WHERE "mapVersion" = $1"#;
-        host.database.execute(age, &[&roads.map, &f64::from(days)]).await.expect("the store")
+        host.database.execute(age, &[&roads.map(), &f64::from(days)]).await.expect("the store")
     };
     assert_eq!(aged(29).await, asked as u64);
     assert_eq!(host.daily(&renamed(&request)).await.problem(422, "CURRENT_ROUTES_INFEASIBLE", None), message);

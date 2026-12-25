@@ -442,7 +442,7 @@ The VM layout (`deploy/vm/docker-compose.yml`) fails over only where it runs mor
   - **Receives:** `POST /api/v1/daily/proposals`, `POST /api/v1/repairs/proposals`, `GET` and `DELETE /api/v1/requests/{id}`.
   - **Tuned for:** Throughput. Up to `SCHEDULER_DAILY_BACKGROUND_LIMIT` daily solves at once per replica, with as many queue workers.
 
-Every Java replica answers every route and shares the one database, so the split is about load, not correctness: if the proxy sends a call to the other pool, it still gets the right answer. A replica of "The Rust scheduler" answers every call but those under `/api/v1/booking`. Bookings keep their priority inside each replica as before. One replica with `SCHEDULER_ROLE=all` (the default) does both and is the right shape for a single small machine.
+Every replica, of the Java scheduler or of "The Rust scheduler", answers every route and shares the one database, so the split is about load, not correctness: if the proxy sends a call to the other pool, it still gets the right answer. Bookings keep their priority inside each Java replica as before. One replica with `SCHEDULER_ROLE=all` (the default) does both and is the right shape for a single small machine.
 
 Scale the booking pool when booking p95 nears the client's deadline or booking replicas reject; scale the daily pool, or raise its background limit with cores to match, when queued days wait (from `queuedAt` to `startedAt`) or `scheduler_daily_queue_expired_total` rises. The proxy re-reads each pool's replicas every 10 seconds. To check which replica answered, read `role` in `/health`, or `scheduler_replica_info` in Prometheus.
 

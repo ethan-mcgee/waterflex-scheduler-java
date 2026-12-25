@@ -28,6 +28,15 @@ impl Date {
     pub fn next(self) -> Option<Self> {
         self.0.tomorrow().ok().map(Self)
     }
+
+    /// The moment this many seconds after the date begins in UTC.
+    ///
+    /// # Panics
+    /// When that is outside the years -9999 to 9999.
+    #[must_use]
+    pub fn at(self, second: i64) -> Instant {
+        Instant::at(self.second() + second)
+    }
 }
 
 impl fmt::Display for Date {
@@ -103,6 +112,13 @@ impl Instant {
     #[must_use]
     pub fn nanoseconds(self) -> i128 {
         self.0.as_nanosecond()
+    }
+
+    /// The same moment without what is shorter than a millisecond.
+    #[must_use]
+    pub fn whole_milliseconds(self) -> Self {
+        let rest = self.0.subsec_nanosecond().rem_euclid(1_000_000);
+        Self(self.0 - SignedDuration::from_nanos(rest.into()))
     }
 
     /// The moment to the millisecond, as the log writes it.

@@ -20,8 +20,8 @@ use service::store::MIGRATIONS;
 use service::time::Instant;
 use std::collections::HashMap;
 use std::net::{Ipv4Addr, SocketAddr};
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::{OnceCell, watch};
@@ -99,8 +99,11 @@ pub async fn database() -> Client {
 
 /// A routing service on which one degree is 6,000 seconds and 100 km in each direction. No road leads north of 42 degrees.
 pub struct Roads {
-    pub map: String,
+    map: Mutex<String>,
+    /// The map that comes after the next answer with roads.
+    next: Mutex<Option<String>>,
     up: AtomicBool,
+    lost: AtomicBool,
     held: watch::Sender<bool>,
     pairs: AtomicUsize,
     paths: AtomicUsize,
@@ -118,9 +121,19 @@ fn road(from: &Value, to: &Value) -> Option<(i64, i64)> {
 
 impl Roads {
     pub fn new(map: &str) -> Arc<Self> {
-        let (up, held) = (AtomicBool::new(true), watch::Sender::new(false));
+        let (up, lost, held) = (AtomicBool::new(true), AtomicBool::new(false), watch::Sender::new(false));
         let (pairs, paths) = (AtomicUsize::new(0), AtomicUsize::new(0));
-        Arc::new(Self { map: map.into(), up, held, pairs, paths, token: None })
+        let (map, next) = (Mutex::new(map.into()), Mutex::default());
+        Arc::new(Self { map, next, up, lost, held, pairs, paths, token: None })
+    }
+
+    pub fn map(&self) -> String {
+        self.map.lock().expect("no panic").clone()
+    }
+
+    /// Answers once more with roads of this map, and from then on with those of that one.
+    pub fn change(&self, map: &str) {
+        *self.next.lock().expect("no panic") = Some(map.into());
     }
 
     /// How many roads were asked for.
@@ -135,6 +148,11 @@ impl Roads {
 
     pub fn turn(&self, on: bool) {
         self.up.store(on, Ordering::SeqCst);
+    }
+
+    /// Fails whenever it is asked for roads, though it says that it is well.
+    pub fn lose(&self, on: bool) {
+        self.lost.store(on, Ordering::SeqCst);
     }
 
     /// Holds the roads back that are asked for, until it does not any more.
@@ -154,24 +172,31 @@ impl Roads {
             return Err(StatusCode::UNAUTHORIZED);
         }
         let asked: Value = serde_json::from_slice(body).expect("JSON");
-        if asked["expectedRoutingIdentity"] == self.map.as_str() { Ok(asked) } else { Err(StatusCode::CONFLICT) }
+        if asked["expectedRoutingIdentity"] == self.map() { Ok(asked) } else { Err(StatusCode::CONFLICT) }
     }
 
     pub async fn serve(self: &Arc<Self>) -> String {
         let health = async move |State(roads): State<Arc<Self>>| {
-            roads.up().map(|()| json!({ "ready": true, "routingIdentity": roads.map, "metros": 1 }).to_string())
+            roads.up().map(|()| json!({ "ready": true, "routingIdentity": roads.map(), "metros": 1 }).to_string())
         };
         let legs = async move |State(roads): State<Arc<Self>>, headers: HeaderMap, body: Bytes| {
             let asked = roads.read(&headers, &body)?;
             let pairs = asked["pairs"].as_array().expect("pairs");
             assert!((1..=256).contains(&pairs.len()));
             drop(roads.held.subscribe().wait_for(|held| !held).await);
+            if roads.lost.load(Ordering::SeqCst) {
+                return Err(StatusCode::INTERNAL_SERVER_ERROR);
+            }
             roads.pairs.fetch_add(pairs.len(), Ordering::SeqCst);
             let legs = pairs.iter().map(|pair| {
                 let (seconds, meters) = road(&pair["origin"], &pair["destination"]).unzip();
                 json!({ "id": pair["id"], "leg": { "routable": seconds.is_some(), "seconds": seconds, "meters": meters } })
             });
-            Ok::<_, StatusCode>(json!({ "routingIdentity": roads.map, "pairs": legs.collect::<Vec<_>>() }).to_string())
+            let answer = json!({ "routingIdentity": roads.map(), "pairs": legs.collect::<Vec<_>>() });
+            if let Some(next) = roads.next.lock().expect("no panic").take() {
+                *roads.map.lock().expect("no panic") = next;
+            }
+            Ok::<_, StatusCode>(answer.to_string())
         };
         // A straight line for each road.
         let route = async move |State(roads): State<Arc<Self>>, headers: HeaderMap, body: Bytes| {
@@ -186,7 +211,7 @@ impl Roads {
                 Some(json!({ "seconds": seconds, "meters": meters, "geometry": geometry }))
             });
             let legs: Vec<Value> = legs.collect::<Option<_>>().ok_or(StatusCode::UNPROCESSABLE_ENTITY)?;
-            Ok::<_, StatusCode>(json!({ "routingIdentity": roads.map, "legs": legs }).to_string())
+            Ok::<_, StatusCode>(json!({ "routingIdentity": roads.map(), "legs": legs }).to_string())
         };
         let router = Router::new().route("/health", get(health));
         let router = router.route("/internal/legs", post(legs)).route("/internal/route", post(route));

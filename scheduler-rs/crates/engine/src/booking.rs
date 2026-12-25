@@ -94,8 +94,8 @@ pub struct Found {
     pub finished: bool,
 }
 
-/// Searches every date for places in its windows. The dates take turns, one arrangement at a time, so a search that is
-/// told to stop has looked at each of them.
+/// Searches every date for places in its windows. However soon it is told to stop, it has looked at each date as it
+/// stands. After that the dates take turns, one arrangement at a time.
 ///
 /// # Errors
 /// When a date breaks the contract of [`Date`] or its day does not hold as it stands.
@@ -356,8 +356,8 @@ impl<'a> Search<'a> {
         Ok(search)
     }
 
-    /// Times the day as it stands. Nothing is searched when it has no windows, or when it would not hold any more once
-    /// the held slots end: whatever is offered has to hold then as well.
+    /// Times the day as it stands and tries the job in it. Nothing is searched when it has no windows, or when it would not
+    /// hold any more once the held slots end: whatever is offered has to hold then as well.
     fn stand(&mut self) -> Result<(), Refused> {
         let mut cost = 0;
         for (technician, who) in self.date.day.technicians.iter().enumerate() {
@@ -369,34 +369,36 @@ impl<'a> Search<'a> {
         self.cents = cents(cost);
         let routes: Vec<Vec<usize>> = self.date.day.technicians.iter().map(|who| who.route.clone()).collect();
         self.standing = routes.into_iter().enumerate().map(|(who, visits)| self.number(who, visits)).collect();
-        if self.standing.iter().all(|&line| self.lines[line].part.is_some()) {
-            self.shortlist = self.promising();
-            self.finished = self.date.starts.is_empty() || self.able.is_empty();
+        if !self.standing.iter().all(|&line| self.lines[line].part.is_some()) {
+            return Ok(());
         }
-        Ok(())
-    }
-
-    /// Weighs the next arrangement.
-    fn step(&mut self) {
-        if self.seen.is_empty() {
+        self.shortlist = self.promising();
+        if !(self.date.starts.is_empty() || self.able.is_empty()) {
             let standing = self.standing.clone();
             self.seen.insert(standing.clone());
             self.weigh(&standing, &self.able.clone());
             self.first = self.best.clone();
             self.bases = vec![standing].into_iter();
             self.depth = 1;
-        } else if let Some(next) = self.next() {
-            // Another way to an arrangement that was weighed before costs nothing.
-            if self.seen.insert(next.clone()) && next.iter().all(|&line| self.lines[line].part.is_some()) {
-                let cost = self.parts(&next).map(|part| part.cost).sum();
-                self.ranked.push((cost, next.clone()));
-                let able: Vec<usize> = self.shortlist.iter().copied().filter(|who| self.able.contains(who)).collect();
-                self.weigh(&next, &able);
-            }
-        } else {
-            self.finished = true;
+            self.finished = self.reach.arrangements <= 1;
         }
-        self.finished |= self.seen.len() >= self.reach.arrangements;
+        Ok(())
+    }
+
+    /// Weighs the next arrangement.
+    fn step(&mut self) {
+        let Some(next) = self.next() else {
+            self.finished = true;
+            return;
+        };
+        // Another way to an arrangement that was weighed before costs nothing.
+        if self.seen.insert(next.clone()) && next.iter().all(|&line| self.lines[line].part.is_some()) {
+            let cost = self.parts(&next).map(|part| part.cost).sum();
+            self.ranked.push((cost, next.clone()));
+            let able: Vec<usize> = self.shortlist.iter().copied().filter(|who| self.able.contains(who)).collect();
+            self.weigh(&next, &able);
+        }
+        self.finished = self.seen.len() >= self.reach.arrangements;
     }
 
     /// The next arrangement, or `None` when there is none within reach.

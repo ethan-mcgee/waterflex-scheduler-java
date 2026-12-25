@@ -39,6 +39,8 @@ pub struct Metrics {
     pub refused: Counter,
     /// Requests that the host cancelled while they were worked on here.
     pub cancelled: Counter,
+    /// Searches for offers that left out their second pass because others were waiting.
+    pub shed: Counter,
     /// Queued requests that were started here.
     pub started: Counter,
     /// Queued requests that had waited for too long.
@@ -109,12 +111,12 @@ impl Scheduler {
     pub fn metrics(&self) -> String {
         let (mut page, metrics) = (Page::default(), &self.metrics);
         page.one("scheduler_replica_info", "gauge", "What this replica does; always 1.", &[("role", "daily")], 1);
-        let (running, waiting) = self.admission.load();
+        let ((running, waiting), (booking, queued)) = (self.admission.load(), self.bookings.load());
         let limit = self.admission.slots();
         for (name, help, value) in [
             ("scheduler_admission_background_limit", "Calculations that this replica runs at once.", limit),
-            ("scheduler_admission_active", "Calculations that run now.", running),
-            ("scheduler_admission_queued", "Calculations that wait for a slot now.", waiting),
+            ("scheduler_admission_active", "Calculations and bookings that run now.", running + booking),
+            ("scheduler_admission_queued", "Calculations and bookings that wait for a slot now.", waiting + queued),
         ] {
             page.one(name, "gauge", help, &[], value);
         }
@@ -128,6 +130,11 @@ impl Scheduler {
                 "scheduler_requests_cancelled_total",
                 "Requests that the host cancelled while they were worked on.",
                 &metrics.cancelled,
+            ),
+            (
+                "scheduler_booking_refinement_shed_total",
+                "Searches for offers that left out their second pass because others were waiting.",
+                &metrics.shed,
             ),
             ("scheduler_daily_queue_started_total", "Queued requests started here.", &metrics.started),
             (

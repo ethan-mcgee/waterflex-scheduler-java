@@ -8,9 +8,10 @@ use crate::calculate::{calculate, effort, frozen};
 use crate::context::{self, Phase, Timer};
 use crate::draft::{Draft, Point};
 use crate::facts::Address;
+use crate::json;
 use crate::log;
 use crate::refused::Refused;
-use crate::request::{Operation, Request};
+use crate::request::{Operation, Request, digest};
 use crate::roads::Found;
 use crate::scheduler::{Scheduler, Stage, aside};
 use crate::store::Claim;
@@ -41,11 +42,18 @@ impl Scheduler {
             Ok(request) => request,
             Err(problem) => return problem.into(),
         };
-        let claim = match self.store.claim(tenant, operation, &request, lease(&request)).await {
+        let own = (request.request_id.as_str(), &*digest(&json::write(&*request)));
+        let claim = match self.store.claim(tenant, operation.name(), own, lease(&request)).await {
             Ok(claim) => claim,
             Err(declined) => return declined.reply::<Proposal>(),
         };
-        let refused = match self.answer(&claim, &request, Stage::Closed).await {
+        let end = self.answer(&claim, &request, Stage::Closed).await;
+        self.finish(&claim, end).await
+    }
+
+    /// What the host is told in the end. A request that has no answer is given back.
+    pub(crate) async fn finish(&self, claim: &Claim, end: Result<Reply, Refused>) -> Reply {
+        let refused = match end {
             Ok(reply) => return reply,
             Err(refused) => refused,
         };
@@ -53,30 +61,46 @@ impl Scheduler {
             self.metrics.refused.add(1);
         }
         let reply = refused.into();
-        self.release(&claim, &reply).await;
+        self.release(claim, &reply).await;
         reply
     }
 
     /// Works out the answer to a request and keeps it. Otherwise the claim is still the caller's. The work is given up
     /// when the host cancels the request and when the scheduler comes to this stage.
     pub(crate) async fn answer(&self, claim: &Claim, request: &Arc<Request>, last: Stage) -> Result<Reply, Refused> {
+        match self.unless_ended(claim, last, self.work_out(request)).await {
+            Ok((proposal, map)) if self.store.propose(claim, request, &map, &proposal).await? => {
+                Ok(Reply::new(Proposal::STATUS, &proposal))
+            }
+            Ok(_) => Err(self.cancel_counted()),
+            Err(refused) => self.settle(claim, refused).await,
+        }
+    }
+
+    /// Does something for a request, until the host cancels the request or the scheduler comes to this stage.
+    pub(crate) async fn unless_ended<T>(
+        &self,
+        claim: &Claim,
+        last: Stage,
+        work: impl Future<Output = Result<T, Refused>>,
+    ) -> Result<T, Refused> {
         // What loses is dropped, and the engine stops with it.
-        let found = tokio::select! {
-            found = self.work_out(request) => found,
-            () = self.cancelled(claim) => return Err(self.cancel_counted()),
-            () = self.reached(last) => return Err(Refused::Stopped),
-        };
-        let (reply, kept) = match found {
-            Ok((proposal, map)) => {
-                (Reply::new(Proposal::STATUS, &proposal), self.store.propose(claim, request, &map, &proposal).await?)
-            }
-            Err(Refused::Problem(problem)) if problem.error.settles() => {
+        tokio::select! {
+            done = work => done,
+            () = self.cancelled(claim) => Err(self.cancel_counted()),
+            () = self.reached(last) => Err(Refused::Stopped),
+        }
+    }
+
+    /// Keeps the problem that a request ended with, if it would meet that every time. Then it is the answer.
+    pub(crate) async fn settle(&self, claim: &Claim, refused: Refused) -> Result<Reply, Refused> {
+        match refused {
+            Refused::Problem(problem) if problem.error.settles() => {
                 let kept = self.store.refuse(claim, &problem).await?;
-                (problem.into(), kept)
+                if kept { Ok(problem.into()) } else { Err(self.cancel_counted()) }
             }
-            Err(refused) => return Err(refused),
-        };
-        if kept { Ok(reply) } else { Err(self.cancel_counted()) }
+            refused => Err(refused),
+        }
     }
 
     /// Gives a request back that ended with something that is not its answer.
@@ -98,7 +122,7 @@ impl Scheduler {
         }
     }
 
-    fn cancel_counted(&self) -> Refused {
+    pub(crate) fn cancel_counted(&self) -> Refused {
         self.metrics.cancelled.add(1);
         cancelled().into()
     }

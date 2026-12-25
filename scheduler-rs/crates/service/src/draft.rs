@@ -192,6 +192,18 @@ impl<'a> Draft<'a> {
         Some(draft)
     }
 
+    /// The same with only those of its technicians that are wanted.
+    #[must_use]
+    pub fn only(&self, wanted: impl Fn(&str) -> bool) -> Self {
+        let mut draft = Self { seats: Vec::new(), stops: Vec::new(), skipped: self.skipped.clone(), ..*self };
+        for (seat, stops) in self.routes().filter(|(seat, _)| wanted(&seat.day.technician_id)) {
+            let first = draft.stops.len();
+            draft.stops.extend(stops);
+            draft.seats.push(Seat { route: first..draft.stops.len(), ..seat.clone() });
+        }
+        draft
+    }
+
     /// Adds a visit that is in nobody's route, and tells its position among all of them.
     pub fn add(&mut self, stop: Stop<'a>) -> usize {
         self.stops.push(stop);
@@ -414,7 +426,7 @@ impl<'a> Draft<'a> {
     /// The route of this technician as an answer tells it.
     #[must_use]
     pub fn route(&self, technician: usize, route: &engine::checker::PlannedRoute) -> PlannedRoute {
-        let (day, at) = (self.seats[technician].day, |second: i64| Instant::at(self.origin() + second));
+        let (day, at) = (self.seats[technician].day, |second| self.date.at(second));
         let visits = route.trips.iter().flat_map(|trip| trip.visits.iter().zip(&trip.arrivals));
         let stops = visits.zip(0..).map(|((&visit, &arrival), sequence)| {
             let stop = &self.stops[visit];

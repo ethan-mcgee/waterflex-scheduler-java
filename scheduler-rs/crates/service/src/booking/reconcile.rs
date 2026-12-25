@@ -4,6 +4,7 @@
 //! Whether the routes still hold with it is for the caller to find out, who has the roads.
 
 use super::state::{DayState, HoldState, TechnicianState, Version};
+use crate::answer::{ErrorCode, Problem};
 use crate::draft::Draft;
 use crate::facts::TechnicianDayVersion;
 use crate::json::named;
@@ -77,14 +78,7 @@ impl HostDay {
     /// The state to go on with, given what is stored. The slots that are held for `job` end, because it has a new search.
     #[must_use]
     pub fn reconcile(&self, stored: Option<DayState>, job: Option<&str>, now: Instant) -> Reconciled {
-        let Some(stored) = stored else { return self.start_over(&DayState::default(), BTreeMap::new()) };
-        let ending = |hold: &HoldState| {
-            let superseded = || (job == Some(&hold.job_id)).then_some(Ending::Superseded);
-            if hold.expires_at <= now { Some(Ending::Expired) } else { superseded() }
-        };
-        let ended = stored.holds.iter().filter_map(|(id, hold)| Some((id.clone(), ending(hold)?)));
-        let ended: BTreeMap<String, Ending> = ended.collect();
-        let kept = stored.without(|visit| ended.contains_key(visit));
+        let Reconciled { state: kept, ended } = Reconciled::new(stored.unwrap_or_default(), job, now);
         match self.follow(&kept, now) {
             Some(state) => Reconciled { state, ended },
             None => self.start_over(&kept, ended),
@@ -132,10 +126,32 @@ impl HostDay {
 }
 
 /// What the scheduler goes on with.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, Default, PartialEq)]
 pub struct Reconciled {
     /// The new state of the date.
     pub state: DayState,
     /// The slots that are not held any more, by their IDs.
     pub ended: BTreeMap<String, Ending>,
+}
+
+impl Reconciled {
+    /// What is stored of a date without the slots whose time is over and without those that are held for `job`, because it
+    /// has a new search. This is all there is to do on a date that the host says nothing about.
+    #[must_use]
+    pub fn new(stored: DayState, job: Option<&str>, now: Instant) -> Self {
+        let ending = |hold: &HoldState| {
+            let superseded = || (job == Some(&hold.job_id)).then_some(Ending::Superseded);
+            if hold.expires_at <= now { Some(Ending::Expired) } else { superseded() }
+        };
+        let ended = stored.holds.iter().filter_map(|(id, hold)| Some((id.clone(), ending(hold)?)));
+        let ended: BTreeMap<String, Ending> = ended.collect();
+        Self { state: stored.without(|visit| ended.contains_key(visit)), ended }
+    }
+}
+
+/// What a host is told whose snapshot is from before these versions.
+pub(super) fn stale(changed: Vec<TechnicianDayVersion>) -> Problem {
+    let what = "The snapshot is older than one already used for these technician-days; rebuild it from current records and \
+        retry with a new requestId";
+    Problem { changed, ..Problem::new(ErrorCode::Stale, what) }
 }

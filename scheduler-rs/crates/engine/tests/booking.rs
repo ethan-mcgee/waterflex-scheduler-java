@@ -343,27 +343,35 @@ fn weighs_the_day_as_it_stands_first() {
     assert!(better > 50, "only {better} windows are better after a move");
 }
 
-/// So a search that is told to stop has looked at every date, if only as it stands.
+#[test]
+fn a_search_that_is_stopped_at_once_has_looked_at_every_date() {
+    let dates: Vec<Date> = (0..3).map(|date| booking_date(3_000 + date)).collect();
+    let first = search(&dates, Reach::default().standing(), || true).expect("dates that hold");
+    assert!(first.iter().all(|found| found.finished && found.windows.iter().any(|slots| !slots.is_empty())));
+    let found = search(&dates, Reach::default(), || true).expect("dates that hold");
+    for (found, first) in found.iter().zip(&first) {
+        assert!(!found.finished);
+        assert_eq!((&found.windows, &found.shortlist), (&first.windows, &first.shortlist));
+    }
+}
+
+/// So one with many arrangements does not keep the others from being looked at.
 #[test]
 fn the_dates_take_turns() {
     let dates: Vec<Date> = (0..3).map(|date| booking_date(3_000 + date)).collect();
-    let first = search(&dates, Reach::default().standing(), || false).expect("dates that hold");
-    assert!(first.iter().all(|found| found.windows.iter().any(|slots| !slots.is_empty())), "each has a place");
-    for weighed in 0..=3 {
+    let after = |arrangements: usize| Reach { arrangements, ..Reach::default() };
+    for weighed in 0..=7 {
         let asked = Cell::new(0);
-        // It asks once for every round and once before every arrangement.
+        // It asks before every round of the three dates and before every arrangement.
         let stop = || {
             asked.set(asked.get() + 1);
-            asked.get() > 1 + weighed
+            asked.get() > weighed + weighed / 3 + 1
         };
         let found = search(&dates, Reach::default(), stop).expect("dates that hold");
-        for (date, (found, first)) in found.iter().zip(&first).enumerate() {
-            assert!(!found.finished);
-            if date < weighed {
-                assert_eq!(found.windows, first.windows, "date {date} after {weighed}");
-            } else {
-                assert!(found.windows.iter().all(Vec::is_empty), "date {date} after {weighed}");
-            }
+        for (date, found) in found.iter().enumerate() {
+            let turns = (weighed + 2 - date) / 3;
+            let alone = search(&dates[date..=date], after(1 + turns), || false).expect("dates that hold");
+            assert_eq!(found.windows, alone[0].windows, "date {date} after {weighed}");
         }
     }
 }

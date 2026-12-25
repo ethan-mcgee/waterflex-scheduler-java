@@ -78,7 +78,7 @@ impl InsertionRequest {
         } else if self.snapshot.technician_days.len() > MOST_DAYS {
             Err(format!("A route insertion covers at most {MOST_DAYS} technician-days"))
         } else {
-            self.job.new_to(&self.snapshot)
+            self.snapshot.lacks(&self.job.id)
         }
     }
 

@@ -93,7 +93,7 @@ impl OffersRequest {
             return Err(format!("Technician-day {} on {} is outside the horizon", day.technician_id, day.service_date));
         }
         Version::check(&self.snapshot.technician_days)?;
-        self.job.new_to(&self.snapshot)
+        self.snapshot.lacks(&self.job.id)
     }
 
     /// The addresses that the host sent without coordinates.
@@ -117,7 +117,7 @@ impl OffersRequest {
 
 /// Checks that `sequence` puts every technician's appointments of a date in the order in which they start. Those that start
 /// at the same moment have to be in the order of their IDs.
-fn in_one_order(appointments: &[Appointment]) -> Result<(), Problem> {
+pub(super) fn in_one_order(appointments: &[Appointment]) -> Result<(), Problem> {
     let mut visits: Vec<&Appointment> = appointments.iter().collect();
     visits.sort_unstable_by_key(|visit| (&visit.technician_id, visit.service_date, visit.sequence));
     let mut days =

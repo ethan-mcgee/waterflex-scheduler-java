@@ -2,6 +2,7 @@
 
 use crate::admission::Admission;
 use crate::answer::{ErrorCode, Problem, Reply};
+use crate::booking::Turns;
 use crate::context::{Phase, Timer};
 use crate::draft::Point;
 use crate::facts::{Address, Snapshot};
@@ -35,6 +36,11 @@ pub struct Scheduler {
     pub(crate) admission: Admission,
     /// How many more insertions may be worked out now.
     pub(crate) insertions: Semaphore,
+    pub(crate) bookings: Turns,
+    /// How long the second pass of a search for offers may take when it could be left out.
+    pub(crate) refinement: Duration,
+    /// How much of its time a search for offers keeps for storing them.
+    pub(crate) storing: Duration,
     pub(crate) queue: Queue,
     pub(crate) metrics: Metrics,
     /// How many threads a calculation has.
@@ -107,6 +113,9 @@ impl Scheduler {
             places: Places::new(settings.geocoder, caller),
             admission: Admission::new(settings.searches),
             insertions: Semaphore::new(settings.insertions),
+            bookings: Turns::new(settings.bookings),
+            refinement: settings.refinement,
+            storing: settings.storing,
             queue: settings.queue,
             metrics: Metrics::default(),
             threads: settings.threads,

@@ -529,3 +529,27 @@ fn searches_as_long_as_the_client_asked() {
     let found = effort(&request(&changes).snapshot.policy, 1);
     assert_eq!((found.cost, found.fairness), (Limits { time: seconds(10), threads: 1, ..Limits::default() }, None));
 }
+
+#[test]
+fn keeps_the_problems_that_would_come_back_every_time() {
+    let kept = |code: &&str| ErrorCode::named(code).expect("a code").settles();
+    let codes = [
+        "INVALID_REQUEST",
+        "NOT_FOUND",
+        "STALE",
+        "NOT_COMMITTABLE",
+        "HOLD_UNAVAILABLE",
+        "INCOMPLETE_FACTS",
+        "CURRENT_ROUTES_INFEASIBLE",
+    ];
+    assert!(codes.iter().all(kept));
+    let codes = [
+        "BUSY",
+        "ROUTING_UNAVAILABLE",
+        "CALCULATION_UNAVAILABLE",
+        "SERVICE_UNAVAILABLE",
+        "CANCELLED",
+        "INTERNAL_ERROR",
+    ];
+    assert!(!codes.iter().any(kept));
+}

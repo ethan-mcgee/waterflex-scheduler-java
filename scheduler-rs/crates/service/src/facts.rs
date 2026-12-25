@@ -236,6 +236,18 @@ impl Policy {
         Duration::from_secs((self.cost_search_seconds + self.fairness_search_seconds).unsigned_abs())
     }
 
+    /// How long a call about a booking may take.
+    #[must_use]
+    pub fn booking_time(&self) -> Duration {
+        Duration::from_millis(self.booking_deadline_ms.unsigned_abs())
+    }
+
+    /// How long a search for offers may be refined that could do without; `None` leaves it to the scheduler.
+    #[must_use]
+    pub fn refinement_time(&self) -> Option<Duration> {
+        self.booking_refinement_ms.map(|time| Duration::from_millis(time.unsigned_abs()))
+    }
+
     fn read(node: Node) -> Result<Self, Invalid> {
         let known = ["fairnessBudget", "dailySearch", "costSearchSeconds", "fairnessSearchSeconds"];
         let rest = ["bookingDeadlineMs", "regularWindowThreshold", "bookingRefinementMs", "unimprovedSearchSeconds"];
@@ -473,18 +485,6 @@ impl Job {
             location: object.required("location", Location::read)?,
         })
     }
-
-    /// Checks that nothing in the snapshot has the job's ID yet.
-    pub(crate) fn new_to(&self, snapshot: &Snapshot) -> Result<(), String> {
-        let id = &self.id;
-        if snapshot.technician_days.iter().any(|day| day.technician_id == *id) {
-            Err(format!("job.id {id} is also a technician ID"))
-        } else if snapshot.appointments.iter().any(|visit| visit.id == *id) {
-            Err(format!("job.id {id} is already an appointment in the snapshot"))
-        } else {
-            Ok(())
-        }
-    }
 }
 
 /// Everything a calculation needs to know. No fact appears twice or refers to one that is missing.
@@ -529,6 +529,17 @@ impl Snapshot {
     pub fn addresses(&self) -> impl Iterator<Item = &Address> {
         let ends = self.technician_days.iter().flat_map(|day| [&day.start, &day.end]);
         ends.chain(self.appointments.iter().map(|visit| &visit.location)).filter_map(Location::unknown)
+    }
+
+    /// Checks that nothing has the ID of this job yet.
+    pub(crate) fn lacks(&self, job: &str) -> Result<(), String> {
+        if self.technician_days.iter().any(|day| day.technician_id == job) {
+            Err(format!("job.id {job} is also a technician ID"))
+        } else if self.appointments.iter().any(|visit| visit.id == job) {
+            Err(format!("job.id {job} is already an appointment in the snapshot"))
+        } else {
+            Ok(())
+        }
     }
 
     /// Checks that no technician-day is on another date. The appointments are then on this one as well.

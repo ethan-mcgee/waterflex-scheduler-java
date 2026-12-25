@@ -1,6 +1,6 @@
 # Rust scheduler
 
-The engine that will plan technician days in place of Timefold, and the service that will replace the Java scheduler. The service answers every call of the contract over HTTP but those for bookings. The daily pool of the VM and of the local stack runs it when `SCHEDULER_DAILY_ENGINE` is `rs` ([the runbook](../docs/operations-runbook.md#the-rust-scheduler)), and no deployment has it set yet. The policy it implements is in [docs/scheduler-policy.md](../docs/scheduler-policy.md), "Planned policy for the Rust scheduler".
+The engine that will plan technician days in place of Timefold, and the service that will replace the Java scheduler. The service answers every call of the contract over HTTP. The daily pool of the VM and of the local stack runs it when `SCHEDULER_DAILY_ENGINE` is `rs` ([the runbook](../docs/operations-runbook.md#the-rust-scheduler)), and no deployment has it set yet. The policy it implements is in [docs/scheduler-policy.md](../docs/scheduler-policy.md), "Planned policy for the Rust scheduler".
 
 ## Layout
 
@@ -16,7 +16,7 @@ The engine that will plan technician days in place of Timefold, and the service 
   - `pricing.rs`: every route of one technician that is worth more than it costs.
   - `generate.rs`: the lower bound, and the best plan that can be made of all routes seen.
   - `fairness.rs`: the fairest plan that costs little more than the cheapest one.
-  - `booking.rs`: the windows a new job can have, and the offers that can be held side by side. The service does not call it yet.
+  - `booking.rs`: the windows a new job can have, and the offers that can be held side by side.
   - `replan.rs`: the day after a change, for a repair or a day in progress.
   - `diagnosis.rs`: what a route that does not hold breaks, in numbers.
   - `interrupt.rs`: stops the integer solver when a search is cancelled. This is the only unsafe code.
@@ -31,7 +31,7 @@ The engine that will plan technician days in place of Timefold, and the service 
   - `api.rs`, `health.rs`, `log.rs`: the calls with their tokens and headers, `/health`, and the log.
   - `proposals.rs`, `admission.rs`: a request from its body to its answer, and how many are worked out at once.
   - `commit.rs`: the visits of a proposal that a host has to write.
-  - `booking.rs`, `booking/`: requests for the arrival windows of a new job, and what is kept of each date: the held slots, and how they go on when the host changes its routes. No call uses it yet.
+  - `booking.rs`, `booking/`: a booking from the request for arrival windows to the appointment, and what is kept of each date: the held slots, and how they go on when the host changes its routes.
   - `evaluate.rs`, `geometry.rs`, `insert.rs`: whether the routes of a host hold and what they cost, their lines on the map, and every place that another job could have in them.
   - `refused.rs`: what a host is told when it does not get what it asked for.
   - `store.rs`: the tables shared with the Java scheduler.
@@ -190,18 +190,47 @@ Each answer is a function of the request, the places and the roads alone, so the
 - **The same commit sent twice at once:** Both calls get the same receipt, because the second waits for the first. Java gives the second a 429.
 - **A scheduler that ends in between:** Nothing has happened then, and the request can be sent again at once.
 
+## Bookings
+
+A customer who needs a visit chooses between up to four arrival windows. Each of them is a slot that is held for 10 minutes: the scheduler plans with it, though the host does not know of it. Four calls lead from the job to the appointment:
+
+- **`POST /api/v1/booking/offers`:** Finds windows on the dates of a horizon and holds a slot in each. The slots of the job's last search end with it.
+- **`POST /api/v1/booking/offers/{offerId}/select`:** Keeps the slot that the customer chose and gives the others back.
+- **`POST /api/v1/booking/offers/{offerId}/release`:** Gives all of them back.
+- **`POST /api/v1/booking/holds/{holdId}/confirm`:** Makes the slot an appointment. The receipt has every visit that the host has to write, those that were moved to make room among them.
+
+For each date in a metro, a row has the routes that the scheduler plans with, the held slots, and the appointments that the host is known to have. Nobody watches the host. Each call that reads a date brings the row together with the host's snapshot, so a slot can be lost by the search of another customer, which finds that the host has changed a route that the slot depends on.
+
+A search goes through these steps:
+
+1. It waits for its turn. A replica works on 8 bookings at once, of which one client can have 6. A search that gets no turn in time ends with a 429.
+2. It reads its dates with their versions, the addresses and the roads.
+3. The first pass tries the job in the days as they stand. The engine needs a few milliseconds for that, so it is never cut short. When the roads come too late for the deadline, the search ends with a 503.
+4. The second pass moves other visits as well, until a second before the deadline. When the first pass has found more windows than the client's `regularWindowThreshold`, the search could do without it. Then it has `bookingRefinementMs`, or else 2 seconds, and is left out while another booking waits for its turn.
+5. The offers are stored if no other booking has written the dates of their slots since step 2. Otherwise the search goes back there, and when that has happened three times it ends with a 429.
+
+So nobody waits for a search to think. A date is only locked to be written, and several dates in one order that the Java scheduler shares. Two searches for one job are stored one after the other, so that only the slots of the last one are held.
+
+An answer that the same request would get every time is kept, a 409 too. The two schedulers work on the same rows and differ in these places:
+
+- **Days that do not hold:** A technician-day whose own appointments do not hold is left out of the search and named in the answer. Java fails with a 500. A slot of somebody else on that date can still be confirmed.
+- **Shifts that start within an hour:** The windows start on the hour, as the contract says. In Java they start at the minute of the shift.
+- **Time:** Java gives up when the first pass is not done a second before the deadline. Here it may go on until the deadline itself. A confirm takes no turn, because it is done within milliseconds.
+- **Versions:** A `lastModified` before 1970 or after 2262 is a 400. Java cannot store it and fails with a 500.
+
 ## The server
 
 `scheduler` answers these calls, and every other path of the contract with a 404:
 
 - `POST /api/v1/daily/proposals` and `POST /api/v1/repairs/proposals`
 - `POST /api/v1/daily/proposals/{proposalId}/commit`
+- `POST /api/v1/booking/offers`, with `/{offerId}/select` and `/{offerId}/release`, and `POST /api/v1/booking/holds/{holdId}/confirm`
 - `POST /api/v1/routes/evaluate`, `POST /api/v1/routes/geometry` and `POST /api/v1/routes/insertions`
 - `GET` and `DELETE /api/v1/requests/{requestId}`
 - `GET /api/v1/whoami`
 - `GET /health` and `GET /health/live`
 
-The proxies send the daily pool only the proposals and the requests. The others go to the booking pool, which has to answer soon, so the Rust scheduler gets them once it can take that pool as a whole.
+The proxies send the daily pool only the proposals and the requests. The others go to the booking pool, which still runs the Java scheduler.
 
 It works beside a Java scheduler on the same database and needs its migrations: `/health` names a migration that is missing or was changed. The Java scheduler also issues the tokens.
 
@@ -260,6 +289,9 @@ The settings have the names that the Java scheduler gives them, so one deploymen
 - **`GEOCODING_MODE`, `NOMINATIM_URL`:** `NOMINATIM` looks addresses up. Without it, a place needs coordinates.
 - **`SCHEDULER_SEARCH_BACKGROUND_LIMIT`:** 1 calculation at once.
 - **`SCHEDULER_INSERTIONS_CONCURRENT_LIMIT`:** 4 calls at once that look for a job's places, beside the calculations.
+- **`SCHEDULER_BOOKING_CONCURRENT_LIMIT`:** 8 bookings at once, which the Java scheduler does not have. They wait for roads and for the database most of the time.
+- **`SCHEDULER_BOOKING_REFINEMENT_MS`:** 2000 milliseconds for the second pass of a booking that could do without it, unless the client says otherwise.
+- **`SCHEDULER_BOOKING_PUBLISH_RESERVE_MS`:** 1000 milliseconds that a search for offers keeps for storing them.
 - **`SCHEDULER_SEARCH_THREADS`:** the threads of one calculation, which the Java scheduler does not have. By default the calculations share the processors.
 - **`SCHEDULER_DAILY_QUEUE_WORKERS`:** 1 worker. With 0 the queue is left to other replicas.
 - **`SCHEDULER_DAILY_QUEUE_POLL_MS`:** 500 milliseconds between looks into the queue. A request that comes through this replica is taken at once.
@@ -414,8 +446,8 @@ The tests hold the engine and the service to independent sources:
 - `java_booking_days` reads 100 made-up requests for offers and what was stored of their dates, with held slots, moves that the host does not know of and faults. It requires that the service refuses the same snapshots as late as the Java scheduler does, that it goes on with the same state, and that the same slots are lost for the same reason. Both schedulers work on the same rows, so it must also write a state and an answer byte for byte as Java does.
 - `booking_days` goes through the rules by which a held slot stands or is lost one at a time, and through the words of a refusal.
 - `java_addresses` asks a made-up Nominatim about 200 addresses. It requires the searches that the Java scheduler makes and the house that it chooses, or none.
-- `server` calls the program's API over HTTP with a real database and made-up services beside it. It covers tokens, answers that are kept, requests that are given back, a busy scheduler, a host that hangs up, a database that goes away, the queue, cancelling, commits, the metrics, what is deleted at night and the end of the program. It takes every place that is offered for a job and requires that the day holds with it, at the cost that was told.
-- `requests` has the words of a 400, and what the Java scheduler has no answer to compare with: fractions of a second, the hour that freezes a day, and the two requests above that make it fail.
+- `server` calls the program's API over HTTP with a real database and made-up services beside it. It covers tokens, answers that are kept, requests that are given back, a busy scheduler, a host that hangs up, a database that goes away, the queue, cancelling, commits, bookings, the metrics, what is deleted at night and the end of the program. A booking goes from its search to the receipt there, several at once and with dates that change in between. It takes every place that is offered for a job and requires that the day holds with it, at the cost that was told.
+- `requests` has the words of a 400, which answers are kept, and what the Java scheduler has no answer to compare with: fractions of a second, the hour that freezes a day, and the two requests above that make it fail.
 
 After an intended change to the Java scheduler, write the fixtures again from the repository root:
 

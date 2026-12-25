@@ -253,7 +253,7 @@ impl ErrorCode {
     /// Whether the same request would meet this problem every time, so that it is the request's answer.
     #[must_use]
     pub fn settles(self) -> bool {
-        matches!(self, Self::IncompleteFacts | Self::CurrentRoutesInfeasible)
+        !(self.retryable() || matches!(self, Self::Cancelled | Self::InternalError))
     }
 
     /// The HTTP status that a problem with this code is answered with, unless the protocol itself has a closer one.

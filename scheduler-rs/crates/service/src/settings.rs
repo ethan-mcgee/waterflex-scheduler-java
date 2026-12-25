@@ -31,6 +31,13 @@ pub struct Settings {
     pub searches: usize,
     /// `SCHEDULER_INSERTIONS_CONCURRENT_LIMIT`: how many insertions are worked out at once, beside the calculations.
     pub insertions: usize,
+    /// `SCHEDULER_BOOKING_CONCURRENT_LIMIT`: how many searches for offers are worked on at once, beside both.
+    pub bookings: usize,
+    /// `SCHEDULER_BOOKING_REFINEMENT_MS`: how long the second pass of such a search may take when it could be left out,
+    /// unless the client has chosen that. With 0 it is left out.
+    pub refinement: Duration,
+    /// `SCHEDULER_BOOKING_PUBLISH_RESERVE_MS`: how much of its time such a search keeps for storing its offers.
+    pub storing: Duration,
     /// `SCHEDULER_SEARCH_THREADS`: how many threads each of them has. By default they share the processors.
     pub threads: usize,
     /// `SCHEDULER_DAILY_QUEUE_WORKERS`, `_POLL_MS`, `_MAX_WAIT_MINUTES` and `_TENANT_LIMIT`: how the queue is worked off.
@@ -116,6 +123,9 @@ impl Settings {
             geocoder,
             searches,
             insertions: whole(set, "SCHEDULER_INSERTIONS_CONCURRENT_LIMIT", 4, 1..=64)?,
+            bookings: whole(set, "SCHEDULER_BOOKING_CONCURRENT_LIMIT", 8, 1..=64)?,
+            refinement: millis("SCHEDULER_BOOKING_REFINEMENT_MS", 2000, 0..=3000)?,
+            storing: millis("SCHEDULER_BOOKING_PUBLISH_RESERVE_MS", 1000, 100..=4000)?,
             threads: whole(set, "SCHEDULER_SEARCH_THREADS", (processors / searches).max(1), 1..=64)?,
             queue,
             drain: millis("SCHEDULER_DAILY_QUEUE_DRAIN_MS", 25_000, 0..=600_000)?,
@@ -191,7 +201,8 @@ mod tests {
     fn has_a_default_for_everything_but_the_metros() {
         let settings = read(&[("NOMINATIM_URL", "nothing"), ("SCHEDULER_DB_POOL_SIZE", " ")]).expect("defaults");
         assert_eq!((settings.port, settings.connections), (8000, 10));
-        assert_eq!((settings.searches, settings.insertions), (1, 4));
+        assert_eq!((settings.searches, settings.insertions, settings.bookings), (1, 4, 8));
+        assert_eq!((settings.refinement, settings.storing), (Duration::from_secs(2), Duration::from_secs(1)));
         assert_eq!(settings.threads, available_parallelism().map_or(1, usize::from));
         assert_eq!((settings.release.as_str(), settings.revision.as_str()), ("dev", "dev"));
         assert_eq!(settings.grace, Duration::from_secs(30));
@@ -233,6 +244,9 @@ mod tests {
             ("NOMINATIM_URL", "http://nominatim:8080"),
             ("SCHEDULER_SEARCH_BACKGROUND_LIMIT", "2"),
             ("SCHEDULER_INSERTIONS_CONCURRENT_LIMIT", "6"),
+            ("SCHEDULER_BOOKING_CONCURRENT_LIMIT", "5"),
+            ("SCHEDULER_BOOKING_REFINEMENT_MS", "0"),
+            ("SCHEDULER_BOOKING_PUBLISH_RESERVE_MS", "800"),
             ("SCHEDULER_SEARCH_THREADS", "3"),
             ("SCHEDULER_DAILY_QUEUE_WORKERS", "0"),
             ("HOSTNAME", "0123456789ab"),
@@ -264,6 +278,8 @@ mod tests {
         );
         assert_eq!(settings.geocoder.map(|base| base.to_string()).as_deref(), Some("http://nominatim:8080"));
         assert_eq!((settings.searches, settings.insertions, settings.threads), (2, 6, 3));
+        assert_eq!((settings.bookings, settings.refinement), (5, Duration::ZERO));
+        assert_eq!(settings.storing, Duration::from_millis(800));
         let Queue { workers, name, poll, longest_wait, limit, .. } = &settings.queue;
         assert_eq!((*workers, name.as_str(), *limit), (0, "0123456789ab", 7));
         assert_eq!((*poll, *longest_wait), (Duration::from_millis(250), Duration::from_secs(1800)));
@@ -278,6 +294,8 @@ mod tests {
             ("SERVER_PORT", "70000", "must be a whole number from 0 to 65535 and is 70000"),
             ("SCHEDULER_DB_POOL_SIZE", "1", "must be a whole number from 2 to 1000 and is 1"),
             ("SCHEDULER_INSERTIONS_CONCURRENT_LIMIT", "0", "must be a whole number from 1 to 64 and is 0"),
+            ("SCHEDULER_BOOKING_CONCURRENT_LIMIT", "0", "must be a whole number from 1 to 64 and is 0"),
+            ("SCHEDULER_BOOKING_REFINEMENT_MS", "3001", "must be a whole number from 0 to 3000 and is 3001"),
             ("SCHEDULER_SEARCH_THREADS", "two", "must be a whole number from 1 to 64 and is two"),
             ("SCHEDULER_SHUTDOWN_GRACE", "30", "must be a number of seconds such as 30s"),
             ("SCHEDULER_DAILY_QUEUE_WORKERS", "9", "must be a whole number from 0 to 8 and is 9"),

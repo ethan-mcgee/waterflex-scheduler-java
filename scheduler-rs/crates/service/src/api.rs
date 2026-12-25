@@ -39,6 +39,10 @@ pub fn router(scheduler: Arc<Scheduler>) -> Router {
         .route("/daily/proposals", post(daily))
         .route("/daily/proposals/{proposalId}/commit", post(commit))
         .route("/repairs/proposals", post(repair))
+        .route("/booking/offers", post(offer))
+        .route("/booking/offers/{offerId}/select", post(select))
+        .route("/booking/offers/{offerId}/release", post(release))
+        .route("/booking/holds/{holdId}/confirm", post(confirm))
         .route("/routes/evaluate", post(evaluate))
         .route("/routes/geometry", post(draw))
         .route("/routes/insertions", post(insert))
@@ -106,6 +110,41 @@ async fn commit(
     Text(body): Text,
 ) -> Reply {
     scheduler.commit(&tenant, &named(id), &body).await
+}
+
+async fn offer(
+    State(scheduler): State<Arc<Scheduler>>,
+    Extension(Tenant(tenant)): Extension<Tenant>,
+    Text(body): Text,
+) -> Reply {
+    scheduler.offer(&tenant, &body).await
+}
+
+async fn select(
+    State(scheduler): State<Arc<Scheduler>>,
+    Extension(Tenant(tenant)): Extension<Tenant>,
+    id: Result<Path<String>, PathRejection>,
+    Text(body): Text,
+) -> Reply {
+    scheduler.select(&tenant, &named(id), &body).await
+}
+
+async fn release(
+    State(scheduler): State<Arc<Scheduler>>,
+    Extension(Tenant(tenant)): Extension<Tenant>,
+    id: Result<Path<String>, PathRejection>,
+    Text(body): Text,
+) -> Reply {
+    scheduler.give_back(&tenant, &named(id), &body).await
+}
+
+async fn confirm(
+    State(scheduler): State<Arc<Scheduler>>,
+    Extension(Tenant(tenant)): Extension<Tenant>,
+    id: Result<Path<String>, PathRejection>,
+    Text(body): Text,
+) -> Reply {
+    scheduler.confirm(&tenant, &named(id), &body).await
 }
 
 async fn evaluate(State(scheduler): State<Arc<Scheduler>>, Text(body): Text) -> Reply {
