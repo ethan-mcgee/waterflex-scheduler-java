@@ -10,10 +10,10 @@
 #
 # The scheduler runs as two pools of the same image behind scheduler-proxy, the one address WaterFlex Software calls:
 # booking replicas (SCHEDULER_ROLE=booking) answer booking searches, confirms and route calls, and daily replicas
-# (SCHEDULER_ROLE=daily) answer daily and repair proposals and run the queued ones. Scale a pool by its replica count
-# and its per-replica CPU and memory; each limit applies to every replica of the pool. The defaults fill the VM's 8 vCPU
-# (booking 2, daily 2, routing 2, Postgres 1, proxy 0.5, Prometheus 0.5; infra/test_vm_cpu_budget.py), so scaling one
-# means lowering another.
+# (SCHEDULER_ROLE=daily) answer daily and repair proposals and run the queued ones. The daily pool can run the Rust
+# scheduler instead (SCHEDULER_DAILY_ENGINE). Scale a pool by its replica count and its per-replica CPU and memory; each
+# limit applies to every replica of the pool. The defaults fill the VM's 8 vCPU (booking 2, daily 2, routing 2, Postgres
+# 1, proxy 0.5, Prometheus 0.5; infra/test_vm_cpu_budget.py), so scaling one means lowering another.
 name: scheduler-vm
 
 # No Linux capabilities and no way to gain privileges: the services built here (uid 10001, their Dockerfiles) and
@@ -136,9 +136,16 @@ services:
         limits: { cpus: "${SCHEDULER_BOOKING_CPUS:-2}", memory: "${SCHEDULER_BOOKING_MEMORY:-2g}" }
 
   # Daily pool: throughput. Each replica runs up to SCHEDULER_DAILY_BACKGROUND_LIMIT daily calculations at once (at
-  # most its search capacity), with as many queue workers.
+  # most its search capacity), with as many queue workers. SCHEDULER_DAILY_ENGINE=rs runs the Rust scheduler
+  # (scheduler-rs) here; without it the pool runs the Java one, like the booking pool. Both work on the same database and
+  # queue, so the pool can change over at any time (docs/operations-runbook.md, "The Rust scheduler").
   scheduler-daily:
     <<: *scheduler-replica
+    image: ${SCHEDULER_IMAGE:-waterflex-scheduler-${SCHEDULER_DAILY_ENGINE:-engine}:${SCHEDULER_REVISION:-dev}}
+    build:
+      context: ../..
+      dockerfile: scheduler-${SCHEDULER_DAILY_ENGINE:-service}/Dockerfile
+      args: { RELEASE: "${SCHEDULER_RELEASE:-dev}", REVISION: "${SCHEDULER_REVISION:-dev}" }
     environment:
       <<: *scheduler-runtime
       SCHEDULER_ROLE: daily

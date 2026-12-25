@@ -42,7 +42,7 @@ updates:
   # Images are pinned by digest; these move the tag and digest together. The Compose files name only images built here, so
   # every pin is in a Dockerfile (infra/test_container_hardening.py checks both).
   - package-ecosystem: docker
-    directories: [/web, /scheduler-service, /routing-service, /infra/map-import, '/infra/images/*']
+    directories: [/web, /scheduler-service, /scheduler-rs, /routing-service, /infra/map-import, '/infra/images/*']
     schedule:
       interval: weekly
       day: monday

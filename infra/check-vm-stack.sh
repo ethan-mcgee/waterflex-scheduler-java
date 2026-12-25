@@ -8,7 +8,8 @@
 #   bash infra/check-vm-stack.sh [<output directory> [all | proxy | failover]]
 #
 # CI runs the two parts on separate runners: "proxy" is every check up to the conformance kit, "failover" the two on
-# replicas that hang or stop. Without a part, both run.
+# replicas that hang or stop. Without a part, both run. With SCHEDULER_DAILY_ENGINE=rs in its environment the daily pool
+# runs the Rust scheduler (CI's "Rust daily pool over HTTPS" runs "proxy" so).
 #
 # It checks that every service is healthy and runs with the users and capabilities deploy/vm/docker-compose.yml sets;
 # that Prometheus accepts its configuration and scrapes both pools; the proxy's TLS versions, HTTP/2 and JSON refusals;
@@ -68,6 +69,12 @@ if runs proxy; then
       *) expect "$service runs as uid 10001" 10001 "$uid"; expect "$service has no capabilities" 0000000000000000 "$capabilities" ;;
     esac
     expect "$service cannot gain privileges" 1 "$no_new_privileges"
+  done
+  for service in scheduler-booking scheduler-daily; do
+    engine=engine
+    if [ "$service" = scheduler-daily ]; then engine=${SCHEDULER_DAILY_ENGINE:-engine}; fi
+    expect "$service runs the scheduler it is set to" "waterflex-scheduler-$engine" \
+      "$(docker inspect --format '{{index .Config.Labels "org.opencontainers.image.title"}}' "$(container "$service")")"
   done
 
   echo "== Prometheus"

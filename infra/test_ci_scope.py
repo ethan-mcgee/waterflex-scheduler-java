@@ -25,6 +25,7 @@ NAMES = {
     "image": ["Portal image"],
     "integration": ["Database and core workflows (contracts)", "Database and core workflows (public-api)", "Database and core workflows (portal)"],
     "vm": ["VM stack over HTTPS (proxy)", "VM stack over HTTPS (failover)"],
+    "pool": ["Rust daily pool over HTTPS"],
     "browser": ["Browser regressions (schedule)", "Browser regressions (other)"],
 }
 
@@ -64,19 +65,21 @@ class RulesTest(unittest.TestCase):
             "pom.xml": {"java", "integration", "vm"},
             ".mvn/settings.xml": {"java", "integration", "vm"},
             "calculation-engine/src/main/java/A.java": {"java", "integration", "vm"},
-            "scheduler-service/src/main/java/A.java": {"java", "integration", "vm", "portal"},
+            "scheduler-service/src/main/java/A.java": {"java", "integration", "vm", "pool", "portal"},
             "scheduler-service/src/test/java/AIT.java": {"java", "integration"},
             "scheduler-service/Dockerfile": {"vm"},
             "routing-service/src/main/java/A.java": {"java"},
             "campaign-benchmark/pom.xml": {"java"},
             "experiments/configs/corpus-v1.json": {"java"},
-            "scheduler-service/src/main/resources/db/migration/V9__x.sql": {"java", "engine", "integration", "vm", "portal"},
+            "scheduler-service/src/main/resources/db/migration/V9__x.sql": {"java", "engine", "integration", "vm", "pool", "portal"},
             "docs/api/openapi-v1.yaml": {"java", "engine", "portal", "integration"},
             # The Rust scheduler, and what it shares with Java.
-            "scheduler-rs/crates/engine/src/timing.rs": {"engine"},
+            "scheduler-rs/crates/engine/src/timing.rs": {"engine", "pool"},
+            "scheduler-rs/crates/engine/tests/daily.rs": {"engine"},
             "scheduler-rs/README.md": set(),
-            "scheduler-rs/crates/service/src/store.rs": {"engine"},
+            "scheduler-rs/crates/service/src/store.rs": {"engine", "pool"},
             "scheduler-rs/fixtures/route-timings.jsonl": {"java", "engine"},
+            "scheduler-rs/Dockerfile": {"engine", "pool"},
             # The portal.
             "web/app/work-orders/schedule/ScheduleView.tsx": PORTAL,
             "web/app/globals.css": PORTAL,
@@ -91,10 +94,10 @@ class RulesTest(unittest.TestCase):
             "web/Dockerfile": {"image"},
             "docker-compose.yml": {"image"},
             # The scheduler VM.
-            "deploy/vm/nginx.conf": {"vm"},
-            "infra/images/nginx/Dockerfile": {"vm"},
-            "infra/images/postgres/Dockerfile": {"vm", "image"},
-            "infra/host-conformance/conformance.ts": {"portal", "integration", "vm"},
+            "deploy/vm/nginx.conf": {"vm", "pool"},
+            "infra/images/nginx/Dockerfile": {"vm", "pool"},
+            "infra/images/postgres/Dockerfile": {"vm", "pool", "image"},
+            "infra/host-conformance/conformance.ts": {"portal", "integration", "vm", "pool"},
         }
         for path, expected in cases.items():
             with self.subTest(path=path):

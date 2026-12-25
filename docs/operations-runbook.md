@@ -53,6 +53,9 @@ Each setting, whether it is required, and what it controls:
 - **`SCHEDULER_ROLE`**
   - **Required:** No.
   - **Meaning:** `booking`, `daily` or `all` (default). Every replica answers every route; a `booking` replica takes no queued daily work. Any other value stops the replica at startup. See "Replica roles".
+- **`SCHEDULER_DAILY_ENGINE`**
+  - **Required:** No.
+  - **Meaning:** What the daily pool runs: empty (default) for the Java scheduler, `rs` for the Rust one. See "The Rust scheduler".
 - **`SCHEDULER_SEARCH_CAPACITY`**
   - **Required:** No.
   - **Meaning:** Concurrent searches per replica. 0 means 2, or 1 on a one-processor machine.
@@ -115,13 +118,13 @@ Each setting, whether it is required, and what it controls:
   - **Meaning:** Studies only, default empty; leave it empty in production. A directory inside a daily replica (mount it from the host) where every phase of every daily or repair calculation is recorded with Java Flight Recorder on the JDK's `profile` configuration, as `<proposalId>-<phase>.jfr`, the same recording the workstation harness makes around each solve. The study receipt names each phase's file and the thread the phases ran on. The JDK's sampling costs about one percent of the search.
 - **`SCHEDULER_RELEASE`, `SCHEDULER_REVISION`, `ROUTING_REVISION`, `VENDOR_REVISION`**
   - **Required:** No; on the VM `infra/release-vm.sh` writes them ("Releases").
-  - **Meaning:** The release the VM runs: its git tag, its commit, the last commit that changed what the routing image is built from, and the last commit that changed the patched third-party images (`infra/images`). The images are tagged by the commits (`waterflex-scheduler-engine:<SCHEDULER_REVISION>`, `waterflex-scheduler-routing:<ROUTING_REVISION>`, and `waterflex-scheduler-nginx`, `-postgres`, `-prometheus` and `-nominatim:<VENDOR_REVISION>`), and a build stamps its commit into the image. Unset, the images are tagged `dev`.
+  - **Meaning:** The release the VM runs: its git tag, its commit, the last commit that changed what the routing image is built from, and the last commit that changed the patched third-party images (`infra/images`). The images are tagged by the commits (`waterflex-scheduler-engine` and `-rs:<SCHEDULER_REVISION>`, `waterflex-scheduler-routing:<ROUTING_REVISION>`, and `waterflex-scheduler-nginx`, `-postgres`, `-prometheus` and `-nominatim:<VENDOR_REVISION>`), and a build stamps its commit into the image. Unset, the images are tagged `dev`.
 - **`SCHEDULER_PULL_POLICY`, `ROUTING_PULL_POLICY`, `VENDOR_PULL_POLICY`**
   - **Required:** No.
   - **Meaning:** Whether `docker compose up` rebuilds the images from the checkout, default `build` (the sandbox, the rehearsal and CI). The VM's `.env` sets `missing`, so `up` runs the release's images and never rebuilds them under the release's name.
 - **`SCHEDULER_IMAGE`**
   - **Required:** No.
-  - **Meaning:** Pins the scheduler image every pool and the admin task run, in place of the release's. A study pins a tag built from one commit, with `SCHEDULER_PULL_POLICY=never`, so the stack cannot rebuild the working tree under it.
+  - **Meaning:** Pins the scheduler image every pool and the admin task run, in place of the release's and whatever `SCHEDULER_DAILY_ENGINE` says. A study pins a tag built from one commit, with `SCHEDULER_PULL_POLICY=never`, so the stack cannot rebuild the working tree under it.
 
 ## Install
 
@@ -176,7 +179,7 @@ git tag -a v2026.11.13.1 -m "<what changed>" origin/main
 git push origin v2026.11.13.1
 ```
 
-The images already exist by then. After CI passes on a push to `main`, [the images workflow](../.github/workflows/images.yml) builds the VM's images and pushes them to GHCR as `ghcr.io/ethan-mcgee/waterflex-scheduler-<name>:<commit>`: `engine`, tagged by the commit; `routing`, tagged by the last commit that changed what routing is built from; and `nginx`, `postgres`, `prometheus` and `nominatim`, tagged by the last commit that changed `infra/images`. An image already there is not built again. `infra/image-revisions.sh` names the tags, and every script that looks for an image uses it. Each package is set public once, in its settings after its first push, so the VM pulls it without a token.
+The images already exist by then. After CI passes on a push to `main`, [the images workflow](../.github/workflows/images.yml) builds the VM's images and pushes them to GHCR as `ghcr.io/ethan-mcgee/waterflex-scheduler-<name>:<commit>`: `engine` and `rs`, the Java and the Rust scheduler, tagged by the commit; `routing`, tagged by the last commit that changed what routing is built from; and `nginx`, `postgres`, `prometheus` and `nominatim`, tagged by the last commit that changed `infra/images`. An image already there is not built again. `infra/image-revisions.sh` names the tags, and every script that looks for an image uses it. Each package is set public once, in its settings after its first push, so the VM pulls it without a token.
 
 Deploy from the workstation, which reaches the VM over SSH with a key (GitHub's runners cannot reach it):
 
@@ -194,7 +197,7 @@ The command runs these steps:
 
 Each run's commands and output are logged in `.scratch/deploy-vm/`. Rolling back is the same command with the earlier tag. `-DryRun` checks the tag and the images and prints the VM's steps without running them.
 
-`infra/release-vm.sh` is what runs on the VM, and can be run there by hand from the checkout (`bash infra/release-vm.sh v2026.11.13.1`). It refuses a checkout with changes, a tag that is not annotated, differs from GitHub's or is not on `main`, and an image whose label names another commit. It checks out the tag (the checkout stays there) and brings each image that is not on the VM yet. It pulls the image from `SCHEDULER_IMAGE_REGISTRY` (default `ghcr.io/ethan-mcgee`) and tags it with the local name Compose runs. Prometheus and Nominatim belong to the release only on a VM that runs their profile. It then records the release and the commits in `.env` with the pull policies at `missing`, and starts the stack with `up -d --wait`, migrations first. An image already on the VM is reused, so a release that leaves routing alone does not restart it or reload the road graph, one that leaves `infra/images` alone does not restart the database or the proxy, and a rollback starts at once. A later `docker compose up` (after changing `.env`, say) stays on the recorded release. The VM never builds an image unless `RELEASE_BUILD_ON_VM=1` asks it to, which is meant for the sandbox; its two vCPU are not for the Maven build.
+`infra/release-vm.sh` is what runs on the VM, and can be run there by hand from the checkout (`bash infra/release-vm.sh v2026.11.13.1`). It refuses a checkout with changes, a tag that is not annotated, differs from GitHub's or is not on `main`, and an image whose label names another commit. It checks out the tag (the checkout stays there) and brings each image that is not on the VM yet. It pulls the image from `SCHEDULER_IMAGE_REGISTRY` (default `ghcr.io/ethan-mcgee`) and tags it with the local name Compose runs. Prometheus and Nominatim belong to the release only on a VM that runs their profile, and the Rust scheduler only on one whose daily pool runs it. It then records the release and the commits in `.env` with the pull policies at `missing`, and starts the stack with `up -d --wait`, migrations first. An image already on the VM is reused, so a release that leaves routing alone does not restart it or reload the road graph, one that leaves `infra/images` alone does not restart the database or the proxy, and a rollback starts at once. A later `docker compose up` (after changing `.env`, say) stays on the recorded release. The VM never builds an image unless `RELEASE_BUILD_ON_VM=1` asks it to, which is meant for the sandbox; its two vCPU are not for the Maven build.
 
 A VM that cannot reach `ghcr.io` gets the same images through the workstation: `infra/deploy-vm.ps1 -Release <tag> -Ship` pulls them here and loads them into the VM over SSH (`infra/ship-images.sh`), and `release-vm.sh` then reuses them. Maps go the same way with `infra/ship-map.sh <version> <user@vm>` from Git Bash.
 
@@ -221,7 +224,7 @@ infra/deploy-vm.ps1 -Restore
 3. It arms the dead-man timer, so the VM restores its release by itself after `-DeadmanHours` (default 4) if `-Restore` never comes.
 4. It starts the stack on the commit's images through the VM performance test's stage script (`infra/vm-perf/vm-stage.sh` with `SCHEDULER_REVISION`, `ROUTING_REVISION` and `VENDOR_REVISION`), leaving `.env` untouched, and checks that `/health` serves the commit.
 
-`/health` names the release `unreleased` while a test runs. `-Restore` runs `infra/vm-perf/vm-restore.sh` and the live check. A study script pins its stages the same way ([the VM performance test](../infra/vm-perf/README.md)).
+With `-RustDaily` the commit's Rust scheduler runs in the daily pool, whatever the live release runs there. `/health` names the release `unreleased` while a test runs. `-Restore` runs `infra/vm-perf/vm-restore.sh` and the live check. A study script pins its stages the same way ([the VM performance test](../infra/vm-perf/README.md)).
 
 A host's bug report carries the time, the `requestId` and `X-Scheduler-Version`; `releases.log` turns the time into the build that answered.
 
@@ -250,7 +253,7 @@ A finding of any severity fails the run once it has a fix. Findings without one 
 
 1. Read the run's summary, which names the package, the installed version and the version that fixes it.
 2. For an operating system package, set `ARG PATCHED` to today's date in that image's Dockerfile. The rebuild takes the day's fixes, and the commit gives the image a new tag.
-3. For a Go module or a Java library, raise the version in the Dockerfile that builds or replaces it. For one of the scheduler's or routing's own libraries, raise it in the Maven build.
+3. For a Go module or a Java library, raise the version in the Dockerfile that builds or replaces it. For one of the scheduler's or routing's own libraries, raise it in the Maven build. For a crate of the Rust scheduler, which carries the list of its crates for this scan, run `cargo update -p <crate>` in `scheduler-rs/`.
 4. For a finding that is wrong or cannot matter, add an entry with its reason to [.grype.yaml](../.grype.yaml), for the one package version it concerns.
 5. Merge, release and run the workflow again. The released job stays red until a release carries the fix.
 
@@ -298,7 +301,7 @@ Lines to act on:
 - **`http_server_requests_seconds` by `uri` and `status`:** Latency per operation; booking offers should stay within the client's `bookingDeadlineMs` plus network time.
 - **`scheduler_admission_rejections_total`:** Rising: replicas are saturated and hosts see 429 (including daily proposals refused because the calculations ahead would not finish in time, and requests whose deadline passed in the queue). Add capacity.
 - **`scheduler_admission_active`, `scheduler_admission_queued`:** Sustained queue: searches wait for a slot.
-- **`scheduler_routing_leg_requests_total`, `scheduler_routing_leg_pairs_total` by `metro`:** Routing load per metro; a jump after a map change is the cold cache filling.
+- **`scheduler_routing_leg_requests_total`, `scheduler_routing_pairs_total` by `metro`:** Routing load per metro; a jump after a map change is the cold cache filling.
 - **`scheduler_booking_refinement_invalid_total`:** Should stay 0.
 - **`scheduler_booking_refinement_shed_total`:** Optional refinements skipped because booking requests were queued. A steady rise means booking desks often wait for a slot: add booking capacity.
 - **`scheduler_requests_cancelled_total`:** Host cancellations.
@@ -428,7 +431,7 @@ The VM layout (`deploy/vm/docker-compose.yml`) fails over only where it runs mor
 
 ## Replica roles
 
-`deploy/vm/docker-compose.yml` runs two pools of the same image behind `scheduler-proxy` (nginx, [deploy/vm/nginx.conf](../deploy/vm/nginx.conf)):
+`deploy/vm/docker-compose.yml` runs two pools of the scheduler behind `scheduler-proxy` (nginx, [deploy/vm/nginx.conf](../deploy/vm/nginx.conf)):
 
 - **`scheduler-booking`**
   - **`SCHEDULER_ROLE`:** `booking`.
@@ -439,9 +442,48 @@ The VM layout (`deploy/vm/docker-compose.yml`) fails over only where it runs mor
   - **Receives:** `POST /api/v1/daily/proposals`, `POST /api/v1/repairs/proposals`, `GET` and `DELETE /api/v1/requests/{id}`.
   - **Tuned for:** Throughput. Up to `SCHEDULER_DAILY_BACKGROUND_LIMIT` daily solves at once per replica, with as many queue workers.
 
-Every replica answers every route and shares the one database, so the split is about load, not correctness: if the proxy sends a call to the other pool, it still gets the right answer. Bookings keep their priority inside each replica as before. One replica with `SCHEDULER_ROLE=all` (the default) does both and is the right shape for a single small machine.
+Every Java replica answers every route and shares the one database, so the split is about load, not correctness: if the proxy sends a call to the other pool, it still gets the right answer. A replica of "The Rust scheduler" answers only the routes of the daily pool. Bookings keep their priority inside each replica as before. One replica with `SCHEDULER_ROLE=all` (the default) does both and is the right shape for a single small machine.
 
 Scale the booking pool when booking p95 nears the client's deadline or booking replicas reject; scale the daily pool, or raise its background limit with cores to match, when queued days wait (from `queuedAt` to `startedAt`) or `scheduler_daily_queue_expired_total` rises. The proxy re-reads each pool's replicas every 10 seconds. To check which replica answered, read `role` in `/health`, or `scheduler_replica_info` in Prometheus.
+
+## The Rust scheduler
+
+The daily pool can run the Rust scheduler ([scheduler-rs](../scheduler-rs/README.md)) in place of the Java one. `SCHEDULER_DAILY_ENGINE` in `.env` decides it: `rs` for the Rust scheduler, empty for the Java one. The booking pool always runs the Java scheduler, which also applies the migrations and issues the tokens.
+
+Both work on the same database and the same queue. The booking pool commits the proposals of either, a request sent again gets its stored answer from either, and a day that one has queued can be worked on by the other. The pool can therefore change over and back at any time, with a new release or without one.
+
+A host can notice the difference in a few places, which [the policy](scheduler-policy.md#planned-policy-for-the-rust-scheduler) lists. WaterFlex Software has to agree to them before the VM changes over.
+
+### Change over
+
+1. Deploy a release that has the Rust scheduler's image, with the setting still empty. Nothing changes yet, but the next steps use its Compose file.
+2. Check the VM's processor: `grep -c avx2 /proc/cpuinfo` prints how many processors can run the program. If it prints 0, the program ends at its start with `CPU ISA level is lower than required`, and [the image](../scheduler-rs/README.md#the-image) has to be built for an older processor.
+3. Try a commit in an agreed window with `infra/deploy-vm.ps1 -Test <commit> -RustDaily`, and put the live release back with `-Restore` ("Testing a commit on the VM").
+4. Set `SCHEDULER_DAILY_ENGINE=rs` in `deploy/vm/.env` on the VM.
+5. Run `infra/deploy-vm.ps1 -Release <tag>` with the live release or the next one. It brings the image and replaces the daily replicas. With the live release nothing else restarts.
+6. Check what the pool runs. The repository is `waterflex-scheduler-rs`, and `/health/daily` answers with the same release and revision as before:
+
+   ```sh
+   docker compose -f deploy/vm/docker-compose.yml --env-file deploy/vm/.env images scheduler-daily
+   curl http://127.0.0.1:8000/health/daily
+   ```
+
+To go back, empty the setting and start the stack again, which takes seconds because the Java image is already there for the booking pool:
+
+```sh
+docker compose -f deploy/vm/docker-compose.yml --env-file deploy/vm/.env up -d --wait
+```
+
+A release older than the Rust scheduler's image ignores the setting and runs the Java scheduler in both pools, so a rollback needs no change to it.
+
+### What is different to operate
+
+- **Search time:** a search ends as soon as its plan is proven to be the best one, so many days are answered long before their search time is over.
+- **Memory:** a replica needs about 10 MB at rest and needed 364 MB at most with two days of 20 technicians and 80 visits at once, so `SCHEDULER_DAILY_MEMORY=1g` is enough. The Java scheduler needs about 390 MB at rest and needed 727 MB with one such day.
+- **Capacity:** `SCHEDULER_DAILY_BACKGROUND_LIMIT` is how many calculations a replica runs at once, and they share its processors. `SCHEDULER_DAILY_SEARCH_CAPACITY` has no effect.
+- **Other settings without effect:** `SCHEDULER_DAILY_JAVA_OPTIONS`, `TIMEFOLD_LOG_LEVEL`, `SCHEDULER_STUDY_RECEIPTS` and `SCHEDULER_STUDY_PROFILES`. A study reads the times of a calculation from the log and from `scheduler_request_phase_seconds`.
+- **Metrics:** those of the daily pool have the same names. The JVM's are missing, and `process_resident_memory_bytes` says how much memory a replica uses.
+- **Log:** the line of a call is the same but has no `cpuMs`.
 
 ## Failure modes
 

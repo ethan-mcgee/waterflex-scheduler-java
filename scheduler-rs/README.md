@@ -1,6 +1,6 @@
 # Rust scheduler
 
-The engine that will plan technician days in place of Timefold, and the service that will replace the Java scheduler. The service answers daily and repair proposals over HTTP. No deployment runs it yet. The policy it implements is in [docs/scheduler-policy.md](../docs/scheduler-policy.md), "Planned policy for the Rust scheduler".
+The engine that will plan technician days in place of Timefold, and the service that will replace the Java scheduler. The service answers daily and repair proposals over HTTP. The daily pool of the VM and of the local stack runs it when `SCHEDULER_DAILY_ENGINE` is `rs` ([the runbook](../docs/operations-runbook.md#the-rust-scheduler)), and no deployment has it set yet. The policy it implements is in [docs/scheduler-policy.md](../docs/scheduler-policy.md), "Planned policy for the Rust scheduler".
 
 ## Layout
 
@@ -57,7 +57,21 @@ RUSTFLAGS="-C target-cpu=native" ./pgo.sh -p scheduler-cli
 - **Arguments** go to the last build, and `RUSTFLAGS` to both. Leave `target-cpu` out for a build that runs on every processor of its kind.
 - **Tool:** the script needs the compiler's own `llvm-profdata`, from `rustup component add llvm-tools`. `LLVM_PROFDATA` names another one.
 - **Training:** `scheduler-cli train` plans each day, makes it fair and plans the rest of it again three hours in, then does the same with time off, overtime, paid limits and other lunches added. The solver is C++ and gets no profile.
-- **Gain:** on an Apple M5 Pro the same search takes 11% less time on plain days and 14% less on days with more rules, measured on days the profile was not trained on. Naming the processor made no difference there. The server's processor has not been measured.
+- **Gain:** on an Apple M5 Pro the same search takes 11% less time on plain days and 14% less on days with more rules, measured on days the profile was not trained on. Naming the processor made no difference there. On a server's processor, an AMD EPYC 9V74 in GitHub's runner, it is 12% and 15%, and 14% and 16% with `x86-64-v3` named; `native` is no faster than that. The solver gets nothing out of it, so a search of 10 technicians that runs until its plan is proven takes 3% less time.
+
+### The image
+
+`Dockerfile` makes the image of the server. It is built from the root of the repository, like those of the Java services:
+
+```sh
+docker build -f scheduler-rs/Dockerfile .
+```
+
+- **Program:** `pgo.sh` builds it in a first stage, and only the program goes into the image. It runs as uid 10001.
+- **Processor:** on x86-64 the program is made for `x86-64-v3`, which has AVX2 and which servers have had since about 2015. An older processor refuses to start it (`CPU ISA level is lower than required`). `--build-arg CPU=x86-64-v2` makes one for those. On arm64 it runs on every processor.
+- **Crates:** the program carries the names and versions of its crates (`cargo auditable`), so that the weekly image scan can look them up.
+- **Time:** from nothing the build takes 5 minutes in GitHub's runner with 4 processors. After a change to the Rust sources it takes 2 on the same machine, because the solver comes out of a compiler cache. Another commit with the same sources takes the finished program out of the last published image, in seconds.
+- **Size:** 136 MB on x86-64, of which 35 MB have to be downloaded.
 
 ## The search
 
@@ -264,6 +278,16 @@ Each repair gives one technician time off: the whole day, half of it or a few ho
 | 10          |   1 |     120 |      120 |                    n/a |           n/a |
 | 20          |   1 |     120 |      120 |                    n/a |           n/a |
 | 10          |   5 |     120 |       99 |               13 of 21 |          0.31 |
+
+This table compares the images of both schedulers as the VM runs them: over HTTP, with 2 processors and 2 GB each. It has twelve yardstick days, four of each size, in two rounds and in rotating order, on an Apple M5 Pro on 2026-12-25. The cost search had 10 seconds, the fairness phase 5 and the fairness budget was 2%.
+
+| Technicians | Java over best (%) | Rust over best (%) | Java busiest | Rust busiest | Java time (s) | Rust time (s) |
+|:------------|-------------------:|-------------------:|-------------:|-------------:|--------------:|--------------:|
+| 5           |               4.67 |               1.61 |        0.834 |        0.811 |          15.1 |           0.7 |
+| 10          |               4.46 |               1.82 |        0.834 |        0.788 |          15.2 |           9.3 |
+| 20          |               4.30 |               1.64 |        0.836 |        0.750 |          15.5 |          15.1 |
+
+The cost is that of the fairer plan, compared with the best plan known without a fairness phase. Rust's plan was cheaper in all 24 pairs, and in 22 its busiest technician was less busy as well. In the other two, both rounds of one day, the Java plan was fairer and cost 4.6% more than the best one. Every Rust answer had a lower bound. The memory peaked at 727 MB for Java and at 330 MB for Rust.
 
 ## Checks
 

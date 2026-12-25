@@ -11,6 +11,8 @@
 #                    goes back to that dump on -Restore (or the dead-man timer's restore). With -Release: a rollback to
 #                    a release that lacks migrations the live one applied (docs/operations-runbook.md, "Start, stop and
 #                    upgrade", says what that needs).
+#   -RustDaily       with -Test: the daily pool runs the commit's Rust scheduler, whatever the live release runs there
+#                    (docs/operations-runbook.md, "The Rust scheduler")
 #   -DryRun          checks the commit and the images, then prints what it would do on the VM, and changes nothing
 #
 # SSH uses a key (BatchMode). Each run's commands and output go to .scratch/deploy-vm/<time>.log. No token is used.
@@ -22,6 +24,7 @@ param(
     [ValidatePattern('^[A-Za-z0-9._-]+@[A-Za-z0-9.-]+$')][string]$Vm = 'ethan@192.168.20.171',
     [switch]$Ship,
     [switch]$AllowMigration,
+    [Parameter(ParameterSetName = 'Test')][switch]$RustDaily,
     # With -Test: when the VM puts its live release back by itself if -Restore never runs (infra/vm-perf/vm-arm.sh).
     [ValidateRange(1, 24)][int]$DeadmanHours = 4,
     [ValidatePattern('^[a-z0-9.-]+(:[0-9]+)?(/[a-z0-9._-]+)*$')][string]$Registry = 'ghcr.io/ethan-mcgee',
@@ -72,22 +75,26 @@ function Read-Vm([string]$Command) {
     $result.Output.Trim()
 }
 
-# The three image tags of a commit, from infra/image-revisions.sh (the names release-vm.sh and images.yml use).
+# The four image tags of a commit, from infra/image-revisions.sh (the names release-vm.sh and images.yml use).
 function Get-ImageRevision([string]$Ref) {
     $ErrorActionPreference = 'Continue'
     $output = & $gitBash (Join-Path $repo 'infra/image-revisions.sh').Replace('\', '/') $Ref 2>&1 | ForEach-Object { "$_" } | Out-String
     $code = $LASTEXITCODE
     $ErrorActionPreference = 'Stop'
-    $match = [regex]::Match($output.Trim(), '^([0-9a-f]{12}) ([0-9a-f]{12}) ([0-9a-f]{12}|none)$')
+    $match = [regex]::Match($output.Trim(), '^([0-9a-f]{12}) ([0-9a-f]{12}) ([0-9a-f]{12}|none) ([0-9a-f]{12}|none)$')
     if ($code -ne 0 -or -not $match.Success) { throw "Could not name the images of $Ref`n$output" }
     # "none" for a commit older than infra/images, whose stack runs the upstream images.
     $vendor = $match.Groups[3].Value
     $images = @("waterflex-scheduler-engine:$($match.Groups[1].Value)", "waterflex-scheduler-routing:$($match.Groups[2].Value)")
     if ($vendor -ne 'none') { $images += @('nginx', 'postgres', 'prometheus', 'nominatim' | ForEach-Object { "waterflex-scheduler-${_}:$vendor" }) }
+    # "none" for a commit older than the Rust scheduler's image.
+    $rust = $match.Groups[4].Value
+    if ($rust -ne 'none') { $images += "waterflex-scheduler-rs:$rust" }
     [pscustomobject]@{
         Engine  = $match.Groups[1].Value
         Routing = $match.Groups[2].Value
         Vendor  = $vendor
+        Rust    = $rust
         Images  = $images
     }
 }
@@ -139,6 +146,8 @@ function Invoke-Ship([string]$Ref) {
     if ($DryRun) { Write-Host "   would ship the images: bash infra/ship-images.sh $Ref $Vm"; return }
     Write-Step "Shipping the images of $Ref through this workstation"
     $env:SCHEDULER_IMAGE_REGISTRY = $Registry
+    # Sends the Rust scheduler's image to a VM whose live release does not run it.
+    if ($RustDaily) { $env:SCHEDULER_DAILY_ENGINE = 'rs' }
     $ErrorActionPreference = 'Continue'
     & $gitBash (Join-Path $repo 'infra/ship-images.sh').Replace('\', '/') $Ref $Vm 2>&1 | Tee-Object -FilePath $log -Append | Write-Host
     $code = $LASTEXITCODE
@@ -201,6 +210,7 @@ if ($PSCmdlet.ParameterSetName -eq 'Test') {
     # images.yml checks the commit out on GitHub, so it must be pushed.
     if ((Invoke-Git -Arguments @('branch', '-r', '--contains', $commit)) -eq '') { throw "$commit is on no branch of origin; push it first" }
     $revisions = Get-ImageRevision $commit
+    if ($RustDaily -and $revisions.Rust -eq 'none') { throw "$Test is older than the Rust scheduler's image (scheduler-rs/Dockerfile)" }
     Write-Step "$Test is $($revisions.Images -join ', ')"
     Confirm-RegistryImage $commit $revisions
 
@@ -230,7 +240,8 @@ if ($PSCmdlet.ParameterSetName -eq 'Test') {
     Write-Step "Starting the live stack on $($revisions.Engine) (stage $stage)"
     try {
         Invoke-VmStep ("SCHEDULER_IMAGE_REGISTRY=$Registry bash ~/perf-test/vm-stage.sh $stage " +
-            "SCHEDULER_REVISION=$($revisions.Engine) ROUTING_REVISION=$($revisions.Routing)$(if ($revisions.Vendor -ne 'none') { " VENDOR_REVISION=$($revisions.Vendor)" })") 'The test stage' | Out-Null
+            "SCHEDULER_REVISION=$($revisions.Engine) ROUTING_REVISION=$($revisions.Routing)$(if ($revisions.Vendor -ne 'none') { " VENDOR_REVISION=$($revisions.Vendor)" })" +
+            "$(if ($RustDaily) { ' SCHEDULER_DAILY_ENGINE=rs' })") 'The test stage' | Out-Null
     } catch {
         Write-Warning 'The test stage did not start; putting the live release back'
         Invoke-VmStep 'bash ~/perf-test/vm-restore.sh deploy-vm-failed-test' 'The restore' | Out-Null

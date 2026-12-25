@@ -27,6 +27,7 @@ JOBS = {
     "image": "Portal image",
     "integration": "Database and core workflows",
     "vm": "VM stack over HTTPS",
+    "pool": "Rust daily pool over HTTPS",
     "browser": "Browser regressions",
 }
 LABELS = {**ALWAYS, **JOBS}
@@ -53,14 +54,15 @@ RULES = (
     ("mvnw.cmd", NOTHING_MORE),
     (".mvn/**", ("java", "integration", "vm")),
     (".settings/**", ("java", "integration", "vm")),
-    (".dockerignore", ("vm",)),
+    (".dockerignore", ("vm", "pool")),
     ("calculation-engine/**", ("java", "integration", "vm")),
     ("scheduler-service/Dockerfile", ("vm",)),
     ("scheduler-service/src/test/**", ("java", "integration")),
     # The Rust service knows each migration by its checksum, and its tests run them.
-    ("scheduler-service/src/main/resources/db/migration/**", ("java", "engine", "integration", "vm", "portal")),
-    # The portal's openapi-v1.test.ts compares the contract with the scheduler's sources.
-    ("scheduler-service/src/main/**", ("java", "integration", "vm", "portal")),
+    ("scheduler-service/src/main/resources/db/migration/**", ("java", "engine", "integration", "vm", "pool", "portal")),
+    # The portal's openapi-v1.test.ts compares the contract with the scheduler's sources. The Rust service finishes what
+    # the Java one queued and stores proposals that the Java one commits.
+    ("scheduler-service/src/main/**", ("java", "integration", "vm", "pool", "portal")),
     ("scheduler-service/pom.xml", ("java", "integration", "vm")),
     # The scheduler image's build reads the router's POM; no job here builds the router's own image.
     ("routing-service/pom.xml", ("java", "vm")),
@@ -72,7 +74,8 @@ RULES = (
 
     # The Rust scheduler. Both sides test the fixtures: Java that they are what it says, Rust that it says the same.
     ("scheduler-rs/fixtures/**", ("java", "engine")),
-    ("scheduler-rs/**", ("engine",)),
+    ("scheduler-rs/crates/*/tests/**", ("engine",)),
+    ("scheduler-rs/**", ("engine", "pool")),
 
     # The contract is held against the Java types, the Rust service's version, the portal's calls and a running scheduler.
     ("docs/api/**", ("java", "engine", "portal", "integration")),
@@ -99,15 +102,15 @@ RULES = (
     ("infra/check-web-image.sh", ("image",)),
 
     # The scheduler VM.
-    ("deploy/**", ("vm",)),
-    ("infra/images/postgres/**", ("vm", "image")),
-    ("infra/images/**", ("vm",)),
-    ("infra/check-vm-stack.sh", ("vm",)),
-    ("infra/image-revisions.sh", ("vm",)),
+    ("deploy/**", ("vm", "pool")),
+    ("infra/images/postgres/**", ("vm", "pool", "image")),
+    ("infra/images/**", ("vm", "pool")),
+    ("infra/check-vm-stack.sh", ("vm", "pool")),
+    ("infra/image-revisions.sh", ("vm", "pool")),
 
     # The conformance kit runs against the scheduler and the VM's stack, and its unit tests are among the portal's.
-    ("infra/host-conformance/**", ("portal", "integration", "vm")),
-    ("infra/fixture-routing.mjs", ("portal", "integration", "vm")),
+    ("infra/host-conformance/**", ("portal", "integration", "vm", "pool")),
+    ("infra/fixture-routing.mjs", ("portal", "integration", "vm", "pool")),
     ("infra/run-check.mjs", ("integration",)),
     # Tools and studies, which only "Infrastructure and evidence" tests. A new folder here is not named, so it runs all.
     ("infra/*", NOTHING_MORE),

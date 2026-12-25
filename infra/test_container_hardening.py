@@ -8,16 +8,18 @@ ROOT = Path(__file__).resolve().parents[1]
 COMPOSE_FILES = ["docker-compose.yml", "docker-compose.map-preview.yml", "docker-compose.map-active.yml",
                  "docker-compose.metro-paso-robles.yml",
                  "deploy/vm/docker-compose.yml", "deploy/vm/sandbox.override.yml", "deploy/vm/rehearsal.override.yml"]
-DOCKERFILES = ["scheduler-service/Dockerfile", "routing-service/Dockerfile",
+DOCKERFILES = ["scheduler-service/Dockerfile", "scheduler-rs/Dockerfile", "routing-service/Dockerfile",
                "web/Dockerfile", "infra/map-import/Dockerfile",
                *sorted(path.relative_to(ROOT).as_posix() for path in (ROOT / "infra/images").glob("*/Dockerfile"))]
 # Go programs carry their libraries inside, so these are compiled again instead of upgraded.
 REBUILT = {"infra/images/prometheus/Dockerfile", "infra/images/pmtiles/Dockerfile"}
-JAVA_SERVICES = ["scheduler-service", "routing-service"]
+SERVICES = ["scheduler-service", "scheduler-rs", "routing-service"]
 # Images built from this repository are tagged locally, so they carry no registry digest.
 # Built here and tagged by commit: a literal tag, or the release's commit with dev as the default.
 LOCAL_TAG = r"(?:[\w.-]+|\$\{[A-Z_]+:-[\w.-]+\})"
-LOCAL_IMAGE = re.compile(rf"^(waterflex-[\w-]+:{LOCAL_TAG}|\$\{{SCHEDULER_IMAGE:-waterflex-[\w-]+:{LOCAL_TAG}\}})$")
+# The daily pool's image is named after the scheduler it runs (SCHEDULER_DAILY_ENGINE).
+LOCAL_NAME = r"waterflex-[\w-]+(?:\$\{SCHEDULER_DAILY_ENGINE:-engine\})?"
+LOCAL_IMAGE = re.compile(rf"^({LOCAL_NAME}:{LOCAL_TAG}|\$\{{SCHEDULER_IMAGE:-{LOCAL_NAME}:{LOCAL_TAG}\}})$")
 PINNED = re.compile(r"^(?P<name>[\w./-]+:[\w.-]+)@sha256:[0-9a-f]{64}$")
 
 
@@ -106,12 +108,12 @@ class PatchedImageTest(unittest.TestCase):
 
 
 class NonRootImageTest(unittest.TestCase):
-    def test_java_services_run_as_uid_10001(self):
-        for name in JAVA_SERVICES:
+    def test_services_run_as_uid_10001(self):
+        for name in SERVICES:
             with self.subTest(service=name):
                 runtime = read(f"{name}/Dockerfile").split("\nFROM ")[-1]
                 self.assertIn("useradd --system --uid 10001 --gid waterflex", runtime)
-                # The user is set after the jar is copied and before the service starts; only metadata (the release's
+                # The user is set after the program is copied and before the service starts; only metadata (the release's
                 # build arguments, labels and environment) comes between.
                 self.assertRegex(runtime, r"COPY --from=build [^\n]+\n(?:(?:#|ARG |LABEL |ENV | )[^\n]*\n)*USER 10001:10001\n(EXPOSE \d+\n)?ENTRYPOINT ")
 

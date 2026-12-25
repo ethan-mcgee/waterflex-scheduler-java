@@ -2,7 +2,8 @@
 # Builds with a profile of the engine at work, so that the compiler favors what a search really does.
 # Usage: pgo.sh <cargo build arguments>, for example: pgo.sh -p scheduler-cli
 # RUSTFLAGS reach both builds. The profile tool comes with `rustup component add llvm-tools`; LLVM_PROFDATA names another,
-# which must be of the compiler's own LLVM version.
+# which must be of the compiler's own LLVM version. CARGO_BUILD replaces `cargo build` in the last build, for example by
+# `cargo auditable build`.
 set -eu
 cd "$(dirname "$0")"
 
@@ -30,5 +31,6 @@ for job in $jobs; do
 done
 "$tool" merge -o "$work/profile.profdata" "$work/raw"
 
-RUSTFLAGS="$flags -C profile-use=$work/profile.profdata" cargo build --release --locked --target "$host" "$@"
+# shellcheck disable=SC2086 # a command with its arguments
+RUSTFLAGS="$flags -C profile-use=$work/profile.profdata" ${CARGO_BUILD:-cargo build} --release --locked --target "$host" "$@"
 echo "Built in $PWD/target/$host/release"

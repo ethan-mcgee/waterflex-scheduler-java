@@ -1,9 +1,10 @@
-# Allowlist. The repository-root context is used only by the Maven images:
-# scheduler-service and routing-service Dockerfiles, built from
-# docker-compose.yml (context "."), deploy/vm/docker-compose.yml (context "../..")
-# and .github/workflows/maintenance.yml. The portal builds from web/ (web/.dockerignore)
-# and map-import from infra/map-import. Anything not re-included below, such as .env,
-# deploy/vm/.env, docs/, research/ and .scratch/, never reaches the Docker daemon.
+# Allowlist. The repository-root context is used by the Maven images (scheduler-service
+# and routing-service Dockerfiles) and the Rust scheduler's (scheduler-rs/Dockerfile),
+# built from docker-compose.yml (context "."), deploy/vm/docker-compose.yml (context
+# "../.."), .github/workflows/images.yml and maintenance.yml. The portal builds from web/
+# (web/.dockerignore) and map-import from infra/map-import. Anything not re-included
+# below, such as .env, deploy/vm/.env, docs/, research/ and .scratch/, never reaches the
+# Docker daemon.
 *
 
 # Maven wrapper and reactor
@@ -15,6 +16,15 @@
 !calculation-engine
 !scheduler-service
 !routing-service
+
+# What scheduler-rs/Dockerfile compiles, and the days its profile is trained on
+!scheduler-rs/Cargo.toml
+!scheduler-rs/Cargo.lock
+!scheduler-rs/rust-toolchain.toml
+!scheduler-rs/pgo.sh
+!scheduler-rs/crates
+!scheduler-rs/yardstick
+scheduler-rs/crates/*/tests
 
 # Local output inside the allowed modules (the last matching rule wins)
 **/target
