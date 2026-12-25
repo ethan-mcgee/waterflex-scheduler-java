@@ -99,6 +99,22 @@ export function totalsDelta(before: PlanTotals | null, after: PlanTotals | null)
     costCents: before.costCents === null || after.costCents === null ? null : after.costCents - before.costCents };
 }
 
+/** How busy a technician is on a day: the paid minutes of the route, of the minutes the technician has for paid work. */
+export type Workload = { technicianId: string; paidMinutes: number; regularMinutes: number };
+
+/**
+ * The busiest technician of a plan, the first of equals; null when the scheduler does not say how busy they are (it does
+ * since spec 1.17.0) or nobody has time for paid work.
+ */
+export function busiest(routes: ReadonlyArray<{ technicianId: string; paidMinutes?: number | undefined; regularMinutes?: number | undefined }>): Workload | null {
+  let most: Workload | null = null;
+  for (const { technicianId, paidMinutes, regularMinutes } of routes) {
+    if (paidMinutes === undefined || regularMinutes === undefined || regularMinutes === 0) continue;
+    if (most === null || paidMinutes * most.regularMinutes > most.paidMinutes * regularMinutes) most = { technicianId, paidMinutes, regularMinutes };
+  }
+  return most;
+}
+
 const MINUS = "−";
 
 /** Drive time as "6h 42m", or "42 min" under an hour. */
@@ -123,11 +139,32 @@ export function formatDollars(cents: number): string {
   return `${cents < 0 ? MINUS : ""}$${dollars}`;
 }
 
+/** How much of their working time a technician works, as the whole percentage that is shown, so that a difference adds up. */
+export function sharePercent({ paidMinutes, regularMinutes }: Workload): number {
+  if (!(paidMinutes >= 0) || !(regularMinutes > 0)) throw new Error(`Invalid workload ${paidMinutes} of ${regularMinutes} min`);
+  return Math.round(paidMinutes / regularMinutes * 100);
+}
+
+/** What a plan costs, and a cost that no plan for its day can beat. */
+export type CostProof = { costCents: number; lowestCents: number };
+
+/**
+ * The most that another plan for the day could still save. It is rounded up to whole dollars, because the scheduler
+ * proved that no more can be saved and not that this much can.
+ */
+export function savingsLeft({ costCents, lowestCents }: CostProof): string {
+  const cents = costCents - lowestCents;
+  if (!Number.isSafeInteger(cents) || cents < 0) throw new Error(`Invalid costs ${costCents} and ${lowestCents}`);
+  if (cents === 0) return "None";
+  return cents < 100 ? "Under $1" : `Up to ${formatDollars(Math.ceil(cents / 100) * 100)}`;
+}
+
 /** A signed change for a delta pill, or "No change" when it rounds to nothing. */
-export function formatDelta(kind: "seconds" | "meters" | "costCents", value: number): string {
+export function formatDelta(kind: "seconds" | "meters" | "costCents" | "busiest", value: number): string {
   const sign = value < 0 ? MINUS : "+";
   const size = Math.abs(value);
-  const text = kind === "seconds" ? formatDuration(size) : kind === "meters" ? formatMiles(size) : formatDollars(size);
-  if (text === "0 min" || text === "0.0 mi" || text === "$0") return "No change";
+  const text = kind === "seconds" ? formatDuration(size) : kind === "meters" ? formatMiles(size) : kind === "costCents" ? formatDollars(size)
+    : `${size} ${size === 1 ? "pt" : "pts"}`;
+  if (text === "0 min" || text === "0.0 mi" || text === "$0" || text === "0 pts") return "No change";
   return `${sign}${text}`;
 }

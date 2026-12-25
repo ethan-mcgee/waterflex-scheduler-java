@@ -2,16 +2,18 @@ import { assembleSnapshot, effectiveEndpointPolicy, loadSnapshotFacts } from "./
 import { dispatchGeometryOf, type GeometryOptions } from "./apiGeometryCore";
 import { drawRoutes, evaluateRoutes, SchedulerApiError } from "./schedulerApi";
 import type { GeometryResponse } from "./dispatchGeometry";
+import { busiest } from "./planDiff";
 import type { PublicSnapshot } from "./publicApi";
 
 /**
- * The day's cost as the scheduler times the current order (POST /api/v1/routes/evaluate). A day that does not hold, or
- * a scheduler that cannot price it, leaves the cost unavailable with the reason; it is never shown as zero.
+ * The day's cost and its busiest technician as the scheduler times the current order (POST /api/v1/routes/evaluate). A
+ * day that does not hold, or a scheduler that cannot price it, leaves both unavailable with the reason; neither is ever
+ * shown as zero.
  */
 export async function currentCost(clientId: string, serviceDate: string, snapshot: PublicSnapshot): Promise<GeometryOptions["cost"]> {
   try {
     const evaluation = await evaluateRoutes(clientId, { serviceDate, snapshot });
-    return evaluation.feasible ? { costCents: evaluation.costCents } : { unavailableReason: "The current plan does not hold within its shifts" };
+    return evaluation.feasible ? { costCents: evaluation.costCents, busiest: busiest(evaluation.routes) } : { unavailableReason: "The current plan does not hold within its shifts" };
   } catch (error) {
     if (error instanceof SchedulerApiError) return { unavailableReason: error.message };
     throw error;

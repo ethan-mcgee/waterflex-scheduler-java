@@ -4,6 +4,7 @@ import { baselineMatches, overlayProposal } from "./apiProposalGeometryCore";
 import { CHANGED, DispatchRefused, loadDailyProposal, refusedFor, storedProposalOf } from "./apiDispatch";
 import { drawRoutes } from "./schedulerApi";
 import type { GeometryResponse } from "./dispatchGeometry";
+import { busiest } from "./planDiff";
 
 /**
  * The road routes of one of the client's improved daily proposals, drawn by the scheduler on the live day with every
@@ -20,7 +21,7 @@ export async function apiProposalGeometry(clientId: string, proposalId: string):
     if (!baselineMatches(live, baseline, technicianDays)) throw new DispatchRefused(409, CHANGED);
     const snapshot = overlayProposal(live, proposal);
     const drawn = await drawRoutes(clientId, { serviceDate, snapshot });
-    return dispatchGeometryOf(serviceDate, snapshot, drawn, { phase: "proposal", cost: { costCents: proposal.costCents },
+    return dispatchGeometryOf(serviceDate, snapshot, drawn, { phase: "proposal", cost: { costCents: proposal.costCents, busiest: busiest(proposal.routes) },
       anchors: technicianId => effectiveEndpointPolicy(facts, technicianId, serviceDate) });
   } catch (error) {
     if (error instanceof DispatchRefused) throw error;

@@ -63,6 +63,16 @@ test("totals are optional, a zero cost is a real cost, and an unavailable cost c
     assert.equal(check(totals), false, JSON.stringify(totals));
 });
 
+test("totals may name the busiest technician, with minutes that make a share", () => {
+  const check = (busiest: unknown, cost: object = { costCents: 5 }) => isDispatchGeometry({ ...payload(), totals: { seconds: 120, meters: 800, ...cost, busiest } }, "2026-09-22", "current");
+  assert.ok(check({ technicianId: "a", paidMinutes: 442, regularMinutes: 480 }));
+  assert.ok(check({ technicianId: "a", paidMinutes: 0, regularMinutes: 480 }));
+  for (const busiest of [null, {}, { technicianId: "", paidMinutes: 1, regularMinutes: 480 }, { technicianId: "a", paidMinutes: 0, regularMinutes: 0 },
+    { technicianId: "a", paidMinutes: 481, regularMinutes: 480 }, { technicianId: "a", paidMinutes: -1, regularMinutes: 480 }, { technicianId: "a", regularMinutes: 480 }])
+    assert.equal(check(busiest), false, JSON.stringify(busiest));
+  assert.equal(check({ technicianId: "a", paidMinutes: 442, regularMinutes: 480 }, { costCents: null, costUnavailableReason: "Not priced" }), false, "A day that does not hold has no busiest technician");
+});
+
 test("skipped technician-days must say who and why", () => {
   assert.ok(isDispatchGeometry({ ...payload(), skippedTechnicianDays: [{ technicianId: "t", reason: "LOCATION_UNRESOLVED", message: "No match" }] }, "2026-09-22", "current"));
   assert.equal(isDispatchGeometry({ ...payload(), skippedTechnicianDays: [{ technicianId: "t" }] }, "2026-09-22", "current"), false);

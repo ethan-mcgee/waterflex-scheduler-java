@@ -4,6 +4,7 @@ import type { ApiProposal } from "@/app/dispatch/ApiProposalReview";
 import PlanTiles, { type PlanMetrics } from "@/app/dispatch/PlanTiles";
 import ProgressSteps, { type RunStep } from "@/app/dispatch/ProgressSteps";
 import { shortDate } from "@/app/dispatch/format";
+import type { CostProof } from "@/lib/planDiff";
 
 export type Phase =
   | { kind: "ready" }
@@ -29,7 +30,9 @@ function verdict(proposal: ApiProposal): { pill: string; tone: string | undefine
   if (proposal.state === "DENIED") return { pill: "Denied", tone: styles.pill_neutral, headline: `${plan} Denied` };
   if (proposal.state === "REFUSED") return { pill: "Cannot Be Applied", tone: styles.pill_warn, headline: proposal.refusal ?? "This proposal can no longer be applied" };
   if (proposal.decision === "IMPROVED") return { pill: "Improved", tone: styles.pill_good, headline: overnight(proposal) ? "Overnight Plan Ready to Review" : "Optimized Plan Ready to Review" };
-  if (proposal.decision === "NO_IMPROVEMENT") return { pill: "No Improvement", tone: styles.pill_neutral, headline: "Your current plan is already the best found" };
+  // A plan that is only no better is rejected by the policy too, and the code before the reason's first colon says so.
+  if (proposal.decision === "NO_IMPROVEMENT" || proposal.reason.split(":")[0] === "NO_POLICY_IMPROVEMENT")
+    return { pill: "No Improvement", tone: styles.pill_neutral, headline: "Your current plan is already the best found" };
   return { pill: "Rejected by Policy", tone: styles.pill_warn, headline: "The optimized plan was not accepted" };
 }
 
@@ -38,6 +41,8 @@ type Props = {
   timezone: string;
   current: PlanMetrics;
   optimized: PlanMetrics | null;
+  /** What the scheduler proved about the cost of the plan shown; null when it proved nothing, or the day may have changed since. */
+  proof: CostProof | null;
   searchSeconds: number | null;
   /** Why optimizing is blocked, one entry per problem; any entry disables the button. */
   blockers: ReactNode[];
@@ -95,13 +100,13 @@ function NextStep({ review, onReview, again }: { review: ReviewPlace | null; onR
  * The side panel of the board: ready to optimize, optimizing, or the optimizer's result. An improved plan is reviewed
  * here: an overnight plan is approved or denied, and one a dispatcher asked for is committed or discarded.
  */
-export default function OptimizePanel({ phase, timezone, current, optimized, searchSeconds, blockers, warnings, commitBlockedReason, committing, denying,
+export default function OptimizePanel({ phase, timezone, current, optimized, proof, searchSeconds, blockers, warnings, commitBlockedReason, committing, denying,
   routes, changes, review, outOfDate, onOptimize, onDiscard, onCommit, onDeny, onReview, onCancel, cancelling }: Props) {
   if (phase.kind === "running") return <section aria-labelledby="optimize-heading" aria-live="polite" className={styles.panel}>
     <div className={styles.panelHead}>
       <h2 id="optimize-heading">Optimizing Routes</h2>
       <ProgressSteps step={phase.step} startedAt={phase.startedAt} searchSeconds={searchSeconds} />
-      <PlanTiles current={current} optimized={null} />
+      <PlanTiles current={current} optimized={null} proof={null} />
     </div>
     <div className={styles.panelScroll}>{routes}</div>
     {phase.step === "optimizing" && onCancel !== null && <div className={styles.panelFoot}>
@@ -112,7 +117,7 @@ export default function OptimizePanel({ phase, timezone, current, optimized, sea
   if (phase.kind === "ready") return <section aria-labelledby="optimize-heading" className={styles.panel}>
     <div className={styles.panelHead}>
       <h2 id="optimize-heading">Ready to Optimize</h2>
-      <PlanTiles current={current} optimized={null} />
+      <PlanTiles current={current} optimized={null} proof={null} />
       <Notices blockers={blockers} warnings={warnings} />
     </div>
     <div className={styles.panelScroll}>{routes}</div>
@@ -186,7 +191,7 @@ export default function OptimizePanel({ phase, timezone, current, optimized, sea
       </div>
       {/* A refusal is a notification when it happens; the panel only keeps what the dispatcher must fix first. */}
       {open && !stale && blockers.length > 0 && <p role="alert" className={styles.banner}>Resolve the problems listed below before {overnight(proposal) ? "approving" : "committing"}.</p>}
-      <PlanTiles current={current} optimized={stale ? null : optimized} />
+      <PlanTiles current={current} optimized={stale ? null : optimized} proof={proof} />
       <Notices blockers={blockers} warnings={warnings} />
     </div>
     {/* What Changed scrolls without a visible bar; the current routes keep theirs. */}

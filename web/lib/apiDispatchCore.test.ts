@@ -84,7 +84,7 @@ test("a proposal whose route has a lunch reaches the page: every route the sched
   assert.equal(dailyProposal.safeParse(withLunch).success, true, "The scheduler's answer");
   // The page is sent the stored routes as they are (lib/apiDispatch.ts view).
   const sent = { proposalId: withLunch.proposalId, serviceDate: DATE, createdAt: "2026-10-11T21:04:17.123Z", decision: withLunch.decision,
-    reason: withLunch.reason, costCents: withLunch.costCents, state: "OPEN", committedAt: null, refusal: null, deniedAt: null, routes: withLunch.routes,
+    reason: withLunch.reason, costCents: withLunch.costCents, costLowerBoundCents: null, state: "OPEN", committedAt: null, refusal: null, deniedAt: null, routes: withLunch.routes,
     unresolvedAppointmentIds: [], skippedTechnicianDays: [], changes: [], overnightRunId: null };
   assert.equal(apiProposal.safeParse(sent).success, true, "A route with a lunch is not an invalid response");
   assert.equal(apiProposal.safeParse({ ...sent, routes: [{ ...withLunch.routes[0], lunch: { start: at("12:00"), end: at("11:00") } }] }).success, false,
@@ -99,7 +99,7 @@ test("a route says how busy its technician is with both numbers or with none, an
     assert.equal(dailyProposal.safeParse(busy(minutes)).success, valid, JSON.stringify(minutes));
   const { routes } = storedProposal.parse({ proposal: busy({ paidMinutes: 442, regularMinutes: 480 }), technicianDays: covered, baseline: [] }).proposal;
   const sent = { proposalId: improved.proposalId, serviceDate: DATE, createdAt: "2026-10-11T21:04:17.123Z", decision: improved.decision,
-    reason: improved.reason, costCents: improved.costCents, state: "OPEN", committedAt: null, refusal: null, deniedAt: null, routes,
+    reason: improved.reason, costCents: improved.costCents, costLowerBoundCents: null, state: "OPEN", committedAt: null, refusal: null, deniedAt: null, routes,
     unresolvedAppointmentIds: [], skippedTechnicianDays: [], changes: [], overnightRunId: null };
   assert.deepEqual(apiProposal.parse(sent).routes.map(route => [route.paidMinutes, route.regularMinutes]), [[442, 480], [442, 480]]);
 });
@@ -107,6 +107,12 @@ test("a route says how busy its technician is with both numbers or with none, an
 test("a proposal's lower bound is optional, never above its cost, and kept with the stored proposal", () => {
   for (const [costLowerBoundCents, valid] of [[undefined, true], [0, true], [9000, true], [9001, false], [-1, false], [null, false]] as const)
     assert.equal(dailyProposal.safeParse({ ...improved, costLowerBoundCents }).success, valid, String(costLowerBoundCents));
+  // The page is told explicitly when there is none.
+  const sent = { proposalId: improved.proposalId, serviceDate: DATE, createdAt: "2026-10-11T21:04:17.123Z", decision: improved.decision,
+    reason: improved.reason, costCents: improved.costCents, state: "OPEN", committedAt: null, refusal: null, deniedAt: null, routes: improved.routes,
+    unresolvedAppointmentIds: [], skippedTechnicianDays: [], changes: [], overnightRunId: null };
+  for (const [costLowerBoundCents, valid] of [[null, true], [0, true], [9000, true], [9001, false], [-1, false], [undefined, false]] as const)
+    assert.equal(apiProposal.safeParse({ ...sent, costLowerBoundCents }).success, valid, `To the page: ${costLowerBoundCents}`);
   const stored = storedProposal.parse({ proposal: { ...improved, costLowerBoundCents: 8900 }, technicianDays: covered, baseline: [] });
   assert.equal(stored.proposal.costLowerBoundCents, 8900);
 });

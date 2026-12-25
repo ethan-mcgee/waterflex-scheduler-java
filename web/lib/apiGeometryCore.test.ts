@@ -21,7 +21,7 @@ const leg = (segment: number, legIndex: number) => ({ segment, legIndex, seconds
 const drawn = (overrides: Partial<RouteGeometry> = {}): RouteGeometry => ({ routingIdentity: "omaha-map-v7", skippedTechnicianDays: [{ technicianId: "c", serviceDate: DATE, reason: "LOCATION_UNRESOLVED", message: "No match" }],
   routes: [{ technicianId: "a", serviceDate: DATE, stops: [{ appointmentId: "x", sequence: 0, lat: 41.3, lng: -95.8, source: "HOST" }, { appointmentId: "y", sequence: 1, lat: 41.4, lng: -95.7, source: "NOMINATIM" }],
     legs: [leg(0, 0), leg(0, 1), leg(1, 0), leg(1, 1)] }, { technicianId: "b", serviceDate: DATE, stops: [], legs: [] }], ...overrides });
-const options = (change: Partial<GeometryOptions> = {}): GeometryOptions => ({ phase: "current", cost: { costCents: 12345 },
+const options = (change: Partial<GeometryOptions> = {}): GeometryOptions => ({ phase: "current", cost: { costCents: 12345, busiest: null },
   anchors: technicianId => technicianId === "a" ? { departure: "DEPOT", returnTo: "HOME" } : { departure: "HOME", returnTo: "HOME" }, ...change });
 
 test("the scheduler's drawing becomes the board's road features, stop markers and route endpoints", () => {
@@ -42,6 +42,10 @@ test("totals sum every drawn leg, and the cost is the scheduler's or explicitly 
   const unpriced = dispatchGeometryOf(DATE, snapshot, drawn(), options({ cost: { unavailableReason: "The current plan does not hold within its shifts" } }));
   assert.deepEqual(unpriced.totals, { seconds: 2400, meters: 12000, costCents: null, costUnavailableReason: "The current plan does not hold within its shifts" });
   assert.ok(isDispatchGeometry(unpriced, DATE, "current"), "An unpriced day is still drawn");
+  const busiest = { technicianId: "a", paidMinutes: 442, regularMinutes: 480 };
+  const said = dispatchGeometryOf(DATE, snapshot, drawn(), options({ cost: { costCents: 12345, busiest } }));
+  assert.deepEqual(said.totals, { seconds: 2400, meters: 12000, costCents: 12345, busiest }, "The busiest technician is named only when the scheduler says who it is");
+  assert.ok(isDispatchGeometry(said, DATE, "current"));
 });
 
 test("each endpoint is labelled with the depot policy's anchors, and the phase names the plan", () => {

@@ -153,6 +153,7 @@ const proposalLunch = z.object({ start: instant, end: instant }).strict()
 // A daily proposal from the public scheduling API, as the portal keeps it (lib/apiDispatch.ts).
 export const apiProposal = z.object({ proposalId: text, serviceDate: date, createdAt: instant,
   decision: z.enum(["IMPROVED", "NO_IMPROVEMENT", "REJECTED_BY_POLICY"]), reason: text, costCents: z.int().nonnegative(),
+  costLowerBoundCents: z.int().nonnegative().nullable(),
   state: z.enum(["OPEN", "COMMITTED", "REFUSED", "DENIED", "NOT_COMMITTABLE"]), committedAt: instant.nullable(), refusal: text.nullable(),
   deniedAt: instant.nullable(),
   routes: z.array(z.object({ technicianId: text, serviceDate: date, stops: z.array(z.object({ appointmentId: text, sequence: z.int().nonnegative(),
@@ -163,7 +164,7 @@ export const apiProposal = z.object({ proposalId: text, serviceDate: date, creat
   changes: z.array(z.object({ appointmentId: text, fromTechnicianId: text, toTechnicianId: text, fromSequence: z.int().nonnegative(),
     toSequence: z.int().nonnegative(), fromStart: instant, toStart: instant }).strict()),
   overnightRunId: text.nullable(),
-}).strict();
+}).strict().refine(proposal => proposal.costLowerBoundCents === null || proposal.costLowerBoundCents <= proposal.costCents, "No plan costs less than the lowest possible cost");
 export const apiProposals = z.object({ proposals: z.array(apiProposal) }).strict();
 /**
  * Where an overnight run stands (lib/overnight.ts). QUEUED waits for a worker and RUNNING is being worked; the rest have
