@@ -27,6 +27,9 @@ jobs:
           - image: scheduler
             context: .
             dockerfile: scheduler-service/Dockerfile
+          - image: scheduler-rs
+            context: .
+            dockerfile: scheduler-rs/Dockerfile
           - image: routing
             context: .
             dockerfile: routing-service/Dockerfile
@@ -99,7 +102,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        image: [engine, routing, nginx, postgres, prometheus, nominatim]
+        image: [engine, rs, routing, nginx, postgres, prometheus, nominatim]
     steps:
       - uses: actions/checkout@v7
         with:
@@ -121,14 +124,15 @@ jobs:
           release=$(git tag --list 'v[0-9]*' --sort=-version:refname | head -n 1)
           [[ -n $release ]] || { echo "no release tag" >&2; exit 1; }
           revisions=$(bash infra/image-revisions.sh "$release")
-          read -r engine routing vendor <<< "$revisions"
+          read -r engine routing vendor rust <<< "$revisions"
           case $IMAGE in
             engine) revision=$engine ;;
+            rs) revision=$rust ;;
             routing) revision=$routing ;;
             *) revision=$vendor ;;
           esac
           if [[ $revision == none ]]; then
-            printf '### Released %s\n\n%s\n' "$IMAGE" "Not scanned: $release is older than infra/images and runs the upstream image." >> "$GITHUB_STEP_SUMMARY"
+            printf '### Released %s\n\n%s\n' "$IMAGE" "Not scanned: $release is older than this image." >> "$GITHUB_STEP_SUMMARY"
             exit 0
           fi
           name="ghcr.io/${OWNER,,}/waterflex-scheduler-$IMAGE:$revision"

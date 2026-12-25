@@ -124,6 +124,24 @@ function sharedVisit(context: Context, tag: string, date: string) {
   return { snapshot, a, b, visits: [visitA, visitB] };
 }
 
+/**
+ * A day that keeps a scheduler searching for all the time its policy gives, which leaves time to cancel it: twelve
+ * technicians from one home, each driving round the same three places. Gathering the visits by place saves most of the
+ * driving, so a proposal for it is IMPROVED, and there are so many equal ways to do it that the best takes long to prove.
+ */
+function busyDay(context: Context, tag: string, date: string): Snapshot {
+  const id = ids(context, tag);
+  const places = [visitPoint(context), jobPoint(context, 0), jobPoint(context, 1)];
+  const day = builder(context);
+  for (let technician = 0; technician < 12; technician++) {
+    day.day(id(`tech-${technician}`), date, home(context));
+    for (let visit = 0; visit < 4; visit++)
+      day.visit(id(`visit-${technician}-${visit}`), id(`tech-${technician}`), date,
+        places[(technician + visit) % places.length] ?? fail("No place"), visit, 540 + 90 * visit);
+  }
+  return day.build();
+}
+
 /** One technician on `date` with one visit at 09:00, the day a booking search fits a job into. */
 function bookingDay(context: Context, tag: string, date: string) {
   const id = ids(context, tag);
@@ -771,7 +789,7 @@ export const CASES: readonly Case[] = [
       "A running daily proposal is cancelled with 202, answers 409 CANCELLED, and its requestId runs again on retry.",
     run: async context => {
       const date = addDays(context.today, 5);
-      const body = { requestId: randomUUID(), serviceDate: date, snapshot: sharedVisit(context, "cancel", date).snapshot };
+      const body = { requestId: randomUUID(), serviceDate: date, snapshot: busyDay(context, "cancel", date) };
       const running = context.api.call("POST", "/api/v1/daily/proposals", body, { timeoutMs: PROPOSAL_TIMEOUT_MS });
       let settled = false;
       void running.then(() => { settled = true; }, () => { settled = true; });
@@ -795,7 +813,7 @@ export const CASES: readonly Case[] = [
       "A queued daily proposal is cancelled with 202 from any replica, its status reports 409 CANCELLED, and the same requestId queued again runs.",
     run: async context => {
       const date = addDays(context.today, 7);
-      const body = { requestId: randomUUID(), serviceDate: date, snapshot: sharedVisit(context, "cancel-queued", date).snapshot };
+      const body = { requestId: randomUUID(), serviceDate: date, snapshot: busyDay(context, "cancel-queued", date) };
       expectQueued(await context.api.call("POST", "/api/v1/daily/proposals", body, { headers: RESPOND_ASYNC }), body.requestId, "Queueing a daily proposal");
       const cancel = await context.api.call("DELETE", `/api/v1/requests/${body.requestId}`);
       check(cancel.status === 202 && cancel.text === "", `Cancelling the queued proposal: expected HTTP 202 without a body, got ${describe(cancel)}`);

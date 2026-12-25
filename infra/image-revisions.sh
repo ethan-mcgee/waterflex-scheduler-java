@@ -1,9 +1,11 @@
 #!/usr/bin/env bash
-# Prints the three image tags of a commit, separated by spaces: the scheduler image's (the commit itself), the routing
+# Prints the four image tags of a commit, separated by spaces: the scheduler image's (the commit itself), the routing
 # image's (the last commit at or before it that changed what routing-service/Dockerfile builds from, so a release that
-# leaves routing alone reuses its image and the VM does not reload the road graph), and the one the patched third-party
+# leaves routing alone reuses its image and the VM does not reload the road graph), the one the patched third-party
 # images share (the last commit that changed infra/images, so a release that leaves them alone does not restart the
-# database or the proxy). The third is "none" for a commit older than infra/images, whose stack runs the upstream images.
+# database or the proxy), and the Rust scheduler image's (the commit itself, like the scheduler image's). The third is
+# "none" for a commit older than infra/images, whose stack runs the upstream images, and the fourth for a commit older
+# than scheduler-rs/Dockerfile.
 #
 #   bash infra/image-revisions.sh [<commit, tag or branch; default HEAD>]
 #
@@ -26,4 +28,6 @@ routing=$(git log -1 --format=%h --abbrev=12 "$commit" -- .mvn mvnw pom.xml sche
 vendor=$(git log -1 --format=%h --abbrev=12 "$commit" -- infra/images)
 vendor=${vendor:-none}
 [[ $vendor =~ ^([0-9a-f]{12}|none)$ ]] || fail "unexpected third-party revision '$vendor' for $ref"
-echo "$engine $routing $vendor"
+rust=none
+if git cat-file -e "$commit:scheduler-rs/Dockerfile" 2> /dev/null; then rust=$engine; fi
+echo "$engine $routing $vendor $rust"

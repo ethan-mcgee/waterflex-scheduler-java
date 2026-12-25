@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
 # Deploy one release to the scheduler VM: check out its git tag, bring its images, record the release in the env file and
-# start the stack on it. The scheduler image is tagged by the tag's commit, the routing image by the last commit that
+# start the stack on it. The scheduler images are tagged by the tag's commit, the routing image by the last commit that
 # changed what it is built from, and the patched third-party images by the last commit that changed them (infra/images).
 # So a release that leaves routing alone reuses its image and does not reload the road graph, and one that leaves the
-# third-party images alone does not restart the database or the proxy. Run it on the VM from this repository's checkout,
+# third-party images alone does not restart the database or the proxy. The Rust scheduler's image is brought when the
+# daily pool runs it (SCHEDULER_DAILY_ENGINE=rs in the env file). Run it on the VM from this repository's checkout,
 # which stays at the tag. Rolling back is the same command with the earlier tag; its images are reused while they are
 # still on the VM. From a workstation, infra/deploy-vm.ps1 runs it for you.
 #
@@ -57,9 +58,9 @@ main() {
 
   # The image tags come from this checkout's infra/image-revisions.sh, before the checkout, so a rollback to a tag older
   # than that script still gets them.
-  local revisions revision routing vendor previous
+  local revisions revision routing vendor rust previous
   revisions=$(bash infra/image-revisions.sh "$tag") || fail "could not name $tag's images"
-  read -r revision routing vendor <<<"$revisions"
+  read -r revision routing vendor rust <<<"$revisions"
   previous=$(sed -n 's/^SCHEDULER_RELEASE=\([^[:space:]]*\).*/\1/p' "$env_file" | tail -n 1)
   git -c advice.detachedHead=false checkout --quiet --detach "$tag"
   # The shell's values win over the env file's while Compose resolves the image names and build arguments. With the
@@ -78,7 +79,7 @@ main() {
 
   local images expected name vendored=(nginx postgres prometheus nominatim)
   images=$("${compose[@]}" config --images | grep '^waterflex-scheduler-' | sort -u || true)
-  expected=$(printf '%s\n' "waterflex-scheduler-engine:$revision" "waterflex-scheduler-routing:$routing"
+  expected=$(printf '%s\n' "waterflex-scheduler-engine:$revision" "waterflex-scheduler-rs:$rust" "waterflex-scheduler-routing:$routing"
     printf "waterflex-scheduler-%s:$vendor\n" "${vendored[@]}")
   grep -qx "waterflex-scheduler-engine:$revision" <<<"$images" || fail "the scheduler image is not tagged $revision; is SCHEDULER_IMAGE set in $env_file or the shell?"
   if grep -vxF "$expected" <<<"$images"; then fail "the images above are not the release's"; fi
@@ -110,6 +111,7 @@ main() {
     sources+=("${service}=${source}")
   }
   obtain scheduler-admin "waterflex-scheduler-engine:$revision" "$revision"
+  obtain scheduler-daily "waterflex-scheduler-rs:$rust" "$rust"
   obtain routing-omaha "waterflex-scheduler-routing:$routing" "$routing"
   declare -A runs=([nginx]=scheduler-proxy [postgres]=scheduler-db [prometheus]=prometheus [nominatim]=nominatim)
   for name in "${vendored[@]}"; do obtain "${runs[$name]}" "waterflex-scheduler-$name:$vendor" "$vendor"; done

@@ -13,7 +13,7 @@ WORKFLOW = Path(__file__).resolve().parents[1] / ".github/workflows/ci.yml"
 SOLVER_WORKFLOW = WORKFLOW.parent / "solver-assertions.yml"
 # The jobs a run may leave out, by the output of `changes` that chooses each (infra/ci_scope.py).
 CHOSEN = {"infrastructure-evidence": "evidence", "api-compatibility": "api", "java-javac": "java", "java-nullability": "java", "rust-engine": "engine", "portal-checks": "portal", "portal-image": "image",
-          "integration-core": "integration", "vm-stack": "vm", "browser-regressions": "browser"}
+          "integration-core": "integration", "vm-stack": "vm", "rust-daily-pool": "pool", "browser-regressions": "browser"}
 
 
 class ParallelCiContractTest(unittest.TestCase):
@@ -23,6 +23,11 @@ class ParallelCiContractTest(unittest.TestCase):
         cls.jobs = dict(re.findall(
             r"^  ([\w-]+):\n(.*?)(?=^  [\w-]+:\n|\Z)",
             cls.text.split("jobs:\n", 1)[1], re.M | re.S))
+        # A job may take another's steps whole ("steps: *name"). They are read as if they were written out.
+        for key, job in cls.jobs.items():
+            for name in re.findall(r"(?m)^    steps: \*([\w-]+)$", job):
+                steps = re.search(rf"^    steps: &{name}\n((?:(?:      .*)?\n)+)", cls.text, re.M).group(1)
+                cls.jobs[key] = job.replace(f"    steps: *{name}\n", f"    steps:\n{steps}")
 
     def test_every_job_is_chosen_by_the_first(self):
         aggregates = {"build-and-unit", "booking-and-optimizer-integration"}
@@ -70,7 +75,7 @@ class ParallelCiContractTest(unittest.TestCase):
     def test_aggregates_require_success_from_every_dependency(self):
         groups = {
             "build-and-unit": ["java-javac", "java-nullability", "rust-engine", "portal-checks", "portal-image", "infrastructure-evidence", "api-compatibility"],
-            "booking-and-optimizer-integration": ["integration-core", "vm-stack"],
+            "booking-and-optimizer-integration": ["integration-core", "vm-stack", "rust-daily-pool"],
         }
         for gate, dependencies in groups.items():
             with self.subTest(gate=gate):
@@ -90,7 +95,7 @@ class ParallelCiContractTest(unittest.TestCase):
     @staticmethod
     def steps(job):
         """The job's steps by name, in order, each with its whole text."""
-        named = re.findall(r"^      - name: ([^\n]+)\n(.*?)(?=^      (?:- |#)|\Z)", job.split("    steps:\n", 1)[1], re.M | re.S)
+        named = re.findall(r"^      - name: ([^\n]+)\n(.*?)(?=^      (?:- |#)|\Z)", re.split(r"(?m)^    steps:(?: &[\w-]+)?\n", job, maxsplit=1)[1], re.M | re.S)
         return dict(named)
 
     def matrix(self, key, axis):
@@ -135,7 +140,8 @@ class ParallelCiContractTest(unittest.TestCase):
         self.assertIn("PART: ${{ matrix.part }}", job)
         self.assertIn('docker login --username "$DOCKERHUB_USERNAME" --password-stdin', job)
         self.assertIn("cache-dependency-path: infra/host-conformance/package-lock.json", job)
-        self.assertIn("          name: vm-stack-${{ matrix.part }}-diagnostics", job)
+        self.assertIn("      DIAGNOSTICS: vm-stack-${{ matrix.part }}-diagnostics\n", job)
+        self.assertIn("          name: ${{ env.DIAGNOSTICS }}\n", job)
         self.assertEqual(job.count("if: failure()"), 2)
         script = (WORKFLOW.parents[2] / "infra/check-vm-stack.sh").read_text(encoding="utf-8")
         for check in ("promtool check config", "-tls1_1 -cipher 'DEFAULT@SECLEVEL=0'", "ALPN protocol: h2", "00000000000000c3",
@@ -150,11 +156,29 @@ class ParallelCiContractTest(unittest.TestCase):
         self.assertEqual(re.findall(r"(?m)^if runs ([\w-]+); then$", script), parts)
         self.assertIn(f"case $part in all | {' | '.join(parts)})", script)
 
+    def test_the_rust_daily_pool_gets_the_vm_stacks_checks(self):
+        job = self.jobs["rust-daily-pool"]
+        self.assertRegex(self.text, r"(?m)^  rust-daily-pool:\n(?:    .*\n)+    steps: \*vm-stack-steps\n")
+        self.assertEqual(list(self.steps(job)), list(self.steps(self.jobs["vm-stack"])))
+        self.assertIn("      PART: proxy\n      SCHEDULER_DAILY_ENGINE: rs\n", job)
+        self.assertNotIn("matrix.", job, "this job has no matrix, so each value of one would be empty")
+        # Only here: the other job runs the Java scheduler in both pools, and has no use for the Rust one's image.
+        self.assertNotIn("SCHEDULER_DAILY_ENGINE:", self.jobs["vm-stack"])
+        self.assertIn("if: env.SCHEDULER_DAILY_ENGINE == 'rs'\n", self.steps(job)["Build the Rust scheduler's image"])
+        # The image to take the compiled program from is the one images.yml keeps under this tag.
+        images = (WORKFLOW.parent / "images.yml").read_text(encoding="utf-8")
+        self.assertIn('cache="$registry/waterflex-scheduler-rs:cache"', images)
+        self.assertIn('/waterflex-scheduler-rs:cache" .\n', job)
+        # Without this the job would pass with the Java scheduler in both pools.
+        script = (WORKFLOW.parents[2] / "infra/check-vm-stack.sh").read_text(encoding="utf-8")
+        self.assertIn('expect "$service runs the scheduler it is set to"', script)
+
     def test_the_vm_stack_builds_the_third_party_images_it_cannot_pull(self):
         job = self.jobs["vm-stack"]
         self.assertIn("fetch-depth: 0", job)
         pull = self.steps(job)["Pull the published third-party images"]
         self.assertIn("revisions=$(bash infra/image-revisions.sh HEAD)", pull)
+        self.assertIn('read -r _ _ vendor _ <<< "$revisions"', pull)
         # The pull policy changes only after every image was pulled; until then Compose's own ("build") stands.
         self.assertLess(pull.index("exit 0"), pull.index("VENDOR_PULL_POLICY=never"))
         root = WORKFLOW.parents[2]
@@ -209,7 +233,9 @@ class ParallelCiContractTest(unittest.TestCase):
         # The jobs of one matrix upload to the same run, where a second artifact of the same name fails.
         for key, axis in [("integration-core", "part"), ("vm-stack", "part"), ("browser-regressions", "segment")]:
             with self.subTest(job=key):
-                self.assertRegex(self.jobs[key], rf"(?m)^          name: .*\$\{{\{{ matrix\.{axis} \}}\}}")
+                self.assertRegex(self.jobs[key], rf"(?m)^(?:          name|      DIAGNOSTICS): .*\$\{{\{{ matrix\.{axis} \}}\}}")
+        named = re.findall(r"(?m)^      DIAGNOSTICS: (.+)$", self.text)
+        self.assertEqual(len(named), len(set(named) - set(artifacts)))
 
     def test_the_remote_solver_is_gone(self):
         # The owner removed the remote solver pool on 2026-11-13; the embedded solver is the only calculation path.

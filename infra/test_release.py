@@ -13,6 +13,9 @@ ROOT = Path(__file__).resolve().parents[1]
 REVISION = re.compile(r"^[0-9a-f]{12}$")
 # The patched third-party images the VM runs (infra/images).
 VENDORED = ["nginx", "postgres", "prometheus", "nominatim"]
+# The daily pool's image and Dockerfile, both chosen by SCHEDULER_DAILY_ENGINE: empty for Java, rs for Rust.
+DAILY_IMAGE = "image: ${SCHEDULER_IMAGE:-waterflex-scheduler-${SCHEDULER_DAILY_ENGINE:-engine}:${SCHEDULER_REVISION:-dev}}"
+DAILY_DOCKERFILE = "dockerfile: scheduler-${SCHEDULER_DAILY_ENGINE:-service}/Dockerfile"
 
 
 def bash():
@@ -21,6 +24,11 @@ def bash():
         path = Path(r"C:\Program Files\Git\bin\bash.exe")
         return str(path) if path.exists() else None
     return shutil.which("bash")
+
+
+def measures_free_space(shell):
+    """Whether df answers as the VM's does. A Mac's knows no --output, so vm-stage.sh stops there at its first check."""
+    return subprocess.run([shell, "-c", "df --output=avail -BG /"], capture_output=True).returncode == 0
 
 
 def read(relative):
@@ -48,7 +56,7 @@ class ReleaseTest(unittest.TestCase):
         self.assertIn('args: { RELEASE: "${SCHEDULER_RELEASE:-dev}", REVISION: "${ROUTING_REVISION:-dev}" }', self.compose)
 
     def test_every_image_carries_the_build_it_came_from(self):
-        for service in ["scheduler-service", "routing-service"]:
+        for service in ["scheduler-service", "scheduler-rs", "routing-service"]:
             stage = final_stage(read(f"{service}/Dockerfile"))
             with self.subTest(service=service):
                 self.assertIn("ARG RELEASE=dev", stage)
@@ -56,8 +64,9 @@ class ReleaseTest(unittest.TestCase):
                 self.assertIn("LABEL org.opencontainers.image.version=$RELEASE org.opencontainers.image.revision=$REVISION", stage)
                 # Over the base image's own (ubuntu), which docker image inspect would show otherwise.
                 self.assertRegex(stage, r"org\.opencontainers\.image\.title=waterflex-scheduler-\w+ ")
-        # /health and the start log read them (BuildInfo).
-        self.assertIn("ENV SCHEDULER_RELEASE=$RELEASE SCHEDULER_REVISION=$REVISION", final_stage(read("scheduler-service/Dockerfile")))
+        # /health and the start log read them (BuildInfo, and the Rust service's settings).
+        for service in ["scheduler-service", "scheduler-rs"]:
+            self.assertIn("ENV SCHEDULER_RELEASE=$RELEASE SCHEDULER_REVISION=$REVISION", final_stage(read(f"{service}/Dockerfile")))
 
     def test_the_vm_never_rebuilds_a_release_on_up(self):
         self.assertEqual(self.example["SCHEDULER_PULL_POLICY"], "missing")
@@ -84,10 +93,31 @@ class ReleaseTest(unittest.TestCase):
         self.assertIn(f"for name in {names}; do", self.workflow)
         self.assertIn(f"vendored=({names})", self.script)
         self.assertIn(", ".join(f"'{name}'" for name in VENDORED), read("infra/deploy-vm.ps1"))
-        self.assertIn(f"image: [engine, routing, {', '.join(VENDORED)}]", read(".github/workflows/maintenance.yml"))
+        self.assertIn(f"image: [engine, rs, routing, {', '.join(VENDORED)}]", read(".github/workflows/maintenance.yml"))
         for name in VENDORED:
             self.assertIn(f"waterflex-scheduler-{name}:$vendor", read("infra/ship-images.sh"))
         self.assertIn("[[ $vendor != none ]]", self.workflow)
+
+    def test_the_daily_pool_can_run_the_rust_scheduler(self):
+        # One setting picks the image and what builds it, for the daily pool alone; without it the pool runs Java.
+        for relative, image in [("deploy/vm/docker-compose.yml", DAILY_IMAGE),
+                                ("docker-compose.yml", "image: waterflex-scheduler-${SCHEDULER_DAILY_ENGINE:-engine}:local")]:
+            with self.subTest(file=relative):
+                text = read(relative)
+                daily = re.search(r"(?m)^  scheduler-daily:\n((?:    .*\n)+)", text).group(1)
+                for line in [image, DAILY_DOCKERFILE]:
+                    self.assertIn(f" {line}\n", daily)
+                    self.assertEqual(text.count(line), 1, "only the daily pool changes over")
+        self.assertEqual(self.example["SCHEDULER_DAILY_ENGINE"], "")
+        # Both images carry the release's commit, so a release brings, checks and records the Rust one like the others.
+        self.assertIn('publish waterflex-scheduler-rs scheduler-rs/Dockerfile "$rust" .', self.workflow)
+        self.assertIn('obtain scheduler-daily "waterflex-scheduler-rs:$rust" "$rust"', self.script)
+        self.assertIn('"waterflex-scheduler-rs:$rust"', read("infra/ship-images.sh"))
+        self.assertIn('"waterflex-scheduler-rs:$rust"', read("infra/deploy-vm.ps1"))
+        self.assertIn('"waterflex-scheduler-rs:$daily_revision"', read("infra/vm-perf/vm-stage.sh"))
+        # A failed build of it leaves every image a VM on Java needs already published.
+        self.assertGreater(self.workflow.index("publish waterflex-scheduler-rs"), self.workflow.index('publish "waterflex-scheduler-$name"'))
+        self.assertIn("[[ $rust != none ]]", self.workflow)
 
     def test_the_routing_tag_follows_everything_its_image_is_built_from(self):
         # A source the script missed would leave a changed routing build under an old tag, which the VM then reuses.
@@ -163,17 +193,18 @@ class ReleaseTest(unittest.TestCase):
             self.skipTest("a shallow clone has no history for the routing tag")
         head = subprocess.run([shell, "infra/image-revisions.sh", "HEAD"], cwd=ROOT, capture_output=True, text=True)
         self.assertEqual(head.returncode, 0, head.stderr)
-        engine, routing, vendor = head.stdout.split()
+        engine, routing, vendor, rust = head.stdout.split()
         self.assertRegex(engine, REVISION)
         self.assertRegex(routing, REVISION)
         self.assertRegex(vendor, r"^([0-9a-f]{12}|none)$")
+        self.assertIn(rust, [engine, "none"])
         missing = subprocess.run([shell, "infra/image-revisions.sh", "no-such-ref"], cwd=ROOT, capture_output=True, text=True)
         self.assertNotEqual(missing.returncode, 0)
         self.assertEqual(missing.stdout, "", "a failure prints no image names")
 
-    def test_the_third_party_tag_is_none_before_infra_images_and_then_follows_it(self):
-        # A rollback to a release older than infra/images must still be named, and a release that leaves the images alone
-        # must keep their tag, or the VM would restart its database for nothing.
+    def test_a_tag_is_none_before_its_image_and_then_follows_it(self):
+        # A rollback to a release older than infra/images or the Rust scheduler's image must still be named, and a release
+        # that leaves the third-party images alone must keep their tag, or the VM would restart its database for nothing.
         shell = bash()
         if shell is None:
             self.skipTest("no bash")
@@ -202,12 +233,14 @@ class ReleaseTest(unittest.TestCase):
             (clone / "infra").mkdir()
             shutil.copy(ROOT / "infra/image-revisions.sh", clone / "infra/image-revisions.sh")
             routing = commit("routing-service/Dockerfile", "FROM scratch\n")
-            self.assertEqual(names("HEAD"), [routing, routing, "none"])
+            self.assertEqual(names("HEAD"), [routing, routing, "none", "none"])
             images = commit("infra/images/nginx/Dockerfile", "FROM scratch\n")
-            self.assertEqual(names("HEAD"), [images, routing, images])
+            self.assertEqual(names("HEAD"), [images, routing, images, "none"])
+            rust = commit("scheduler-rs/Dockerfile", "FROM scratch\n")
+            self.assertEqual(names("HEAD"), [rust, routing, images, rust])
             later = commit("README.md", "later\n")
-            self.assertEqual(names("HEAD"), [later, routing, images])
-            self.assertEqual(names(routing), [routing, routing, "none"])
+            self.assertEqual(names("HEAD"), [later, routing, images, later])
+            self.assertEqual(names(routing), [routing, routing, "none", "none"])
 
     def test_a_test_stage_refuses_a_malformed_commit(self):
         shell = bash()
@@ -217,13 +250,16 @@ class ReleaseTest(unittest.TestCase):
             (Path(home) / "live.env").write_text("# a stand-in for deploy/vm/.env\n", encoding="utf-8")
             env = dict(os.environ, PERF_HOME=home, CHECKOUT=str(ROOT), LIVE_ENV=str(Path(home) / "live.env"),
                        LIVE_COMPOSE_FILES=str(ROOT / "deploy" / "vm" / "docker-compose.yml").replace("\\", "/"))
-            for setting in ["SCHEDULER_REVISION=main", "ROUTING_REVISION=ABCDEF123456", "VENDOR_REVISION=none", "SCHEDULER_REVISION=8acf5d1b51c", "SCHEDULER_IMAGE=x"]:
+            for setting in ["SCHEDULER_REVISION=main", "ROUTING_REVISION=ABCDEF123456", "VENDOR_REVISION=none", "SCHEDULER_REVISION=8acf5d1b51c", "SCHEDULER_IMAGE=x",
+                            "SCHEDULER_DAILY_ENGINE=java"]:
                 with self.subTest(setting=setting):
                     run = subprocess.run([shell, "infra/vm-perf/vm-stage.sh", "probe", setting], cwd=ROOT, env=env,
                                          capture_output=True, text=True)
                     self.assertNotEqual(run.returncode, 0)
-                    self.assertRegex(run.stderr + run.stdout, r"12-character commit|may not set")
+                    self.assertRegex(run.stderr + run.stdout, r"12-character commit|may not set|is rs \(the Rust scheduler\) or empty")
                     self.assertEqual(list(Path(home).glob("stages/*")), [], "nothing was written for a refused stage")
+            if not measures_free_space(shell):
+                self.skipTest("the rest needs the VM's df")
             # A well-formed commit passes and goes on to fetch its image, which a registry that cannot exist refuses.
             env["SCHEDULER_IMAGE_REGISTRY"] = "registry.invalid/none"
             run = subprocess.run([shell, "infra/vm-perf/vm-stage.sh", "probe", "SCHEDULER_REVISION=8acf5d1b51cc"], cwd=ROOT, env=env,
@@ -232,6 +268,29 @@ class ReleaseTest(unittest.TestCase):
             self.assertNotIn("12-character", run.stderr + run.stdout)
             self.assertRegex(run.stderr + run.stdout, r"waterflex-scheduler-engine:8acf5d1b51cc|GB free")
             self.assertEqual(list(Path(home).glob("stages/*")), [], "nothing was written for a stage whose image is missing")
+
+    def test_a_test_stage_brings_the_image_its_daily_pool_runs(self):
+        # Without it the stage would start the other scheduler, or none, and its readings would be about the wrong one.
+        shell = bash()
+        if shell is None or not measures_free_space(shell):
+            self.skipTest("no bash, or not the VM's df")
+        compose = ROOT / "deploy" / "vm" / "docker-compose.yml"
+        rust, live, pinned = "waterflex-scheduler-rs:", "111111111111", "222222222222"
+        with tempfile.TemporaryDirectory() as home:
+            older = Path(home) / "older.yml"
+            older.write_text(compose.read_text(encoding="utf-8").replace("SCHEDULER_DAILY_ENGINE", "UNKNOWN"), encoding="utf-8")
+            cases = [("SCHEDULER_DAILY_ENGINE=", compose, "SCHEDULER_DAILY_ENGINE=rs", f"{rust}{live} is not on the VM"),
+                     ("SCHEDULER_DAILY_ENGINE='rs' # since June", compose, "SCHEDULER_DAILY_CPUS=2", f"{rust}{live} is not on the VM"),
+                     ("SCHEDULER_DAILY_ENGINE=rs", compose, f"SCHEDULER_REVISION={pinned}", f"waterflex-scheduler-engine:{pinned} is not on the VM"),
+                     ("", older, "SCHEDULER_DAILY_ENGINE=rs", "cannot run the Rust scheduler")]
+            for setting, file, asked, said in cases:
+                with self.subTest(live=setting, asked=asked):
+                    (Path(home) / "live.env").write_text(f"SCHEDULER_REVISION={live}\n{setting}\n", encoding="utf-8")
+                    env = dict(os.environ, PERF_HOME=home, CHECKOUT=str(ROOT), LIVE_ENV=str(Path(home) / "live.env"),
+                               LIVE_COMPOSE_FILES=str(file).replace("\\", "/"), SCHEDULER_IMAGE_REGISTRY="registry.invalid/none")
+                    run = subprocess.run([shell, "infra/vm-perf/vm-stage.sh", "probe", asked], cwd=ROOT, env=env, capture_output=True, text=True)
+                    self.assertNotEqual(run.returncode, 0)
+                    self.assertRegex(run.stderr + run.stdout, rf"{re.escape(said)}|GB free")
 
     def test_a_release_with_no_lost_migrations_passes_the_migration_check(self):
         # 2026-11-25: the first -Release dry run stopped on "The property 'Count' cannot be found", because PowerShell

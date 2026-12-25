@@ -43,6 +43,7 @@ jobs:
       image: ${{ steps.scope.outputs.image }}
       integration: ${{ steps.scope.outputs.integration }}
       vm: ${{ steps.scope.outputs.vm }}
+      pool: ${{ steps.scope.outputs.pool }}
       browser: ${{ steps.scope.outputs.browser }}
     steps:
       - uses: actions/checkout@v7
@@ -540,7 +541,10 @@ jobs:
       fail-fast: false
       matrix:
         part: [proxy, failover]
-    steps:
+    env:
+      PART: ${{ matrix.part }}
+      DIAGNOSTICS: vm-stack-${{ matrix.part }}-diagnostics
+    steps: &vm-stack-steps
       - uses: actions/checkout@v7
         with:
           # The third-party images' tag is a commit from history (infra/image-revisions.sh).
@@ -563,7 +567,7 @@ jobs:
         run: |
           set -euo pipefail
           revisions=$(bash infra/image-revisions.sh HEAD)
-          vendor=${revisions##* }
+          read -r _ _ vendor _ <<< "$revisions"
           registry="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}"
           for name in nginx postgres prometheus; do
             image="waterflex-scheduler-$name:$vendor"
@@ -575,9 +579,12 @@ jobs:
           done
           echo "VENDOR_REVISION=$vendor" >> "$GITHUB_ENV"
           echo "VENDOR_PULL_POLICY=never" >> "$GITHUB_ENV"
+      # Compiling the Rust scheduler takes minutes too. images.yml keeps the last image it published as `cache`, and a
+      # change that leaves the sources alone takes the program from there. Compose then finds each step already done.
+      - name: Build the Rust scheduler's image
+        if: env.SCHEDULER_DAILY_ENGINE == 'rs'
+        run: docker build -f scheduler-rs/Dockerfile --cache-from "ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/waterflex-scheduler-rs:cache" .
       - name: Build the VM images and check the stack through the proxy
-        env:
-          PART: ${{ matrix.part }}
         run: bash infra/check-vm-stack.sh "$RUNNER_TEMP/vm-stack" "$PART"
       - name: Collect the stack's logs
         if: failure()
@@ -589,9 +596,24 @@ jobs:
         if: failure()
         uses: actions/upload-artifact@v7
         with:
-          name: vm-stack-${{ matrix.part }}-diagnostics
+          name: ${{ env.DIAGNOSTICS }}
           path: ${{ runner.temp }}/vm-stack/
           retention-days: 7
+
+  # The same stack and checks with the Rust scheduler in the daily pool, as a VM with SCHEDULER_DAILY_ENGINE=rs runs it:
+  # the Java booking pool commits the proposals the Rust one makes. Which replicas hang or stop is the proxy's affair, so
+  # "failover" is not repeated.
+  rust-daily-pool:
+    needs: changes
+    if: needs.changes.outputs.pool == 'true'
+    name: Rust daily pool over HTTPS
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      PART: proxy
+      SCHEDULER_DAILY_ENGINE: rs
+      DIAGNOSTICS: rust-daily-pool-diagnostics
+    steps: *vm-stack-steps
 
   # The summary checks. A skipped job counts as passed only when `changes` succeeded and left it out; any other skip, a
   # failure or a cancellation fails them.
@@ -609,14 +631,14 @@ jobs:
 
   booking-and-optimizer-integration:
     name: Booking and optimizer integration
-    needs: [changes, integration-core, vm-stack]
+    needs: [changes, integration-core, vm-stack, rust-daily-pool]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 2
     steps:
       - name: Require every check this run needs to succeed
         env:
-          ALL_SUCCEEDED: ${{ needs.changes.result == 'success' && (needs.integration-core.result == 'success' || (needs.integration-core.result == 'skipped' && needs.changes.outputs.integration == 'false')) && (needs.vm-stack.result == 'success' || (needs.vm-stack.result == 'skipped' && needs.changes.outputs.vm == 'false')) }}
+          ALL_SUCCEEDED: ${{ needs.changes.result == 'success' && (needs.integration-core.result == 'success' || (needs.integration-core.result == 'skipped' && needs.changes.outputs.integration == 'false')) && (needs.vm-stack.result == 'success' || (needs.vm-stack.result == 'skipped' && needs.changes.outputs.vm == 'false')) && (needs.rust-daily-pool.result == 'success' || (needs.rust-daily-pool.result == 'skipped' && needs.changes.outputs.pool == 'false')) }}
         run: test "$ALL_SUCCEEDED" = true
 
   # The browser suite in parts (web/lib/browserSegments.ts), each with its own database and portal.

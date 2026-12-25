@@ -172,6 +172,17 @@ $token | npx tsx conformance.ts --url https://127.0.0.1:18091 --token-file - --m
 
 The certificate is made on the first start and kept until `down -v`. Never turn certificate checks off in your client to reach the sandbox: the VM's certificate is checked the same way.
 
+## Try the Rust scheduler
+
+The Rust scheduler is planned to take over daily and repair proposals. The sandbox can already run it for them, so you can check that your client copes with what changes, which [the policy](scheduler-policy.md#planned-policy-for-the-rust-scheduler) lists. Set the variable before you start the sandbox; the first build takes a few minutes longer:
+
+```powershell
+$env:SCHEDULER_DAILY_ENGINE = 'rs'
+docker compose -f deploy/vm/docker-compose.yml -f deploy/vm/sandbox.override.yml --env-file deploy/vm/sandbox.env up -d --build
+```
+
+To go back, remove the variable (`Remove-Item Env:SCHEDULER_DAILY_ENGINE`) and run the same command. Tenants, tokens and stored answers stay.
+
 ## Stop or reset it
 
 `down` stops the sandbox and keeps its database, so tenants and tokens survive a restart; `down -v` also deletes the database, and with it every tenant, token and stored answer:

@@ -133,9 +133,14 @@ services:
       resources:
         limits: { cpus: "${SCHEDULER_BOOKING_CPUS:-2}", memory: "${SCHEDULER_BOOKING_MEMORY:-2g}" }
   # Up to SCHEDULER_DAILY_BACKGROUND_LIMIT daily calculations at once (at most its search capacity), with as many queue
-  # workers.
+  # workers. SCHEDULER_DAILY_ENGINE=rs runs the Rust scheduler (scheduler-rs) here in place of the Java one
+  # (docs/operations-runbook.md, "The Rust scheduler").
   scheduler-daily:
     <<: *scheduler-replica
+    image: waterflex-scheduler-${SCHEDULER_DAILY_ENGINE:-engine}:local
+    build:
+      context: .
+      dockerfile: scheduler-${SCHEDULER_DAILY_ENGINE:-service}/Dockerfile
     environment:
       <<: *scheduler-runtime
       SCHEDULER_ROLE: daily

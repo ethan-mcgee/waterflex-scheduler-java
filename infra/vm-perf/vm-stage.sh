@@ -14,9 +14,12 @@
 # shipped beforehand with infra/ship-images.sh. A pinned scheduler serves the release name "unreleased". The workstation
 # (infra/deploy-vm.ps1) refuses a commit whose migrations differ from the live release's before it calls this, because
 # scheduler-admin runs the pinned image's migrations on the production database.
+#
+# SCHEDULER_DAILY_ENGINE=rs runs the Rust scheduler in the daily pool for the stage, and an empty value the Java one. The
+# Rust scheduler writes no flight recording, collector log or study receipt.
 source "$(dirname "$0")/common.sh"
 
-ALLOWED='^(SCHEDULER_REVISION|ROUTING_REVISION|VENDOR_REVISION|SCHEDULER_(BOOKING|DAILY)_(CPUS|MEMORY|SEARCH_CAPACITY|DB_POOL_SIZE)|SCHEDULER_DAILY_BACKGROUND_LIMIT|SCHEDULER_BOOKING_BACKGROUND_LIMIT|ROUTING_(CPUS|MEMORY)|SCHEDULER_DB_(CPUS|MEMORY)|SCHEDULER_PROXY_CPUS|SCHEDULER_STUDY_PROFILES)$'
+ALLOWED='^(SCHEDULER_REVISION|ROUTING_REVISION|VENDOR_REVISION|SCHEDULER_DAILY_ENGINE|SCHEDULER_(BOOKING|DAILY)_(CPUS|MEMORY|SEARCH_CAPACITY|DB_POOL_SIZE)|SCHEDULER_DAILY_BACKGROUND_LIMIT|SCHEDULER_BOOKING_BACKGROUND_LIMIT|ROUTING_(CPUS|MEMORY)|SCHEDULER_DB_(CPUS|MEMORY)|SCHEDULER_PROXY_CPUS|SCHEDULER_STUDY_PROFILES)$'
 
 stage=${1:-}
 valid_stage "$stage" || die "usage: vm-stage.sh <stage: lowercase letters, digits, dashes> [KEY=VALUE ...]"
@@ -30,32 +33,48 @@ for pair in "$@"; do
   if [[ $key == *_REVISION ]] && ! [[ $value =~ ^[0-9a-f]{12}$ ]]; then
     die "$key must be a 12-character commit as infra/image-revisions.sh prints it, not '$value'"
   fi
+  if [[ $key == SCHEDULER_DAILY_ENGINE ]] && ! [[ $value =~ ^(rs)?$ ]]; then
+    die "$key is rs (the Rust scheduler) or empty (the Java one), not '$value'"
+  fi
   overrides+=("$pair")
 done
 
 free=$(free_gb)
 (( free >= MIN_FREE_GB )) || die "only ${free} GB free; a stage needs ${MIN_FREE_GB} GB"
 
-# Each pinned image must be on the VM with the label of the commit it is named after.
-registry=${SCHEDULER_IMAGE_REGISTRY:-ghcr.io/ethan-mcgee}
-pinned_engine=""
+# What the daily pool runs in this stage, and the commit its image is named after: the stage's setting or the live one. The
+# Compose file is the live release's, and one older than SCHEDULER_DAILY_ENGINE runs the Java scheduler whatever it says.
+live_setting() { sed -n "s/^$1=[\"']\{0,1\}\([A-Za-z0-9]*\).*/\1/p" "$LIVE_ENV" | tail -n 1; }
+can_choose=""
+if grep -q SCHEDULER_DAILY_ENGINE "${LIVE_FILES[0]}"; then can_choose=1; fi
+daily_engine=${can_choose:+$(live_setting SCHEDULER_DAILY_ENGINE)}
+daily_revision=$(live_setting SCHEDULER_REVISION)
+
+# The images the stage pins.
+images=() pinned_engine=""
 for pair in "${overrides[@]}"; do
-  images=()
   case $pair in
-    SCHEDULER_REVISION=*) images=("waterflex-scheduler-engine:${pair#*=}"); pinned_engine=1 ;;
-    ROUTING_REVISION=*) images=("waterflex-scheduler-routing:${pair#*=}") ;;
+    SCHEDULER_REVISION=*) images+=("waterflex-scheduler-engine:${pair#*=}"); pinned_engine=1 daily_revision=${pair#*=} ;;
+    SCHEDULER_DAILY_ENGINE=*)
+      [[ -n $can_choose ]] || die "the live release's Compose file cannot run the Rust scheduler; deploy a release that can first"
+      daily_engine=${pair#*=} ;;
+    ROUTING_REVISION=*) images+=("waterflex-scheduler-routing:${pair#*=}") ;;
     # A live release older than infra/images names the upstream images and has no use for these.
-    VENDOR_REVISION=*) if grep -q VENDOR_REVISION "${LIVE_FILES[0]}"; then images=("waterflex-scheduler-nginx:${pair#*=}" "waterflex-scheduler-postgres:${pair#*=}"); fi ;;
+    VENDOR_REVISION=*) if grep -q VENDOR_REVISION "${LIVE_FILES[0]}"; then images+=("waterflex-scheduler-nginx:${pair#*=}" "waterflex-scheduler-postgres:${pair#*=}"); fi ;;
   esac
-  for image in ${images[@]+"${images[@]}"}; do
-    if ! docker image inspect "$image" > /dev/null 2>&1; then
-      log "stage $stage: pulling $registry/$image"
-      docker pull --quiet "$registry/$image" > /dev/null || die "$image is not on the VM and could not be pulled; ship it with infra/ship-images.sh"
-      docker tag "$registry/$image" "$image"
-    fi
-    label=$(docker image inspect --format '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$image")
-    [[ $label == "${image##*:}" ]] || die "$image was built from '$label'; remove it (docker image rm $image)"
-  done
+done
+if [[ $daily_engine == rs ]]; then images+=("waterflex-scheduler-rs:$daily_revision"); fi
+
+# Each must be on the VM with the label of the commit it is named after.
+registry=${SCHEDULER_IMAGE_REGISTRY:-ghcr.io/ethan-mcgee}
+for image in ${images[@]+"${images[@]}"}; do
+  if ! docker image inspect "$image" > /dev/null 2>&1; then
+    log "stage $stage: pulling $registry/$image"
+    docker pull --quiet "$registry/$image" > /dev/null || die "$image is not on the VM and could not be pulled; ship it with infra/ship-images.sh"
+    docker tag "$registry/$image" "$image"
+  fi
+  label=$(docker image inspect --format '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$image")
+  [[ $label == "${image##*:}" ]] || die "$image was built from '$label'; remove it (docker image rm $image)"
 done
 
 # What an earlier start of this stage left (one that failed before the workstation copied it) is moved aside to
