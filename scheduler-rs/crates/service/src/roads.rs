@@ -3,8 +3,10 @@
 //! Each road is fetched once for a map and then kept in the [store](Store) for 30 days. A map has an identity, which the
 //! routing service checks with every call, so roads of two maps never end up in the same day.
 
+use crate::context;
 use crate::draft::Road;
 use crate::http::{Base, Caller, Unanswered, get};
+use crate::metrics::Counter;
 use crate::store::{self, Drive, Store};
 use axum::body::Bytes;
 use axum::http::{Request, StatusCode, header};
@@ -82,6 +84,15 @@ pub struct Roads {
 pub struct Metro {
     replicas: Vec<Replica>,
     next: AtomicUsize,
+    asked: Asks,
+}
+
+/// What was asked of a routing service, counted for each replica that was tried.
+#[derive(Debug, Default)]
+struct Asks {
+    calls: Counter,
+    drives: Counter,
+    maps: Counter,
 }
 
 #[derive(Debug)]
@@ -151,6 +162,12 @@ impl Metro {
     pub fn replicas(&self) -> (usize, usize) {
         (self.replicas.len(), self.replicas.iter().filter(|replica| !replica.rests()).count())
     }
+
+    /// How many calls for roads there were, for how many drives in all, and how many calls for the map's identity.
+    #[must_use]
+    pub fn asked(&self) -> [u64; 3] {
+        [&self.asked.calls, &self.asked.drives, &self.asked.maps].map(Counter::count)
+    }
 }
 
 impl Replica {
@@ -164,8 +181,11 @@ impl Roads {
     #[must_use]
     pub fn new(metros: BTreeMap<String, Vec<Base>>, token: Option<String>, caller: Caller) -> Self {
         let replica = |base| Replica { base, rests_until: Mutex::new(None) };
-        let metro =
-            |bases: Vec<Base>| Metro { replicas: bases.into_iter().map(replica).collect(), next: AtomicUsize::new(0) };
+        let metro = |bases: Vec<Base>| Metro {
+            replicas: bases.into_iter().map(replica).collect(),
+            next: AtomicUsize::new(0),
+            asked: Asks::default(),
+        };
         let metros = metros.into_iter().map(|(id, bases)| (id, metro(bases))).collect();
         Self { metros, token, caller, turns: Semaphore::new(BATCHES) }
     }
@@ -190,7 +210,11 @@ impl Roads {
             let ready = health.ready && !health.routing_identity.trim().is_empty();
             if ready { Ok(health.routing_identity) } else { Err(Unanswered::Refused(StatusCode::SERVICE_UNAVAILABLE)) }
         };
-        self.ask(metro, MAP_PATIENCE, |base| get(&format!("{base}/health")), ready).await
+        let request = |base: &Base| {
+            metro.asked.maps.add(1);
+            get(&format!("{base}/health"))
+        };
+        self.ask(metro, MAP_PATIENCE, request, ready).await
     }
 
     /// The roads for these drives, from the store or else from the routing service.
@@ -203,7 +227,9 @@ impl Roads {
         let mut drives: Vec<Drive> = drives.into_iter().collect();
         drives.sort_unstable();
         let mut roads = store.roads(&map, &drives).await?;
+        let needed = drives.len();
         drives.retain(|drive| !roads.contains_key(drive));
+        context::roads(needed, drives.len());
         let batches = drives.chunks(BATCH).map(|batch| self.fetch(store, metro, &map, batch));
         roads.extend(try_join_all(batches).await?.into_iter().flatten());
         Ok(Found { map, roads })
@@ -226,6 +252,8 @@ impl Roads {
         let asked = Asked { pairs: pairs.collect(), expected_routing_identity: map };
         let asked = Bytes::from(serde_json::to_vec(&asked).expect("always JSON"));
         let request = |base: &Base| {
+            metro.asked.calls.add(1);
+            metro.asked.drives.add(batch.len());
             let url = format!("{base}/internal/legs");
             let mut request = Request::post(url).header(header::CONTENT_TYPE, "application/json");
             if let Some(token) = &self.token {

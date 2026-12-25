@@ -135,7 +135,13 @@ The service reads and writes what the Java scheduler does, byte for byte. While 
 
 ## The server
 
-`scheduler` answers `POST /api/v1/daily/proposals`, `POST /api/v1/repairs/proposals`, `GET /health` and `GET /health/live`. It works beside a Java scheduler on the same database and needs its migrations: `/health` names a migration that is missing or was changed. The Java scheduler also issues the tokens.
+`scheduler` answers these calls, and every other path of the contract with a 404:
+
+- `POST /api/v1/daily/proposals` and `POST /api/v1/repairs/proposals`
+- `GET` and `DELETE /api/v1/requests/{requestId}`
+- `GET /health` and `GET /health/live`
+
+It works beside a Java scheduler on the same database and needs its migrations: `/health` names a migration that is missing or was changed. The Java scheduler also issues the tokens.
 
 A request goes through these steps:
 
@@ -148,24 +154,57 @@ A request goes through these steps:
 
 Only a 201 and a 422 are kept. Any other answer gives the ID back, so that the same request can go better the next time. A request goes on when the host hangs up, and the host finds the answer when it asks again.
 
+### Requests in the queue
+
+With `Prefer: respond-async` the host gets a 202 at once and asks `GET /api/v1/requests/{requestId}` for the answer. Such a request waits in the database until a worker of any replica takes it, whether Java or Rust:
+
+- A worker takes a request only when there is a slot for it. Clients take turns.
+- A client can have 50 requests in the queue. One more gets a 429.
+- A request that has waited for 15 minutes ends with a 429.
+- A request is started 3 times at most. It starts again when its replica is gone, once its lease is over, and when the store has failed, after 30 seconds. After that it ends with a 503.
+
+`DELETE /api/v1/requests/{requestId}` cancels a request, in the queue or on a call, whichever replica works on it. One that waits ends at once. One that runs ends within a second, because the replica looks into the database twice a second, and once more in the transaction that would keep the answer. The host gets a 409 for it, and nothing is kept.
+
+### Stopping
+
+When the program is told to stop, it goes through these stages:
+
+1. The workers take nothing more from the queue. What they work on has 25 seconds to end, and calls are still answered.
+2. Requests from the queue that are not done go back into it. That does not count as a start.
+3. New calls are refused, and those in progress have 30 seconds to end.
+4. The rest is given up. The host gets a 503 and can send the request again.
+
+### Watching it
+
+`GET /actuator/prometheus` on the management port has the metrics, under the names of the Java scheduler. `GET /actuator/health` there says `UP` or `DOWN`.
+
+The log has a line for every call and for every request that a worker has dealt with. When a proposal was worked out, the line says where the time went. The time of the store is also in that of the routing, which reads the known roads and keeps the new ones:
+
+```text
+2026-12-25T06:27:03.070Z  INFO [tenant=omaha request=d78ef4ee-f648-48a5-90f8-b2ff462d5416] api operation="POST /api/v1/daily/proposals" status=201 elapsedMs=46 queueMs=0 routingMs=10 calculationMs=26 dbMs=19 dbCalls=5 routingPairs=54 cacheHits=0 fetched=54
+```
+
+Every night at 03:45 in Chicago the scheduler deletes requests and answers that are older than `SCHEDULER_RETENTION_DAYS`, roads that are older than 30 days, and the oldest roads beyond 500,000.
+
+### Settings
+
 The settings have the names that the Java scheduler gives them, so one deployment file serves both:
 
-- **`SERVER_PORT`:** 8000.
+- **`SCHEDULER_RETENTION_DAYS`:** how many days requests and answers are kept. It is the only one that has to be set.
+- **`SERVER_PORT`, `MANAGEMENT_PORT`:** 8000 for calls and 9000 for the metrics.
 - **`JDBC_DATABASE_URL`, `DATABASE_USER`, `DATABASE_PASSWORD`:** the database. A URL with parameters is refused, because they would have no effect.
 - **`SCHEDULER_DB_POOL_SIZE`:** 10 connections.
 - **`ROUTING_METRO_URLS`, `ROUTING_AUTH_TOKEN`:** the routing service of each metro. Only `http` addresses are taken.
 - **`GEOCODING_MODE`, `NOMINATIM_URL`:** `NOMINATIM` looks addresses up. Without it, a place needs coordinates.
 - **`SCHEDULER_SEARCH_BACKGROUND_LIMIT`:** 1 calculation at once.
 - **`SCHEDULER_SEARCH_THREADS`:** the threads of one calculation, which the Java scheduler does not have. By default the calculations share the processors.
-- **`SCHEDULER_SHUTDOWN_GRACE`:** 30s for the calls in progress when the program is told to stop.
+- **`SCHEDULER_DAILY_QUEUE_WORKERS`:** 1 worker. With 0 the queue is left to other replicas.
+- **`SCHEDULER_DAILY_QUEUE_POLL_MS`:** 500 milliseconds between looks into the queue. A request that comes through this replica is taken at once.
+- **`SCHEDULER_DAILY_QUEUE_MAX_WAIT_MINUTES`, `SCHEDULER_DAILY_QUEUE_TENANT_LIMIT`:** 15 minutes and 50 requests.
+- **`SCHEDULER_DAILY_QUEUE_DRAIN_MS`, `SCHEDULER_SHUTDOWN_GRACE`:** 25000 milliseconds for requests from the queue when the program is told to stop, and then 30s for calls.
+- **`LOGGING_STRUCTURED_FORMAT_CONSOLE`:** `ecs` writes the log in JSON, with the names of the Elastic Common Schema.
 - **`SCHEDULER_ROLE`:** `daily`, the only role so far.
 - **`SCHEDULER_RELEASE`, `SCHEDULER_REVISION`:** what `/health` says it is.
-
-These parts of the contract are not there yet:
-
-- `Prefer: respond-async` has no effect: every proposal is answered on its own call.
-- `GET` and `DELETE /api/v1/requests/{requestId}` answer 404.
-- There are no metrics, and the log has no line for each call.
 
 ## Measuring
 
@@ -236,7 +275,7 @@ cargo clippy --workspace --all-targets --locked -- -D warnings
 cargo test --workspace --locked
 ```
 
-The tests of the server need a Postgres in which they may create databases and roles. They look for it at port 55432, or where `SCHEDULER_TEST_DATABASE_URL` says, and make the database `scheduler_rust_test` in it new for each run:
+The tests of the server need a Postgres in which they may create databases and roles. They look for it at port 55432, or where `SCHEDULER_TEST_DATABASE_URL` says, and make their databases in it new for each run. The names of these begin with `scheduler_rust_test`:
 
 ```sh
 docker run --rm -d --name rust-scheduler-test-db -e POSTGRES_PASSWORD=test -p 127.0.0.1:55432:5432 postgres:16
@@ -255,7 +294,7 @@ The tests hold the engine and the service to independent sources:
 - The tests in `pricing.rs` compare pricing with every order of every set of visits on 12,000 days of one technician.
 - `java_proposals` answers made-up requests that the Java scheduler answered when its search only found the current routes again. Two in three are sound and the others have one thing wrong somewhere. It requires the same digest, the same status and, apart from the words of a 400, the same text.
 - `java_addresses` asks a made-up Nominatim about 200 addresses. It requires the searches that the Java scheduler makes and the house that it chooses, or none.
-- `server` calls the program's API over HTTP with a real database and made-up services beside it. It covers tokens, answers that are kept, requests that are given back, a busy scheduler, a host that hangs up, a database that goes away and the end of the program.
+- `server` calls the program's API over HTTP with a real database and made-up services beside it. It covers tokens, answers that are kept, requests that are given back, a busy scheduler, a host that hangs up, a database that goes away, the queue, cancelling, the metrics, what is deleted at night and the end of the program.
 - `requests` has the words of a 400, and what the Java scheduler has no answer to compare with: fractions of a second, the hour that freezes a day, and the two requests above that make it fail.
 
 After an intended change to the Java scheduler, write the fixtures again from the repository root:

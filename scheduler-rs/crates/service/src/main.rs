@@ -1,16 +1,19 @@
 //! The scheduler, as a server.
 
-use service::api::router;
+use service::api::{management, router};
 use service::log;
-use service::scheduler::Scheduler;
+use service::scheduler::{Scheduler, Stage};
 use service::settings::Settings;
 use std::env;
 use std::net::Ipv4Addr;
 use std::process::ExitCode;
 use std::sync::Arc;
+use std::time::Duration;
 use tokio::net::TcpListener;
-use tokio::sync::watch;
 use tokio::time::timeout;
+
+/// How long work that is given up may take to put its request back.
+const UNWIND: Duration = Duration::from_secs(5);
 
 #[tokio::main]
 async fn main() -> ExitCode {
@@ -27,25 +30,49 @@ async fn main() -> ExitCode {
     )
 }
 
-/// Answers calls until the process is told to stop, and those in progress for as long as the grace lasts.
+/// Answers calls and works off the queue until the process is told to stop. Then what is in progress has some time to end,
+/// first the queue and then the calls, and the rest is given back.
 async fn serve(settings: Settings) -> Result<(), String> {
-    let (port, grace) = (settings.port, settings.grace);
-    let listener = TcpListener::bind((Ipv4Addr::UNSPECIFIED, port)).await;
-    let listener = listener.map_err(|error| format!("Port {port} cannot be used: {error}"))?;
+    if settings.structured {
+        log::structured();
+    }
+    let (drain, grace) = (settings.drain, settings.grace);
+    let (port, management_port) = (settings.port, settings.management_port);
+    let (calls, monitoring) = (listen(port).await?, listen(management_port).await?);
     log::info(format_args!("Scheduler release {} at commit {}", settings.release, settings.revision));
     let (searches, threads) = (settings.searches, settings.threads);
-    log::info(format_args!("Port {port}; calculations at once: {searches}, threads for each: {threads}"));
-    let (stop, mut stopping) = watch::channel(false);
-    let server = axum::serve(listener, router(Arc::new(Scheduler::new(settings))))
-        .with_graceful_shutdown(async move { drop(stopping.wait_for(|stop| *stop).await) });
-    let server = tokio::spawn(async move { server.await });
+    log::info(format_args!(
+        "Port {port}, metrics on port {management_port}; calculations at once: {searches}, threads for each: {threads}"
+    ));
+    let scheduler = Arc::new(Scheduler::new(settings));
+    let closing = scheduler.clone();
+    let calls = axum::serve(calls, router(scheduler.clone()))
+        .with_graceful_shutdown(async move { closing.reached(Stage::Closing).await });
+    let mut calls = tokio::spawn(async move { calls.await });
+    tokio::spawn(axum::serve(monitoring, management(scheduler.clone())).into_future());
+    tokio::spawn(scheduler.clone().keep_clean());
+    let mut queue = tokio::spawn(scheduler.clone().work());
+
     told_to_stop().await;
     log::info("Stopping");
-    let _ = stop.send(true);
-    if timeout(grace, server).await.is_err() {
+    scheduler.enter(Stage::Draining);
+    if timeout(drain, &mut queue).await.is_err() {
+        log::info(format_args!("Queued requests were still in progress after {} s", drain.as_secs()));
+        scheduler.enter(Stage::Drained);
+        drop(timeout(UNWIND, queue).await);
+    }
+    scheduler.enter(Stage::Closing);
+    if timeout(grace, &mut calls).await.is_err() {
         log::warn(format_args!("Calls were still in progress after {} s", grace.as_secs()));
+        scheduler.enter(Stage::Closed);
+        drop(timeout(UNWIND, calls).await);
     }
     Ok(())
+}
+
+async fn listen(port: u16) -> Result<TcpListener, String> {
+    let listener = TcpListener::bind((Ipv4Addr::UNSPECIFIED, port)).await;
+    listener.map_err(|error| format!("Port {port} cannot be used: {error}"))
 }
 
 /// Waits until somebody stops the process.

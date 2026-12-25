@@ -1,21 +1,28 @@
-//! The HTTP side of the scheduler: the operations of `docs/api/openapi-v1.yaml` under `/api/v1`, and `/health`.
+//! The HTTP side of the scheduler: the operations of `docs/api/openapi-v1.yaml` under `/api/v1`, and `/health`. The
+//! metrics are apart from them, on a port that hosts do not reach.
 
 use crate::answer::{ErrorCode, Problem, Reply};
+use crate::context::{self, Context};
 use crate::json::MAX_BYTES;
+use crate::log;
 use crate::proposals::{failed, unstored};
 use crate::request::Operation;
 use crate::scheduler::Scheduler;
 use crate::store::Failure;
 use axum::body::{Body, HttpBody, to_bytes};
-use axum::extract::{Extension, OriginalUri, Request, State};
-use axum::http::header::{ALLOW, AUTHORIZATION, CONTENT_LENGTH, CONTENT_TYPE, RETRY_AFTER, WWW_AUTHENTICATE};
+use axum::extract::rejection::PathRejection;
+use axum::extract::{Extension, MatchedPath, OriginalUri, Path, Request, State};
+use axum::http::header::{ALLOW, AUTHORIZATION, CONTENT_LENGTH, CONTENT_TYPE, LOCATION, RETRY_AFTER, WWW_AUTHENTICATE};
 use axum::http::{HeaderMap, HeaderValue, Method, StatusCode};
-use axum::middleware::{Next, from_fn_with_state};
+use axum::middleware::{Next, from_fn, from_fn_with_state};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{Router, get, post};
+use futures_util::FutureExt;
 use http_body_util::LengthLimitError;
 use std::error::Error;
+use std::panic::AssertUnwindSafe;
 use std::sync::Arc;
+use std::time::Instant;
 use tower_layer::Layer;
 
 /// The version of the contract, which every answer under `/api/v1` names.
@@ -25,15 +32,18 @@ pub const VERSION: &str = "1.15.0";
 #[derive(Clone)]
 struct Tenant(String);
 
-/// Everything that can be called.
+/// Everything that hosts can call.
 pub fn router(scheduler: Arc<Scheduler>) -> Router {
     let operations = Router::new()
         .route("/daily/proposals", post(daily))
         .route("/repairs/proposals", post(repair))
+        .route("/requests/{requestId}", get(describe).delete(cancel))
+        .route_layer(from_fn(name))
         .fallback(unknown)
         .with_state(scheduler.clone());
     // Around the operations rather than on them, so that a call without a token learns nothing about what there is.
     let operations = from_fn_with_state(scheduler.clone(), admit).layer(operations);
+    let operations = from_fn_with_state(scheduler.clone(), observe).layer(operations);
     Router::new()
         .route("/health", get(health))
         .route("/health/live", get(async || json(StatusCode::OK, r#"{"status":"ok"}"#.into())))
@@ -41,27 +51,70 @@ pub fn router(scheduler: Arc<Scheduler>) -> Router {
         .nest_service("/api/v1", operations)
 }
 
-async fn daily(state: State<Arc<Scheduler>>, tenant: Extension<Tenant>, body: Body) -> Reply {
-    propose(state, tenant, Operation::DailyProposal, body).await
+/// What the operator's monitoring calls.
+pub fn management(scheduler: Arc<Scheduler>) -> Router {
+    let metrics = async |State(scheduler): State<Arc<Scheduler>>| {
+        ([(CONTENT_TYPE, "text/plain;version=0.0.4;charset=utf-8")], scheduler.metrics())
+    };
+    let status = async |State(scheduler): State<Arc<Scheduler>>| {
+        if scheduler.health().await.sound() {
+            json(StatusCode::OK, r#"{"status":"UP"}"#.into())
+        } else {
+            json(StatusCode::SERVICE_UNAVAILABLE, r#"{"status":"DOWN"}"#.into())
+        }
+    };
+    let router = Router::new().route("/actuator/prometheus", get(metrics)).route("/actuator/health", get(status));
+    router.with_state(scheduler)
 }
 
-async fn repair(state: State<Arc<Scheduler>>, tenant: Extension<Tenant>, body: Body) -> Reply {
-    propose(state, tenant, Operation::RepairProposal, body).await
+async fn daily(state: State<Arc<Scheduler>>, tenant: Extension<Tenant>, headers: HeaderMap, body: Body) -> Reply {
+    propose(state, tenant, Operation::DailyProposal, &headers, body).await
+}
+
+async fn repair(state: State<Arc<Scheduler>>, tenant: Extension<Tenant>, headers: HeaderMap, body: Body) -> Reply {
+    propose(state, tenant, Operation::RepairProposal, &headers, body).await
 }
 
 async fn propose(
     State(scheduler): State<Arc<Scheduler>>,
     Extension(Tenant(tenant)): Extension<Tenant>,
     operation: Operation,
+    headers: &HeaderMap,
     body: Body,
 ) -> Reply {
     match text(body).await {
         Err(refused) => refused,
-        // On its own, so that it goes on when the host hangs up and has the answer when the host asks again.
-        Ok(body) => tokio::spawn(scheduler.propose(tenant, operation, body))
-            .await
-            .unwrap_or_else(|panicked| failed(panicked).into()),
+        Ok(body) if respond_async(headers) => scheduler.enqueue(&tenant, operation, &body).await,
+        Ok(body) => scheduler.propose(&tenant, operation, &body).await,
     }
+}
+
+async fn describe(
+    State(scheduler): State<Arc<Scheduler>>,
+    Extension(Tenant(tenant)): Extension<Tenant>,
+    id: Result<Path<String>, PathRejection>,
+) -> Reply {
+    scheduler.describe(&tenant, &named(id)).await
+}
+
+async fn cancel(
+    State(scheduler): State<Arc<Scheduler>>,
+    Extension(Tenant(tenant)): Extension<Tenant>,
+    id: Result<Path<String>, PathRejection>,
+) -> Result<StatusCode, Reply> {
+    scheduler.cancel(&tenant, &named(id)).await.map(|()| StatusCode::ACCEPTED)
+}
+
+/// The ID in a path. One that is no text is no ID either, and neither is an empty one.
+fn named(id: Result<Path<String>, PathRejection>) -> String {
+    id.map(|Path(id)| id).unwrap_or_default()
+}
+
+/// Whether a call prefers not to wait for the answer (RFC 7240).
+fn respond_async(headers: &HeaderMap) -> bool {
+    let preferences = headers.get_all("prefer").into_iter().filter_map(|value| value.to_str().ok());
+    let mut names = preferences.flat_map(|value| value.split(',')).filter_map(|one| one.split([';', '=']).next());
+    names.any(|name| name.trim().eq_ignore_ascii_case("respond-async"))
 }
 
 async fn unknown(method: Method, OriginalUri(uri): OriginalUri) -> Reply {
@@ -74,7 +127,40 @@ async fn health(State(scheduler): State<Arc<Scheduler>>) -> Response {
     json(status, serde_json::to_string(&health).expect("always JSON"))
 }
 
-/// Lets a call with a client's token through, and puts what every answer has on the answer.
+/// Works on a call to its end, and tells the log and the metrics of it.
+async fn observe(
+    State(scheduler): State<Arc<Scheduler>>,
+    OriginalUri(uri): OriginalUri,
+    request: Request,
+    next: Next,
+) -> Response {
+    let (started, method, context) = (Instant::now(), request.method().clone(), Arc::new(Context::default()));
+    let work = context::within(context.clone(), async move {
+        let answer = AssertUnwindSafe(next.run(request)).catch_unwind().await;
+        let mut answer = answer.unwrap_or_else(|_| Reply::from(failed("a panic")).into_response());
+        answer.headers_mut().insert("x-scheduler-version", HeaderValue::from_static(VERSION));
+        let (route, status, time) = (context.route(), answer.status(), started.elapsed());
+        let operation = format!("{method} {}", route.map_or_else(|| uri.path().replace('"', "%22"), Into::into));
+        let breakdown = if context.worked() { context.breakdown() } else { String::new() };
+        let (code, elapsed) = (status.as_u16(), time.as_millis());
+        log::info(format_args!(r#"api operation="{operation}" status={code} elapsedMs={elapsed}{breakdown}"#));
+        scheduler.metrics.answered(&method, route, status, time);
+        if context.worked() {
+            scheduler.metrics.worked(&operation, &context);
+        }
+        answer
+    });
+    // On its own, so that it goes on when the host hangs up and has the answer when the host asks again.
+    tokio::spawn(work).await.unwrap_or_else(|panicked| Reply::from(failed(panicked)).into_response())
+}
+
+/// Notes which operation a call is for, which only the router knows.
+async fn name(path: MatchedPath, request: Request, next: Next) -> Response {
+    context::route(path.as_str());
+    next.run(request).await
+}
+
+/// Lets a call with a client's token through.
 async fn admit(
     State(scheduler): State<Arc<Scheduler>>,
     OriginalUri(uri): OriginalUri,
@@ -88,6 +174,7 @@ async fn admit(
     };
     let mut response = match tenant {
         Ok(Some(tenant)) => {
+            context::tenant(&tenant);
             request.extensions_mut().insert(Tenant(tenant));
             next.run(request).await
         }
@@ -103,7 +190,6 @@ async fn admit(
     if response.status() == StatusCode::METHOD_NOT_ALLOWED {
         response = misused(&method, uri.path(), response.headers());
     }
-    response.headers_mut().insert("x-scheduler-version", HeaderValue::from_static(VERSION));
     response
 }
 
@@ -149,7 +235,12 @@ impl IntoResponse for Reply {
     fn into_response(self) -> Response {
         let status = StatusCode::from_u16(self.status).unwrap_or(StatusCode::INTERNAL_SERVER_ERROR);
         let mut response = json(status, self.body);
-        response.headers_mut().extend(self.retry_after.map(|seconds| (RETRY_AFTER, HeaderValue::from(seconds))));
+        let headers = response.headers_mut();
+        headers.extend(self.retry_after.map(|seconds| (RETRY_AFTER, HeaderValue::from(seconds))));
+        if let Some(location) = self.location.and_then(|location| HeaderValue::from_str(&location).ok()) {
+            headers.insert(LOCATION, location);
+            headers.insert("preference-applied", HeaderValue::from_static("respond-async"));
+        }
         response
     }
 }
@@ -180,21 +271,55 @@ mod tests {
     }
 
     #[test]
+    fn queues_only_what_prefers_it() {
+        let prefers = |values: &[&'static str]| {
+            let values =
+                values.iter().map(|value| ("prefer".parse().expect("a name"), HeaderValue::from_static(value)));
+            let mut headers = HeaderMap::new();
+            for (name, value) in values {
+                let name: axum::http::HeaderName = name;
+                headers.append(name, value);
+            }
+            respond_async(&headers)
+        };
+        for values in [
+            &["respond-async"][..],
+            &["Respond-Async"],
+            &["wait=10, respond-async"],
+            &["respond-async; wait=10"],
+            &[" respond-async = x"],
+            &["return=minimal", "handling=lenient,respond-async"],
+        ] {
+            assert!(prefers(values), "{values:?}");
+        }
+        for values in [
+            &[][..],
+            &[""],
+            &["wait=10"],
+            &["x=respond-async"],
+            &["respond-asynchronously"],
+            &["return; respond-async"],
+        ] {
+            assert!(!prefers(values), "{values:?}");
+        }
+    }
+
+    #[test]
     fn takes_only_what_looks_like_a_token() {
-        let secret = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLM-_01";
+        let letters = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLM-_01";
         let read = |value: String| {
             let headers = HeaderMap::from_iter([(AUTHORIZATION, HeaderValue::from_str(&value).expect("a header"))]);
             token(&headers).map(ToOwned::to_owned)
         };
-        assert_eq!(read(format!("Bearer wfs_{secret}")), Some(format!("wfs_{secret}")));
+        assert_eq!(read(format!("Bearer wfs_{letters}")), Some(format!("wfs_{letters}")));
         for value in [
-            format!("bearer wfs_{secret}"),
-            format!("Bearer  wfs_{secret}"),
-            format!("Bearer wfs_{secret} "),
-            format!("Bearer wfs_{secret}0"),
-            format!("Bearer wfs_{}", &secret[1..]),
-            format!("Bearer wfs_{}+", &secret[1..]),
-            format!("Bearer {secret}"),
+            format!("bearer wfs_{letters}"),
+            format!("Bearer  wfs_{letters}"),
+            format!("Bearer wfs_{letters} "),
+            format!("Bearer wfs_{letters}0"),
+            format!("Bearer wfs_{}", &letters[1..]),
+            format!("Bearer wfs_{}+", &letters[1..]),
+            format!("Bearer {letters}"),
             "Basic dXNlcjpwYXNz".into(),
         ] {
             assert_eq!(read(value.clone()), None, "{value}");
