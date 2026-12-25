@@ -275,12 +275,13 @@ public class BookingOffers {
             if (!superseded.isEmpty()) writes.put(key, new BookingStore.DayWrite(elsewhere.version(), state.without(superseded), ended, true));
         }
 
-        // Route the reconciled days; a date whose holds no longer fit loses them and is routed again without them.
+        // Route the reconciled days; a date whose arrangement no longer fits loses its holds and moves and is routed again
+        // as the host has it. An ended hold leaves its moves behind, so a date without holds can stop fitting as well.
         BookingSnapshot routed = route(roads, built, days, job);
         boolean refit = false;
         for (var entry : days.entrySet()) {
             Reconciled day = Required.value(entry.getValue());
-            if (day.result().holds().isEmpty()) continue;
+            if (!day.result().state().rearranged()) continue;
             BookingSnapshot.Day placed = Required.value(routed.days().get(entry.getKey()));
             if (placed.evaluate(placed.baseline(), placed.visits(), routed.rates()).feasible()) continue;
             BookingSnapshot.Day host = Required.value(built.snapshot().days().get(entry.getKey()), "horizon day");
