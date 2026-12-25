@@ -247,6 +247,8 @@ A request for a proposal goes through these steps:
 
 Only a 201 and a 422 are kept. Any other answer gives the ID back, so that the same request can go better the next time. A request goes on when the host hangs up, and the host finds the answer when it asks again.
 
+A call can have a body of 8 MiB, and a larger one gets a 413. What a refused call has left of its body is still read, up to 16 MiB. Otherwise the connection would break off, and nginx would tell the host that no replica had answered.
+
 ### Requests in the queue
 
 With `Prefer: respond-async` the host gets a 202 at once and asks `GET /api/v1/requests/{requestId}` for the answer. Such a request waits in the database until a worker of any replica takes it, whether Java or Rust:

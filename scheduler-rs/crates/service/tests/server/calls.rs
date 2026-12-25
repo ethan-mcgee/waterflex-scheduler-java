@@ -18,7 +18,7 @@ use service::store::{Drive, MIGRATIONS, Store};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
-use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio::net::TcpStream;
 use tokio::time::sleep;
 use uuid::Uuid;
@@ -70,6 +70,50 @@ async fn tells_whether_it_can_work() {
     assert_eq!((answer.status, &answer.json()["components"]), (503, &json!({ "database": failed, "schema": failed })));
     let message = lost.daily(&small("omaha")).await.problem(503, "SERVICE_UNAVAILABLE", Some("1"));
     assert_eq!(message, "The scheduler could not check the token; retry after the Retry-After seconds");
+}
+
+#[tokio::test]
+#[ignore = "needs a database"]
+async fn hears_a_host_out() {
+    let host = Host::start(&[]).await;
+    let (known, unknown) = (host.token.as_str(), format!("wfs_{}", "x".repeat(43)));
+    let stream = TcpStream::connect(host.base.trim_start_matches("http://")).await.expect("a connection");
+    // As a proxy does it: a call goes out as a whole, and only then does it look at the answer. The connection serves the
+    // next call only if nothing of the last one was left in it.
+    let mut stream = BufReader::new(stream);
+    for (call, token, megabytes, status) in [
+        ("POST /api/v1/daily/proposals", unknown.as_str(), 1, 401),
+        ("POST /api/v1/nothing", known, 1, 404),
+        ("DELETE /api/v1/repairs/proposals", known, 1, 405),
+        ("POST /api/v1/routes/evaluate", known, 15, 413),
+        ("POST /api/v1/daily/proposals", unknown.as_str(), 15, 401),
+        ("GET /api/v1/whoami", known, 1, 200),
+        ("GET /health/live", known, 1, 200),
+    ] {
+        for chunked in [false, true] {
+            let body = " ".repeat(megabytes << 20);
+            let size = body.len();
+            let (length, body) = if chunked {
+                ("transfer-encoding: chunked".into(), format!("{size:x}\r\n{body}\r\n0\r\n\r\n"))
+            } else {
+                (format!("content-length: {size}"), body)
+            };
+            let head =
+                format!("{call} HTTP/1.1\r\nhost: scheduler\r\nauthorization: Bearer {token}\r\n{length}\r\n\r\n");
+            stream.write_all(head.as_bytes()).await.expect("a connection that still stands");
+            stream.write_all(body.as_bytes()).await.expect("somebody who listens to the end");
+            let (mut answer, mut length) = (String::new(), 0);
+            while !answer.ends_with("\r\n\r\n") {
+                let from = answer.len();
+                assert!(stream.read_line(&mut answer).await.expect("an answer") > 0, "{call} {chunked}: {answer}");
+                if let Some(value) = answer[from..].to_lowercase().strip_prefix("content-length:") {
+                    length = value.trim().parse().expect("a length");
+                }
+            }
+            assert!(answer.starts_with(&format!("HTTP/1.1 {status} ")), "{call} {chunked}: {answer}");
+            stream.read_exact(&mut vec![0; length]).await.expect("the body of the answer");
+        }
+    }
 }
 
 #[tokio::test]

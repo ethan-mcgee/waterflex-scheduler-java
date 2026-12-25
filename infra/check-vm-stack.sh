@@ -115,6 +115,14 @@ if runs proxy; then
     grep -q '"error":"INVALID_REQUEST"' "$out/body" && pass "the 413 is a Problem ($protocol)" || fail "the 413 is not a Problem ($protocol)"
   done
   rm -f "$out/oversized"
+  # A body the proxy lets through, for a call the scheduler refuses without reading it. If a replica broke off the
+  # connection then, nginx would answer some of these with "no replica answered" and leave the replica out for a while.
+  head -c 9000000 /dev/zero > "$out/unread"
+  for path in booking/offers daily/proposals; do
+    expect "ten large bodies with an unknown token (/$path)" 401 "$(for _ in {1..10}; do
+      status -H 'Authorization: Bearer x' -H 'Content-Type: application/json' --data-binary @"$out/unread" "$public/api/v1/$path"; echo; done | sort -u | xargs)"
+  done
+  rm -f "$out/unread"
   expect "private /health (booking pool)" 200 "$(curl --silent --output "$out/body" --write-out '%{http_code}' "$private/health")"
   grep -q '"role":"booking"' "$out/body" && pass "private /health reaches a booking replica" || fail "private /health did not reach a booking replica"
   expect "private /health/daily" 200 "$(curl --silent --output "$out/body" --write-out '%{http_code}' "$private/health/daily")"

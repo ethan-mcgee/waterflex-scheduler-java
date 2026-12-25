@@ -945,6 +945,7 @@ dependencies = [
  "deadpool-postgres",
  "engine",
  "futures-util",
+ "http-body",
  "http-body-util",
  "hyper-util",
  "jiff",
