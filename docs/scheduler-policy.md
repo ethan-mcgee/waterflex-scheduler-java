@@ -35,7 +35,7 @@ The late-arrival buffer (spec 1.9.0, `PlanFacts.ArrivalBuffer`) keeps arrivals a
 - **Size:** the buffer is the window's whole minutes times the percentage, rounded down, held between the floor and the cap, and never more than half the window, so the buffered deadline stays after the window opens. A 14:00 to 15:00 window has a 15-minute buffer and a deadline of 14:45; a 4-hour window has a 60-minute buffer.
 - **Use:** an arrival at or after the deadline uses the buffer for its floored seconds past the deadline plus one, the same reading as lateness. Arriving inside the buffer is not a violation: a job that fits only inside its buffer is still planned.
 - **Ranking:** buffer use ranks below every hard rule, below unassigned visits and below overtime, and above fairness and cost. The reference and repair phases minimize it on soft level 1; the fairness phase holds it at or below the reference with hard level 4.
-- **Timing:** delaying a departure to absorb waiting stops at the deadline instead of the window end, so the timing no longer plans an arrival at 14:59 in a 14:00 to 15:00 window when 14:44 costs the same.
+- **Timing:** delaying a departure to absorb waiting stops at the deadline instead of the window end, so the timing no longer plans an arrival at 14:59 in a 14:00 to 15:00 window when 14:44 costs the same. Only a route that would otherwise be refused for its paid minutes while it still has waiting may leave later than that, and it then spends the least buffer that fits.
 - **Booking:** a window is offered only when it adds no buffer use over the day's confirmed arrangement.
 - **Absent:** a snapshot without `rates.arrivalBuffer` has no buffer, and timing, scores and acceptance are those of model v3.
 
@@ -105,6 +105,23 @@ The route timing (`RouteTimeline`, `RouteTimingSearch`) runs on long nanoseconds
 - Arrivals are instants again on the way out.
 - A route whose times lie more than 292 years from its shift start throws `ArithmeticException` rather than evaluating.
 - `ScoringExactnessTest` (same score, moves, arrangement and independent evaluation as before) is the gate for this.
+
+## Planned policy for the Rust scheduler
+
+Decided by the owner on 2026-12-24 and not in force: everything above describes the Java scheduler, which stays in production until each API path moves to the Rust scheduler (`scheduler-rs/`). The Rust scheduler keeps every rule above except the ones listed here.
+
+- **One objective:** the score levels become one integer, the modeled operating cost plus a weight for each second of buffer use plus a prize for each unassigned visit. The weights are derived for each day from upper bounds on its cost and buffer use, so no saving in cost outweighs a second of buffer use and nothing outweighs a required visit. The ranking of plans that hold is the one above.
+- **Hard rules:** qualifications, windows, absences, paid limits, lunch room and zero overtime are limits the search may cross while it explores, at a price it adjusts. A returned plan never crosses one.
+- **Fairness:** the measure becomes the highest utilization of any counted technician, and lower is fairer. It replaces the capacity-weighted variance. Who is counted, how workload and capacity are read, the cost ceiling from `fairnessBudget` and the buffer ceiling stay as they are. The variance can fall when a route is lengthened; the highest utilization cannot.
+- **Lower bound:** a daily plan also reports a cost no plan for that day can beat, or that the bound was not finished in the search time. An unfinished bound is reported as unfinished, never as a number.
+- **Time:** instants are whole seconds. The Java scheduler accepts fractions of a second; the Rust scheduler refuses them.
+
+These changes to the API need WaterFlex Software's agreement before a path moves:
+
+- **Fairness decisions:** the codes `FAIRNESS_IMPROVEMENT` and `FAIRNESS_REGRESSION_WITHIN_ALLOWANCE` stay and are decided on the highest utilization, so the two schedulers can judge the same plan differently. The proposal carries no fairness value today, so no field changes its meaning.
+- **Lower bound:** new optional fields on the daily proposal.
+- **`dailySearch`:** the three Timefold searches do not exist in the Rust scheduler. The field stays required and accepted, and is reported as having no effect.
+- **Fractional seconds:** a request that carries them is refused with a 400.
 
 ## Search and reservation lifecycle
 
