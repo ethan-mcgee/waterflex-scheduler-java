@@ -11,10 +11,15 @@ The engine that will plan technician days in place of Timefold, and the workspac
   - `timing.rs`: the cheapest timing of one technician's route.
   - `segment.rs`: a constant-time lower bound that rejects most moves that cannot hold.
   - `search.rs`, `plan.rs`: the daily search and the routes it changes.
+  - `pricing.rs`: every route of one technician that is worth more than it costs.
+  - `generate.rs`: the lower bound, and the best plan that can be made of all routes seen.
+  - `fairness.rs`: the fairest plan that costs little more than the cheapest one.
+  - `replan.rs`: the day after a change, for a repair or a day in progress.
+  - `interrupt.rs`: stops the integer solver when a search is cancelled. This is the only unsafe code.
   - `checker.rs`: an independent check of a finished plan. The check reads the day as given and calls nothing from the timing or the derived tables.
 - **`crates/cli/`:** `scheduler-cli`, which runs the engine on day files.
 - **`fixtures/`:** Routes timed by the Java scheduler. `EngineFixtureTest` in `scheduler-service` keeps them equal to what Java says.
-- **`yardstick/`:** 50 made-up days from the algorithm review of 2026-12-24, with the best known plan of each and a proven lower bound on its cost (`best.json`). 43 of the plans are proven best. The search here has since found better plans for five of the others.
+- **`yardstick/`:** 50 made-up days from the algorithm review of 2026-12-24, with the best known plan of each and a proven lower bound on its cost (`best.json`). The bounds come from other code, so they check the ones worked out here. That code proved 43 of the plans best; the engine has since found better plans for six of the others.
 
 ## The day format
 
@@ -22,10 +27,13 @@ Version 1 is defined by `crates/engine/src/day.rs`. Times are whole seconds afte
 
 These fields are reserved and refused by name until the engine supports them:
 
-- `availableFrom` of a technician, for replanning a day in progress
 - `capacity` of a technician and `load` of a visit, for parts
 - `prize` of a visit, for optional jobs
 - `startsWith` of a visit, for jobs that need two technicians
+
+## Building
+
+The engine solves linear and integer programs with [HiGHS](https://highs.dev), which is C++ and is compiled from the sources its crate carries and linked in statically. A build needs CMake, a C++ compiler and `libclang`. macOS has the last two in the Xcode command line tools. No Windows build has been tried yet.
 
 ## The search
 
@@ -35,13 +43,92 @@ These fields are reserved and refused by name until the engine supports them:
 - **Few routes are timed.** A route answers where a visit fits best once, and the answer is kept under a hash of the route. A new question bounds every place in constant time and times only the places that can still win.
 - **Threads** search on their own and exchange plans after a fixed number of iterations. With an iteration limit and no time limit, the same day, seed and thread count give the same plan.
 
-Measure it on the yardstick days with 1 second, 1 thread, 2 seeds and 6 days at once:
+## The lower bound
+
+Half of the time (`proof` in `Tuning`) goes to route generation, first after a short search and again at the end. It answers how far a plan can be from the best one:
+
+1. A linear program picks the cheapest mix of the routes seen so far that covers every visit. Its prices say what each visit is worth.
+2. Pricing looks for routes that are worth more than they cost, one technician per thread, and adds them. When there are none left, the program's value is a lower bound on the cost of every plan.
+3. An integer program picks the best plan from every route cheap enough to be in a better one. When it finishes, the plan is proven best and the search ends early.
+
+`Found.bound` is that bound in cents, or `None` when it was not worked out in the time:
+
+- **What it covers:** plans that leave out no more visits and use no more buffer and overtime than the plan returned. A plan that uses none of these and costs no more than its bound is the best there is.
+- **How it is computed:** in whole numbers from the program's prices, which are rounded first. Any prices give a bound that holds, so the solver's rounding can make it looser but not wrong. Only the last step, the integer program, relies on the solver's own tolerance, and a thousandth of a cent is given away for it.
+- **Where it is loose:** a late arrival within the buffer is not charged for, so the bound is lower than it could be when a plan uses the buffer.
+- **Where there is none:** on a day with a time that is not on a whole minute, and where one technician could do more than 128 visits.
+
+## The fairness phase
+
+`fair` takes the cost search's result and a cost ceiling, and looks for the plan whose busiest technician is least busy. How busy a technician is, is their paid minutes over their regular capacity. The plan serves every visit, has no overtime and uses no more buffer than the one it starts from. As in the Java scheduler, the phase is skipped when the cost search left visits out or had to use overtime.
+
+That nobody is busier than some share is the same as a lower paid limit for each technician. So each step asks the search a question: with these limits, is there a plan within the ceiling? A plan answers yes, and a lower bound above the ceiling answers no.
+
+1. The first questions halve the range between what is impossible and what the plan has.
+2. The last question asks for a plan that is fairer by any amount at all. A no proves that the plan is as fair as can be.
+3. The rest of the time looks for the cheapest plan that is as fair.
+
+`Fair.least` is the least busy that the busiest technician can be, as far as the answers show. It equals `Fair.busiest` when the plan is proven fairest.
+
+- **One pool of routes:** the questions start from the routes that the cost search and the earlier questions found worth having.
+- **One timing for a route:** under a lower limit a route may leave later, which costs less but uses more buffer. The policy times a route the same way whoever else is busy, so every plan is judged again with its own timing before it counts.
+
+## Repairs and days in progress
+
+A day that changes after it was planned needs no mode of its own. `replan.rs` writes the change into the day, and the same search starts from the routes in it:
+
+- **`with_absence`** gives a technician more time off, for a repair. A lunch whose window the time off overlaps is dropped, as the policy has it.
+- **`in_progress`** takes the plan followed so far and the time now, and fixes what has happened. A visit that has begun keeps its minute, a technician who is driving finishes the drive, and a lunch that has begun keeps its time. Nobody at the start point leaves before now.
+
+A technician who goes home during the day needs both: the day as it stands, and time off from the moment they are back.
+
+- **Cost, bound and proof** are those of the whole day, with what has already happened in them. Only the late-arrival buffer counts from now on.
+- **Capacity:** the changed day no longer shows how long the whole day was, so `regularMinutes` keeps the minutes that fairness counts.
+- **Limit:** the day must have gone to plan until now. A plan that breaks a rule, such as an arrival after the window, is refused, and so is one where a technician left or came back at another time than the engine would plan.
+
+## Measuring
+
+Measure the search on the yardstick days with 1 second, 1 thread, 2 seeds and 6 days at once:
 
 ```sh
 cargo run --release -p scheduler-cli -- yardstick yardstick 1 1 2 6
 ```
 
-Each line has the plan's cost and the best known one. The command fails when a plan breaks a rule or costs less than a proven lower bound.
+Each line has the plan's cost, its own bound (`bound`), the best known cost (`best`) and the bound other code proved (`proven`). The command fails when a plan breaks a rule, when it costs less than a proven bound, or when its own bound is above a known plan.
+
+The table shows the search with and without route generation on the yardstick days, with 2 threads on an Apple M5 Pro on 2026-12-24. The gap is the average distance to the best plan known, and a proven run ended with a bound equal to its cost.
+
+| Technicians | Time (s) | Gap without (%) | Gap with (%) | Runs with a bound | Runs proven |
+|:------------|---------:|----------------:|-------------:|------------------:|------------:|
+| 2 to 5      |        1 |           0.000 |        0.000 |        120 of 120 |  120 of 120 |
+| 10          |        1 |           0.072 |        0.000 |          40 of 40 |    28 of 40 |
+| 20          |        1 |           0.116 |        0.118 |          37 of 40 |     0 of 40 |
+| 10          |       10 |           0.008 |        0.000 |          20 of 20 |    19 of 20 |
+| 20          |       10 |           0.036 |        0.013 |          80 of 80 |    37 of 80 |
+
+Measure the fairness phase on days listed one a line, such as `{"day": "t10-w4h-1"}`, with 10 seconds for the cost search, 5 for the fairness phase, 2 threads and 8 days at once:
+
+```sh
+cargo run --release -p scheduler-cli -- fairness yardstick <days.jsonl> 10 5 2 8
+```
+
+A line may name a cost `ceiling` in cents; without one it is 2% above the cost found. The table shows the busiest technician's share of their capacity on the yardstick days, averaged, before and after the phase.
+
+| Technicians | Days | Before | After | Least possible | Proven fairest | Cost added (%) |
+|:------------|-----:|-------:|------:|---------------:|---------------:|---------------:|
+| 2 to 5      |   30 |  0.824 | 0.747 |          0.747 |       30 of 30 |           0.96 |
+| 10          |   10 |  0.933 | 0.787 |          0.715 |        3 of 10 |           1.88 |
+| 20          |   10 |  0.972 | 0.748 |          0.486 |        0 of 10 |           1.76 |
+
+On 20 of these days the Java scheduler's fairness phase was recorded too. This table gives both the same cost ceilings and the same times.
+
+| Technicians | Days | Java before | Java after | Rust before | Rust after |
+|:------------|-----:|------------:|-----------:|------------:|-----------:|
+| 5           |    4 |       0.924 |      0.854 |       0.938 |      0.784 |
+| 10          |    8 |       0.953 |      0.887 |       0.942 |      0.756 |
+| 20          |    8 |       0.969 |      0.844 |       0.964 |      0.671 |
+
+The mean costs are within 0.4% of each other. Java left 30 of 251 routes in an order that costs more than it has to, $42.29 in all, and the engine 1 of 252, $0.30. The comparison shows the direction and not the size of the difference: Java evens out the variance and not the highest share, and it ran in a container with 2 processors while the engine ran natively.
 
 ## Checks
 
@@ -53,11 +140,15 @@ cargo clippy --workspace --all-targets --locked -- -D warnings
 cargo test --workspace --locked
 ```
 
-The tests hold the timing to three independent sources:
+The tests hold the timing and the bound to independent sources:
 
 - `java_parity` replays the routes Java timed and requires the same cost, times, lunch and buffer use.
 - `oracle` tries every departure and lunch minute on 20,000 short days.
-- `yardstick` prices the best known plans, which other code found.
+- `yardstick` prices the best known plans, most of which other code found.
+- `best` finds the best plan of 1,000 small days, and of 600 more in progress, by trying every order of every split of the visits, and requires that no bound is above it.
+- `fairness` finds the fairest plan of 400 small days the same way, at three cost ceilings each, and requires that no proof claims more than is true.
+- `replan` stops 1,000 small days at six moments each. Whatever the changed day allows must hold on the original day with the same past, and apart from the paid limit it must allow exactly what a simulation of the technicians does.
+- The tests in `pricing.rs` compare pricing with every order of every set of visits on 12,000 days of one technician.
 
 After an intended change to the Java timing, write the fixtures again from the repository root:
 

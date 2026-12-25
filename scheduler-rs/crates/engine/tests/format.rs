@@ -77,18 +77,26 @@ fn every_field_must_be_given_and_known() {
 
 #[test]
 fn a_field_the_engine_cannot_honor_yet_is_refused_by_name() {
-    for (path, name) in [
-        ("/technicians/0", "availableFrom"),
-        ("/technicians/0", "capacity"),
-        ("/visits/1", "prize"),
-        ("/visits/1", "load"),
-        ("/visits/1", "startsWith"),
-    ] {
+    for (path, name) in
+        [("/technicians/0", "capacity"), ("/visits/1", "prize"), ("/visits/1", "load"), ("/visits/1", "startsWith")]
+    {
         let mut with = day();
         with.pointer_mut(path).expect("an object")[name] = json!(5);
         let message = refusal(&with).unwrap_or_else(|| panic!("{name} is accepted"));
         assert!(message.contains(&format!("{name} is not supported yet")), "{name}: {message}");
     }
+}
+
+#[test]
+fn the_regular_minutes_may_be_given() {
+    let with = |minutes: Value| {
+        let mut with = day();
+        with["technicians"][0]["regularMinutes"] = minutes;
+        with
+    };
+    let read = Day::from_json(&with(json!(400)).to_string()).expect("a valid day");
+    assert_eq!(serde_json::to_value(&read).expect("a written day"), with(json!(400)));
+    assert!(refusal(&with(json!(-1))).is_some_and(|message| message.contains("regularMinutes")));
 }
 
 #[test]

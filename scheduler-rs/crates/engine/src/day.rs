@@ -165,9 +165,10 @@ pub struct Technician {
     pub route: Vec<usize>,
     /// How many visits at the start of the route may not move.
     pub locked: usize,
-    /// Not supported yet: where and when a technician already on the road becomes free.
+    /// The regular minutes that fairness counts, when the shift, the time off and the lunch no longer tell: on a day in
+    /// progress, those of the whole day.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub available_from: Option<serde_json::Value>,
+    pub regular_minutes: Option<i64>,
     /// Not supported yet: what the vehicle can carry.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub capacity: Option<serde_json::Value>,
@@ -294,7 +295,9 @@ impl Technician {
             let clear = self.absences.iter().all(|off| off.end <= lunch.window.start || lunch.window.end <= off.start);
             check(shift && clear, || format!("{owner}: the lunch window must lie in the shift and clear of time off"))?;
         }
-        unsupported(&owner, "availableFrom", self.available_from.as_ref())?;
+        check(self.regular_minutes.is_none_or(|minutes| (0..=2880).contains(&minutes)), || {
+            format!("{owner}: regularMinutes must be in [0, 2880]")
+        })?;
         unsupported(&owner, "capacity", self.capacity.as_ref())
     }
 }

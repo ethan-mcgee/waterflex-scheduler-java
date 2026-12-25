@@ -99,6 +99,12 @@ pub fn check(day: &Day, plan: &Plan) -> Result<(), Vec<String>> {
             broken.push(format!("visit {} is listed {count} times", visit.id));
         }
     }
+    for (who, route) in day.technicians.iter().zip(&plan.routes) {
+        let mut planned = route.trips.iter().flat_map(|trip| &trip.visits);
+        if who.route[..who.locked].iter().any(|locked| planned.next() != Some(locked)) {
+            broken.push(format!("technician {}: the locked visits do not come first", who.id));
+        }
+    }
     let mut total = Used::default();
     for (index, route) in plan.routes.iter().enumerate() {
         let used = check_route(day, index, route, &mut broken);

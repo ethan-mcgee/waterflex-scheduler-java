@@ -6,14 +6,20 @@
 //!
 //! `scheduler-cli yardstick <folder> <seconds> <threads> <seeds> <at once> [name=value ...]` searches every yardstick day
 //! from its booked plan and prints how far each plan is above the best known one. `name=value` changes the search's
-//! tuning: `removed`, `longest`, `hot`, `cold`, `blink`, `round` or `only` for days whose name holds a text.
+//! tuning: `removed`, `longest`, `hot`, `cold`, `blink`, `round`, `proof` or `only` for days whose name holds a text.
+//!
+//! `scheduler-cli fairness <folder> <days.jsonl> <cost seconds> <fairness seconds> <threads> <at once>` runs the cost
+//! search and then the fairness phase. Each line has a yardstick `day` and the most cents a fairer plan may cost as its
+//! `ceiling`; without one that is 2% above the cost found.
 
 use engine::checker::check;
+use engine::cost::cents;
 use engine::day::Day;
+use engine::fairness::{Share, busiest, fair};
 use engine::problem::Problem;
 use engine::search::{Limits, Tuning, search};
 use engine::segment::{Bound, bound_route};
-use engine::timing::solve;
+use engine::timing::{Timing, solve};
 use std::hint::black_box;
 use std::process::ExitCode;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
@@ -28,7 +34,10 @@ fn main() -> ExitCode {
         ["yardstick", folder, seconds, threads, seeds, at_once, tuning @ ..] => {
             yardstick(folder, seconds, threads, seeds, at_once, tuning)
         }
-        _ => Err("usage: scheduler-cli speed <seconds> <day.json> <routes.json>\n       scheduler-cli yardstick <folder> <seconds> <threads> <seeds> <at once> [name=value ...]".into()),
+        ["fairness", folder, days, cost, seconds, threads, at_once] => {
+            fairness(folder, days, [cost, seconds], threads, at_once)
+        }
+        _ => Err("usage: scheduler-cli speed <seconds> <day.json> <routes.json>\n       scheduler-cli yardstick <folder> <seconds> <threads> <seeds> <at once> [name=value ...]\n       scheduler-cli fairness <folder> <days.jsonl> <cost seconds> <fairness seconds> <threads> <at once>".into()),
     };
     match result {
         Ok(()) => ExitCode::SUCCESS,
@@ -100,14 +109,20 @@ fn number<T: std::str::FromStr>(name: &str, text: &str) -> Result<T, String> {
 fn measure(day: &Day, (best, bound): (i64, i64), limits: Limits, tuning: Tuning) -> Result<String, String> {
     let named = |error: &dyn std::fmt::Display| format!("{}: {error}", day.name);
     let problem = Problem::new(day).map_err(|error| named(&error))?;
+    let began = Instant::now();
     let found = search(day, &problem, limits, tuning, &AtomicBool::new(false)).map_err(|error| named(&error))?;
+    let took = began.elapsed().as_secs_f64();
     let plan = found.plan(&problem).ok_or_else(|| named(&"a route without a timing"))?;
     check(day, &plan).map_err(|broken| named(&broken.join("; ")))?;
     if plan.unassigned.is_empty() && plan.cost_cents < bound {
         return Err(named(&format!("{} cents is below the proven bound of {bound}", plan.cost_cents)));
     }
+    if found.bound.is_some_and(|least| least > best.min(plan.cost_cents)) {
+        return Err(named(&format!("a bound of {:?} is above a plan of {}", found.bound, best.min(plan.cost_cents))));
+    }
+    let least = found.bound.map_or("null".to_string(), |least| least.to_string());
     Ok(format!(
-        "{{\"day\":\"{}\",\"seed\":{},\"cents\":{},\"best\":{best},\"unassigned\":{},\"buffer\":{},\"iterations\":{},\"routes\":{:?}}}",
+        "{{\"day\":\"{}\",\"seed\":{},\"cents\":{},\"best\":{best},\"bound\":{least},\"proven\":{bound},\"seconds\":{took:.3},\"unassigned\":{},\"buffer\":{},\"iterations\":{},\"routes\":{:?}}}",
         day.name,
         limits.seed,
         plan.cost_cents,
@@ -138,6 +153,7 @@ fn yardstick(
             "cold" => tuning.heat.1 = number(name, value)?,
             "blink" => tuning.blink = number(name, value)?,
             "round" => tuning.round = number(name, value)?,
+            "proof" => tuning.proof = number(name, value)?,
             "only" => only = value,
             _ => return Err(format!("there is no {name} to change")),
         }
@@ -148,17 +164,28 @@ fn yardstick(
     for (name, best) in known.iter().filter(|(name, _)| name.contains(only)) {
         let day = Day::from_json(&read(&format!("{folder}/days/{name}.json"))?)
             .map_err(|error| format!("{name}: {error}"))?;
-        let cents = |field: &str| best[field].as_i64().ok_or_else(|| format!("{name} has no {field}"));
-        let known = (cents("bestCents")?, cents("boundCents")?);
+        let known = |field: &str| best[field].as_i64().ok_or_else(|| format!("{name} has no {field}"));
+        let known = (known("bestCents")?, known("boundCents")?);
         jobs.extend((0..seeds).map(|seed| (day.clone(), known, seed)));
     }
+    at_the_same_time(at_once, &jobs, |(day, known, seed)| {
+        measure(day, *known, Limits { time, iterations: None, threads, seed: *seed }, tuning)
+    })
+}
+
+/// Prints the line of every job, this many jobs at a time.
+fn at_the_same_time<Job: Sync>(
+    at_once: usize,
+    jobs: &[Job],
+    run: impl Fn(&Job) -> Result<String, String> + Sync,
+) -> Result<(), String> {
     let next = AtomicUsize::new(0);
     let failed = AtomicBool::new(false);
     std::thread::scope(|scope| {
         for _ in 0..at_once {
             scope.spawn(|| {
-                while let Some((day, known, seed)) = jobs.get(next.fetch_add(1, Ordering::Relaxed)) {
-                    match measure(day, *known, Limits { time, iterations: None, threads, seed: *seed }, tuning) {
+                while let Some(job) = jobs.get(next.fetch_add(1, Ordering::Relaxed)) {
+                    match run(job) {
                         Ok(line) => println!("{line}"),
                         Err(message) => {
                             failed.store(true, Ordering::Relaxed);
@@ -170,4 +197,100 @@ fn yardstick(
         }
     });
     if failed.load(Ordering::Relaxed) { Err("not every day was searched".into()) } else { Ok(()) }
+}
+
+/// The cheapest order of these visits that is worth more than `best`, which already serves them all.
+fn cheapest_order(
+    problem: &Problem,
+    who: usize,
+    order: &mut Vec<usize>,
+    left: &mut Vec<usize>,
+    best: Timing,
+) -> Timing {
+    if left.is_empty() {
+        return solve(problem, who, order).filter(|timing| timing.value < best.value).unwrap_or(best);
+    }
+    let mut best = best;
+    for index in 0..left.len() {
+        let visit = left.swap_remove(index);
+        order.push(visit);
+        // A route that does not hold does not hold with more visits either.
+        if solve(problem, who, order).is_some() {
+            best = cheapest_order(problem, who, order, left, best);
+        }
+        order.pop();
+        left.push(visit);
+        let last = left.len() - 1;
+        left.swap(index, last);
+    }
+    best
+}
+
+/// What a plan costs, how busy its technicians are, and what it wastes on routes that are not in their cheapest order.
+fn describe(problem: &Problem, routes: &[Vec<usize>]) -> Option<String> {
+    let (mut cost, mut wasted, mut longer) = (0, 0, 0);
+    let mut paid = Vec::new();
+    for (who, route) in routes.iter().enumerate() {
+        let timing = solve(problem, who, route)?;
+        let least = cheapest_order(problem, who, &mut Vec::new(), &mut route.clone(), timing.clone()).cost;
+        cost += timing.cost;
+        wasted += timing.cost - least;
+        longer += i32::from(cents(timing.cost - least) > 0);
+        if problem.technicians[who].counted {
+            paid.push(timing.paid);
+        }
+    }
+    let share = busiest(problem, routes)?;
+    let range = paid.iter().max()? - paid.iter().min()?;
+    Some(format!(
+        "{{\"cents\":{},\"busiest\":{:.4},\"paidRange\":{range},\"wastedCents\":{},\"longerRoutes\":{longer},\"routes\":{}}}",
+        cents(cost),
+        share.paid as f64 / share.capacity as f64,
+        cents(wasted),
+        routes.iter().filter(|route| !route.is_empty()).count()
+    ))
+}
+
+fn fairness(folder: &str, days: &str, seconds: [&str; 2], threads: &str, at_once: &str) -> Result<(), String> {
+    let time = |seconds| number("seconds", seconds).map(|seconds| Some(Duration::from_secs_f64(seconds)));
+    let (cost, fairness) = (time(seconds[0])?, time(seconds[1])?);
+    let (threads, at_once) = (number("threads", threads)?, number("at once", at_once)?);
+    let text = read(days)?;
+    let jobs: Vec<&str> = text.lines().collect();
+    at_the_same_time(at_once, &jobs, |line| {
+        let row: serde_json::Value = serde_json::from_str(line).map_err(|error| format!("{days}: {error}"))?;
+        let name = row["day"].as_str().ok_or("a line has no day")?;
+        let named = |error: &dyn std::fmt::Display| format!("{name}: {error}");
+        let day = Day::from_json(&read(&format!("{folder}/days/{name}.json"))?).map_err(|error| named(&error))?;
+        let problem = Problem::new(&day).map_err(|error| named(&error))?;
+        let (never, tuning) = (AtomicBool::new(false), Tuning::default());
+        let limits = |time| Limits { time, iterations: None, threads, seed: 0 };
+        let found = search(&day, &problem, limits(cost), tuning, &never).map_err(|error| named(&error))?;
+        let reference = found.plan(&problem).ok_or_else(|| named(&"a route without a timing"))?.cost_cents;
+        let ceiling = match row.get("ceiling") {
+            Some(ceiling) => ceiling.as_i64().ok_or_else(|| named(&"the ceiling is not a number of cents"))?,
+            None => reference * 102 / 100,
+        };
+        let began = Instant::now();
+        let result = fair(&day, &problem, &found, ceiling, limits(fairness), tuning, &never)
+            .map_err(|error| named(&error))?
+            .ok_or_else(|| named(&"nothing to do"))?;
+        let took = began.elapsed().as_secs_f64();
+        let plan = result.found.plan(&problem).ok_or_else(|| named(&"a route without a timing"))?;
+        check(&day, &plan).map_err(|broken| named(&broken.join("; ")))?;
+        if plan.cost_cents > ceiling {
+            return Err(named(&format!("{} cents is above the ceiling of {ceiling}", plan.cost_cents)));
+        }
+        let about = |plan: &[Vec<usize>]| describe(&problem, plan).ok_or_else(|| named(&"a route does not hold"));
+        let share = |share: Share| share.paid as f64 / share.capacity as f64;
+        Ok(format!(
+            "{{\"day\":\"{name}\",\"ceiling\":{ceiling},\"seconds\":{took:.3},\"least\":{:.4},\"fairest\":{},\"bound\":{},\"capacities\":{:?},\"reference\":{},\"fair\":{}}}",
+            share(result.least),
+            result.least == result.busiest,
+            result.found.bound.map_or("null".to_string(), |bound| bound.to_string()),
+            problem.technicians.iter().map(|who| if who.counted { who.capacity } else { 0 }).collect::<Vec<_>>(),
+            about(&found.routes)?,
+            about(&result.found.routes)?
+        ))
+    })
 }

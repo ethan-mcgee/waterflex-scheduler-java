@@ -23,5 +23,8 @@ The upstream projects this repository started from, with the version used here a
 - **[Apache Maven Wrapper](https://github.com/apache/maven-wrapper/tree/maven-wrapper-3.3.4)**
   - **Version used here:** Wrapper 3.3.4 in `only-script` mode (no `maven-wrapper.jar`), Maven distribution 3.10.3 from Google's copy of Maven Central (`.mvn/wrapper/maven-wrapper.properties`).
   - **Source revision checked 2026-10-22:** `c82bcee2275b9ee2afd0fab17fdec05e1c6f67aa` (tag `maven-wrapper-3.3.4`).
+- **[HiGHS](https://github.com/ERGO-Code/HiGHS/tree/v1.16.1)**
+  - **Version used here:** 1.16.1, compiled from the sources in the `highs-sys` 1.16.1 crate and linked statically into the Rust engine through the `highs` 2.4.0 crate (`scheduler-rs/Cargo.lock`). MIT license.
+  - **Source revision checked 2026-12-24:** `ae2dc9ee986af5687dc9c0bf2759f3d5e8b558da` (tag `v1.16.1`).
 
 The routing code follows GraphHopper's [Java car profile example](https://github.com/graphhopper/graphhopper/blob/11.1/example/src/main/java/com/graphhopper/example/RoutingExample.java). No upstream source code was copied into the services.
