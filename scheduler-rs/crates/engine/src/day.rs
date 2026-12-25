@@ -80,6 +80,14 @@ pub struct ArrivalBuffer {
     pub max_minutes: i64,
 }
 
+impl ArrivalBuffer {
+    /// The minutes at the end of a window of this many whole minutes that planning avoids.
+    #[must_use]
+    pub fn minutes(self, window: i64) -> i64 {
+        (window * self.percent / 100).max(self.min_minutes).min(self.max_minutes).min(window / 2)
+    }
+}
+
 /// A half-open span of seconds after the origin, written `[start, end]`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(from = "(i64, i64)", into = "(i64, i64)")]

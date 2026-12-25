@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/cli", "crates/engine"]
+members = ["crates/cli", "crates/engine", "crates/service"]
 
 [workspace.package]
 version = "0.1.0"
@@ -22,8 +22,11 @@ unwrap_used = "warn"
 # The linear and integer programs of route generation. It compiles the HiGHS C++ sources it carries, with CMake.
 highs = "2.4"
 highs-sys = "1.16"
+# Dates, instants and time zones. It carries its own time zone data, so the image needs none.
+jiff = { version = "0.2", default-features = false, features = ["std", "tzdb-bundle-always"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+sha2 = "0.11"
 smallvec = "1"
 
 # The search runs for seconds at a time in tests as well, so test code is optimized but keeps its checks.

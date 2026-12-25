@@ -117,12 +117,13 @@ Decided by the owner on 2026-12-24 and not in force: everything above describes 
 - **Search time:** a search ends before its seconds are over once its plan is proven to be the best one, and a repair once it is certain that a visit has no place. The seconds that a cost search leaves go to the fairness phase. `unimprovedSearchSeconds` keeps its meaning.
 - **Time:** plans are in whole seconds. A window, shift or lunch that begins or ends within a second is tightened to the whole seconds inside it, and an absence is widened to the whole seconds around it, so a plan that holds for the engine holds for the facts that were sent. The Java scheduler plans with the fraction.
 
-These changes that a host can notice need WaterFlex Software's agreement before a path moves. Contract 1.15.0 describes all but the first:
+These changes that a host can notice need WaterFlex Software's agreement before a path moves. Contract 1.15.0 describes all but the first and the last:
 
 - **Fairness decisions:** the codes `FAIRNESS_IMPROVEMENT` and `FAIRNESS_REGRESSION_WITHIN_ALLOWANCE` stay and are decided on the highest utilization, so the two schedulers can judge the same plan differently. The proposal carries no fairness value today, so no field changes its meaning.
 - **Lower bound:** `costLowerBoundCents`, a new optional field on the daily proposal.
 - **`dailySearch`:** the three Timefold searches do not exist in the Rust scheduler. The field stays required and accepted, and has no effect.
 - **Search time:** a search always spends its whole time today unless `unimprovedSearchSeconds` ends it, and a repair always does. Neither will any longer.
+- **Values of the wrong type:** the Java scheduler takes a few that the contract does not allow, and the Rust scheduler answers them with a 400. These are a number or a truth value where the contract has text, spaces around an enum's name, a date or an instant, an instant as a number of seconds, and a blank text for a number that may be left out.
 
 ## Search and reservation lifecycle
 
