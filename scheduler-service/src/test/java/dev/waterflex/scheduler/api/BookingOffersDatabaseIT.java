@@ -503,6 +503,21 @@ class BookingOffersDatabaseIT {
         assertEquals(List.of("appt-7", "appt-8", "appt-9"), Required.value(state().technicians().get("tech-1")).expected());
     }
 
+    @Test void aMoveLeftByAnEndedHoldIsDroppedOnceItNoLongerFits() {
+        // appt-8 was moved to tech-2 for a hold that has ended since: the day has no holds, but the move is still there.
+        var tech1 = new BookingDayState.TechnicianState(1L, Required.value(List.of("appt-7", "appt-8")), Required.value(List.of("appt-7")), BookingDayState.FIRST_SEEN, null);
+        var tech2 = new BookingDayState.TechnicianState(1L, Required.value(List.of()), Required.value(List.of("appt-8")), BookingDayState.FIRST_SEEN, null);
+        var moved = new BookingDayState(Required.value(Map.of("tech-1", tech1, "tech-2", tech2)), Required.value(Map.of()));
+        publishFor("job-a", Required.value(Map.of(new BookingStore.DayKey("omaha", DAY), new BookingStore.DayWrite(0, moved, Required.value(Map.of()), true))));
+        OfferSet found = offerSet(offers().create(tenant, request(request -> {
+            ObjectNode off = object(((ArrayNode) Required.value(object(request.get("snapshot")).get("technicianDays"))).get(1));
+            off.put("lastModified", "2026-10-11T22:00:00Z");
+            object(((ArrayNode) Required.value(off.get("absences"))).get(0)).put("end", "2026-10-12T17:00:00-05:00");
+        })));
+        assertFalse(found.offers().isEmpty(), "tech-2's afternoon off does not stop the bookings with tech-1");
+        assertTrue(Required.value(state().technicians().get("tech-1")).route().contains("appt-8"), "the day started again from the host's routes");
+    }
+
     /** A dispatcher adds an appointment to tech-1, whose route holds the earlier jobs' slots; then {@code job} searches. */
     private static String dispatcherChange(String job) {
         return request(request -> {
