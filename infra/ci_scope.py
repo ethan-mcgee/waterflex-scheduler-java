@@ -57,6 +57,8 @@ RULES = (
     ("calculation-engine/**", ("java", "integration", "vm")),
     ("scheduler-service/Dockerfile", ("vm",)),
     ("scheduler-service/src/test/**", ("java", "integration")),
+    # The Rust service knows each migration by its checksum, and its tests run them.
+    ("scheduler-service/src/main/resources/db/migration/**", ("java", "engine", "integration", "vm", "portal")),
     # The portal's openapi-v1.test.ts compares the contract with the scheduler's sources.
     ("scheduler-service/src/main/**", ("java", "integration", "vm", "portal")),
     ("scheduler-service/pom.xml", ("java", "integration", "vm")),
@@ -68,12 +70,12 @@ RULES = (
     ("experiments/**", ("java",)),
     ("run_experiment.py", NOTHING_MORE),
 
-    # The Rust engine. Both sides test the fixtures: Java that they are what it says, Rust that it says the same.
+    # The Rust scheduler. Both sides test the fixtures: Java that they are what it says, Rust that it says the same.
     ("scheduler-rs/fixtures/**", ("java", "engine")),
     ("scheduler-rs/**", ("engine",)),
 
-    # The contract is held against the Java types, the portal's calls and a running scheduler.
-    ("docs/api/**", ("java", "portal", "integration")),
+    # The contract is held against the Java types, the Rust service's version, the portal's calls and a running scheduler.
+    ("docs/api/**", ("java", "engine", "portal", "integration")),
 
     # The portal. Its pages share one shell and web/lib, so a change to any page runs the whole browser suite.
     ("web/Dockerfile", ("image",)),

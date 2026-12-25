@@ -1,6 +1,6 @@
 //! What the scheduler answers: a proposal, or a problem.
 
-use crate::json::{Invalid, Node, named};
+use crate::json::{self, Invalid, Node, named};
 use crate::time::{Date, Instant};
 use serde::Serialize;
 use std::collections::HashSet;
@@ -248,6 +248,12 @@ impl ErrorCode {
         matches!(self, Self::Busy | Self::RoutingUnavailable | Self::CalculationUnavailable | Self::ServiceUnavailable)
     }
 
+    /// Whether the same request would meet this problem every time, so that it is the request's answer.
+    #[must_use]
+    pub fn settles(self) -> bool {
+        matches!(self, Self::IncompleteFacts | Self::CurrentRoutesInfeasible)
+    }
+
     /// The HTTP status that a problem with this code is answered with, unless the protocol itself has a closer one.
     #[must_use]
     pub fn status(self) -> u16 {
@@ -289,5 +295,23 @@ impl Problem {
     pub fn read(node: Node) -> Result<Self, Invalid> {
         let object = node.object("", &["error", "message", "retryable"])?;
         Ok(Self::new(object.required("error", ErrorCode::read)?, object.words("message")?))
+    }
+}
+
+/// An answer to a call, ready to be sent.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Reply {
+    /// The HTTP status.
+    pub status: u16,
+    /// The body in JSON.
+    pub body: String,
+    /// How many seconds the host should wait before it tries again.
+    pub retry_after: Option<u32>,
+}
+
+impl From<Problem> for Reply {
+    fn from(problem: Problem) -> Self {
+        let passing = matches!(problem.error, ErrorCode::Busy | ErrorCode::ServiceUnavailable);
+        Self { status: problem.error.status(), body: json::write(&problem), retry_after: passing.then_some(1) }
     }
 }

@@ -121,6 +121,24 @@ jobs:
     name: Rust engine
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    services:
+      # The service's tests make a database of their own in it, with the migrations of the Java scheduler.
+      postgres:
+        image: postgres:16
+        credentials:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+        env:
+          POSTGRES_PASSWORD: test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    env:
+      SCHEDULER_TEST_DATABASE_URL: postgresql://postgres:test@127.0.0.1:5432/postgres
     defaults:
       run:
         working-directory: scheduler-rs
@@ -133,7 +151,8 @@ jobs:
       - name: Lint
         run: cargo clippy --workspace --all-targets --locked -- -D warnings
       - name: Test
-        run: cargo test --workspace --locked
+        # With the tests that need a database, which are left out where there is none.
+        run: cargo test --workspace --locked -- --include-ignored
 
   portal-checks:
     needs: changes

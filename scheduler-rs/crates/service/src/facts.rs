@@ -5,6 +5,7 @@ use crate::json::{Invalid, Node, named};
 use crate::time::{Date, Instant, Zone};
 use serde::Serialize;
 use std::collections::HashSet;
+use std::time::Duration;
 
 /// The most seconds that a client's cost and fairness searches may take together.
 pub const MAX_SEARCH_SECONDS: i64 = 240;
@@ -203,6 +204,12 @@ pub struct Policy {
 }
 
 impl Policy {
+    /// How long a search for a proposal may take.
+    #[must_use]
+    pub fn search_time(&self) -> Duration {
+        Duration::from_secs((self.cost_search_seconds + self.fairness_search_seconds).unsigned_abs())
+    }
+
     fn read(node: Node) -> Result<Self, Invalid> {
         let known = ["fairnessBudget", "dailySearch", "costSearchSeconds", "fairnessSearchSeconds"];
         let rest = ["bookingDeadlineMs", "regularWindowThreshold", "bookingRefinementMs", "unimprovedSearchSeconds"];
