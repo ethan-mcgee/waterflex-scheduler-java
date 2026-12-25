@@ -38,6 +38,7 @@ jobs:
       evidence: ${{ steps.scope.outputs.evidence }}
       api: ${{ steps.scope.outputs.api }}
       java: ${{ steps.scope.outputs.java }}
+      engine: ${{ steps.scope.outputs.engine }}
       portal: ${{ steps.scope.outputs.portal }}
       image: ${{ steps.scope.outputs.image }}
       integration: ${{ steps.scope.outputs.integration }}
@@ -112,6 +113,27 @@ jobs:
           name: java-nullability-reports
           path: "*/target/surefire-reports/"
           retention-days: 7
+
+  # The Rust engine. The runner's rustup installs the compiler that rust-toolchain.toml names, and Cargo.lock the crates.
+  rust-engine:
+    needs: changes
+    if: needs.changes.outputs.engine == 'true'
+    name: Rust engine
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: scheduler-rs
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install the pinned toolchain
+        run: rustup toolchain install
+      - name: Check the formatting
+        run: cargo fmt --all --check
+      - name: Lint
+        run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      - name: Test
+        run: cargo test --workspace --locked
 
   portal-checks:
     needs: changes
@@ -556,14 +578,14 @@ jobs:
   # failure or a cancellation fails them.
   build-and-unit:
     name: Build and unit
-    needs: [changes, java-javac, java-nullability, portal-checks, portal-image, infrastructure-evidence, api-compatibility]
+    needs: [changes, java-javac, java-nullability, rust-engine, portal-checks, portal-image, infrastructure-evidence, api-compatibility]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 2
     steps:
       - name: Require every check this run needs to succeed
         env:
-          ALL_SUCCEEDED: ${{ needs.changes.result == 'success' && (needs.java-javac.result == 'success' || (needs.java-javac.result == 'skipped' && needs.changes.outputs.java == 'false')) && (needs.java-nullability.result == 'success' || (needs.java-nullability.result == 'skipped' && needs.changes.outputs.java == 'false')) && (needs.portal-checks.result == 'success' || (needs.portal-checks.result == 'skipped' && needs.changes.outputs.portal == 'false')) && (needs.portal-image.result == 'success' || (needs.portal-image.result == 'skipped' && needs.changes.outputs.image == 'false')) && (needs.infrastructure-evidence.result == 'success' || (needs.infrastructure-evidence.result == 'skipped' && needs.changes.outputs.evidence == 'false')) && (needs.api-compatibility.result == 'success' || (needs.api-compatibility.result == 'skipped' && needs.changes.outputs.api == 'false')) }}
+          ALL_SUCCEEDED: ${{ needs.changes.result == 'success' && (needs.java-javac.result == 'success' || (needs.java-javac.result == 'skipped' && needs.changes.outputs.java == 'false')) && (needs.java-nullability.result == 'success' || (needs.java-nullability.result == 'skipped' && needs.changes.outputs.java == 'false')) && (needs.rust-engine.result == 'success' || (needs.rust-engine.result == 'skipped' && needs.changes.outputs.engine == 'false')) && (needs.portal-checks.result == 'success' || (needs.portal-checks.result == 'skipped' && needs.changes.outputs.portal == 'false')) && (needs.portal-image.result == 'success' || (needs.portal-image.result == 'skipped' && needs.changes.outputs.image == 'false')) && (needs.infrastructure-evidence.result == 'success' || (needs.infrastructure-evidence.result == 'skipped' && needs.changes.outputs.evidence == 'false')) && (needs.api-compatibility.result == 'success' || (needs.api-compatibility.result == 'skipped' && needs.changes.outputs.api == 'false')) }}
         run: test "$ALL_SUCCEEDED" = true
 
   booking-and-optimizer-integration:

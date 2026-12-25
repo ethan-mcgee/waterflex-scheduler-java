@@ -30,6 +30,15 @@ updates:
       # Timefold moves by hand, never inside the weekly group: SolverEngine.INSTRUMENTED_TIMEFOLD pins the instrumentation
       # to one release and SolverEngineTest fails on any other.
       - dependency-name: 'ai.timefold.solver:*'
+  - package-ecosystem: cargo
+    directory: /scheduler-rs
+    schedule:
+      interval: weekly
+      day: monday
+      time: '08:00'
+    groups:
+      cargo-dependencies:
+        patterns: ['*']
   # Images are pinned by digest; these move the tag and digest together. The Compose files name only images built here, so
   # every pin is in a Dockerfile (infra/test_container_hardening.py checks both).
   - package-ecosystem: docker
