@@ -65,7 +65,10 @@ jobs:
         run: |
           set -euo pipefail
           registry="ghcr.io/${OWNER,,}"
+          # This is the newest workflow, and the script is the commit's own. An older one says nothing of the images that
+          # came after it, and its commit has none of them.
           read -r engine routing vendor rust < <(bash infra/image-revisions.sh HEAD)
+          vendor=${vendor:-none} rust=${rust:-none}
           {
             echo "### VM images for \`$(git rev-parse HEAD)\`"
             echo

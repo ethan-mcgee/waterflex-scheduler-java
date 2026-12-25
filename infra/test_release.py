@@ -5,6 +5,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import textwrap
 import unittest
 from pathlib import Path
 
@@ -179,6 +180,42 @@ class ReleaseTest(unittest.TestCase):
         self.assertIn("github.event.workflow_run.head_repository.full_name == github.repository", self.workflow)
         self.assertIn("persist-credentials: false", self.workflow)
         self.assertIn("fetch-depth: 0", self.workflow, "the routing tag is a commit from history")
+
+    def test_the_images_workflow_builds_only_what_an_older_commit_names(self):
+        # The workflow is the newest one on main and the script that names the images is the commit's own, so one from
+        # before an image was published names fewer. A commit built on request, for a rollback say, must not fail on it.
+        shell = bash()
+        if shell is None:
+            self.skipTest("no bash")
+        step = self.workflow[self.workflow.index("- name: Build, check and push each image not yet in GHCR"):]
+        block = re.search(r"\n( +)run: \|\n((?:\1  .*\n|\n)+)", step)
+        self.assertIsNotNone(block, "the step's script")
+        # A Mac's bash is too old to put a name in lower case.
+        build = textwrap.dedent(block[2]).replace("${OWNER,,}", "$OWNER")
+        # Nothing is in the registry yet, and an image says that it was built from the commit in its tag.
+        stand_ins = """
+            docker() {
+              case "$1 $2" in
+                "manifest inspect") return 1 ;;
+                "image inspect") echo "${5##*:}" ;;
+                "push --quiet") echo "${3#ghcr.io/owner/waterflex-scheduler-}" >> pushed ;;
+              esac
+            }
+            git() { echo HEAD; }
+            """
+        both = ["engine:aaaaaaaaaaaa", "routing:bbbbbbbbbbbb"]
+        vendored = [f"{name}:cccccccccccc" for name in VENDORED]
+        for names, images in [("aaaaaaaaaaaa bbbbbbbbbbbb", both), ("aaaaaaaaaaaa bbbbbbbbbbbb cccccccccccc", both + vendored),
+                              ("aaaaaaaaaaaa bbbbbbbbbbbb none none", both),
+                              ("aaaaaaaaaaaa bbbbbbbbbbbb cccccccccccc aaaaaaaaaaaa", both + vendored + ["rs:aaaaaaaaaaaa"])]:
+            with self.subTest(names=names), tempfile.TemporaryDirectory() as folder:
+                checkout = Path(folder)
+                (checkout / "infra").mkdir()
+                (checkout / "infra/image-revisions.sh").write_text(f"echo {names}\n", encoding="utf-8", newline="\n")
+                run = subprocess.run([shell, "-c", textwrap.dedent(stand_ins) + build], cwd=checkout, capture_output=True, text=True,
+                                     env=dict(os.environ, OWNER="owner", GITHUB_STEP_SUMMARY=str(checkout / "summary").replace("\\", "/")))
+                self.assertEqual(run.returncode, 0, run.stderr)
+                self.assertEqual((checkout / "pushed").read_text(encoding="utf-8").split(), images)
 
     def test_a_replica_serves_the_release_from_the_env_file(self):
         # An image is built per commit before any tag exists, so the release name cannot come from the image.
