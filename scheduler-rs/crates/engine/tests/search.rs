@@ -3,17 +3,18 @@
 
 mod common;
 
-use common::town_day;
+use common::{small_day, town_day};
 use engine::checker::check;
 use engine::day::{Day, Rates, Span};
 use engine::problem::Problem;
+use engine::replan::with_absence;
 use engine::search::{Found, Limits, Tuning, search};
 use engine::timing::solve;
 use std::sync::atomic::AtomicBool;
 use std::time::{Duration, Instant};
 
 fn count(iterations: u64, threads: usize, seed: u64) -> Limits {
-    Limits { time: None, iterations: Some(iterations), threads, seed }
+    Limits { iterations: Some(iterations), threads, seed, ..Limits::default() }
 }
 
 /// Searches and requires a plan that the checker accepts.
@@ -206,6 +207,28 @@ fn a_visit_moves_to_someone_who_may_do_it() {
 }
 
 #[test]
+fn a_visit_gets_its_place_when_others_have_to_move_first() {
+    // One technician goes home at noon. Every visit can still be served, but only with a plan that uses late-arrival
+    // buffer, and the plans that leave out a visit use none.
+    let mut day = small_day(235, 3);
+    for (who, route) in [vec![1, 0], vec![4], vec![5, 3, 2]].into_iter().enumerate() {
+        day.technicians[who].route = route;
+    }
+    let day = with_absence(&day, 2, Span { start: 41_760, end: 60_720 }).expect("a valid day");
+    let problem = Problem::new(&day).expect("a valid day");
+    // The search finds one because it notes how often each visit was left out: without that, half of these seeds do not.
+    // Route generation finds one at once.
+    for (proof, iterations) in [(0.0, 20_000), (0.5, 100)] {
+        let tuning = Tuning { proof, ..Tuning::default() };
+        for seed in 0..20 {
+            let found = search(&day, &problem, count(iterations, 1, seed), tuning, &AtomicBool::new(false));
+            let left_out = found.expect("a plan").unassigned;
+            assert!(left_out.is_empty(), "{left_out:?} left out by seed {seed} with {proof} of the time for proofs");
+        }
+    }
+}
+
+#[test]
 fn work_nobody_can_do_is_left_out() {
     let mut day = yardstick("t3-w4h-1");
     day.visits[4].service = "unknown".into();
@@ -214,8 +237,10 @@ fn work_nobody_can_do_is_left_out() {
     let mut unassigned = found.unassigned;
     unassigned.sort_unstable();
     assert_eq!(unassigned, [4, 7]);
-    // The bound is about the plans that leave out two visits at most, and this is the cheapest of them.
+    // The bound is about the plans that leave out two visits at most, and this is the cheapest of them. That settles the
+    // day, so the search ends.
     assert_eq!(found.bound, Some(cents(&day, &plan(&day, count(5_000, 1, 1)))));
+    assert!(found.fewest == 2 && found.iterations < 5_000, "{} after {}", found.fewest, found.iterations);
 }
 
 #[test]
@@ -223,6 +248,19 @@ fn a_day_with_part_minutes_has_no_bound() {
     let mut day = yardstick("t3-w4h-1");
     day.visits[0].window.start += 30;
     assert_eq!(plan(&day, count(1_000, 1, 1)).bound, None);
+}
+
+#[test]
+fn a_question_without_an_answer_claims_nothing() {
+    // Every visit can be served. Nothing is planned and nothing searched, so the proof starts with every visit left out,
+    // and its time is up before it is known how many must be.
+    let mut day = yardstick("t20-w2h-1");
+    day.technicians.iter_mut().for_each(|technician| technician.route.clear());
+    for time in [1, 5, 20, 60] {
+        let limits = Limits { time: Some(Duration::from_millis(time)), ..count(0, 1, 1) };
+        let found = plan(&day, limits);
+        assert_eq!(found.fewest, 0, "{} visits left out in {time} ms", found.unassigned.len());
+    }
 }
 
 #[test]
@@ -239,7 +277,7 @@ fn a_day_without_work_is_planned() {
 fn stops_when_told_to() {
     let (day, began) = (yardstick("t10-w2h-1"), Instant::now());
     let problem = Problem::new(&day).expect("a valid day");
-    let long = Limits { time: Some(Duration::from_secs(60)), iterations: None, threads: 3, seed: 1 };
+    let long = Limits { time: Some(Duration::from_secs(60)), threads: 3, seed: 1, ..Limits::default() };
     let cancel = AtomicBool::new(false);
     let found = std::thread::scope(|scope| {
         let running = scope.spawn(|| search(&day, &problem, long, Tuning::default(), &cancel));
@@ -253,22 +291,41 @@ fn stops_when_told_to() {
     plan(&day, Limits { time: Some(Duration::from_millis(100)), ..long });
     assert!(began.elapsed() < Duration::from_secs(2));
 
-    let endless = Limits { time: None, iterations: None, threads: 1, seed: 1 };
+    let endless = Limits::default();
     assert!(search(&day, &problem, endless, Tuning::default(), &AtomicBool::new(false)).is_err());
+}
+
+/// A yardstick day whose own routes are the best known plan, and what that costs.
+fn best_known(name: &str) -> (Day, i64) {
+    let mut day = yardstick(name);
+    let known: serde_json::Value =
+        serde_json::from_str(include_str!("../../../yardstick/best.json")).expect("the plans");
+    let known = &known[name];
+    for (technician, route) in day.technicians.iter_mut().zip(known["routes"].as_array().expect("routes")) {
+        technician.route = serde_json::from_value(route.clone()).expect("a route");
+    }
+    (day, known["bestCents"].as_i64().expect("a cost"))
+}
+
+#[test]
+fn a_search_that_finds_nothing_better_ends_early() {
+    let quiet = Duration::from_millis(400);
+    let limits = Limits { time: Some(Duration::from_secs(60)), unimproved: Some(quiet), ..Limits::default() };
+    for (day, settled) in [(best_known("t20-w2h-1").0, true), (yardstick("t20-w2h-1"), false)] {
+        let began = Instant::now();
+        let found = plan(&day, limits);
+        let waited = began.elapsed().saturating_sub(found.after);
+        assert_eq!(found.after == Duration::ZERO, settled, "{}: {:?}", day.name, found.after);
+        assert!(waited >= quiet.mul_f64(0.9), "{}: gave up after {waited:?}", day.name);
+        assert!(began.elapsed() < Duration::from_secs(20), "{}: {:?}", day.name, began.elapsed());
+    }
 }
 
 #[test]
 fn a_cancelled_proof_ends_at_once_and_claims_nothing_wrong() {
     // This day's proof takes far longer than the test waits, and with no time limit only the flag can end it. From the
     // best known plan it comes to its long integer program soon.
-    let mut day = yardstick("t20-w2h-1");
-    let known: serde_json::Value =
-        serde_json::from_str(include_str!("../../../yardstick/best.json")).expect("the plans");
-    let known = &known["t20-w2h-1"];
-    let best = known["bestCents"].as_i64().expect("a cost");
-    for (technician, route) in day.technicians.iter_mut().zip(known["routes"].as_array().expect("routes")) {
-        technician.route = serde_json::from_value(route.clone()).expect("a route");
-    }
+    let (day, best) = best_known("t20-w2h-1");
     let problem = Problem::new(&day).expect("a valid day");
     std::thread::scope(|scope| {
         for wait in [500, 1_500, 2_500, 4_000] {

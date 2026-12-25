@@ -23,6 +23,11 @@ import static org.junit.jupiter.api.Assertions.*;
 class EngineFixtureTest {
     private static final Instant MIDNIGHT = Required.value(Instant.parse("2027-01-05T06:00:00Z"));
     private static final int COMMITTED = 400;
+    /**
+     * Later routes that break a rule in a way the first ones do not show: a lunch that found no place on the road, one
+     * due to the second, and one that could be thought to come before the first drive.
+     */
+    private static final int[] TELLING = {574, 1480, 1482, 1969, 2162, 2398, 2963, 4292, 5316};
     private static final ObjectMapper JSON = new ObjectMapper();
 
     @Test void theCommittedRouteTimingsAreJavas() throws IOException {
@@ -37,19 +42,27 @@ class EngineFixtureTest {
     }
 
     private static String lines(int count) throws IOException {
+        Map<String, DayPlan> plans = new LinkedHashMap<>();
+        for (int example = 0; example < count; example++) plans.put("route-" + example, plan(random(example), false));
+        for (int example : TELLING) plans.putIfAbsent("route-" + example, plan(random(example), false));
+        for (int example = 0; example < count / 4; example++) plans.put("evening-" + example, plan(random(example), true));
+        int all = plans.size();
+        plans.values().removeIf(plan -> disagreesOnPartMinutes(Required.value(plan)));
+        int without = all - plans.size();
+        assertTrue(without <= Math.max(1, count / 500), without + " of " + all + " routes left out");
         StringBuilder lines = new StringBuilder();
-        int without = 0;
-        for (int example = 0; example < count; example++) {
-            DayPlan plan = plan(new Random(20261224L * 31 + example));
-            if (disagreesOnPartMinutes(plan)) { without++; continue; }
+        for (var named : plans.entrySet()) {
+            String name = Required.value(named.getKey());
+            DayPlan plan = Required.value(named.getValue());
             ObjectNode line = Required.value(JSON.createObjectNode());
-            line.set("day", EngineDays.day("route-" + example, plan, MIDNIGHT));
-            expect(line, plan, example);
+            line.set("day", EngineDays.day(name, plan, MIDNIGHT));
+            expect(line, plan, name);
             lines.append(JSON.writeValueAsString(line)).append('\n');
         }
-        assertTrue(without <= Math.max(1, count / 500), without + " of " + count + " routes left out");
         return Required.value(lines.toString());
     }
+
+    private static Random random(int example) { return new Random(20261224L * 31 + example); }
 
     /**
      * Whether a window that is not on a whole minute makes the two Java timings differ. The scoring timing rounds the wait
@@ -63,17 +76,24 @@ class EngineFixtureTest {
         return checked.feasible() != (scored.hardPenalty() == 0) || checked.feasible() && !checked.arrivals().equals(scored.arrivals());
     }
 
-    /** What both Java timings say, once they agree; null when the route has no timing that keeps every rule. */
-    private static void expect(ObjectNode line, DayPlan plan, int example) {
+    /** What both Java timings say, once they agree; null when the route has no timing that keeps every rule, and then also what it breaks. */
+    private static void expect(ObjectNode line, DayPlan plan, String name) {
         TechRoute route = Required.value(plan.getRoutes().getFirst());
         var scored = RouteTimeline.evaluate(plan.getFacts(), route);
         var checked = RouteEvaluator.evaluate(plan);
-        assertEquals(checked.feasible(), scored.hardPenalty() == 0, "feasibility of route " + example);
-        if (!checked.feasible()) { line.putNull("expected"); return; }
-        assertEquals(checked.arrivals(), scored.arrivals(), "arrivals of route " + example);
-        assertEquals(checked.lunches().get(route.getId()), scored.lunch(), "lunch of route " + example);
+        assertEquals(checked.feasible(), scored.hardPenalty() == 0, "feasibility of " + name);
+        if (!checked.feasible()) {
+            line.putNull("expected");
+            // What the daily proposal's 422 tells the host about a route that does not hold.
+            var broken = Required.value(DayScoreCalculator.violations(plan).getFirst());
+            line.putObject("broken").put("unqualified", broken.unqualifiedVisits()).put("roads", broken.unavailableRoads()).put("late", broken.latenessSeconds())
+                    .put("outside", broken.outsideHoursSeconds()).put("over", broken.capacityMinutes()).put("lunch", broken.lunchSeconds());
+            return;
+        }
+        assertEquals(checked.arrivals(), scored.arrivals(), "arrivals of " + name);
+        assertEquals(checked.lunches().get(route.getId()), scored.lunch(), "lunch of " + name);
         assertEquals(List.of(checked.paidMinutes(), checked.overtimeMinutes(), checked.bufferSeconds(), checked.waitingMinutes()),
-                List.of(scored.paidMinutes(), scored.overtimeMinutes(), scored.bufferSeconds(), scored.waitingMinutes()), "resources of route " + example);
+                List.of(scored.paidMinutes(), scored.overtimeMinutes(), scored.bufferSeconds(), scored.waitingMinutes()), "resources of " + name);
         ObjectNode expected = line.putObject("expected");
         expected.put("costCents", checked.costCents()).put("paidMinutes", checked.paidMinutes()).put("overtimeMinutes", checked.overtimeMinutes())
                 .put("driveMinutes", checked.driveMinutes()).put("waitingMinutes", checked.waitingMinutes()).put("meters", checked.meters()).put("bufferSeconds", checked.bufferSeconds());
@@ -88,9 +108,10 @@ class EngineFixtureTest {
     /**
      * One technician's route, most of it built around a day that works: each window opens around the time the technician
      * would come by. Time off, a lunch under either order, a buffer, a tight paid limit, overtime and a missing road each
-     * appear in a share of the routes.
+     * appear in a share of the routes. An {@code evening} route begins its work in the last two hours of the shift, so
+     * that much of it, and sometimes the lunch, comes after the shift.
      */
-    private static DayPlan plan(Random random) {
+    private static DayPlan plan(Random random, boolean evening) {
         int start = 420 + random.nextInt(9) * 15, end = start + 480 + random.nextInt(5) * 15;
         int overtime = random.nextInt(4) == 0 ? 15 + random.nextInt(60) : 0;
         int paid = random.nextInt(3) == 0 ? 240 + random.nextInt(240) : 540;
@@ -109,7 +130,7 @@ class EngineFixtureTest {
         List<PlanVisit> visits = new ArrayList<>(); List<String> places = new ArrayList<>(List.of("t"));
         int[][] minutes = new int[count + 1][count + 1];
         for (int[] row : minutes) for (int to = 0; to <= count; to++) row[to] = random.nextInt(40);
-        long clock = start * 60L + random.nextInt(60) * 60L;
+        long clock = (evening ? end - 120 : start) * 60L + random.nextInt(evening ? 120 : 60) * 60L;
         for (int index = 0; index < count; index++) {
             clock += minutes[index][index + 1] * 60L;
             for (int[] each : off) if (clock >= each[0] * 60L - 3600 && clock < each[1] * 60L) clock = each[1] * 60L + minutes[0][index + 1] * 60L;

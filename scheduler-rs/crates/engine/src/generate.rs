@@ -109,11 +109,6 @@ impl Uses {
     pub(crate) fn within(&self, other: &Self) -> bool {
         self.buffer <= other.buffer && self.overtime <= other.overtime && self.absent <= other.absent
     }
-
-    /// Whether the cost is all there is to improve.
-    pub(crate) fn only_costs(&self) -> bool {
-        self.within(&Self::default())
-    }
 }
 
 /// Bounds the day's cost and looks for a cheaper plan.
@@ -700,7 +695,7 @@ mod tests {
         assert_eq!(generated(&best, NODES), (cost, cost));
 
         // A short search leaves a small gap to close.
-        let limits = Limits { time: None, iterations: Some(1_000), threads: 1, seed: 1 };
+        let limits = Limits { iterations: Some(1_000), seed: 1, ..Limits::default() };
         let start =
             search(&day, &problem, limits, Tuning { proof: 0.0, ..Tuning::default() }, &cancel).expect("a plan");
         assert!(price(&start.routes) > cost);

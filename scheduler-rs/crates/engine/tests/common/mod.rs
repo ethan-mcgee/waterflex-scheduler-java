@@ -13,7 +13,7 @@ use std::sync::atomic::AtomicBool;
 /// locked visits cannot be done.
 pub fn searched(day: &Day, iterations: u64) -> Option<(Found, Plan)> {
     let problem = Problem::new(day).expect("a valid day");
-    let limits = Limits { time: None, iterations: Some(iterations), threads: 1, seed: 1 };
+    let limits = Limits { iterations: Some(iterations), seed: 1, ..Limits::default() };
     let tuning = Tuning { proof: 0.0, ..Tuning::default() };
     let found = search(day, &problem, limits, tuning, &AtomicBool::new(false)).ok()?;
     let plan = found.plan(&problem).expect("a timing for every route");

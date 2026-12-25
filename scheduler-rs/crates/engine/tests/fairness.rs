@@ -12,9 +12,10 @@ use engine::problem::Problem;
 use engine::search::{Limits, Tuning, search};
 use engine::timing::solve;
 use std::sync::atomic::AtomicBool;
+use std::time::{Duration, Instant};
 
 fn count(iterations: u64, seed: u64) -> Limits {
-    Limits { time: None, iterations: Some(iterations), threads: 1, seed }
+    Limits { iterations: Some(iterations), seed, ..Limits::default() }
 }
 
 /// The least busy that the busiest technician can be over all plans the phase may return, and the least such a plan
@@ -82,6 +83,7 @@ fn compare(seeds: impl Iterator<Item = u64>) -> Tally {
             assert_eq!(busiest(&problem, &fair.found.routes), Some(fair.busiest), "{name}");
             assert!(fair.busiest <= start && fair.busiest >= least, "{name}: {:?} and {least:?}", fair.busiest);
             assert!(fair.least <= least, "{name}: {:?} is above {least:?}", fair.least);
+            assert!(fair.busiest == start || fair.found.after > Duration::ZERO, "{name}: found, but not when");
             let values = fair.found.routes.iter().enumerate();
             let values = values.map(|(who, route)| solve(&problem, who, route).expect("a route that holds").value);
             assert_eq!(fair.found.value, values.sum::<i128>(), "{name}");
@@ -173,12 +175,58 @@ fn a_cancelled_phase_keeps_the_plan_it_was_given() {
     let reference =
         search(&day, &problem, count(1_000, 1), Tuning::default(), &AtomicBool::new(false)).expect("a plan");
     let ceiling = reference.plan(&problem).expect("a timing for every route").cost_cents * 2;
-    let limits = Limits { time: Some(std::time::Duration::from_secs(60)), ..count(1_000_000_000, 1) };
-    let began = std::time::Instant::now();
+    let limits = Limits { time: Some(Duration::from_secs(60)), ..count(1_000_000_000, 1) };
+    let began = Instant::now();
     let fair = fair(&day, &problem, &reference, ceiling, limits, Tuning::default(), &AtomicBool::new(true));
     let fair = fair.expect("a plan").expect("something to do");
     assert!(began.elapsed().as_secs() < 5);
     assert_eq!((fair.found.routes, fair.found.unassigned), (reference.routes, reference.unassigned));
+}
+
+#[test]
+fn starts_from_the_days_own_routes_when_they_are_fairer() {
+    let never = AtomicBool::new(false);
+    let mut fairer = 0;
+    for seed in 0..40 {
+        let mut day = small_day(seed, 3);
+        let problem = Problem::new(&day).expect("a valid day");
+        let Ok(reference) = search(&day, &problem, count(2_000, 1), Tuning::default(), &never) else { continue };
+        let run = |day: &Day, ceiling, limits, tuning| {
+            fair(day, &problem, &reference, ceiling, limits, tuning, &never).expect("a plan")
+        };
+        let ceiling = reference.plan(&problem).expect("a timing for every route").cost_cents * 11 / 10;
+        let Some(fair) = run(&day, ceiling, count(2_000, 1), Tuning::default()) else { continue };
+        let before = busiest(&problem, &reference.routes).expect("someone counts");
+        let cost = fair.found.plan(&problem).expect("a timing for every route").cost_cents;
+        day.technicians.iter_mut().zip(&fair.found.routes).for_each(|(who, route)| who.route.clone_from(route));
+        // A phase that looks for nothing returns what it starts from.
+        let idle = |ceiling| run(&day, ceiling, count(0, 1), Tuning { proof: 0.0, ..Tuning::default() });
+        assert_eq!(idle(ceiling).expect("something to do").busiest, fair.busiest, "{}", day.name);
+        if fair.busiest < before {
+            fairer += 1;
+            // The day's own routes cost too much for this ceiling.
+            let strict = idle(cost - 1).map(|fair| fair.busiest);
+            assert!(strict.is_none_or(|busiest| busiest == before), "{}", day.name);
+        }
+    }
+    assert!(fairer > 5, "{fairer} days");
+}
+
+#[test]
+fn a_phase_that_finds_nothing_better_ends_early() {
+    let text = include_str!("../../../yardstick/days/t20-w2h-1.json");
+    let day = Day::from_json(text).expect("a yardstick day");
+    let problem = Problem::new(&day).expect("a valid day");
+    let never = AtomicBool::new(false);
+    let reference = search(&day, &problem, count(2_000, 1), Tuning::default(), &never).expect("a plan");
+    let ceiling = reference.plan(&problem).expect("a timing for every route").cost_cents * 102 / 100;
+    let quiet = Duration::from_millis(400);
+    let limits = Limits { time: Some(Duration::from_secs(60)), unimproved: Some(quiet), ..Limits::default() };
+    let began = Instant::now();
+    let fair = fair(&day, &problem, &reference, ceiling, limits, Tuning::default(), &never);
+    let after = fair.expect("a plan").expect("something to do").found.after;
+    assert!(began.elapsed().saturating_sub(after) >= quiet.mul_f64(0.9), "gave up too soon after {after:?}");
+    assert!(after > Duration::ZERO && began.elapsed() < Duration::from_secs(20), "{:?}", began.elapsed());
 }
 
 #[test]

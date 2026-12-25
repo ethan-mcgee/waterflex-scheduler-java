@@ -14,7 +14,7 @@ use crate::cost::{NUMERATORS_PER_CENT, cents};
 use crate::day::{Day, Refused};
 use crate::generate::Uses;
 use crate::problem::Problem;
-use crate::search::{Answer, Found, Limits, Question, Tuning, search_from, seek};
+use crate::search::{Answer, Found, Limits, Patience, Question, Routes, Tuning, search_from, seek};
 use crate::timing::solve;
 use std::cmp::Ordering;
 use std::sync::atomic::{self, AtomicBool};
@@ -76,9 +76,9 @@ pub fn busiest(problem: &Problem, routes: &[Vec<usize>]) -> Option<Share> {
     routes.iter().enumerate().filter_map(share).max()
 }
 
-/// The part of the time for finding out how fair a plan can be; the rest goes to its cost.
+/// The part of a round for finding out how fair a plan can be; the rest goes to its cost.
 const ASKING: f64 = 0.6;
-/// The part of the time for one question.
+/// The part of a round's time for one question.
 const TIMED: f64 = 0.1;
 /// The part of the iterations for one question. It is smaller because the time of a question also has to do for a proof.
 const COUNTED: f64 = 0.05;
@@ -88,7 +88,8 @@ const STEPS: i64 = 1_000_000;
 const CLOSE: i64 = STEPS / 500;
 
 /// Looks for the fairest plan that costs at most `ceiling` cents and uses no more buffer than `reference`, the cost
-/// search's result for the same day. It starts with the routes that search found.
+/// search's result for the same day. It starts with that plan or with the day's own routes, whichever is fairer, and with
+/// the routes that search found.
 ///
 /// Returns `None` when there is nothing to do: the reference leaves out visits or has overtime, which no plan of this
 /// phase may do, or it costs more than the ceiling, or fairness counts nobody.
@@ -105,86 +106,187 @@ pub fn fair(
     cancel: &AtomicBool,
 ) -> Result<Option<Fair>, Refused> {
     limits.check()?;
-    let began = Instant::now();
-    let uses = |routes: &[Vec<usize>]| Uses::of(problem, routes.iter().map(Vec::as_slice));
-    let Some((before, mut busy)) = uses(&reference.routes).zip(busiest(problem, &reference.routes)) else {
-        return Ok(None);
-    };
-    if before.absent > 0 || before.overtime > 0 || cents(before.cost) > ceiling {
-        return Ok(None);
-    }
-    // The dearest numerator that still rounds to the ceiling. No plan costs as much as a second of buffer is worth.
-    let dearest = i64::try_from(problem.weights.buffer).unwrap_or(i64::MAX);
-    let most = ceiling.saturating_mul(NUMERATORS_PER_CENT).saturating_add(NUMERATORS_PER_CENT / 2 - 1);
-    let wanted = Uses { cost: most.min(dearest), ..before };
-    // How busy the busiest technician of a plan is, when the plan is one this phase may return.
-    let judged = |routes: &[Vec<usize>]| {
-        let allowed = uses(routes).is_some_and(|uses| uses.within(&wanted) && uses.cost <= wanted.cost);
-        busiest(problem, routes).filter(|_| allowed)
-    };
-    let (mut best, mut pool) = (reference.routes.clone(), reference.pool.clone());
-    let mut least = average(problem);
-    // The highest share that is known to be too low, or that no plan was found for.
-    let mut low = STEPS * least.paid / least.capacity - 1;
-    let (mut counted, mut asked, mut proofs) = (0.0, 0, true);
+    let mut patience = Patience::new(limits);
+    let Some(mut phase) = Phase::new(day, problem, reference, ceiling, tuning, cancel) else { return Ok(None) };
     loop {
-        let spent = limits.time.map_or(counted, |time| began.elapsed().as_secs_f64() / time.as_secs_f64());
-        if busy <= least || spent >= ASKING || cancel.load(atomic::Ordering::Relaxed) {
+        let limits = Limits { time: patience.left(), unimproved: None, ..limits };
+        let began = Instant::now();
+        phase.ask(&limits, &mut patience);
+        phase.save(&limits, began, &mut patience)?;
+        if phase.settled() || phase.cancelled() || limits.iterations.is_some() || !patience.worthwhile() {
             break;
         }
-        // Halfway to what this plan has, and once that is close, anything that is fairer at all.
-        let high = STEPS * busy.paid / busy.capacity;
-        let halfway = (high - low > CLOSE).then_some(low + (high - low) / 2);
-        let limited = with_limits(problem, |capacity| match halfway {
-            Some(share) => share * capacity / STEPS,
-            None => busy.below(capacity),
-        });
-        // The last question is the one whose answer proves the plan fairest, so it gets all the time left for asking.
-        let one = if limits.time.is_some() { TIMED } else { COUNTED };
-        let part = if halfway.is_some() { one } else { one.max(ASKING - spent) };
-        let question = Question {
-            wanted,
-            limits: Limits {
-                time: limits.time.map(|time| time.mul_f64(part)),
-                iterations: limits.iterations.map(|most| (most as f64 * part) as u64),
-                seed: limits.seed.wrapping_add(asked),
-                ..limits
-            },
-            // After a proof that was not finished the next one is more likely not to be, until one is.
-            thorough: proofs || halfway.is_none(),
+    }
+    let Phase { routes, busy, least, bound, iterations, pool, .. } = phase;
+    let after = patience.improved - patience.began;
+    let value = value(problem, &routes).unwrap_or(reference.value);
+    let found = Found { routes, unassigned: Vec::new(), fewest: 0, value, bound, iterations, after, pool };
+    Ok(Some(Fair { found, busiest: busy, least }))
+}
+
+/// The phase under way.
+struct Phase<'a> {
+    day: &'a Day,
+    problem: &'a Problem,
+    /// What a plan may use, and the most it may cost.
+    wanted: Uses,
+    tuning: Tuning,
+    cancel: &'a AtomicBool,
+    /// The best plan so far, how busy its busiest technician is, and the bound on what plans that are as fair cost.
+    routes: Vec<Vec<usize>>,
+    busy: Share,
+    bound: Option<i64>,
+    /// No plan has a busiest technician who is less busy than this.
+    least: Share,
+    pool: Routes,
+    /// Whether the last proof was finished.
+    proofs: bool,
+    asked: u64,
+    iterations: u64,
+}
+
+impl<'a> Phase<'a> {
+    fn new(
+        day: &'a Day,
+        problem: &'a Problem,
+        reference: &Found,
+        ceiling: i64,
+        tuning: Tuning,
+        cancel: &'a AtomicBool,
+    ) -> Option<Self> {
+        let before = uses(problem, &reference.routes)?;
+        let busy = busiest(problem, &reference.routes)?;
+        if before.absent > 0 || before.overtime > 0 || cents(before.cost) > ceiling {
+            return None;
+        }
+        // The dearest numerator that still rounds to the ceiling. No plan costs as much as a second of buffer is worth.
+        let dearest = i64::try_from(problem.weights.buffer).unwrap_or(i64::MAX);
+        let most = ceiling.saturating_mul(NUMERATORS_PER_CENT).saturating_add(NUMERATORS_PER_CENT / 2 - 1);
+        let mut phase = Self {
+            day,
+            problem,
+            wanted: Uses { cost: most.min(dearest), ..before },
+            tuning,
+            cancel,
+            routes: reference.routes.clone(),
+            busy,
+            bound: None,
+            least: average(problem),
+            pool: reference.pool.clone(),
+            proofs: true,
+            asked: 0,
+            iterations: 0,
         };
-        (counted, asked) = (counted + part, asked + 1);
-        match seek(&starting_from(day, &best), &limited, &question, tuning, cancel, &mut pool) {
-            Answer::Plan(routes) => {
-                if let Some(now) = judged(&routes).filter(|now| *now < busy) {
-                    (busy, best) = (now, routes);
-                    continue;
-                }
+        let own = day.technicians.iter().map(|technician| technician.route.clone()).collect::<Vec<_>>();
+        if let Some(busy) = phase.judged(&own).filter(|busy| *busy < phase.busy) {
+            (phase.routes, phase.busy) = (own, busy);
+        }
+        Some(phase)
+    }
+
+    /// How busy the busiest technician of a plan is, when the plan is one this phase may return.
+    fn judged(&self, routes: &[Vec<usize>]) -> Option<Share> {
+        let allowed =
+            uses(self.problem, routes).is_some_and(|uses| uses.within(&self.wanted) && uses.cost <= self.wanted.cost);
+        busiest(self.problem, routes).filter(|_| allowed)
+    }
+
+    fn cancelled(&self) -> bool {
+        self.cancel.load(atomic::Ordering::Relaxed)
+    }
+
+    /// Whether no plan is fairer, and none as fair is cheaper.
+    fn settled(&self) -> bool {
+        let cost = uses(self.problem, &self.routes).map(|uses| cents(uses.cost));
+        self.busy <= self.least && self.bound.zip(cost).is_some_and(|(bound, cost)| cost <= bound)
+    }
+
+    /// Finds out how fair a plan can be, in the part of the time that is for that.
+    fn ask(&mut self, limits: &Limits, patience: &mut Patience) {
+        let began = Instant::now();
+        // The highest share that is known to be too low, or that no plan was found for.
+        let mut low = STEPS * self.least.paid / self.least.capacity - 1;
+        let mut counted = 0.0;
+        loop {
+            let spent = limits.time.map_or(counted, |time| began.elapsed().as_secs_f64() / time.as_secs_f64());
+            if self.busy <= self.least || spent >= ASKING || self.cancelled() {
+                break;
             }
-            Answer::None => (least, proofs) = (least.max(over(problem, &limited).unwrap_or(least)), true),
-            Answer::Unknown => proofs = false,
-        }
-        match halfway {
-            Some(share) => low = share,
-            None => break,
+            // Halfway to what this plan has, and once that is close, anything that is fairer at all.
+            let high = STEPS * self.busy.paid / self.busy.capacity;
+            let halfway = (high - low > CLOSE).then_some(low + (high - low) / 2);
+            let limited = with_limits(self.problem, |capacity| match halfway {
+                Some(share) => share * capacity / STEPS,
+                None => self.busy.below(capacity),
+            });
+            // The last question is the one whose answer proves the plan fairest, so it gets all the time left for asking.
+            let one = if limits.time.is_some() { TIMED } else { COUNTED };
+            let part = if halfway.is_some() { one } else { one.max(ASKING - spent) };
+            let question = Question {
+                wanted: self.wanted,
+                limits: Limits {
+                    time: limits.time.map(|time| time.mul_f64(part)),
+                    iterations: limits.iterations.map(|most| (most as f64 * part) as u64),
+                    seed: limits.seed.wrapping_add(self.asked),
+                    ..*limits
+                },
+                // After a proof that was not finished the next one is more likely not to be, until one is.
+                thorough: self.proofs || halfway.is_none(),
+            };
+            (counted, self.asked) = (counted + part, self.asked + 1);
+            let day = starting_from(self.day, &self.routes);
+            match seek(&day, &limited, &question, self.tuning, self.cancel, &mut self.pool) {
+                Answer::Plan(routes) => {
+                    if let Some(busy) = self.judged(&routes).filter(|busy| *busy < self.busy) {
+                        (self.routes, self.busy, self.bound) = (routes, busy, None);
+                        patience.improved = Instant::now();
+                        continue;
+                    }
+                }
+                Answer::None => {
+                    self.least = self.least.max(over(self.problem, &limited).unwrap_or(self.least));
+                    self.proofs = true;
+                }
+                Answer::Unknown => self.proofs = false,
+            }
+            match halfway {
+                Some(share) => low = share,
+                None => break,
+            }
         }
     }
-    // The cheapest plan that is as fair.
-    let limited = with_limits(problem, |capacity| busy.paid * capacity / busy.capacity);
-    let rest = Limits {
-        time: limits.time.map(|time| time.saturating_sub(began.elapsed())),
-        iterations: limits.iterations.map(|most| (most as f64 * (1.0 - ASKING)) as u64),
-        ..limits
-    };
-    let mut found = search_from(&starting_from(day, &best), &limited, rest, tuning, cancel, pool)?;
-    // The search timed and valued its plan under the lower limits.
-    let rank = |routes: &[Vec<usize>]| judged(routes).zip(value(problem, routes));
-    if rank(&found.routes).is_none() || rank(&found.routes) > rank(&best) {
-        found = Found { routes: best, unassigned: Vec::new(), bound: None, ..found };
+
+    /// Looks for a cheaper plan that is as fair, in the rest of the time since `began`.
+    fn save(&mut self, limits: &Limits, began: Instant, patience: &mut Patience) -> Result<(), Refused> {
+        let limited = with_limits(self.problem, |capacity| self.busy.paid * capacity / self.busy.capacity);
+        let rest = Limits {
+            time: limits.time.map(|time| time.saturating_sub(began.elapsed())),
+            iterations: limits.iterations.map(|most| (most as f64 * (1.0 - ASKING)) as u64),
+            ..*limits
+        };
+        let began = Instant::now();
+        let day = starting_from(self.day, &self.routes);
+        let found = search_from(&day, &limited, rest, self.tuning, self.cancel, std::mem::take(&mut self.pool))?;
+        self.pool = found.pool;
+        self.iterations += found.iterations;
+        // The search timed and valued its plan under the lower limits.
+        let rank = |routes: &[Vec<usize>]| self.judged(routes).zip(value(self.problem, routes));
+        let (Some(after), before) = (rank(&found.routes), rank(&self.routes)) else { return Ok(()) };
+        match before.map_or(Ordering::Less, |before| after.cmp(&before)) {
+            Ordering::Less => {
+                (self.routes, self.busy, self.bound) = (found.routes, after.0, found.bound);
+                patience.improved = began + found.after;
+            }
+            Ordering::Equal => self.bound = self.bound.max(found.bound),
+            Ordering::Greater => {}
+        }
+        Ok(())
     }
-    found.value = value(problem, &found.routes).unwrap_or(found.value);
-    let busiest = busiest(problem, &found.routes).unwrap_or(busy);
-    Ok(Some(Fair { found, busiest, least }))
+}
+
+/// What a plan uses, or `None` when a route does not hold.
+fn uses(problem: &Problem, routes: &[Vec<usize>]) -> Option<Uses> {
+    Uses::of(problem, routes.iter().map(Vec::as_slice))
 }
 
 /// The day with these routes as the ones planned now.

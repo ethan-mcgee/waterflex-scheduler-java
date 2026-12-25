@@ -13,6 +13,10 @@
 //! search and then the fairness phase. Each line has a yardstick `day` and the most cents a fairer plan may cost as its
 //! `ceiling`; without one that is 2% above the cost found.
 //!
+//! `scheduler-cli repairs <folder> <seconds> <threads> <repairs> <at once> [name=value ...]` gives technicians of every
+//! yardstick day time off and plans the day again, this many times for each day. `off` is the number of technicians,
+//! otherwise 1, and `proof`, `seed` and `only` are the share of the time for proofs, the random numbers and the days.
+//!
 //! `scheduler-cli train <folder> <text>` works through the yardstick days whose name holds the text, for the profile that
 //! `pgo.sh` builds with. It does the same work every time.
 
@@ -42,8 +46,11 @@ fn main() -> ExitCode {
         ["fairness", folder, days, cost, seconds, threads, at_once] => {
             fairness(folder, days, [cost, seconds], threads, at_once)
         }
+        ["repairs", folder, seconds, threads, cases, at_once, changes @ ..] => {
+            repairs(folder, seconds, [threads, cases, at_once], changes)
+        }
         ["train", folder, part] => train(folder, part),
-        _ => Err("usage: scheduler-cli speed <seconds> <day.json> <routes.json>\n       scheduler-cli yardstick <folder> <seconds> <threads> <seeds> <at once> [name=value ...]\n       scheduler-cli fairness <folder> <days.jsonl> <cost seconds> <fairness seconds> <threads> <at once>\n       scheduler-cli train <folder> <text>".into()),
+        _ => Err("usage: scheduler-cli speed <seconds> <day.json> <routes.json>\n       scheduler-cli yardstick <folder> <seconds> <threads> <seeds> <at once> [name=value ...]\n       scheduler-cli fairness <folder> <days.jsonl> <cost seconds> <fairness seconds> <threads> <at once>\n       scheduler-cli repairs <folder> <seconds> <threads> <repairs> <at once> [name=value ...]\n       scheduler-cli train <folder> <text>".into()),
     };
     match result {
         Ok(()) => ExitCode::SUCCESS,
@@ -176,7 +183,7 @@ fn yardstick(
         jobs.extend((0..seeds).map(|seed| (day.clone(), known, seed)));
     }
     at_the_same_time(at_once, &jobs, |(day, known, seed)| {
-        measure(day, *known, Limits { time, iterations, threads, seed: *seed }, tuning)
+        measure(day, *known, Limits { time, iterations, threads, seed: *seed, ..Limits::default() }, tuning)
     })
 }
 
@@ -271,7 +278,7 @@ fn fairness(folder: &str, days: &str, seconds: [&str; 2], threads: &str, at_once
         let day = Day::from_json(&read(&format!("{folder}/days/{name}.json"))?).map_err(|error| named(&error))?;
         let problem = Problem::new(&day).map_err(|error| named(&error))?;
         let (never, tuning) = (AtomicBool::new(false), Tuning::default());
-        let limits = |time| Limits { time, iterations: None, threads, seed: 0 };
+        let limits = |time| Limits { time, threads, ..Limits::default() };
         let found = search(&day, &problem, limits(cost), tuning, &never).map_err(|error| named(&error))?;
         let reference = found.plan(&problem).ok_or_else(|| named(&"a route without a timing"))?.cost_cents;
         let ceiling = match row.get("ceiling") {
@@ -329,7 +336,7 @@ fn work(day: &Day) -> Result<(), String> {
     let named = |error: &dyn std::fmt::Display| format!("{}: {error}", day.name);
     let problem = Problem::new(day).map_err(|error| named(&error))?;
     let never = AtomicBool::new(false);
-    let limits = Limits { time: None, iterations: Some(20_000), threads: 1, seed: 0 };
+    let limits = Limits { iterations: Some(20_000), ..Limits::default() };
     let searching = Tuning { proof: 0.0, ..Tuning::default() };
     let found = search(day, &problem, limits, searching, &never).map_err(|error| named(&error))?;
     let plan = found.plan(&problem).ok_or_else(|| named(&"a route without a timing"))?;
@@ -346,6 +353,85 @@ fn work(day: &Day) -> Result<(), String> {
     let problem = Problem::new(&later).map_err(|error| named(&error))?;
     search(&later, &problem, limits, searching, &never).map_err(|error| named(&error))?;
     Ok(())
+}
+
+/// Time off for one technician, different for every case: the whole day, half of it, or a few hours of it.
+fn time_off(day: &Day, case: u64) -> (usize, Span) {
+    let mut mixed = (case + 1).wrapping_mul(0x9E37_79B9_7F4A_7C15) ^ day.visits.len() as u64;
+    let mut below = |below: u64| {
+        mixed = (mixed ^ (mixed >> 29)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+        (mixed ^ (mixed >> 32)) % below
+    };
+    let who = below(day.technicians.len() as u64) as usize;
+    let shift = day.technicians[who].shift;
+    let half = shift.start + (shift.end - shift.start) / 7200 * 3600;
+    let off = match below(4) {
+        0 => shift,
+        1 => Span { start: shift.start, end: half },
+        2 => Span { start: half, end: shift.end },
+        _ => {
+            let start = shift.start + below(((shift.end - shift.start) / 3600 - 2) as u64) as i64 * 3600;
+            Span { start, end: start + 3600 * (2 + below(2) as i64) }
+        }
+    };
+    (who, off)
+}
+
+/// Gives technicians of the yardstick days time off and plans each day again.
+fn repairs(folder: &str, seconds: &str, counts: [&str; 3], changes: &[&str]) -> Result<(), String> {
+    let time = Some(Duration::from_secs_f64(number("seconds", seconds)?));
+    let [threads, cases, at_once] = counts;
+    let (threads, cases, at_once) = (number("threads", threads)?, number("cases", cases)?, number("at once", at_once)?);
+    let (mut tuning, mut only, mut seed, mut off) = (Tuning::default(), "", 0, 1);
+    for change in changes {
+        let (name, value) = change.split_once('=').ok_or_else(|| format!("{change} is not name=value"))?;
+        match name {
+            "proof" => tuning.proof = number(name, value)?,
+            "seed" => seed = number(name, value)?,
+            "off" => off = number(name, value)?,
+            "only" => only = value,
+            _ => return Err(format!("there is no {name} to change")),
+        }
+    }
+    let mut jobs = Vec::new();
+    let mut names = Vec::new();
+    for entry in std::fs::read_dir(format!("{folder}/days")).map_err(|error| format!("{folder}: {error}"))? {
+        let name = entry.map_err(|error| error.to_string())?.file_name().to_string_lossy().into_owned();
+        names.extend(name.contains(only).then_some(name));
+    }
+    names.sort();
+    for name in &names {
+        let day =
+            Day::from_json(&read(&format!("{folder}/days/{name}"))?).map_err(|error| format!("{name}: {error}"))?;
+        jobs.extend((0..cases).map(|case| (day.clone(), case)));
+    }
+    at_the_same_time(at_once, &jobs, |(day, case)| {
+        let named = |error: &dyn std::fmt::Display| format!("{} {case}: {error}", day.name);
+        let mut changed = day.clone();
+        for another in 0..off {
+            let (who, span) = time_off(day, case + another * 1_000);
+            changed = with_absence(&changed, who, span).map_err(|error| named(&error))?;
+        }
+        let problem = Problem::new(&changed).map_err(|error| named(&error))?;
+        let limits = Limits { time, threads, seed, complete: true, ..Limits::default() };
+        let began = Instant::now();
+        let found =
+            search(&changed, &problem, limits, tuning, &AtomicBool::new(false)).map_err(|error| named(&error))?;
+        let took = began.elapsed().as_secs_f64();
+        let plan = found.plan(&problem).ok_or_else(|| named(&"a route without a timing"))?;
+        check(&changed, &plan).map_err(|broken| named(&broken.join("; ")))?;
+        Ok(format!(
+            "{{\"day\":\"{}\",\"case\":{case},\"absent\":{},\"overtime\":{},\"buffer\":{},\"cents\":{},\"seconds\":{took:.3},\"after\":{:.3},\"bound\":{},\"iterations\":{}}}",
+            day.name,
+            plan.unassigned.len(),
+            plan.overtime_minutes,
+            plan.buffer_seconds,
+            plan.cost_cents,
+            found.after.as_secs_f64(),
+            found.bound.map_or("null".to_string(), |bound| bound.to_string()),
+            found.iterations
+        ))
+    })
 }
 
 fn train(folder: &str, part: &str) -> Result<(), String> {
