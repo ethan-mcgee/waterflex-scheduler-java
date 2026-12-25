@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: WaterFlex Scheduler public API
-  version: 1.14.0
+  version: 1.15.0
   summary: Stateless scheduling and booking for WaterFlex Software.
   description: |
     Version 1 of the scheduler's public contract. docs/integration-guide.md shows how to use it; the design is in
@@ -46,6 +46,10 @@ info:
     minor version before the scheduler is upgraded. A breaking change is published as /api/v2 beside v1, never in place.
 
     Version history:
+    - 1.15.0 (2026-12-24): DailyProposal gains an optional `costLowerBoundCents`, a cost that no plan for the day can
+      beat, so a host can see how far a proposal is from the cheapest plan. A daily or repair search may now end
+      before its seconds are over, once nothing better can exist; the seconds a cost search leaves go to the fairness
+      search. A scheduler may have a single search of its own, for which `dailySearch` has no effect.
     - 1.14.0 (2026-12-08): OfferSet gains `stageTimings`, how long the search's stages took: `insertionMs`, the
       greedy insertion pass, and `refinementMs`, the refinement step with the routing of its wider neighborhoods,
       left out when no refinement started. Informational; a replay of an offer set answered before 1.14.0 leaves it
@@ -928,7 +932,7 @@ components:
         The client's own scheduling choices, sent with every calculation; the scheduler holds no policy settings of
         its own. The daily search method and times apply
         to daily and repair proposals; costSearchSeconds and fairnessSearchSeconds together may be at most 240. A
-        proposal request takes about the search time plus up to 5 seconds.
+        proposal request takes at most about the search time plus 5 seconds.
       properties:
         fairnessBudget:
           $ref: '#/components/schemas/Decimal'
@@ -943,27 +947,30 @@ components:
             The daily search method. TABU_KOPT is Tabu search that also tries moving runs of visits and
             reconnecting route segments (K opt); TABU tries only single-visit moves and swaps. TABU_KOPT_SIZE_3
             (since 1.6.0) is TABU_KOPT with a shorter tabu tenure: a route a move changed is held back for 3 steps
-            instead of 7, so the search may return to it sooner.
+            instead of 7, so the search may return to it sooner. Since 1.15.0 a scheduler may have a single search of
+            its own: it accepts all three values, and they have no effect on its plans.
         costSearchSeconds:
           type: integer
           minimum: 5
           maximum: 240
-          description: Seconds the search spends looking for the lowest-cost plan. A repair (one phase) spends both times.
+          description: >-
+            Seconds the search has to look for the lowest-cost plan. A repair (one phase) has both times. Since 1.15.0
+            a search may end sooner, once nothing better can exist.
         fairnessSearchSeconds:
           type: integer
           minimum: 0
           maximum: 240
           description: >-
-            Seconds then spent spreading work more evenly within the fairness budget. 0 skips that search; the
-            lowest-cost plan is still checked against the policy.
+            Seconds the search then has to spread work more evenly within the fairness budget, with those the cost
+            search left (since 1.15.0). 0 skips that search; the lowest-cost plan is still checked against the policy.
         unimprovedSearchSeconds:
           type: integer
           minimum: 1
           maximum: 240
           description: >-
             Optional (since 1.6.0). A daily cost or fairness search also ends once its best plan has not improved for
-            this many seconds, so a day that settles early answers early. At most costSearchSeconds. A repair always
-            spends its whole time. When absent, every search spends its whole time.
+            this many seconds, so a day that settles early answers early. At most costSearchSeconds. It does not
+            shorten a repair. When absent, a search ends early only when nothing better can exist.
         bookingDeadlineMs:
           type: integer
           minimum: 1000
@@ -1182,6 +1189,14 @@ components:
           description: >-
             Since 1.9.0. Stops planned inside their late-arrival buffer. Present only when the snapshot carries
             Rates.arrivalBuffer.
+        costLowerBoundCents:
+          type: integer
+          minimum: 0
+          description: >-
+            Since 1.15.0. No plan for this day costs less than this if it serves every appointment without overtime
+            and uses no more late-arrival buffer than these routes. Never above costCents, and equal to it when these
+            routes are proven to be the cheapest. A fairer plan can cost more, within the fairness budget. Absent when
+            it was not worked out in the search time, which says nothing about the routes.
     RouteEvaluationRequest:
       type: object
       additionalProperties: false
@@ -1840,6 +1855,7 @@ components:
         skippedTechnicianDays: []
         costCents: 18942
         overtimeMinutes: 0
+        costLowerBoundCents: 18710
     RouteEvaluationRequest:
       value:
         serviceDate: '2026-10-12'

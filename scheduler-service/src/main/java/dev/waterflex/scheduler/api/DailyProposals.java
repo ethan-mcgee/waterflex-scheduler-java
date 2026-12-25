@@ -504,7 +504,7 @@ public class DailyProposals {
             routes.add(new PlannedRoute(route.getId(), request.serviceDate(), Required.value(List.copyOf(stops)), PublicResponses.lunch(route, evaluation)));
         }
         return new DailyProposal(proposalId, revision, outcome.decision(), outcome.reason(), Required.value(List.copyOf(routes)),
-                plan.getUnassignedVisitIds(), outcome.prepared().skipped(), evaluation.costCents(), 0, PublicResponses.stopsInsideBuffer(plan, routes));
+                plan.getUnassignedVisitIds(), outcome.prepared().skipped(), evaluation.costCents(), 0, PublicResponses.stopsInsideBuffer(plan, routes), null);
     }
 
     /** The phase budgets of the client's chosen search times, with its unimproved limit when it set one. */

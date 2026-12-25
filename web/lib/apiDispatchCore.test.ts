@@ -92,6 +92,13 @@ test("a proposal whose route has a lunch reaches the page: every route the sched
   assert.equal(apiProposal.safeParse({ ...sent, routes: [{ ...withLunch.routes[0], lunch: null }] }).success, false, "No lunch is a missing key, never null");
 });
 
+test("a proposal's lower bound is optional, never above its cost, and kept with the stored proposal", () => {
+  for (const [costLowerBoundCents, valid] of [[undefined, true], [0, true], [9000, true], [9001, false], [-1, false], [null, false]] as const)
+    assert.equal(dailyProposal.safeParse({ ...improved, costLowerBoundCents }).success, valid, String(costLowerBoundCents));
+  const stored = storedProposal.parse({ proposal: { ...improved, costLowerBoundCents: 8900 }, technicianDays: covered, baseline: [] });
+  assert.equal(stored.proposal.costLowerBoundCents, 8900);
+});
+
 test("a STALE refusal keeps its changed technician-days, and only a STALE refusal may carry them", () => {
   const changed = [{ technicianId: "a", serviceDate: DATE, lastModified: "2026-10-11T21:04:17.123456Z" }];
   assert.equal(problem.safeParse({ error: "STALE", message: "Technician-day changed", retryable: false, changed }).success, true);

@@ -282,6 +282,18 @@ class PublicApiContractTest {
         assertThrows(IllegalArgumentException.class, () -> PublicRequests.read("{\"requestId\":\"0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d\",\"technicianDays\":[]}", PublicRequests.CommitRequest.class));
     }
 
+    @Test void aProposalSaysNoLowerBoundWhenNoneWasWorkedOut() {
+        String current = example("DailyProposal");
+        assertTrue(current.contains(",\"costLowerBoundCents\":18710"), current);
+        assertEquals(18_710L, PublicRequests.read(current, PublicResponses.DailyProposal.class).costLowerBoundCents());
+        var without = PublicRequests.read(Required.value(current.replace(",\"costLowerBoundCents\":18710", "")), PublicResponses.DailyProposal.class);
+        assertNull(without.costLowerBoundCents());
+        assertFalse(CalculationJson.write(without).contains("costLowerBoundCents"), "left out, never sent as 0 or null");
+        PublicRequests.read(Required.value(current.replace("18710", "18942")), PublicResponses.DailyProposal.class);
+        for (String bound : List.of("18943", "-1"))
+            assertThrows(IllegalArgumentException.class, () -> PublicRequests.read(Required.value(current.replace("18710", bound)), PublicResponses.DailyProposal.class), bound);
+    }
+
     @Test void anOfferSetStoredBeforeTheRefinementFieldReplaysWithoutInventingOne() {
         String current = example("OfferSet");
         assertTrue(current.contains("\"refinement\":\"SHORTENED\""), current);

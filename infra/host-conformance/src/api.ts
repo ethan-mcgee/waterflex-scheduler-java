@@ -13,7 +13,7 @@ export const ERROR_CODES = ["INVALID_REQUEST", "NOT_FOUND", "STALE", "NOT_COMMIT
 export type ErrorCode = (typeof ERROR_CODES)[number];
 
 /** The contract this kit proves: a scheduler's X-Scheduler-Version must be this or a later 1.x (spec 1.11.0). */
-export const CONTRACT_VERSION = "1.14.0";
+export const CONTRACT_VERSION = "1.15.0";
 
 /** The codes a host may retry unchanged, with the same requestId; every Problem's retryable says so (spec 1.11.0). */
 export const RETRYABLE_CODES: ReadonlySet<ErrorCode> = new Set<ErrorCode>(["BUSY", "ROUTING_UNAVAILABLE", "CALCULATION_UNAVAILABLE", "SERVICE_UNAVAILABLE"]);
@@ -38,6 +38,7 @@ export const PlannedLunch = z.strictObject({ start: Instant, end: Instant });
 
 export const PlannedRoute = z.strictObject({ technicianId: Id, serviceDate: ServiceDate, stops: z.array(PlannedStop), lunch: PlannedLunch.optional() });
 
+// costLowerBoundCents (1.15.0) is present only when the scheduler worked it out.
 export const DailyProposal = z.strictObject({
   proposalId: Id,
   inputRevision: z.string().regex(/^[0-9a-f]{64}$/),
@@ -49,7 +50,9 @@ export const DailyProposal = z.strictObject({
   costCents: z.int().min(0),
   overtimeMinutes: z.literal(0),
   stopsInsideBuffer: z.int().min(0).optional(),
-});
+  costLowerBoundCents: z.int().min(0).optional(),
+}).refine(proposal => proposal.costLowerBoundCents === undefined || proposal.costLowerBoundCents <= proposal.costCents,
+  "costLowerBoundCents must be at most costCents");
 
 // unheldTechnicianDays (1.13.0) is present exactly when the request set keepPlannedStarts.
 export const UnheldTechnicianDay = z.strictObject({ technicianId: Id, serviceDate: ServiceDate,

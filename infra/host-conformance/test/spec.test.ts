@@ -66,6 +66,14 @@ test("unheld technician-days come with kept planned starts, each with a reason t
     [...(specSchema("UnheldTechnicianDay").properties?.reason?.enum ?? [])].sort());
 });
 
+test("a proposal's lower bound is optional and never above its cost", () => {
+  const proposal = { proposalId: "p", inputRevision: "0".repeat(64), decision: "IMPROVED", reason: "COST_REDUCTION: lower fleet cost within policy", routes: [],
+    unresolvedAppointmentIds: [], skippedTechnicianDays: [], costCents: 18942, overtimeMinutes: 0 };
+  assert.equal(SPEC_SCHEMAS.DailyProposal.safeParse(proposal).success, true);
+  for (const [costLowerBoundCents, valid] of [[0, true], [18942, true], [18943, false], [-1, false], [null, false]] as const)
+    assert.equal(SPEC_SCHEMAS.DailyProposal.safeParse({ ...proposal, costLowerBoundCents }).success, valid, String(costLowerBoundCents));
+});
+
 test("instants must carry an offset", () => {
   assert.equal(SPEC_SCHEMAS.Hold.safeParse({ holdId: "h", offerId: "o", expiresAt: "2026-10-12T15:10:00" }).success, false);
   assert.equal(SPEC_SCHEMAS.Hold.safeParse({ holdId: "h", offerId: "o", expiresAt: "2026-10-12T15:10:00-05:00" }).success, true);
