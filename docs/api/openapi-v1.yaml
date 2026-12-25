@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: WaterFlex Scheduler public API
-  version: 1.15.0
+  version: 1.16.0
   summary: Stateless scheduling and booking for WaterFlex Software.
   description: |
     Version 1 of the scheduler's public contract. docs/integration-guide.md shows how to use it; the design is in
@@ -46,6 +46,10 @@ info:
     minor version before the scheduler is upgraded. A breaking change is published as /api/v2 beside v1, never in place.
 
     Version history:
+    - 1.16.0 (2026-12-25): SkippedTechnicianDay gains the reason CURRENT_ROUTE_INFEASIBLE, which only a booking
+      search gives. The appointments that a technician-day already has do not hold with the facts sent, so nothing is
+      offered on it, and every other technician-day is still searched. One such day used to fail the whole search
+      with a 500.
     - 1.15.0 (2026-12-24): DailyProposal gains an optional `costLowerBoundCents`, a cost that no plan for the day can
       beat, so a host can see how far a proposal is from the cheapest plan. A daily or repair search may now end
       before its seconds are over, once nothing better can exist; the seconds a cost search leaves go to the fairness
@@ -1490,8 +1494,12 @@ components:
         serviceDate: { $ref: '#/components/schemas/ServiceDate' }
         reason:
           type: string
-          enum: [LOCATION_UNRESOLVED]
-          description: LOCATION_UNRESOLVED means a location on that day arrived without coordinates and could not be located with certainty.
+          enum: [LOCATION_UNRESOLVED, CURRENT_ROUTE_INFEASIBLE]
+          description: >-
+            LOCATION_UNRESOLVED means a location on that day arrived without coordinates and could not be located with
+            certainty. CURRENT_ROUTE_INFEASIBLE (since 1.16.0, only in an OfferSet) means the appointments the day
+            already has do not hold in their order: one is reached too late, the lunch has no room, the day runs
+            outside its shift, absences or paid limit, or a road or qualification is missing. `message` says which.
         message: { type: string, minLength: 1 }
     BookingOffersRequest:
       type: object
@@ -1595,7 +1603,9 @@ components:
           items: { $ref: '#/components/schemas/ServiceDate' }
         skippedTechnicianDays:
           type: array
-          description: Technician-days left out of the search because a location could not be located; nothing is offered on them.
+          description: >-
+            Technician-days left out of the search, because a location could not be located or, since 1.16.0, because
+            their own appointments do not hold; nothing is offered on them.
           items: { $ref: '#/components/schemas/SkippedTechnicianDay' }
         stageTimings:
           type: object

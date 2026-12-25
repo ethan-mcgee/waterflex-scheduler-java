@@ -66,6 +66,11 @@ test("unheld technician-days come with kept planned starts, each with a reason t
     [...(specSchema("UnheldTechnicianDay").properties?.reason?.enum ?? [])].sort());
 });
 
+test("a skipped technician-day has a reason the spec names", () => {
+  assert.deepEqual([...SPEC_SCHEMAS.SkippedTechnicianDay.shape.reason.options].sort(),
+    [...(specSchema("SkippedTechnicianDay").properties?.reason?.enum ?? [])].sort());
+});
+
 test("a proposal's lower bound is optional and never above its cost", () => {
   const proposal = { proposalId: "p", inputRevision: "0".repeat(64), decision: "IMPROVED", reason: "COST_REDUCTION: lower fleet cost within policy", routes: [],
     unresolvedAppointmentIds: [], skippedTechnicianDays: [], costCents: 18942, overtimeMinutes: 0 };

@@ -26,7 +26,7 @@ use std::time::Instant;
 use tower_layer::Layer;
 
 /// The version of the contract, which every answer under `/api/v1` names.
-pub const VERSION: &str = "1.15.0";
+pub const VERSION: &str = "1.16.0";
 
 /// The client that a call's token belongs to.
 #[derive(Clone)]
@@ -289,15 +289,34 @@ impl IntoResponse for Reply {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::answer::{ErrorCode, SkipReason};
     use std::fs;
     use std::path::Path;
 
+    fn contract() -> String {
+        let contract = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../docs/api/openapi-v1.yaml");
+        fs::read_to_string(contract).expect("the contract")
+    }
+
     #[test]
     fn names_the_version_of_the_contract() {
-        let contract = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../docs/api/openapi-v1.yaml");
-        let contract = fs::read_to_string(contract).expect("the contract");
+        let contract = contract();
         let version = contract.lines().find_map(|line| line.strip_prefix("  version: ")).expect("a version");
         assert_eq!(version.trim_matches(['\'', '"']), VERSION);
+    }
+
+    #[test]
+    fn knows_every_code_and_reason_of_the_contract() {
+        let contract = contract();
+        let listed = |schema: &str| {
+            let (_, schema) = contract.split_once(&format!("\n    {schema}:\n")).expect("a schema");
+            let (_, names) = schema.split_once("enum: [").expect("a list of names");
+            let (names, _) = names.split_once(']').expect("its end");
+            names.split(',').map(str::trim).collect::<Vec<_>>()
+        };
+        let (codes, reasons) = (listed("Problem"), listed("SkippedTechnicianDay"));
+        assert!(codes.len() > 10 && codes.iter().all(|name| ErrorCode::named(name).is_some()), "{codes:?}");
+        assert!(reasons.len() > 1 && reasons.iter().all(|name| SkipReason::named(name).is_some()), "{reasons:?}");
     }
 
     #[tokio::test]

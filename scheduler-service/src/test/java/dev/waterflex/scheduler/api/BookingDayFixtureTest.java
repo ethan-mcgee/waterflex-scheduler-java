@@ -186,7 +186,7 @@ class BookingDayFixtureTest {
         List<Offer> offers = new ArrayList<>();
         for (int left = random.nextInt(5); left > 0; left--)
             offers.add(new Offer(uuid(random), date, new PublicTypes.Window(opens, Required.value(opens.plusSeconds(3600L * left)))));
-        List<SkippedTechnicianDay> skipped = random.nextInt(3) == 0 ? Required.value(List.of(new SkippedTechnicianDay("Zoë", date, SkipReason.LOCATION_UNRESOLVED, "Nobody knows \"where\""))) : Required.value(List.<SkippedTechnicianDay>of());
+        List<SkippedTechnicianDay> skipped = random.nextInt(3) == 0 ? Required.value(List.of(new SkippedTechnicianDay("Zoë", date, Required.value(SkipReason.values()[random.nextInt(SkipReason.values().length)]), "Nobody knows \"where\""))) : Required.value(List.<SkippedTechnicianDay>of());
         int version = random.nextInt(5);
         Refinement refinement = version < 1 ? null : Refinement.values()[random.nextInt(Refinement.values().length)];
         boolean complete = random.nextBoolean();

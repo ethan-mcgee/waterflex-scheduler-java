@@ -68,7 +68,11 @@ public final class PublicResponses {
 
     public enum Decision { IMPROVED, NO_IMPROVEMENT, REJECTED_BY_POLICY }
 
-    public enum SkipReason { LOCATION_UNRESOLVED }
+    /**
+     * {@code CURRENT_ROUTE_INFEASIBLE} (spec 1.16.0): the appointments the day already has do not hold, so a booking search
+     * offers nothing on it. The search here never gives it, but the Rust scheduler's stored offer sets carry it.
+     */
+    public enum SkipReason { LOCATION_UNRESOLVED, CURRENT_ROUTE_INFEASIBLE }
 
     /** A technician-day left exactly as it is; it does not appear in the proposal's routes. */
     public record SkippedTechnicianDay(String technicianId, LocalDate serviceDate, SkipReason reason, String message) {

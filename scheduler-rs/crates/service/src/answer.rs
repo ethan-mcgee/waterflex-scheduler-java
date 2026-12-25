@@ -114,6 +114,8 @@ named! {
     pub enum SkipReason {
         /// One of its places has no coordinates, and its address was not found for certain.
         LocationUnresolved = "LOCATION_UNRESOLVED",
+        /// Its own appointments do not hold, so a search for offers leaves it out.
+        CurrentRouteInfeasible = "CURRENT_ROUTE_INFEASIBLE",
     }
 }
 

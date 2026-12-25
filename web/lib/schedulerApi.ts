@@ -4,7 +4,7 @@ import { z } from "zod";
 import type { PublicSnapshot } from "./publicApi";
 import { UNHELD_REASONS } from "./lunchBreak";
 import { TENANT_ID_PATTERN, TENANT_TOKEN_PATTERN } from "./tenantTokens";
-import { routeInsertions, type RouteInsertionRequest, type RouteInsertions } from "./insertionContract";
+import { routeInsertions, skippedTechnicianDay, type RouteInsertionRequest, type RouteInsertions } from "./insertionContract";
 
 export { routeInsertions, type RouteInsertions } from "./insertionContract";
 
@@ -23,7 +23,6 @@ const instant = z.iso.datetime({ offset: true });
 const serviceDate = z.iso.date();
 const window = z.object({ start: instant, end: instant }).strict();
 
-const skippedTechnicianDay = z.object({ technicianId: id, serviceDate, reason: z.enum(["LOCATION_UNRESOLVED"]), message: z.string().min(1) }).strict();
 const technicianDayVersion = z.object({ technicianId: id, serviceDate, lastModified: instant }).strict();
 /**
  * A refusal. Only a STALE commit carries `changed`: the technician-days whose recorded timestamp differs. `retryable`

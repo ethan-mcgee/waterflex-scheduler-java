@@ -13,7 +13,7 @@ export const ERROR_CODES = ["INVALID_REQUEST", "NOT_FOUND", "STALE", "NOT_COMMIT
 export type ErrorCode = (typeof ERROR_CODES)[number];
 
 /** The contract this kit proves: a scheduler's X-Scheduler-Version must be this or a later 1.x (spec 1.11.0). */
-export const CONTRACT_VERSION = "1.15.0";
+export const CONTRACT_VERSION = "1.16.0";
 
 /** The codes a host may retry unchanged, with the same requestId; every Problem's retryable says so (spec 1.11.0). */
 export const RETRYABLE_CODES: ReadonlySet<ErrorCode> = new Set<ErrorCode>(["BUSY", "ROUTING_UNAVAILABLE", "CALCULATION_UNAVAILABLE", "SERVICE_UNAVAILABLE"]);
@@ -26,7 +26,7 @@ export const TechnicianDayVersion = z.strictObject({ technicianId: Id, serviceDa
 export const StaleProblem = z.strictObject({ error: z.literal("STALE"), message: z.string().min(1), retryable: z.literal(false),
   changed: z.array(TechnicianDayVersion).min(1) });
 
-export const SkippedTechnicianDay = z.strictObject({ technicianId: Id, serviceDate: ServiceDate, reason: z.enum(["LOCATION_UNRESOLVED"]),
+export const SkippedTechnicianDay = z.strictObject({ technicianId: Id, serviceDate: ServiceDate, reason: z.enum(["LOCATION_UNRESOLVED", "CURRENT_ROUTE_INFEASIBLE"]),
   message: z.string().min(1) });
 
 // arrivalBufferStart and stopsInsideBuffer (1.9.0) are present only when the snapshot carries Rates.arrivalBuffer.

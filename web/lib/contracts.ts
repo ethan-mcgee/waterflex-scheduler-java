@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { isValidPhone } from "./phone";
-import { routeInsertions } from "./insertionContract";
+import { routeInsertions, skipReason } from "./insertionContract";
 import { CATEGORY_COLORS } from "./categoryColors";
 import { MAX_CATEGORY_NAME } from "./reasonCodeCategories";
 import { MAX_DURATION_MIN, MAX_REASON_CODES, MIN_DURATION_MIN } from "./reasonCodesCore";
@@ -158,7 +158,7 @@ export const apiProposal = z.object({ proposalId: text, serviceDate: date, creat
   routes: z.array(z.object({ technicianId: text, serviceDate: date, stops: z.array(z.object({ appointmentId: text, sequence: z.int().nonnegative(),
     plannedStart: instant, plannedEnd: instant, arrivalBufferStart: instant.optional() }).strict()), lunch: proposalLunch.optional() }).strict()),
   unresolvedAppointmentIds: z.array(text),
-  skippedTechnicianDays: z.array(z.object({ technicianId: text, serviceDate: date, reason: z.literal("LOCATION_UNRESOLVED"), message: text }).strict()),
+  skippedTechnicianDays: z.array(z.object({ technicianId: text, serviceDate: date, reason: skipReason, message: text }).strict()),
   changes: z.array(z.object({ appointmentId: text, fromTechnicianId: text, toTechnicianId: text, fromSequence: z.int().nonnegative(),
     toSequence: z.int().nonnegative(), fromStart: instant, toStart: instant }).strict()),
   overnightRunId: text.nullable(),

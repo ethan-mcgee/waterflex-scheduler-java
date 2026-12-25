@@ -118,7 +118,7 @@ Decided by the owner on 2026-12-24 and not in force: everything above describes 
 - **Search time:** a search ends before its seconds are over once its plan is proven to be the best one, and a repair once it is certain that a visit has no place. The seconds that a cost search leaves go to the fairness phase. `unimprovedSearchSeconds` keeps its meaning.
 - **Time:** plans are in whole seconds. A window, shift or lunch that begins or ends within a second is tightened to the whole seconds inside it, and an absence is widened to the whole seconds around it, so a plan that holds for the engine holds for the facts that were sent. The Java scheduler plans with the fraction.
 
-These changes that a host can notice need WaterFlex Software's agreement before a path moves. Contract 1.15.0 describes the lower bound, `dailySearch` and the search time:
+These changes that a host can notice need WaterFlex Software's agreement before a path moves. Contract 1.15.0 describes the lower bound, `dailySearch` and the search time, and contract 1.16.0 the day that does not hold:
 
 - **Fairness decisions:** the codes `FAIRNESS_IMPROVEMENT` and `FAIRNESS_REGRESSION_WITHIN_ALLOWANCE` stay and are decided on the highest utilization, so the two schedulers can judge the same plan differently. The proposal carries no fairness value today, so no field changes its meaning.
 - **Lower bound:** `costLowerBoundCents`, a new optional field on the daily proposal.
@@ -127,6 +127,7 @@ These changes that a host can notice need WaterFlex Software's agreement before 
 - **Values of the wrong type:** the Java scheduler takes a few that the contract does not allow, and the Rust scheduler answers them with a 400. These are a number or a truth value where the contract has text, spaces around an enum's name, a date or an instant, an instant as a number of seconds, and a blank text for a number that may be left out.
 - **Routes that do not hold:** the `costCents` of an evaluation with `feasible: false` stays a diagnostic reading. It becomes the cost of driving every route anyway, where the Java scheduler stops at the first visit that a route cannot reach.
 - **Drawings:** when no road reaches a place, `/api/v1/routes/geometry` answers with a 422 `INCOMPLETE_FACTS` that names the technician, where the Java scheduler answers with a 503 that asks to try again. The routes come in the order of the technicians' IDs and no longer in that of the request.
+- **Bookings beside a day that does not hold:** a technician-day whose own appointments do not hold is left out of the search and listed in `skippedTechnicianDays` with the reason `CURRENT_ROUTE_INFEASIBLE`. The Java scheduler fails the whole search with a 500. The slots that are held on other technician-days of the date stand, as long as no move was made for them on that day.
 - **Commits sent twice:** a commit that is sent again while the first call is still being answered waits and gets the same receipt. The Java scheduler answers it with a 429.
 
 ## Search and reservation lifecycle
