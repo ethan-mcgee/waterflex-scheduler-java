@@ -261,7 +261,7 @@ Select and release run no search. Each locks the set's days in the one lock orde
 1. A technician-day whose `lastModified` is unchanged is as stored.
 2. A changed technician-day whose appointments, in order, are the ones the scheduler expects (for example, after WaterFlex Software wrote a confirm receipt) is accepted, and its new timestamp recorded.
 3. Any other changed technician-day (a dispatcher added, removed or moved an appointment) replaces its stored route only when that route has no hold and no pending move. Otherwise every hold on that date is lost: a later select or confirm of it is refused, and the date's arrangement restarts from the host's routes.
-4. The whole arrangement is then evaluated with the snapshot's current facts (windows, durations, shifts, absences). If it is no longer feasible, every hold on that date is lost the same way.
+4. The whole arrangement is then evaluated with the snapshot's current facts (windows, durations, shifts, absences). If it is no longer feasible, every hold on that date is lost the same way. A date without holds is evaluated too, because the moves of an ended hold stay in the arrangement.
 
 Nothing is guessed: a hold either still fits the current facts exactly as stored, or it is lost and reported.
 
